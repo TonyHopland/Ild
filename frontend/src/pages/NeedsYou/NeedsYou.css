@@ -29,6 +29,13 @@
   color: #f87171;
 }
 
+.needs-you-undelivered {
+  max-height: 8rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The list beside the selected entry; each scrolls on its own inside the room the page leaves. */
 .needs-you-inbox {
   display: grid;

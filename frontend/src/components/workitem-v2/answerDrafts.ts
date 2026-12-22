@@ -1,37 +1,72 @@
+/** One question's answer as far as it has got: what is typed, whether it is on its way, and why it was refused. */
+export interface DraftReply {
+  input: string;
+  loading: boolean;
+  error: string | null;
+}
+
+/** An answer that was not delivered because its run had moved on. */
+export interface MovedOnAnswer {
+  workItemId: string;
+  text: string;
+}
+
+const EMPTY: DraftReply = { input: "", loading: false, error: null };
+
 /**
- * Answers typed and not yet sent, each kept for the question it was typed under: the run and the
- * visit it waits at. Held by a page that shows one run at a time and comes back to it.
+ * The replies of a page that shows one run at a time and comes back to it, so that they outlive the view
+ * they were typed in. Each is kept for its question: the run and the visit it waits at.
  */
 export class AnswerDrafts {
   private readonly visits = new Map<string, string>();
-  private readonly texts = new Map<string, string>();
+  private readonly replies = new Map<string, DraftReply>();
+  private readonly listeners = new Set<() => void>();
+  private undelivered: readonly MovedOnAnswer[] = [];
+  private changes = 0;
 
-  private key(runId: string): string {
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  /** Moves with every change, for views to render by. */
+  version = (): number => this.changes;
+
+  movedOn = (): readonly MovedOnAnswer[] => this.undelivered;
+
+  /** The run has been read to wait at this visit. */
+  waitsAt(runId: string, visitId: string): void {
+    this.visits.set(runId, visitId);
+  }
+
+  /** Names the question the run waits at now, to settle it even if the run has moved on by then. */
+  questionOf(runId: string): string {
     return `${runId}|${this.visits.get(runId) ?? ""}`;
   }
 
-  /** The run has been read to wait at this visit. What was typed before that was typed for it. */
-  waitsAt(runId: string, visitId: string): void {
-    const unread = this.visits.has(runId) ? undefined : this.texts.get(`${runId}|`);
-    this.visits.set(runId, visitId);
-    if (unread === undefined) return;
-    this.texts.delete(`${runId}|`);
-    this.texts.set(this.key(runId), unread);
+  read(runId: string): DraftReply {
+    return this.replies.get(this.questionOf(runId)) ?? EMPTY;
   }
 
-  read(runId: string): string {
-    return this.texts.get(this.key(runId)) ?? "";
+  update(question: string, change: Partial<DraftReply>): void {
+    this.replies.set(question, { ...(this.replies.get(question) ?? EMPTY), ...change });
+    this.changed();
   }
 
-  write(runId: string, text: string): void {
-    this.texts.set(this.key(runId), text);
+  addMovedOn(answer: MovedOnAnswer): void {
+    this.undelivered = [...this.undelivered, answer];
+    this.changed();
   }
 
-  /** Drops the draft of the question the run waits at now, even if it has moved on by the time of the call. */
-  dropper(runId: string): () => void {
-    const key = this.key(runId);
-    return () => {
-      this.texts.delete(key);
-    };
+  dismissMovedOn(answer: MovedOnAnswer): void {
+    this.undelivered = this.undelivered.filter((a) => a !== answer);
+    this.changed();
+  }
+
+  private changed(): void {
+    this.changes++;
+    for (const listener of Array.from(this.listeners)) listener();
   }
 }

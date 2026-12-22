@@ -160,7 +160,11 @@ export const LongReason: Story = {
   play: async ({ canvasElement }) => {
     const row = await within(canvasElement).findByTestId("inbox-row");
     await expect(within(row).getByText("Waiting for you")).toBeVisible();
-    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    const [reason, ...again] = within(row).getAllByText(/the provider refused/);
+    await expect(again).toEqual([]);
+    await expect(reason).toBeVisible();
+    await expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth);
+    await expect(reason.scrollHeight).toBeLessThanOrEqual(reason.clientHeight + 1);
     await staysInsideTheViewport(canvasElement);
   },
 };

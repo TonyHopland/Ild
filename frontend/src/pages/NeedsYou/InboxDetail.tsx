@@ -137,14 +137,23 @@ function ParkedDetail({
         </div>
       )}
       <div className="needs-you-answer">
-        <FeedbackBanner
-          workItem={item}
-          runId={runId}
-          run={run}
-          detail={detail}
-          prompt={prompt}
-          shortcuts
-        />
+        {/* Not before the run is read: until then it is not known which question is being answered. */}
+        {run || !runId ? (
+          <FeedbackBanner
+            workItem={item}
+            runId={runId}
+            run={run}
+            detail={detail}
+            prompt={prompt}
+            shortcuts
+          />
+        ) : detail.feedbackOutputs.status === "error" ? (
+          <p className="needs-you-error" role="alert">
+            The run could not be read, so it cannot be answered here. Reload the page to try again.
+          </p>
+        ) : (
+          <p className="needs-you-empty">Loading...</p>
+        )}
       </div>
     </>
   );
@@ -187,6 +196,7 @@ function NoLongerWaiting({ id }: { id: string }) {
   const kind = id.slice(0, separator);
   const key = id.slice(separator + 1);
   const [workItemId, setWorkItemId] = useState(kind === "parked" ? key : null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (kind !== "request") return;
     let active = true;
@@ -195,8 +205,10 @@ function NoLongerWaiting({ id }: { id: string }) {
       .then((request) => {
         if (active) setWorkItemId(request.workItemId);
       })
-      // A request that cannot be read has no item to lead to.
-      .catch(() => {});
+      // A request that does not exist has no item to lead to.
+      .catch((error: { status?: number }) => {
+        if (active && error.status !== 404) setFailed(true);
+      });
     return () => {
       active = false;
     };
@@ -205,6 +217,7 @@ function NoLongerWaiting({ id }: { id: string }) {
     <p className="needs-you-empty">
       This item is no longer waiting for you.{" "}
       {workItemId && <Link to={itemPath(workItemId)}>Open #{workItemId}</Link>}
+      {failed && "Which item it was about could not be read."}
     </p>
   );
 }
@@ -216,6 +229,7 @@ function NoLongerWaiting({ id }: { id: string }) {
 export default function InboxDetail({
   entry,
   staleId,
+  unselectedNote,
   repository,
   repositories,
   drafts,
@@ -225,6 +239,8 @@ export default function InboxDetail({
   entry: NeedsYouEntry | null;
   /** The address's item, when it is not waiting. */
   staleId: string | null;
+  /** Said when nothing is selected. */
+  unselectedNote: string | null;
   repository: string | null;
   repositories: RepositoryLookup;
   drafts: AnswerDrafts;
@@ -243,7 +259,7 @@ export default function InboxDetail({
         {staleId ? (
           <NoLongerWaiting key={staleId} id={staleId} />
         ) : !entry ? (
-          <p className="needs-you-empty">Select an item</p>
+          unselectedNote && <p className="needs-you-empty">{unselectedNote}</p>
         ) : entry.type === "parked" ? (
           <ParkedDetail key={entry.id} item={entry.item} repository={repository} drafts={drafts} />
         ) : (

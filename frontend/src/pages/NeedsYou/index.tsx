@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import {
@@ -37,6 +37,7 @@ export default function NeedsYou() {
   // One read of each parked run's prompt serves its row and its detail, and goes once the run is no longer waiting.
   const [prompts] = useState<RenderedPromptCache>(() => new Map());
   const [drafts] = useState(() => new AnswerDrafts());
+  const undelivered = useSyncExternalStore(drafts.subscribe, drafts.movedOn);
   const [params, setParams] = useSearchParams();
   const requested = params.get("item");
   const listed = new Set(
@@ -154,6 +155,13 @@ export default function NeedsYou() {
         : entries.length > 0
           ? "Nothing for this repository needs you right now"
           : "Nothing needs you right now";
+  // A link's item is not yet known to wait or not while the list loads.
+  const unselectedNote =
+    entries === "failed"
+      ? null
+      : entries === null && requested !== null
+        ? "Loading..."
+        : "Select an item";
   const onRequestSettled: RequestSettled = (request, refusal, decided, stillPending) => {
     const id = request.id;
     if (decided || !refusal || stillPending) {
@@ -205,6 +213,22 @@ export default function NeedsYou() {
             </button>
           </p>
         ))}
+      {undelivered.map((answer, i) => (
+        <div key={i} className="needs-you-error" role="alert">
+          <p>
+            #{answer.workItemId}: the run moved on before your feedback was sent, so it was not
+            delivered.
+          </p>
+          {answer.text && <blockquote className="needs-you-undelivered">{answer.text}</blockquote>}
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => drafts.dismissMovedOn(answer)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
       {entries === "failed" && (
         <p className="needs-you-error" role="alert">
           What is waiting for you could not be read. It tries again when something changes.
@@ -222,6 +246,7 @@ export default function NeedsYou() {
           <InboxDetail
             entry={selected}
             staleId={staleId}
+            unselectedNote={unselectedNote}
             repository={selected && repositoryNameOf(selected)}
             repositories={repositoryLookup}
             drafts={drafts}

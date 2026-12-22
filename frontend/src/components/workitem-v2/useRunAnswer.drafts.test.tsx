@@ -23,38 +23,67 @@ function view(drafts: AnswerDrafts) {
   );
 }
 
-describe("a kept draft", () => {
-  test("stays when sending fails", async () => {
-    vi.spyOn(workItemService, "humanFeedbackInput").mockRejectedValue({ message: "down" });
-    const drafts = new AnswerDrafts();
-    const first = view(drafts);
-    act(() => first.result.current.setReplyInput("run", "text"));
-
-    await act(() => first.result.current.handleApprove("run"));
-    first.unmount();
-
-    expect(view(drafts).result.current.replyFor("run").input).toBe("text");
+/** Types an answer in one view, sends it, and leaves while it is on its way. */
+function sendAndLeave(drafts: AnswerDrafts) {
+  let accept = () => {};
+  let refuse: (error: unknown) => void = () => {};
+  const send = vi.spyOn(workItemService, "humanFeedbackInput").mockReturnValue(
+    new Promise<void>((resolve, reject) => {
+      accept = resolve;
+      refuse = reject;
+    }),
+  );
+  const first = view(drafts);
+  act(() => first.result.current.setReplyInput("run", "text"));
+  let sending: Promise<void> | undefined;
+  act(() => {
+    sending = first.result.current.handleApprove("run");
   });
-
-  test("is dropped when the answer is accepted after its view has gone", async () => {
-    let accept = () => {};
-    vi.spyOn(workItemService, "humanFeedbackInput").mockReturnValue(
-      new Promise<void>((resolve) => (accept = resolve)),
-    );
-    const drafts = new AnswerDrafts();
-    const first = view(drafts);
-    act(() => first.result.current.setReplyInput("run", "text"));
-    let sending: Promise<void> | undefined;
-    act(() => {
-      sending = first.result.current.handleApprove("run");
-    });
-    first.unmount();
-
-    accept();
-    await act(async () => {
+  first.unmount();
+  const settle = (outcome: () => void) =>
+    act(async () => {
+      outcome();
       await sending;
     });
+  return {
+    send,
+    accept: () => settle(accept),
+    refuse: (error: unknown) => settle(() => refuse(error)),
+  };
+}
 
-    expect(drafts.read("run")).toBe("");
+describe("a kept reply", () => {
+  test("is held in the view come back to while it is sent, and emptied there once accepted", async () => {
+    const drafts = new AnswerDrafts();
+    const { send, accept } = sendAndLeave(drafts);
+    const back = view(drafts);
+
+    expect(back.result.current.replyFor("run").loading).toBe(true);
+    await act(() => back.result.current.handleApprove("run"));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await accept();
+
+    expect(back.result.current.replyFor("run")).toMatchObject({ input: "", loading: false });
+  });
+
+  test("stays, with the reason, when sending fails", async () => {
+    const drafts = new AnswerDrafts();
+    const { refuse } = sendAndLeave(drafts);
+    const back = view(drafts);
+
+    await refuse({ message: "down" });
+
+    expect(back.result.current.replyFor("run")).toMatchObject({ input: "text", error: "down" });
+  });
+
+  test("is handed to the page when the run has moved on", async () => {
+    const drafts = new AnswerDrafts();
+    const { refuse } = sendAndLeave(drafts);
+
+    await refuse({ status: 409 });
+
+    expect(drafts.movedOn()).toEqual([{ workItemId: "1", text: "text" }]);
+    expect(drafts.read("run").input).toBe("");
   });
 });

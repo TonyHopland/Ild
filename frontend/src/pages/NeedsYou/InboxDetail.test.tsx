@@ -47,6 +47,7 @@ describe("the parked detail's running chip", () => {
         <InboxDetail
           entry={{ type: "parked", id: "parked:wi-1", item } as never}
           staleId={null}
+          unselectedNote={null}
           repository={null}
           repositories={{} as never}
           drafts={new AnswerDrafts()}

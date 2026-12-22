@@ -155,12 +155,36 @@ test.describe("needs you", () => {
     await expect(field).toHaveValue("");
   });
 
+  test("an answer the run had moved on from is shown as not delivered", async ({
+    server,
+    page,
+  }) => {
+    ask(server, item("92"));
+    await page.route("**/api/v1/workitems/92/human-feedback/input", (route) =>
+      route.fulfill({ status: 409, json: { error: "Nothing is waiting" } }),
+    );
+    await page.goto("/needs-you");
+    const field = page.locator(".needs-you-detail textarea");
+    await field.fill("Split the second step");
+    await page.getByRole("button", { name: "Approve" }).click();
+    const notice = page.getByRole("alert");
+    await expect(notice).toContainText("#92: the run moved on");
+    await expect(notice).toContainText("Split the second step");
+    await expect(field).toHaveValue("");
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+  });
+
   test("the agent's message shows once, above the answer field", async ({ server, page }) => {
     ask(server, item("92"));
     await page.goto("/needs-you");
     const detail = page.getByRole("region", { name: /Proposal 92/ });
     await expect(detail.getByRole("button", { name: "Approve" })).toBeVisible();
     await expect(detail.getByText(PLAN)).toHaveCount(1);
+    const asked = await box(detail.getByText(PLAN));
+    const field = await box(detail.locator("textarea"));
+    expect(asked.y + asked.height).toBeLessThanOrEqual(field.y);
+    expect(field.y - (asked.y + asked.height)).toBeLessThan(60);
     await expect(detail.getByRole("button", { name: /Back to the list/ })).toHaveCount(0);
   });
 
@@ -218,4 +242,27 @@ test.describe("needs you", () => {
       await expectClearOfChat(page, dismiss);
     },
   );
+
+  test("the rejection reason has the app's field style", async ({ server, page }) => {
+    server.requests = [
+      {
+        id: "gv",
+        kind: "globalVariable",
+        state: "pending",
+        requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+        workItemId: null,
+        workItemTitle: null,
+        repositoryId: null,
+        payload: { name: "STYLE", value: "x" },
+        details: null,
+        createdAt: AGO(5),
+      },
+    ];
+    await page.goto("/needs-you");
+    await page.getByTestId("request-card").getByRole("button", { name: "Reject" }).click();
+    await expect(page.getByRole("textbox", { name: /Rejection reason/ })).toHaveCSS(
+      "background-color",
+      "rgb(42, 42, 64)",
+    );
+  });
 });

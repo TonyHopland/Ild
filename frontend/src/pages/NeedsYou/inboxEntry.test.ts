@@ -3,7 +3,7 @@ import { item } from "../../test-fixtures/needsYou";
 import { makeRequest } from "../../test-support.requests";
 import type { WorkItem, WorkItemPrStatus } from "../../types";
 import { needsYouEntries } from "../../utils/needsYou";
-import { kindOf, summaryOf } from "./inboxEntry";
+import { freeReasonOf, kindOf, summaryOf } from "./inboxEntry";
 
 const prStatus = (mergeRefusal: string | null): WorkItemPrStatus => ({
   state: "open",
@@ -49,6 +49,29 @@ describe("the reason an item waits", () => {
 
     expect(kindOf(entry).label).toBe("Waiting for you");
     expect(summaryOf(entry, "A prompt")).toBe(reason);
+  });
+
+  test.each([
+    "Human Input Needed",
+    "PR Awaiting Approval",
+    "Checks Failing Unchanged",
+    "Checks Without Result",
+    "Node Failed",
+    "Dead End",
+    "Recovery requires review",
+    "Run Cancelled",
+    "manual",
+    "AI Provider Throttled",
+    "Run Crashed",
+    "Run Halted",
+    "Max AI Steps Reached",
+    "Global Variable Missing",
+    "Out of Memory",
+  ])("%s, which the engine writes, names itself", (humanFeedbackReason) => {
+    const entry = parked({ humanFeedbackReason });
+
+    expect(kindOf(entry).label).not.toBe("Waiting for you");
+    expect(freeReasonOf(entry)).toBeNull();
   });
 
   test.each(["Checks Failing Unchanged", "Dead End", "Node Failed"])(

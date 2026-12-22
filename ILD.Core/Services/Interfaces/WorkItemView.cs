@@ -207,9 +207,9 @@ public sealed record WorkItemPullRequest(
     DateTime? CreatedAt);
 
 /// <summary>
-/// Badge-relevant subset of a <see cref="RemotePrSnapshot"/>, projected onto a
-/// work item so the taskboard card can show a PR's CI verdict, review decision,
-/// and mergeability without carrying the full snapshot (body, conversation).
+/// What a list needs of a <see cref="RemotePrSnapshot"/>, projected onto a work item without
+/// the full snapshot (body, conversation): the CI verdict, review decision and mergeability a
+/// badge shows, and why <see cref="PrMergeGate"/> would refuse a merge, which Needs you labels by.
 /// </summary>
 public sealed record WorkItemPrStatus(
     string State,
@@ -221,7 +221,7 @@ public sealed record WorkItemPrStatus(
     bool ChangesRequested,
     string? MergeRefusal)
 {
-    /// <summary>The badge subset of <paramref name="snapshot"/>; null when there is no snapshot.</summary>
+    /// <summary>The status of <paramref name="snapshot"/>; null when there is no snapshot.</summary>
     public static WorkItemPrStatus? From(RemotePrSnapshot? snapshot)
         => snapshot is null
             ? null

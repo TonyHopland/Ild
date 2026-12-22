@@ -60,7 +60,7 @@ export const RUN_MEMORY_LIMIT_SETTING = "ILD_RUN_MEMORY_LIMIT";
 
 /**
  * Why an item waits in Needs you. The reasons are a fixed set the engine writes
- * (HumanFeedbackReasons); an unknown one is shown as written.
+ * (HumanFeedbackReasons), each listed here; anything else is free text and is shown as written.
  */
 const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   [FEEDBACK_REASON.HumanInputNeeded]: { label: "Human input needed", tone: "attention" },
@@ -71,6 +71,14 @@ const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   "PR Awaiting Approval": { label: "PR awaiting approval", tone: "attention" },
   "Checks Failing Unchanged": { label: "Checks failing unchanged", tone: "attention" },
   "Checks Without Result": { label: "Checks without result", tone: "attention" },
+  "Run Crashed": { label: "Run crashed", tone: "danger" },
+  "Run Halted": { label: "Run halted", tone: "attention" },
+  "Run Cancelled": { label: "Run cancelled", tone: "attention" },
+  "AI Provider Throttled": { label: "AI provider throttled", tone: "attention" },
+  "Max AI Steps Reached": { label: "Max AI steps reached", tone: "attention" },
+  "Global Variable Missing": { label: "Global variable missing", tone: "attention" },
+  "Recovery requires review": { label: "Recovery requires review", tone: "attention" },
+  manual: { label: "Manual", tone: "attention" },
   "Rebase Conflict": { label: "Rebase conflict", tone: "attention" },
   "Waiting for ILD": { label: "Waiting for ILD", tone: "info" },
 };

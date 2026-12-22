@@ -32,6 +32,7 @@ export class FakeServer {
   loops: LoopTemplate[] = loops();
   chats: ChatSession[] = [];
   tags: string[] = [];
+  requests: object[] = [];
   repositoryName: string = repository.name;
   setupChecklist = false;
   /** What every parked run was asked with, and what its agent last said. */
@@ -172,7 +173,7 @@ export class FakeServer {
     this.get("/aiproviders", ({ url }) => slice([aiProvider], url));
     this.get("/AgentAdapters", () => []);
     this.get("/managedagents", () => []);
-    this.get("/requests", () => []);
+    this.get("/requests", () => this.requests);
     this.post("/workitems/*/human-feedback/input", () => null);
     this.get("/global-variables", () => []);
     this.get("/package-feeds", () => []);

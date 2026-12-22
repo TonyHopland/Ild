@@ -29,9 +29,10 @@ const parkedItem = (id: string, repositoryId: string): WorkItem =>
     createdAt: "2026-10-01T08:00:00Z",
   }) as WorkItem;
 
-function renderPage(address = "/needs-you") {
+function renderPage(address = "/needs-you", request?: () => Response) {
   routeEveryHub(signalRHook, fakeHub());
   stubFetch((call) => {
+    if (request && call.path === "/api/v1/requests/old") return request();
     if (call.path === "/api/v1/requests")
       return reply(200, [
         makeRequest({
@@ -66,6 +67,7 @@ function renderPage(address = "/needs-you") {
       return reply(200, [
         { id: "repo-1", name: "Alpha" },
         { id: "repo-2", name: "Beta" },
+        { id: "repo-3", name: "Gamma" },
       ]);
     return reply(404, { error: "not stubbed" });
   });
@@ -303,6 +305,13 @@ describe("the prompt of a parked run", () => {
           hasMore: false,
         });
       }
+      if (call.path === "/api/v1/loopruns/run-9")
+        return reply(200, {
+          id: "run-9",
+          status: "WaitingHuman",
+          waitingRunNodeId: "v",
+          nodes: [],
+        });
       return call.path === "/api/v1/requests"
         ? reply(200, [])
         : call.path === "/api/v1/workitems/page"
@@ -382,6 +391,43 @@ describe("answering in the inbox", () => {
     const current = document.querySelector('[data-testid="inbox-row"][aria-current="true"]');
     expect(current?.getAttribute("data-entry-id")).toBe("request:c");
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:c"));
+  });
+});
+
+describe("a repository nothing concerns", () => {
+  test("says so in place of the rows", async () => {
+    renderPage();
+    await screen.findByRole("option", { name: "Gamma" });
+    await screen.findAllByTestId("inbox-row");
+
+    fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-3" } });
+
+    expect(screen.getByText("Nothing for this repository needs you right now")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-row")).toBeNull();
+  });
+});
+
+describe("a link to a request that no longer waits", () => {
+  test("leads to the item it was about", async () => {
+    renderPage("/needs-you?item=request:old", () =>
+      reply(200, makeRequest({ id: "old", workItemId: "wi-7" })),
+    );
+
+    const link = await screen.findByRole("link", { name: "Open #wi-7" });
+    expect(link.getAttribute("href")).toBe("/taskboard/wi-7");
+  });
+
+  test("says when the item could not be read", async () => {
+    renderPage("/needs-you?item=request:old", () => reply(500, { error: "down" }));
+
+    expect(await screen.findByText(/could not be read/)).toBeTruthy();
+  });
+
+  test("shows no placeholder for it while the list loads", () => {
+    renderPage("/needs-you?item=request:old");
+
+    expect(screen.queryByText("Select an item")).toBeNull();
+    expect(screen.getAllByText("Loading...")).toHaveLength(2);
   });
 });
 
