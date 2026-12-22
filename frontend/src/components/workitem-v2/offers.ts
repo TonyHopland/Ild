@@ -13,6 +13,23 @@ import {
 /** Why an item waits on a person to say whether its pull request is opened (Open PR = Ask). */
 export const OPEN_PR_AWAITING_APPROVAL = "PR Awaiting Approval";
 
+/**
+ * Whether a parked item waits for an answer: its run has an execution waiting on
+ * a person, whatever reason the server parked it for, so a reason added later
+ * keeps its answer buttons. Until the run's detail is read (`run` null, or still
+ * the one from before the run stopped), an item that lists answers is taken to
+ * wait for one.
+ */
+export function waitsForAnswer(
+  workItem: Pick<WorkItem, "humanFeedbackActions">,
+  run: Pick<LoopRun, "status" | "waitingRunNodeId"> | null,
+): boolean {
+  // The item is moved to Needs you before its run is parked.
+  return run && run.status !== LoopRunStatus.Running
+    ? !!run.waitingRunNodeId
+    : !!workItem.humanFeedbackActions;
+}
+
 /** The repository limit holding a Ready item back, or null when it is not held. */
 export function repositoryHoldOf(
   workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,

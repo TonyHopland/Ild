@@ -2029,6 +2029,14 @@
   margin-bottom: calc(-1 * var(--space-2));
 }
 
+.wiv2-check-report {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .wiv2-failed-output {
   margin: 0;
   padding: 10px 12px;

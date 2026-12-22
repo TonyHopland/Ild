@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A run its Check node stopped can be answered.** Needs you and the Action tab show which checks failed, with the end of their logs, and the node's outputs as buttons.
+- **A failed node shows one set of Retry and Resume buttons in the Action tab,** also for a run that ran out of memory, and a refused retry or resume says why.
+- **The Runs tab's loop map is fitted to the nodes the run visited** instead of being cut off in a corner, and a view you zoomed or panned is left alone.
+- **The ••• menu stays on the screen on a phone.**
 - **A work item's description uses the full width of its Overview, and wide tables and images stay inside it.**
 - **A Check node waits for a result for every check at the current tree, lists only the checks that failed with their logs, and stops for a person instead of sending the same failure round again.**
 - **The chat keeps following new messages at the bottom when a long reply arrives.**

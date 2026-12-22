@@ -271,6 +271,9 @@ public class LoopRunStore : ILoopRunStore
         => _db.LoopRunNodes
             .AsNoTracking()
             .Where(rn => rn.Id == runNodeId && rn.LoopRunId == runId && rn.Status == LoopRunNodeStatus.WaitingHuman)
+            // Not one a retry left behind: the node has not been visited since.
+            .Where(rn => !_db.LoopRunNodes.Any(later =>
+                later.LoopRunId == runId && later.LoopNodeId == rn.LoopNodeId && later.StartedAt > rn.StartedAt))
             .Select(rn => (Guid?)rn.LoopNodeId)
             .FirstOrDefaultAsync();
 

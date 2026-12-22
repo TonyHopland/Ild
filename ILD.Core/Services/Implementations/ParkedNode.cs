@@ -9,15 +9,17 @@ namespace ILD.Core.Services.Implementations;
 public static class ParkedNode
 {
     /// <summary>
-    /// The execution waiting at the node the run is parked at. Only that one: an
-    /// execution left waiting at another node (a retry moved the run on) asks a
-    /// question the run no longer is at.
+    /// The execution waiting at the node the run is parked at: that node's latest, when it waits. A retry leaves
+    /// the execution it replaces as it was, so one left waiting at another node, or before a later visit of this
+    /// one, asks a question the run no longer is at.
     /// </summary>
     public static LoopRunNode? WaitingVisit(IReadOnlyList<LoopRunNode> runNodes, Guid? currentNodeId)
         => runNodes
-            .Where(n => n.Status == LoopRunNodeStatus.WaitingHuman && n.LoopNodeId == currentNodeId)
+            .Where(n => n.LoopNodeId == currentNodeId)
             .OrderByDescending(n => n.StartedAt ?? DateTime.MinValue)
-            .FirstOrDefault();
+            .FirstOrDefault() is { Status: LoopRunNodeStatus.WaitingHuman } latest
+                ? latest
+                : null;
 
     /// <summary>The execution <paramref name="run"/> waits on a person at, or null when it is not waiting for one (running, ended or halted).</summary>
     public static LoopRunNode? WaitingVisitOf(LoopRun run, IReadOnlyList<LoopRunNode> runNodes)

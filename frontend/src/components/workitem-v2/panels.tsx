@@ -5,6 +5,7 @@ import {
   LoopRunNode,
   LoopRunNodeStatus,
   LoopRunStatus,
+  NodeType,
   Repository,
   RemotePrSnapshot,
   WorkItem,
@@ -31,7 +32,8 @@ import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../.
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
-import { OPEN_PR_AWAITING_APPROVAL } from "./offers";
+import { waitsForAnswer } from "./offers";
+import FailedNodeActions from "./FailedNodeActions";
 import { RestorePod } from "./RestorePodButton";
 import { BranchRenameStatus } from "./BranchRename";
 import {
@@ -193,26 +195,18 @@ export type Feedback =
   | { kind: "reason"; reason: string }
   | {
       kind: "answer";
-      reason:
-        | typeof FEEDBACK_REASON.HumanInputNeeded
-        | typeof FEEDBACK_REASON.PrAwaitingMerge
-        | typeof OPEN_PR_AWAITING_APPROVAL;
+      reason: string;
       /** The run the answer goes to. */
       runId: string;
     };
-
-/** Whether run detail `run` is waiting for an answer from a person. */
-function waitsForAnswer(run: LoopRun): boolean {
-  return run.status === LoopRunStatus.WaitingHuman && !run.isHalted;
-}
 
 /**
  * What the feedback banner shows beside run `runId`, whose detail is `run`
  * (null until read). The item's own status reason, when there is no run or it
  * was given after the run started; which of the two is not known until the
  * run has been read. Otherwise the reason the item's current run gives, if
- * that is the run on screen, and an answer only while the run has not been
- * read to be doing anything other than waiting for one.
+ * that is the run on screen: with an answer when it waits for one, and nothing
+ * once an answer has set it running again.
  */
 export function feedbackFor(
   workItem: WorkItem,
@@ -228,13 +222,12 @@ export function feedbackFor(
   }
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
-  if (
-    reason !== FEEDBACK_REASON.HumanInputNeeded &&
-    reason !== FEEDBACK_REASON.PrAwaitingMerge &&
-    reason !== OPEN_PR_AWAITING_APPROVAL
-  )
-    return { kind: "reason", reason };
-  return run && !waitsForAnswer(run) ? null : { kind: "answer", reason, runId };
+  // Answered, or about to park, and one of the two not read again yet. A run that stopped some
+  // other way keeps the answers of its last question on the item, so the list alone does not say so.
+  if (run?.status === LoopRunStatus.Running && workItem.humanFeedbackActions) return null;
+  return waitsForAnswer(workItem, run)
+    ? { kind: "answer", reason, runId }
+    : { kind: "reason", reason };
 }
 
 /**
@@ -251,6 +244,9 @@ function failedNodeOf(run: LoopRun | null): LoopRunNode | null {
  * A run stopped on a failed node: which node, what it recorded when it failed,
  * and the ways on from here, so the human does not have to hunt for them on the
  * Runs tab. Everything shown is what the run recorded; nothing is guessed.
+ *
+ * A run parked on the node retries or resumes it with an optional note. One that
+ * had already ended on it is reopened from that execution instead.
  */
 function FailedNodeCard({
   workItem,
@@ -262,7 +258,10 @@ function FailedNodeCard({
   workItem: WorkItem;
   run: LoopRun;
   node: LoopRunNode;
-  detail: Pick<WorkItemDetail, "handleCleanupBacklog" | "refreshRuns" | "runLock">;
+  detail: Pick<
+    WorkItemDetail,
+    "handleCleanupBacklog" | "handleResumeFailed" | "handleRetryFailed" | "refreshRuns" | "runLock"
+  >;
   onShowRuns?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -272,7 +271,14 @@ function FailedNodeCard({
     nodeTakesRetry(node.status, node.nodeType);
   const busy = detail.runLock.pendingOf(run.id) !== null;
   const recorded = node.error ?? node.output;
+  const parked = run.status === LoopRunStatus.WaitingHuman;
+  const outOfMemory = workItem.humanFeedbackReason === FEEDBACK_REASON.OutOfMemory;
   const failedAt = node.completedAt ? new Date(node.completedAt).toLocaleString() : null;
+
+  const actOnParked = async (act: () => Promise<unknown>) => {
+    await detail.runLock.hold(run.id, "steer", act);
+    detail.refreshRuns();
+  };
 
   const resume = async () => {
     setError(null);
@@ -298,12 +304,39 @@ function FailedNodeCard({
     }
   };
 
+  const otherWays = (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm btn-secondary"
+        disabled={busy}
+        title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+        onClick={() =>
+          void detail.runLock.hold(
+            workItem.currentLoopRunId,
+            "abandon",
+            detail.handleCleanupBacklog,
+          )
+        }
+      >
+        Clean up → Backlog
+      </button>
+      {onShowRuns && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onShowRuns}>
+          See it in the run timeline
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="wiv2-feedback wiv2-feedback-failed">
       <div className="wiv2-failed-head">
         <Icon name="alert" size={18} />
         <div>
-          <div className="wiv2-failed-title">“{node.nodeLabel}” failed</div>
+          <div className="wiv2-failed-title">
+            “{node.nodeLabel}” {outOfMemory ? "ran out of memory" : "failed"}
+          </div>
           <div className="wiv2-failed-meta">
             {[node.nodeType ? `${node.nodeType} node` : null, failedAt && `failed ${failedAt}`]
               .filter(Boolean)
@@ -319,57 +352,54 @@ function FailedNodeCard({
       ) : (
         <div className="wiv2-failed-meta">The node recorded no output when it failed.</div>
       )}
-      <div className="feedback-actions">
-        {canRetry && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={busy}
-            onClick={() => void retry()}
-          >
-            <Icon name="retry" />
-            Retry this node
-          </button>
-        )}
-        {canRetry && nodeOffersResume(node) && (
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            disabled={busy || !node.canResume}
-            title={resumeDisabledReason(node) ?? "Continue the agent session where it left off"}
-            onClick={() => void resume()}
-          >
-            <Icon name="retry" />
-            Resume agent session
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn btn-sm btn-secondary"
-          disabled={busy}
-          title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-          onClick={() =>
-            void detail.runLock.hold(
-              workItem.currentLoopRunId,
-              "abandon",
-              detail.handleCleanupBacklog,
-            )
-          }
+      {canRetry && parked ? (
+        <FailedNodeActions
+          node={node}
+          outOfMemory={outOfMemory}
+          onRetry={(note) => actOnParked(() => detail.handleRetryFailed(run.id, note))}
+          onResume={(note) => actOnParked(() => detail.handleResumeFailed(run.id, note))}
+          onStart={() => setError(null)}
+          onError={setError}
+          blocked={busy}
         >
-          Clean up → Backlog
-        </button>
-        {onShowRuns && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onShowRuns}>
-            See it in the run timeline
-          </button>
-        )}
-      </div>
-      {canRetry && (
-        <div className="wiv2-failed-meta">
-          Retry runs “{node.nodeLabel}” again with the same input, in the same worktree. The run
-          keeps its history. Resume instead continues the agent's earlier session, so it keeps what
-          it had read and planned.
-        </div>
+          {otherWays}
+        </FailedNodeActions>
+      ) : (
+        <>
+          <div className="feedback-actions">
+            {canRetry && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={busy}
+                onClick={() => void retry()}
+              >
+                <Icon name="retry" />
+                Retry this node
+              </button>
+            )}
+            {canRetry && nodeOffersResume(node) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={busy || !node.canResume}
+                title={resumeDisabledReason(node) ?? "Continue the agent session where it left off"}
+                onClick={() => void resume()}
+              >
+                <Icon name="retry" />
+                Resume agent session
+              </button>
+            )}
+            {otherWays}
+          </div>
+          {canRetry && (
+            <div className="wiv2-failed-meta">
+              Retry runs “{node.nodeLabel}” again with the same input, in the same worktree. The run
+              keeps its history. Resume instead continues the agent's earlier session, so it keeps
+              what it had read and planned.
+            </div>
+          )}
+        </>
       )}
       {error && <div className="preview-message preview-error">{error}</div>}
     </div>
@@ -391,7 +421,15 @@ export function FeedbackBanner({
   run: LoopRun | null;
   detail: RunAnswerAct &
     PullRequestMergeAct &
-    Pick<WorkItemDetail, "feedbackOutputs" | "handleCleanupBacklog" | "refreshRuns" | "runLock">;
+    Pick<
+      WorkItemDetail,
+      | "feedbackOutputs"
+      | "handleCleanupBacklog"
+      | "handleResumeFailed"
+      | "handleRetryFailed"
+      | "refreshRuns"
+      | "runLock"
+    >;
   prompt: string | null;
   /** Opens the Runs tab, offered from a failed node's card. */
   onShowRuns?: () => void;
@@ -403,7 +441,9 @@ export function FeedbackBanner({
   if (!feedback) return null;
 
   if (feedback.kind === "reason") {
-    const failed = feedback.reason === NODE_FAILED && run ? failedNodeOf(run) : null;
+    const stoppedOnNode =
+      feedback.reason === NODE_FAILED || feedback.reason === FEEDBACK_REASON.OutOfMemory;
+    const failed = stoppedOnNode ? failedNodeOf(run) : null;
     if (failed && run)
       return (
         <FailedNodeCard
@@ -427,16 +467,24 @@ export function FeedbackBanner({
   const reply = detail.replyFor(answering);
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.
-  const outputs = run && waitsForAnswer(run) ? detail.feedbackOutputs : null;
+  const outputs = run?.waitingRunNodeId ? detail.feedbackOutputs : null;
+  // What the waiting node said, for a wait with no prompt of its own. A pull request's is shown in PR details.
+  const visit = run?.nodes.find((node) => node.id === run.waitingRunNodeId);
+  const message = prompt ?? (isPr ? null : visit?.output);
 
   return (
     <div className="wiv2-feedback">
       <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Waiting for you"}</div>
-      {prompt && (
+      {message && (
         <div className="feedback-scroll">
-          <div className="markdown-container">
-            <MarkdownRenderer content={prompt} />
-          </div>
+          {visit?.nodeType === NodeType.Check ? (
+            // As written: Markdown would run the indented log lines together.
+            <pre className="wiv2-check-report">{message}</pre>
+          ) : (
+            <div className="markdown-container">
+              <MarkdownRenderer content={message} />
+            </div>
+          )}
         </div>
       )}
       <CheckWarnings runId={answering} />

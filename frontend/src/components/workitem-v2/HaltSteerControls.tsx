@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../utils/constants";
-import { FEEDBACK_REASON, RUN_MEMORY_LIMIT_SETTING } from "../../utils/labels";
-import NodeActionButtons, { type NodeAction } from "./NodeActionButtons";
+import { FEEDBACK_REASON } from "../../utils/labels";
+import FailedNodeActions from "./FailedNodeActions";
 import {
   HaltReason,
   LoopRun,
@@ -179,43 +179,6 @@ export default function HaltSteerControls({
     }
   };
 
-  const memoryWarning = ` The same work is likely to run out of memory again unless the memory limit (${RUN_MEMORY_LIMIT_SETTING}) is raised or the node does less at once.`;
-  const noteAdded = "anything you typed above is added after its prompt";
-  const failedActions: [NodeAction, NodeAction] | null =
-    failedNode && onRetryFailed && onResumeFailed
-      ? [
-          {
-            label: "Retry node",
-            title: "Start this node again from scratch",
-            confirmLabel: "Confirm retry",
-            pendingLabel: "Retrying…",
-            groupLabel: "Confirm retry node",
-            prompt: outOfMemory
-              ? `Retry starts this node again from scratch. The agent is told the previous attempt ran out of memory; ${noteAdded}.${memoryWarning}`
-              : `Retry starts this node again from scratch; ${noteAdded}.`,
-            tone: "danger",
-            act: onRetryFailed,
-          },
-          {
-            label: "Resume node",
-            title: "Continue this node in the same agent session",
-            confirmLabel: "Confirm resume",
-            pendingLabel: "Resuming…",
-            groupLabel: "Confirm resume node",
-            prompt: outOfMemory
-              ? `Resume continues this node in the same agent session, from its saved session and the run's files as they were left, so finished work is not redone. The agent is told it ran out of memory; anything you typed above is added.${memoryWarning}`
-              : "Resume continues this node in the same agent session, from its saved session and the run's files as they were left, so finished work is not redone. Anything you typed above is added.",
-            tone: "primary",
-            unavailableReason:
-              failedNode.canResume === false
-                ? `This node cannot be resumed${failedNode.resumeUnavailableReason ? `: ${failedNode.resumeUnavailableReason}` : ""}`
-                : null,
-            act: onResumeFailed,
-          },
-        ]
-      : null;
-  const noteActed = () => setSteerNote("");
-
   return (
     <div className="wiv2-halt-steer">
       {errorText && (
@@ -249,37 +212,21 @@ export default function HaltSteerControls({
           </div>
         </div>
       )}
-      {failedNode && failedActions && (
+      {failedNode && onRetryFailed && onResumeFailed && (
         <div className="wiv2-feedback">
           <div className="wiv2-feedback-title">
             {outOfMemory ? "Out of memory — retry or resume" : "Node failed — retry or resume"}
           </div>
           {failedNode.error && <div className="feedback-reason">{failedNode.error}</div>}
-          {failedNode.canResume === false && (
-            <div className="feedback-reason">
-              This node cannot be resumed
-              {failedNode.resumeUnavailableReason ? `: ${failedNode.resumeUnavailableReason}` : ""}.
-              Retry starts it over.
-            </div>
-          )}
-          <textarea
-            className="feedback-textarea"
-            value={steerNote}
-            onChange={(e) => setSteerNote(e.target.value)}
-            placeholder="Optional note for the agent — leave blank to add nothing…"
-            rows={3}
+          <FailedNodeActions
+            node={failedNode}
+            outOfMemory={outOfMemory}
+            onRetry={onRetryFailed}
+            onResume={onResumeFailed}
+            onStart={() => setErrorText("")}
+            onError={setErrorText}
+            blocked={blocked}
           />
-          <div className="feedback-actions">
-            <NodeActionButtons
-              first={failedActions[0]}
-              second={failedActions[1]}
-              note={steerNote}
-              onStart={() => setErrorText("")}
-              onActed={noteActed}
-              onError={setErrorText}
-              blocked={blocked}
-            />
-          </div>
         </div>
       )}
       {isHalted && (

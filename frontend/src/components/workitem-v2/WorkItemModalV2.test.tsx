@@ -1913,6 +1913,7 @@ describe("WorkItemModalV2", () => {
     const waiting = {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
     };
     mockServices([makeRun({ id: "run-1", status: LoopRunStatus.Cancelled })]);
@@ -1922,7 +1923,14 @@ describe("WorkItemModalV2", () => {
     expect(backlog.closest(".wiv2-footer")).not.toBeNull();
 
     cleanup();
-    mockServices([makeRun({ id: "run-1", status: LoopRunStatus.WaitingHuman, completedAt: null })]);
+    mockServices([
+      makeRun({
+        id: "run-1",
+        status: LoopRunStatus.WaitingHuman,
+        waitingRunNodeId: "exec-1",
+        completedAt: null,
+      }),
+    ]);
     await renderDialog(makeWorkItem(waiting));
 
     expect(screen.queryByRole("button", { name: "Clean up → Backlog" })).toBeNull();

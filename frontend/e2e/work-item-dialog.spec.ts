@@ -1,7 +1,7 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
 import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
-import { box, expectInside, expectNoSidewaysScroll } from "./support/geometry";
+import { box, expectInside, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
 
 const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
 
@@ -74,12 +74,61 @@ test.describe("work item dialog, Runs", () => {
     expect((await box(map)).height).toBeGreaterThanOrEqual(200);
   });
 
-  test("every node lies inside the map's visible area", async ({ page }) => {
-    test.fixme(true, "#109 finding 2: the nodes are cut off in the map's top-left corner");
+  test("every node lies inside the map's visible area", { tag: "@phone" }, async ({ page }) => {
     const map = page.getByRole("group", { name: "Loop map of this run" });
     await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
     await expectInside(map.locator(".loop-node"), map);
   });
+
+  test("a view the person panned stays put across tab switches and resizes", async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expectInside(map.locator(".loop-node"), map);
+    const first = map.locator(".loop-node").first();
+    const fitted = await box(first);
+    const area = await box(map);
+    // An empty corner of the map, so the drag takes the view and not a node.
+    await page.mouse.move(area.x + 10, area.y + area.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 90, area.y + area.height - 40, { steps: 5 });
+    await page.mouse.up();
+    const panned = await box(first);
+    expect(panned.x).toBeGreaterThan(fitted.x + 50);
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+    await expect(first).toBeVisible();
+    expect(await box(first)).toEqual(panned);
+
+    // A resize is what would fit the map again.
+    const inMap = async () => {
+      const [node, frame] = [await box(first), await box(map)];
+      return { x: node.x - frame.x, y: node.y - frame.y, width: node.width, frame: frame.width };
+    };
+    const before = await inMap();
+    const screen = page.viewportSize()!;
+    await page.setViewportSize({ width: screen.width - 300, height: screen.height });
+    await expect.poll(async () => (await inMap()).frame).toBeLessThan(before.frame);
+    // The map learns its new size in one frame, so a fit would be drawn by the second.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const after = await inMap();
+    expect(after).toEqual({ ...before, frame: after.frame });
+  });
+
+  test(
+    "the open ••• menu of a run lies inside the screen",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      // A parked run has the buttons that wrap ••• towards the left of a phone.
+      server.runs[0] = { ...server.runs[0], status: LoopRunStatus.WaitingHuman, completedAt: null };
+      await page.reload();
+      await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+      await page.getByRole("button", { name: "Run actions" }).click();
+      const menu = page.getByRole("menu", { name: "Run actions" });
+      await expectOnScreen(page, menu);
+      await expectOnScreen(page, menu.getByRole("menuitem"));
+    },
+  );
 
   test("Expand opens and closes the large map", async ({ page }) => {
     const enlarged = page.getByRole("dialog", { name: "Loop map of this run, enlarged" });

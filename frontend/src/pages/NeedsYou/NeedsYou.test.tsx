@@ -311,6 +311,7 @@ describe("the prompt of a parked run", () => {
                 {
                   ...parkedItem("wi-9", "repo-1"),
                   humanFeedbackReason: "Human Input Needed",
+                  humanFeedbackActions: "OnSuccess,OnFailure",
                   currentLoopRunId: "run-9",
                 },
               ],
