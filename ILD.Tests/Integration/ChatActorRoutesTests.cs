@@ -34,6 +34,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
             Factory = new(configureServices: services =>
             {
                 SettlingFinishedRunCleaner.Register(services);
+                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
                 services.Replace(ServiceDescriptor.Scoped<IPrReviewService>(sp => new GateRecordingReviews(sp.GetRequiredService<PrReviewService>(), CommentGates)));
                 services.Replace(ServiceDescriptor.Singleton(Issues.Object));
             });

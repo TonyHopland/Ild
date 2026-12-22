@@ -94,6 +94,9 @@ public interface IWorkItemManager
     /// <summary>Every distinct tag carried by any work item, sorted case-insensitively.</summary>
     Task<IReadOnlyList<string>> ListTagsAsync();
 
+    /// <summary>The tags of all items, most recently used first, without any loop's name.</summary>
+    Task<IReadOnlyList<string>> SuggestTagsAsync();
+
     /// <summary>
     /// Aggregate the backlog (optionally scoped to <paramref name="repositoryId"/>)
     /// into status/priority counts and blocked-vs-actionable totals, with no

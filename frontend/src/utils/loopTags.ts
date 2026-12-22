@@ -18,3 +18,10 @@ export function splitTags(text: string): string[] {
     .map((t) => t.trim())
     .filter(Boolean);
 }
+
+/** The field without `tag`; untouched, as typed, when it does not hold it. */
+export function withoutTag(text: string, tag: string): string {
+  const tags = splitTags(text);
+  const kept = tags.filter((t) => !sameTag(t, tag));
+  return kept.length === tags.length ? text : kept.join(", ");
+}

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Remote;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -45,7 +46,11 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: services => services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>());
+        public ApiFactory Factory { get; } = new(configureServices: services =>
+        {
+            services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>();
+            services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+        });
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 

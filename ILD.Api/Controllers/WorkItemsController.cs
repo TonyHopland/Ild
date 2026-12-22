@@ -158,8 +158,10 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpGet("tags")]
-    public Task<IActionResult> GetTags()
-        => ListFromServerAsync(nameof(IWorkItemManager.ListTagsAsync), async () => await _workItemManager.ListTagsAsync());
+    public Task<IActionResult> GetTags([FromQuery] bool suggest = false)
+        => suggest
+            ? ListFromServerAsync(nameof(IWorkItemManager.SuggestTagsAsync), async () => await _workItemManager.SuggestTagsAsync())
+            : ListFromServerAsync(nameof(IWorkItemManager.ListTagsAsync), async () => await _workItemManager.ListTagsAsync());
 
     private static bool TryBoardQuery(string? repositoryId, string? search, string[]? tags, out WorkItemListQuery query)
     {
@@ -364,13 +366,20 @@ public class WorkItemsController : ControllerBase
             target = parsed;
         }
 
-        return await _workItemManager.ReorderAsync(user, id, request.AboveId, request.BelowId, target) switch
+        try
         {
-            ReorderOutcome.NotFound => NotFound(),
-            ReorderOutcome.InvalidNeighbour => BadRequest(new { error = "aboveId or belowId must name another work item." }),
-            ReorderOutcome.TransitionRefused => BadRequest(new { error = "Transition not allowed" }),
-            _ => await _workItemManager.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound(),
-        };
+            return await _workItemManager.ReorderAsync(user, id, request.AboveId, request.BelowId, target) switch
+            {
+                ReorderOutcome.NotFound => NotFound(),
+                ReorderOutcome.InvalidNeighbour => BadRequest(new { error = "aboveId or belowId must name another work item." }),
+                ReorderOutcome.TransitionRefused => BadRequest(new { error = "Transition not allowed" }),
+                _ => await _workItemManager.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound(),
+            };
+        }
+        catch (LoopRequiredException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     /// <summary>
@@ -819,8 +828,15 @@ public class WorkItemsController : ControllerBase
             return BadRequest(new { error = "Invalid target status" });
         if (SignedInUser is not { } actor)
             return Unauthorized();
-        var ok = await _workItemManager.MoveAsync(actor, id, target);
-        return ok ? Ok() : BadRequest(new { error = "Transition not allowed" });
+        try
+        {
+            var ok = await _workItemManager.MoveAsync(actor, id, target);
+            return ok ? Ok() : BadRequest(new { error = "Transition not allowed" });
+        }
+        catch (LoopRequiredException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     /// <summary>

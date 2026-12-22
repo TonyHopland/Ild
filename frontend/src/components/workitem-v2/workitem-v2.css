@@ -242,20 +242,6 @@
   min-height: 0;
 }
 
-.wiv2-body-edit {
-  overflow-y: auto;
-  padding: var(--space-4) var(--space-5) 0;
-  flex: 1;
-  min-height: 0;
-}
-
-/* New work item is a short form: a right-sized dialog, not a near-fullscreen one. */
-.wiv2-dialog-form {
-  width: min(760px, 96vw);
-  height: auto;
-  max-height: 94vh;
-}
-
 /* The tab strip scrolls sideways once the tabs outgrow the dialog rather than
    compressing them past the point of being readable or reachable. The scrollbar
    is hidden: it would otherwise be laid out inside the strip, shortening the
@@ -365,6 +351,11 @@
 
 .wiv2-footer-spacer {
   flex: 1;
+}
+
+/* A button that wraps to a row of its own stays on the side of the others. */
+.wiv2-edit-form .wiv2-footer {
+  justify-content: flex-end;
 }
 
 /* ---------- action tab: chat thread ---------- */
@@ -1333,31 +1324,44 @@
 }
 
 .wiv2-edit-form {
-  max-width: 900px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.wiv2-edit-form .form-row {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-/* Create/Update and Cancel stay in view at the foot of the form however long
-   it gets. */
-.wiv2-edit-actions {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  position: sticky;
-  bottom: 0;
-  padding: var(--space-3) 0 var(--space-4);
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+  flex-direction: column;
+}
+
+/* The columns are as tall as the panel, so the description can take what the main one has left. A
+   column with more than that runs past them, and the panel scrolls to it. */
+.wiv2-edit-form .wiv2-tabpanel {
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-form .wiv2-overview-cols {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.wiv2-edit-form .wiv2-overview-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-description {
+  flex: 1 0 12rem;
+  height: 12rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-description textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
 }
 
 /* A required field: its label carries a mark, out of its accessible name. */
-.wiv2-edit-form label.is-required::after {
+.wiv2-edit-form .is-required::after {
   content: " *";
   /* The empty alternative keeps the mark out of the accessible name where supported. */
   content: " *" / "";
@@ -1388,11 +1392,6 @@
 
 .wiv2-edit-advanced[open] > summary {
   margin-bottom: var(--space-2);
-}
-
-/* Pushes Delete to the left while Cancel/Update stay on the right. */
-.wiv2-edit-actions-spacer {
-  flex: 1;
 }
 
 /* ---------- files explorer ---------- */
@@ -1946,6 +1945,15 @@
     width: auto;
   }
 
+  /* One column: everything is as tall as it needs, and the panel scrolls. */
+  .wiv2-edit-form .wiv2-overview-cols {
+    flex: none;
+  }
+
+  .wiv2-edit-description {
+    flex: none;
+  }
+
   .wiv2-runs {
     flex-direction: column;
   }
@@ -2090,8 +2098,7 @@
     align-items: stretch;
   }
 
-  .wiv2-dialog,
-  .wiv2-dialog.wiv2-dialog-form {
+  .wiv2-dialog {
     width: 100vw;
     height: 100dvh;
     max-height: none;
@@ -2237,11 +2244,6 @@
 
   .preview-table .preview-cell-actions .btn {
     min-height: 40px;
-  }
-
-  /* Forms: fields stack. */
-  .wiv2-edit-form .form-row {
-    grid-template-columns: 1fr;
   }
 }
 

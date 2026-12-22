@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import EditPanel from "./EditPanel";
-import { WorkItem, WorkItemStatus, Repository, type LoopTemplate } from "../../types";
+import {
+  AiProviderOverrideMode,
+  WorkItem,
+  WorkItemStatus,
+  Repository,
+  type LoopTemplate,
+} from "../../types";
 import * as authServices from "../../services/auth";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
@@ -55,6 +61,7 @@ function makeDetail(): WorkItemDetail {
   return {
     repositories: [repo("repo-a", "alpha"), repo("repo-b", "beta")],
     templates: [],
+    templatesLoaded: true,
     aiProviders: [],
     whileBusy: async (fn: () => Promise<void>) => fn(),
     editAttachments: {
@@ -665,10 +672,9 @@ describe("EditPanel loop and tags", () => {
       error: null,
       warning: null,
     });
-    vi.spyOn(authServices.workItemService, "getTags").mockResolvedValue([
+    vi.spyOn(authServices.workItemService, "getTagSuggestions").mockResolvedValue([
       "frontend",
       "urgent",
-      "developer",
     ]);
     vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
       items: [],
@@ -714,19 +720,115 @@ describe("EditPanel loop and tags", () => {
     expect(create.mock.calls[0][0]).toMatchObject({ tags: ["Reviewer", "frontend", "urgent"] });
   });
 
-  test("a loop is required when there are loops to pick from", async () => {
+  const press = (name: string) =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+  const missingLoop = () => screen.queryByText("Pick the loop that runs it.");
+  const tagsField = () => screen.getByLabelText("Tags") as HTMLInputElement;
+
+  test("an item without a loop is saved to the backlog, but not created and queued", async () => {
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const moveTo = vi.spyOn(authServices.workItemService, "moveTo");
+    const onDone = setup(null, detailWithLoops(developer, reviewer));
+    fillRequired();
+    expect(screen.getByRole("radiogroup").getAttribute("aria-required")).toBe("false");
+    expect(screen.getByText("(needed to queue)")).toBeTruthy();
+
+    await press("Create and queue");
+    expect(missingLoop()).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+
+    await press("Save to backlog");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ tags: [] });
+    expect(moveTo).not.toHaveBeenCalled();
+  });
+
+  test("with no loops at all, Create and queue still says one is needed", async () => {
     const create = vi.spyOn(authServices.workItemService, "create");
-    setup(null, detailWithLoops(developer, reviewer));
+    setup(null, detailWithLoops());
     fillRequired();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
-    });
+    await press("Create and queue");
 
-    expect(screen.getByText("Pick the loop that runs it.")).toBeTruthy();
+    expect(missingLoop()).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  test("a backlog item without a loop can have its title edited", async () => {
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(makeWorkItem(), detailWithLoops(developer, reviewer));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+
+    await press("Update");
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ title: "Renamed", tags: [] });
+  });
+
+  test.each([WorkItemStatus.WorkQueue, WorkItemStatus.Ready])(
+    "an item in %s cannot be saved without a loop",
+    async (status) => {
+      const update = vi.spyOn(authServices.workItemService, "update");
+      setup(makeWorkItem({ status }), detailWithLoops(developer, reviewer));
+      expect(screen.getByRole("radiogroup").getAttribute("aria-required")).toBe("true");
+      expect(screen.queryByText("(needed to queue)")).toBeNull();
+
+      await press("Update");
+
+      expect(missingLoop()).toBeTruthy();
+      expect(update).not.toHaveBeenCalled();
+      fireEvent.click(loopCard("Developer"));
+      expect(missingLoop()).toBeNull();
+    },
+  );
+
+  test("picking a loop removes its name from Tags", () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+
     fireEvent.click(loopCard("Developer"));
-    expect(screen.queryByText("Pick the loop that runs it.")).toBeNull();
+
+    expect(tagsField().value).toBe("frontend");
+  });
+
+  test("a loop preselected after its name was typed as a tag takes it out of Tags", async () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
+      items: [makeWorkItem({ tags: ["Developer"] })],
+      total: 1,
+    } as never);
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    // Typed before the lookup of the recent items has answered.
+    fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+    expect(tagsField().value).toBe("frontend, developer");
+
+    await waitFor(() => expect(tagsField().value).toBe("frontend"));
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("the chosen loop's name typed as a tag is taken out on leaving the field", async () => {
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(null, detailWithLoops(developer, reviewer));
+    fillRequired();
+    fireEvent.click(loopCard("Developer"));
+    fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+    expect(tagsField().value).toBe("frontend, developer");
+
+    fireEvent.blur(tagsField());
+    expect(tagsField().value).toBe("frontend");
+
+    fireEvent.change(tagsField(), { target: { value: "DEVELOPER" } });
+    await press("Save to backlog");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ tags: ["Developer"] });
   });
 
   test("the only loop is preselected", () => {
@@ -761,6 +863,82 @@ describe("EditPanel loop and tags", () => {
     // The tag is kept, not silently swapped for the picker's loop.
     expect((screen.getByLabelText("Tags") as HTMLInputElement).value).toBe("frontend, reviewer");
     expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test.each([
+    ["on leaving the field", true],
+    ["on saving without leaving it", false],
+  ])("with no loop chosen, the one loop typed as a tag becomes it %s", async (_, leave) => {
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(null, detailWithLoops(developer, reviewer));
+    fillRequired();
+    fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    if (leave) {
+      fireEvent.blur(tagsField());
+      expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+      expect(tagsField().value).toBe("frontend");
+    }
+
+    await press("Save to backlog");
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ tags: ["Developer", "frontend"] });
+  });
+
+  test("with no loop chosen, two loops typed as tags are flagged and neither is chosen", () => {
+    setup(null, detailWithLoops(developer, reviewer));
+
+    fireEvent.change(tagsField(), { target: { value: "developer, reviewer" } });
+    fireEvent.blur(tagsField());
+
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(tagsField().value).toBe("developer, reviewer");
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(false);
+    expect((loopCard("Reviewer") as HTMLInputElement).checked).toBe(false);
+  });
+
+  test.each([
+    [false, "Loading the loops…"],
+    [true, "The loops could not be loaded. Reload the page to try again."],
+  ])(
+    "without the list of loops (failed: %s) Create and queue says why, not to pick one",
+    async (templatesFailed, reason) => {
+      const create = vi.spyOn(authServices.workItemService, "create");
+      setup(null, { ...makeDetail(), templatesLoaded: false, templatesFailed });
+      fillRequired();
+
+      await press("Create and queue");
+
+      expect(screen.getByText(reason)).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByText(reason));
+      expect(screen.queryByText(/no loops yet/)).toBeNull();
+      expect(missingLoop()).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  test("a queued item can still be saved while the loops have not loaded", async () => {
+    const workItem = makeWorkItem({ status: WorkItemStatus.Ready, tags: ["Developer"] });
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(workItem);
+    const onDone = setup(workItem, { ...makeDetail(), templatesLoaded: false });
+
+    await press("Update");
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ tags: ["Developer"] });
+  });
+
+  test.each<[string, Partial<WorkItem>]>([
+    ["AI provider override", { aiProviderOverride: AiProviderOverrideMode.OverrideAll }],
+    ["branch name", { branchNameOverride: "feature/export" }],
+    ["existing branch", { useExistingBranch: true }],
+  ])("More opens by itself for an item that sets the %s", (_, field) => {
+    setup(makeWorkItem(field), detailWithLoops(developer));
+
+    expect(screen.getByText(/^More/).closest("details")!.open).toBe(true);
   });
 
   test("editing splits the loop tag from the other tags and keeps both on save", async () => {
@@ -818,15 +996,13 @@ describe("EditPanel loop and tags", () => {
     expect(moveTo).toHaveBeenCalledWith("wi-new", WorkItemStatus.WorkQueue);
   });
 
-  test("the Tags field suggests tags already in use, never a loop's name", async () => {
+  test("the Tags field offers the suggested tags", async () => {
     setup(null, detailWithLoops(developer, reviewer));
     await act(async () => {});
 
-    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "fr" } });
+    fireEvent.change(tagsField(), { target: { value: "fr" } });
 
     expect(screen.getByText("frontend")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "dev" } });
-    expect(screen.queryByText("developer")).toBeNull();
   });
 
   test("when queueing fails the error shows, the form stays, and pressing again moves without a second create", async () => {
@@ -835,7 +1011,7 @@ describe("EditPanel loop and tags", () => {
     const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
     const moveTo = vi
       .spyOn(authServices.workItemService, "moveTo")
-      .mockRejectedValueOnce(new Error("limit reached"))
+      .mockRejectedValueOnce({ status: 400, message: "limit reached" })
       .mockResolvedValue(makeWorkItem({ id: "wi-new", status: WorkItemStatus.WorkQueue }));
     const onDone = setup(null, detailWithLoops(developer));
     fillRequired();
@@ -871,11 +1047,13 @@ describe("EditPanel loop and tags", () => {
     expect(moveTo).not.toHaveBeenCalled();
   });
 
-  test("the linked issue and the other rarely used fields are under More", () => {
+  test("the linked issue and base branch are always shown, the rarely used fields under More", () => {
     setup(null, detailWithLoops(developer));
 
     const more = screen.getByText(/^More/).closest("details")!;
     expect(more.open).toBe(false);
-    expect(more.contains(screen.getByLabelText("Linked issue (optional)"))).toBe(true);
+    expect(more.contains(screen.getByLabelText("Linked issue (optional)"))).toBe(false);
+    expect(more.contains(screen.getByLabelText("Base branch (optional)"))).toBe(false);
+    expect(more.contains(screen.getByLabelText("Branch name (optional)"))).toBe(true);
   });
 });

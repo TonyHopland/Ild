@@ -6,8 +6,12 @@ interface LoopPickerProps {
   /** The chosen loop's name, which is also the tag that makes it run; empty when none. */
   value: string;
   onChange: (name: string) => void;
+  /** Whether the item cannot be saved without one. */
+  required?: boolean;
   /** Said under the cards when Create or Update is pressed with none chosen. */
   error?: string | null;
+  /** Why there is no list to choose from yet; said instead of the cards and the error. */
+  unavailable?: string | null;
   /** Names the group for the label above it. */
   labelId: string;
   /** Lets the form focus the picker when it reports a missing choice. */
@@ -22,15 +26,37 @@ export default function LoopPicker({
   templates,
   value,
   onChange,
+  required = false,
   error,
+  unavailable,
   labelId,
   firstInputId,
 }: LoopPickerProps) {
+  const problem = error && (
+    <small id={`${labelId}-error`} className="form-hint is-error">
+      {error}
+    </small>
+  );
+  if (unavailable) {
+    return (
+      <small
+        id={firstInputId}
+        tabIndex={-1}
+        role="status"
+        className={error ? "form-hint is-error" : "form-hint"}
+      >
+        {unavailable}
+      </small>
+    );
+  }
   if (templates.length === 0) {
     return (
-      <small className="form-hint">
-        There are no loops yet. Create one on the Loops page; until then nothing runs this item.
-      </small>
+      <>
+        <small className="form-hint">
+          There are no loops yet. Create one on the Loops page; until then nothing runs this item.
+        </small>
+        {problem}
+      </>
     );
   }
   return (
@@ -39,7 +65,7 @@ export default function LoopPicker({
         className="loop-picker"
         role="radiogroup"
         aria-labelledby={labelId}
-        aria-required="true"
+        aria-required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${labelId}-error` : undefined}
       >
@@ -58,11 +84,7 @@ export default function LoopPicker({
           </label>
         ))}
       </div>
-      {error && (
-        <small id={`${labelId}-error`} className="form-hint is-error">
-          {error}
-        </small>
-      )}
+      {problem}
     </>
   );
 }

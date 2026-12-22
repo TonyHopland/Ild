@@ -31,6 +31,8 @@ public sealed class RunControl(
                 return RunControlOutcome.WorkItemNotFound;
             case HandStartResult.NotReady:
                 return RunControlOutcome.Refused("Only a Ready item can be started.");
+            case HandStartResult.NoLoop:
+                return RunControlOutcome.Refused(LoopRequiredException.Text);
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
             case HandStartResult.ShuttingDown:

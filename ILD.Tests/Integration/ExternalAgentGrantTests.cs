@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -21,7 +22,11 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: SettlingFinishedRunCleaner.Register);
+        public ApiFactory Factory { get; } = new(configureServices: services =>
+        {
+            SettlingFinishedRunCleaner.Register(services);
+            services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+        });
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 

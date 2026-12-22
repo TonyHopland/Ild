@@ -234,6 +234,13 @@ describe("workItemService taskboard listing URL contract", () => {
     fetchSpy.mockResolvedValue(okJsonResponse([]));
     await workItemService.getTags();
     expect(requested().pathname).toBe("/api/v1/workitems/tags");
+    expect(requested().search).toBe("");
+
+    fetchSpy.mockClear();
+    fetchSpy.mockResolvedValue(okJsonResponse([]));
+    await workItemService.getTagSuggestions();
+    expect(requested().pathname).toBe("/api/v1/workitems/tags");
+    expect(requested().searchParams.get("suggest")).toBe("true");
   });
 });
 

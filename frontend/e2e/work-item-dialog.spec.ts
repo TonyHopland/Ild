@@ -26,12 +26,44 @@ test.describe("work item dialog, Overview", () => {
   });
 
   test("Edit sits in the footer with the other actions", { tag: "@phone" }, async ({ page }) => {
-    test.fixme(true, "#104: Edit is in the dialog header, not the footer");
     const footer = page.locator(".wiv2-footer");
     const edit = footer.getByRole("button", { name: "Edit" });
     await expect(edit).toBeVisible();
     await expectInside(edit, footer);
     await expectInside(footer, page.getByRole("dialog", { name: "Work item details" }));
+  });
+
+  test("Edit keeps each column where the Overview has it", async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    const columns = async () =>
+      Promise.all(
+        [".wiv2-overview-main", ".wiv2-overview-aside"].map(async (column) => {
+          const { x, width } = await box(dialog.locator(`${column}:visible`));
+          return { x, width };
+        }),
+      );
+    await expect(dialog.locator(".wiv2-description")).toBeVisible();
+    const viewed = await columns();
+
+    await dialog.getByRole("button", { name: "Edit" }).click();
+
+    await expect(dialog.getByLabel("Title")).toBeVisible();
+    expect(await columns()).toEqual(viewed);
+    const [main, aside] = [".wiv2-overview-main", ".wiv2-overview-aside"].map((c) =>
+      dialog.locator(`${c}:visible`),
+    );
+    for (const label of ["Title", "Description"])
+      await expect(main.getByLabel(label)).toBeVisible();
+    await expect(main.getByRole("radiogroup", { name: "Loop" })).toBeVisible();
+    for (const label of ["Repository", "Base branch (optional)", "Tags", "Linked issue (optional)"])
+      await expect(aside.getByLabel(label)).toBeVisible();
+  });
+
+  test("Edit's buttons stay on the screen", { tag: "@phone" }, async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    await expectOnScreen(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
+    await expectNoSidewaysScroll(page, dialog);
   });
 
   test("nothing overflows horizontally", { tag: "@phone" }, async ({ page }) => {
@@ -140,4 +172,24 @@ test.describe("work item dialog, Runs", () => {
     await enlarged.getByRole("button", { name: "Close map" }).click();
     await expect(enlarged).toBeHidden();
   });
+});
+
+test("a card dropped on the Work queue without a loop goes back and says why", async ({
+  server,
+  page,
+}) => {
+  server.items = [
+    workItem({ status: WorkItemStatus.Backlog, currentLoopRunId: null, latestLoopRunId: null }),
+  ];
+  await page.route("**/api/v1/workitems/*/transition", (route) =>
+    route.fulfill({ status: 400, json: { error: "Pick a loop first." } }),
+  );
+  await page.goto("/taskboard");
+  const column = (status: string) => page.locator(`.taskboard-column[data-status="${status}"]`);
+  const card = column("Backlog").getByText(server.items[0].title);
+
+  await card.dragTo(column("WorkQueue"));
+
+  await expect(page.getByText("Pick a loop first.")).toBeVisible();
+  await expect(card).toBeVisible();
 });

@@ -642,10 +642,8 @@
 /* The chat stays on top of a dialog, since it can be asked about the work item
    open in it. In its default corner the icon would sit on the dialog's footer,
    so the footer keeps that corner clear. */
-@media (min-width: 768px) {
-  body:has(.chat-bubble-fab) .wiv2-footer {
-    padding-right: 88px;
-  }
+body:has(.chat-bubble-fab) .wiv2-footer {
+  padding-right: 88px;
 }
 
 /* On a phone the dialog fills the screen and the icon sits over the bottom of
