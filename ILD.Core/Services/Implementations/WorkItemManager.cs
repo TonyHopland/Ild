@@ -252,6 +252,8 @@ public class WorkItemManager : IWorkItemManager
             var repo = await _providerStore.GetRepositoryByIdAsync(repositoryId.Value)
                 ?? throw new InvalidOperationException("Repository not found");
             forceStatus = MapToRemote(repo.DefaultIntakeStatus);
+            if (forceStatus == RemoteWorkItemStatus.WorkQueue && !HasLoop(tags?.ToList() ?? []))
+                forceStatus = RemoteWorkItemStatus.Backlog;
         }
 
         var createdBy = createdByLoopRunId.HasValue ? $"Agent-{createdByLoopRunId.Value}"
@@ -1098,9 +1100,12 @@ public class WorkItemManager : IWorkItemManager
 
     private void RequireLoop(IReadOnlyList<string> tags)
     {
-        if (_loopResolver?.Resolve(tags).Kind == LoopTemplateResolutionKind.None)
+        if (!HasLoop(tags))
             throw new LoopRequiredException();
     }
+
+    private bool HasLoop(IReadOnlyList<string> tags)
+        => _loopResolver?.Resolve(tags).Kind != LoopTemplateResolutionKind.None;
 
     public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)
         => TransitionToRunningAsync(actor, workItemId, spot: null);

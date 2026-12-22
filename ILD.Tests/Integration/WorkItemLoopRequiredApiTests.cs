@@ -29,8 +29,11 @@ public class WorkItemLoopRequiredApiTests
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; } = Guid.NewGuid();
 
-        public Host(ILoopTemplateResolver? resolver = null)
+        private readonly WorkItemStatus _intake;
+
+        public Host(ILoopTemplateResolver? resolver = null, WorkItemStatus intake = WorkItemStatus.Backlog)
         {
+            _intake = intake;
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
@@ -52,7 +55,7 @@ public class WorkItemLoopRequiredApiTests
             db.Repositories.Add(new Repository
             {
                 Id = RepositoryId, Name = "repo", CloneUrl = "https://example.com/repo.git", RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog, CreatedAt = DateTime.UtcNow,
+                DefaultIntakeStatus = _intake, CreatedAt = DateTime.UtcNow,
             });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Build" });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Docs" });
@@ -61,10 +64,12 @@ public class WorkItemLoopRequiredApiTests
             return this;
         }
 
-        public async Task<string> CreateAsync(params string[] tags)
+        public Task<string> CreateAsync(params string[] tags) => CreateAsync(startInBacklog: null, tags);
+
+        public async Task<string> CreateAsync(bool? startInBacklog, params string[] tags)
         {
             var created = await Human.PostAsJsonAsync("/api/v1/workitems",
-                new { title = "item", description = "", repositoryId = RepositoryId.ToString(), tags }, Ct);
+                new { title = "item", description = "", repositoryId = RepositoryId.ToString(), tags, startInBacklog }, Ct);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             return (await ReadJsonAsync(created)).GetProperty("id").GetString()!;
         }
@@ -153,6 +158,31 @@ public class WorkItemLoopRequiredApiTests
         var id = await host.CreateAsync(tags);
 
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_create_that_asks_for_the_backlog_stays_there_in_a_queueing_repository_and_can_then_be_queued()
+    {
+        await using var host = await new Host(intake: WorkItemStatus.WorkQueue).StartAsync();
+
+        var id = await host.CreateAsync(startInBacklog: true, "Build");
+
+        Assert.Equal("Backlog", await host.StatusOfAsync(id));
+        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
+        Assert.NotEqual("Backlog", await host.StatusOfAsync(id));
+    }
+
+    [Theory]
+    [InlineData("WorkQueue", "Build")]
+    [InlineData("Backlog", "frontend")]
+    [InlineData("Backlog", "Old")]
+    public async Task A_queueing_repository_queues_a_new_item_only_when_a_tag_names_a_loop(string status, string tag)
+    {
+        await using var host = await new Host(intake: WorkItemStatus.WorkQueue).StartAsync();
+
+        var id = await host.CreateAsync(tag);
+
+        Assert.Equal(status, await host.StatusOfAsync(id));
     }
 
     [Fact]

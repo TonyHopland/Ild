@@ -10,4 +10,7 @@ namespace ILD.Api.Contracts;
 public class WorkItemCreateBody : WorkItemCreateRequest
 {
     public WorkItemPermissionsRequest? Permissions { get; set; }
+
+    /// <summary>Creates the item in the backlog whatever the repository's "New items start in" says.</summary>
+    public bool? StartInBacklog { get; set; }
 }

@@ -604,6 +604,10 @@ export default function Repositories() {
                   <option value={WorkItemStatus.Backlog}>Backlog</option>
                   <option value={WorkItemStatus.WorkQueue}>Work Queue</option>
                 </select>
+                <span className="repo-hint">
+                  For items created through the API. The New work item form uses its own buttons,
+                  and an item no tag gives a loop starts in the Backlog.
+                </span>
               </div>
               <div className="form-group">
                 <span className="detail-label">Default permissions for new work items</span>

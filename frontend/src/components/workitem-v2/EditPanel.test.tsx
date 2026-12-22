@@ -520,6 +520,7 @@ describe("EditPanel permissions on a new item", () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).not.toHaveProperty("permissions");
+    expect(create.mock.calls[0][0]).toHaveProperty("startInBacklog", true);
   });
 });
 
