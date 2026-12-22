@@ -172,7 +172,9 @@
         "ILD.*/**",
         "Directory.Build.props",
         "global.json",
-        "ILD.sln"
+        "ILD.sln",
+        "ild.config.json",
+        "pnpm-workspace.yaml"
       ],
       "aliases": [
         "dotnet test --project ILD.Tests/ILD.Tests.csproj",
