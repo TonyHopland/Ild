@@ -303,14 +303,9 @@
   cursor: not-allowed;
 }
 
-.palette-hint {
-  padding: 0 0.25rem;
-  color: #a0a0b0;
-  font-size: 0.75rem;
-}
-
-.loop-group-namer {
+.loop-group-prompt {
   display: flex;
+  align-items: center;
   gap: 0.25rem;
   padding: 0.3rem;
   background: rgba(30, 30, 48, 0.95);
@@ -318,7 +313,18 @@
   border-radius: 0.375rem;
 }
 
-.loop-group-namer input,
+.loop-group-prompt-text {
+  padding: 0 0.25rem;
+  color: #a0a0b0;
+  font-size: 0.75rem;
+}
+
+/* React Flow lays this over box-selected nodes, where it would swallow their clicks. */
+.loop-canvas-container .react-flow__nodesselection-rect {
+  pointer-events: none;
+}
+
+.loop-group-prompt input,
 .loop-search-input {
   padding: 0.25rem 0.5rem;
   background: #1a1a2e;
@@ -328,7 +334,7 @@
   font-size: 0.8rem;
 }
 
-.loop-group-namer button {
+.loop-group-prompt button[type="submit"] {
   padding: 0.25rem 0.5rem;
   background: #4338ca;
   border: 1px solid #6366f1;
@@ -338,8 +344,17 @@
   cursor: pointer;
 }
 
-.loop-group-namer button:disabled {
+.loop-group-prompt button[type="submit"]:disabled {
   opacity: 0.5;
+}
+
+.loop-group-prompt-dismiss {
+  padding: 0 0.35rem;
+  background: none;
+  border: none;
+  color: #a0a0b0;
+  font-size: 1rem;
+  cursor: pointer;
 }
 
 .loop-search {

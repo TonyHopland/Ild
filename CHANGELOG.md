@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **New and Edit use the Overview's layout,** and Edit sits with the dialog's other actions.
 - **A work item needs a loop only to be queued or started.**
-- **The Loop Editor's toolbar shows Undo layout and Group only when they can be used, and opening groups or searching no longer counts as an unsaved change.**
+- **Shift+click selects nodes in the Loop Editor, its toolbar keeps the same buttons in the same places, and opening groups or searching no longer counts as an unsaved change.**
 - **Needs you keeps the same layout when nothing is waiting.**
 - **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
 - **The Loop Editor has a header bar with the loop's name, version, "Unsaved changes", Save, Versions and Export, and a floating toolbar for the nodes.** In the loops list, Archive, Clone and Versions are in a ••• menu.

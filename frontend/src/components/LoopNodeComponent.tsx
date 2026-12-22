@@ -26,7 +26,7 @@ export default function LoopNodeComponent({ id, data }: NodeProps) {
 
   return (
     <div
-      className="loop-node"
+      className="loop-node nokey"
       data-hl={role === "none" ? undefined : role}
       onMouseEnter={() => highlight.setHoverNode(id)}
       onMouseLeave={() => highlight.setHoverNode(null)}
