@@ -188,6 +188,13 @@ export default function NetworkSettings() {
   const runId = searchParams.get("runId") ?? "";
   const chatId = searchParams.get("chatId") ?? "";
   const [workItemDraft, setWorkItemDraft] = useState(workItemId);
+  const typedWorkItemIdsRef = useRef<string[]>([]);
+  // A link from elsewhere arrives with a filter; it is the log that was asked for.
+  const [linkedToLog] = useState(() => Boolean(runId || chatId || workItemId));
+  const [topRead, setTopRead] = useState(false);
+  const [logRead, setLogRead] = useState(false);
+  const logCardRef = useRef<HTMLElement>(null);
+  const scrolledToLogRef = useRef(false);
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [mode, setMode] = useState<NetworkMode | null>(null);
   const [confirmingOff, setConfirmingOff] = useState(false);
@@ -286,8 +293,10 @@ export default function NetworkSettings() {
       setLogError(null);
       setLog(page.entries.map(normalizeLogEntry));
       setHasOlder(page.hasMore);
+      setLogRead(true);
     } catch (err) {
       if (request === refreshRequestRef.current) {
+        setLogRead(true);
         setLoadingOlder(false);
         setLogError(describeError(err, "Failed to load the network log."));
       }
@@ -342,27 +351,56 @@ export default function NetworkSettings() {
       { replace: true },
     );
 
-  useEffect(() => setWorkItemDraft(workItemId), [workItemId]);
+  const typeWorkItemFilter = (text: string) => {
+    setWorkItemDraft(text);
+    const next = text.trim();
+    if (
+      next === (typedWorkItemIdsRef.current[typedWorkItemIdsRef.current.length - 1] ?? workItemId)
+    )
+      return;
+    typedWorkItemIdsRef.current.push(next);
+    setLogFilterParam("workItemId", next);
+  };
+
+  // The URL can lag behind typing, so only a change made from elsewhere replaces the text.
+  useEffect(() => {
+    const typed = typedWorkItemIdsRef.current.indexOf(workItemId);
+    if (typed >= 0) {
+      typedWorkItemIdsRef.current.splice(0, typed + 1);
+      return;
+    }
+    typedWorkItemIdsRef.current = [];
+    setWorkItemDraft(workItemId);
+  }, [workItemId]);
 
   useEffect(() => {
-    void networkService
-      .getStatus()
-      .then(setStatus)
-      .catch(() => {});
-    void settingsService
-      .get(NetworkSettingKeys.Mode)
-      .then((s) => {
-        setMode(parseMode(s.value));
-      })
-      .catch(() => {});
-    void aiProviderService
-      .getAll()
-      .then(setProviders)
-      .catch(() => {});
-    void refreshEntries();
-    void refreshForwards();
-    void refreshProtected();
+    void Promise.all([
+      networkService
+        .getStatus()
+        .then(setStatus)
+        .catch(() => {}),
+      settingsService
+        .get(NetworkSettingKeys.Mode)
+        .then((s) => {
+          setMode(parseMode(s.value));
+        })
+        .catch(() => {}),
+      aiProviderService
+        .getAll()
+        .then(setProviders)
+        .catch(() => {}),
+      refreshEntries(),
+      refreshForwards(),
+      refreshProtected(),
+    ]).then(() => setTopRead(true));
   }, [refreshEntries, refreshForwards, refreshProtected]);
+
+  // Waits for what is above the log, which would otherwise push it back out of view.
+  useEffect(() => {
+    if (!linkedToLog || !topRead || !logRead || scrolledToLogRef.current) return;
+    scrolledToLogRef.current = true;
+    logCardRef.current?.scrollIntoView?.({ block: "start" });
+  }, [linkedToLog, topRead, logRead]);
 
   useEffect(() => {
     void refreshLog();
@@ -824,7 +862,7 @@ export default function NetworkSettings() {
         <AddForwardRow onAdd={addForward} />
       </section>
 
-      <section className="settings-card">
+      <section className="settings-card" ref={logCardRef}>
         <div className="settings-card-header">
           <h3 className="settings-card-title">Traffic log</h3>
           <div className="net-header-actions">
@@ -865,11 +903,7 @@ export default function NetworkSettings() {
             type="search"
             className="settings-input"
             value={workItemDraft}
-            onChange={(e) => setWorkItemDraft(e.target.value)}
-            onBlur={() => setLogFilterParam("workItemId", workItemDraft.trim())}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") setLogFilterParam("workItemId", workItemDraft.trim());
-            }}
+            onChange={(e) => typeWorkItemFilter(e.target.value)}
             placeholder="Work item id"
             aria-label="Filter the traffic log by work item"
           />

@@ -134,7 +134,7 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
         </Step>
         <Step done={status.hasAiProvider} title="Add an AI provider">
           <p>The agents run on it. The first one you add becomes the default.</p>
-          <Link className="btn btn-secondary" to={ROUTES.AI_PROVIDERS}>
+          <Link className="btn btn-secondary" to={`${ROUTES.AI_PROVIDERS}?new=provider`}>
             Add an AI provider
           </Link>
         </Step>

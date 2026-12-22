@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Save to backlog and Create and queue do what they say in a repository whose new items start in Work Queue,** and an item without a loop no longer lands in the queue.
+- **"Network log of this run" opens at the log, and the log's work item filter applies as you type.**
+- **The setup checklist's "Add an AI provider" opens the new provider form.**
+- **"+ New Provider" and the Loop Editor's Save fit on a phone.**
+- **Old `/global-variables` and `/work-item-server` links keep their query.**
+- **Check results count every test, including tests that share a name.**
 - **Loop Editor groups open on a phone and in old versions, and Ctrl+F finds a node as soon as the editor is open.**
 - **A node dropped from the palette lands under the pointer, and an old version shows the loop's name and version.**
 - **The Tags field suggests the most recently used tags first,** and never a loop's name.
