@@ -5,6 +5,11 @@ import { chatSession } from "./support/data";
 
 const node = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
 
+const selected = (page: Page) => page.locator(".react-flow__node.selected");
+
+const tool = (page: Page, name: string) =>
+  page.locator(".node-palette").getByRole("button", { name, exact: true });
+
 const select = async (page: Page, labels: string[]) => {
   for (const label of labels) await node(page, label).click({ modifiers: ["ControlOrMeta"] });
 };
@@ -65,26 +70,75 @@ test.describe("loop editor", () => {
     expect(server.writes.map((w) => w.call)).toContain("POST /looptemplates");
   });
 
-  test("three selected nodes can be grouped", async ({ page }) => {
+  test("Shift+click selects nodes and removes one, and the rest can be grouped", async ({
+    page,
+  }) => {
     await page.goto("/loop-editor/tmpl-1");
-    const hint = page.getByText("Select nodes (Shift+drag) to group them");
-    const group = page.getByRole("button", { name: /^Group/ });
-    await expect(hint).toBeVisible();
-    await select(page, ["Plan"]);
-    await expect(group).toHaveCount(0);
-    await expect(hint).toHaveCount(0);
-    await select(page, ["Build", "Run tests"]);
-    await expect(page.locator(".react-flow__node.selected")).toHaveCount(3);
-    await expect(group).toHaveText("Group 3 nodes");
-    await group.click();
+    for (const label of ["Plan", "Build", "Run tests"])
+      await node(page, label).click({ modifiers: ["Shift"] });
+    await expect(selected(page)).toHaveCount(3);
+    for (const label of ["Plan", "Build", "Run tests"]) {
+      const card = node(page, label).locator(".loop-node");
+      await expect(card).toHaveCSS("outline-style", "solid");
+      await expect(card).toHaveCSS("opacity", "1");
+    }
+    await node(page, "Build").click({ modifiers: ["Shift"] });
+    await expect(node(page, "Build").locator(".loop-node")).toHaveCSS("outline-style", "none");
+    await expect(selected(page)).toHaveCount(2);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await expect(page.locator(".loop-group-prompt")).toContainText("2 nodes");
     await page.getByLabel("Group name").fill("Delivery");
     await page.getByRole("button", { name: "Create group" }).click();
     const frame = page.locator(".loop-group");
-    await expect(frame).toBeVisible();
     await expect(frame).toContainText("Delivery");
+    await expect(frame).toContainText("2 nodes");
+    await expect(page.locator(".loop-group-prompt")).toHaveCount(0);
   });
 
-  test("nodes selected with Shift+drag can be grouped", async ({ page }) => {
+  test("a Shift+click that slips a few pixels toggles the node and leaves it in place", async ({
+    page,
+  }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    await node(page, "Plan").click({ modifiers: ["Shift"] });
+    const slip = async () => {
+      const at = await box(node(page, "Build"));
+      await page.keyboard.down("Shift");
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(at.x + at.width / 2 + 3, at.y + at.height / 2 + 3);
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      return at;
+    };
+    const before = await slip();
+    await expect(selected(page)).toHaveCount(2);
+    expect(await box(node(page, "Build"))).toEqual(before);
+    await slip();
+    await expect(selected(page)).toHaveCount(1);
+    expect(await box(node(page, "Build"))).toEqual(before);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("Ctrl/Cmd+click selects nodes, and the delete key removes a selected one", async ({
+    page,
+  }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    await select(page, ["Plan", "Build"]);
+    await expect(selected(page)).toHaveCount(2);
+    await select(page, ["Build"]);
+    await expect(selected(page)).toHaveCount(1);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const count = await page.locator(".react-flow__node").count();
+    await page.keyboard.press("Backspace");
+    await expect(page.locator(".react-flow__node")).toHaveCount(count - 1);
+    await expect(node(page, "Plan")).toHaveCount(0);
+  });
+
+  test("Shift+drag selects with a box, and Shift+click then removes a node from it", async ({
+    page,
+  }) => {
     await page.goto("/loop-editor/tmpl-1");
     const pane = await box(page.locator(".react-flow__pane"));
     await expect(node(page, "Plan")).toBeVisible();
@@ -94,22 +148,120 @@ test.describe("loop editor", () => {
     await page.mouse.move(pane.x + pane.width - 5, pane.y + pane.height - 5, { steps: 5 });
     await page.mouse.up();
     await page.keyboard.up("Shift");
-    await expect(page.getByRole("button", { name: /^Group \d+ nodes$/ })).toBeVisible();
+    await expect(node(page, "Plan")).toHaveClass(/selected/);
+    const count = await selected(page).count();
+    expect(count).toBeGreaterThan(1);
+
+    await node(page, "Plan").click({ modifiers: ["Shift"] });
+    await expect(selected(page)).toHaveCount(count - 1);
+    await expect(node(page, "Plan")).not.toHaveClass(/selected/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await expect(page.getByLabel("Group name")).toBeVisible();
+    await expect(page.locator(".loop-group-prompt")).toContainText(`${count - 1} nodes`);
   });
 
-  test("Undo layout appears only after Tidy up", async ({ page }) => {
+  test("the toolbar's buttons never move or change width", async ({ page }) => {
     await page.goto("/loop-editor/tmpl-1");
-    const undo = page.getByRole("button", { name: "Undo layout" });
-    await expect(page.getByRole("button", { name: "Tidy up" })).toBeVisible();
-    await expect(undo).toBeHidden();
-    await page.getByRole("button", { name: "Tidy up" }).click();
-    await expect(undo).toBeVisible();
+    await expect(node(page, "Plan")).toBeVisible();
+    const buttons = () =>
+      Promise.all(
+        ["Tidy up", "Undo layout", "Group", "Find"].map(async (name) => {
+          const { x, y, width } = await box(tool(page, name));
+          return { name, x, y, width };
+        }),
+      );
+    const initial = await buttons();
+    await expect(tool(page, "Undo layout")).toBeDisabled();
+    await expect(tool(page, "Group")).toBeEnabled();
+
+    await node(page, "Plan").click({ modifiers: ["Shift"] });
+    await expect(selected(page)).toHaveCount(1);
+    expect(await buttons()).toEqual(initial);
+    for (const label of ["Build", "Run tests"])
+      await node(page, label).click({ modifiers: ["Shift"] });
+    await expect(selected(page)).toHaveCount(3);
+    expect(await buttons()).toEqual(initial);
+    await tool(page, "Group").click();
+    await expect(page.getByLabel("Group name")).toBeVisible();
+    expect(await buttons()).toEqual(initial);
+
+    await tool(page, "Tidy up").click();
+    await expect(tool(page, "Undo layout")).toBeEnabled();
+    expect(await buttons()).toEqual(initial);
+    await tool(page, "Undo layout").click();
+    await expect(tool(page, "Undo layout")).toBeDisabled();
+    expect(await buttons()).toEqual(initial);
+  });
+
+  test("Group with too few nodes says how to select, below the toolbar", async ({ page }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    const message = page.getByRole("status").filter({ hasText: "Shift+click the nodes" });
+    const toolbar = page.locator(".node-palette");
+    await expect(node(page, "Plan")).toBeVisible();
+    const before = await box(toolbar);
+
+    await tool(page, "Group").click();
+    await expect(message).toHaveText(
+      "Shift+click the nodes you want to group, or Shift+drag around them.",
+    );
+    expect(await box(toolbar)).toEqual(before);
+    expect((await box(message)).y).toBeGreaterThan(before.y + before.height);
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect(message).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await page.keyboard.press("Escape");
+    await expect(message).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await node(page, "Plan").click({ modifiers: ["Shift"] });
+    await expect(message).toBeVisible();
+    await node(page, "Build").click({ modifiers: ["Shift"] });
+    await expect(message).toHaveCount(0);
+    await expect(page.getByLabel("Group name")).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await expect(page.getByLabel("Group name")).toBeFocused();
+    await node(page, "Build").click({ modifiers: ["Shift"] });
+    await expect(message).toBeVisible();
+    await expect(page.getByLabel("Group name")).toHaveCount(0);
+  });
+
+  test("Group says when the selected nodes are already in a group", async ({ page }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    await select(page, ["Plan", "Build"]);
+    await tool(page, "Group").click();
+    await page.getByLabel("Group name").fill("Delivery");
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(page.locator(".loop-group")).toContainText("Delivery");
+    await select(page, ["Plan", "Build"]);
+
+    const message = page.getByRole("status").filter({ hasText: "already" });
+    await tool(page, "Group").click();
+    await expect(message).toHaveText("The selected nodes are already in a group.");
+    await node(page, "Run tests").click({ modifiers: ["Shift"] });
+    await expect(message).toHaveText(
+      "Some selected nodes are already in a group. Shift+click the nodes you want to group, or Shift+drag around them.",
+    );
+    // Selected nodes a closed group hides are not spoken of.
+    await page.getByRole("button", { name: "Collapse group Delivery" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Shift+click the nodes" })).toHaveText(
+      "Shift+click the nodes you want to group, or Shift+drag around them.",
+    );
+  });
+
+  test("Undo layout is disabled again once a node is moved by hand", async ({ page }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    const undo = tool(page, "Undo layout");
+    await tool(page, "Tidy up").click();
     await undo.click();
-    await expect(undo).toBeHidden();
+    await expect(undo).toBeDisabled();
     await expect(page.locator(".loop-editor-header")).toContainText("Saved");
 
-    await page.getByRole("button", { name: "Tidy up" }).click();
-    await expect(undo).toBeVisible();
+    await tool(page, "Tidy up").click();
+    await expect(undo).toBeEnabled();
     // Hovering waits for the node to stop moving: Tidy up ends by fitting the view.
     await node(page, "Plan").hover();
     const moved = await box(node(page, "Plan"));
@@ -118,7 +270,7 @@ test.describe("loop editor", () => {
       steps: 4,
     });
     await page.mouse.up();
-    await expect(undo).toBeHidden();
+    await expect(undo).toBeDisabled();
   });
 
   test("Ctrl+F finds a node before the canvas is touched", async ({ page }) => {
@@ -165,7 +317,10 @@ test.describe("loop editor", () => {
     const loose = server.loops[0].nodes.slice(3, 5).map((member) => member.label);
     await select(page, loose);
     await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
-    await expect(page.getByRole("button", { name: /^Group/ })).toHaveCount(0);
+    await expect(tool(page, "Group")).toBeDisabled();
+    await expect(tool(page, "Undo layout")).toBeDisabled();
+    await expect(tool(page, "Tidy up")).toBeDisabled();
+    await expect(tool(page, "Find")).toBeEnabled();
   });
 
   test("the first node dropped on a new loop stays at the pointer", async ({ page }) => {

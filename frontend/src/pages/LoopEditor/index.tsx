@@ -167,6 +167,26 @@ const paletteItems = [
   { type: NodeType.Cleanup, label: "Cleanup" },
 ];
 
+// React Flow's default is Ctrl/Cmd only. Shift also draws the selection box, which
+// skips whatever has its `nokey` class, so a Shift+click on a node stays a click.
+const multiSelectionKeys = ["Shift", "Meta", "Control"];
+
+const readOnlyTitle = "Old versions can't be edited";
+
+type GroupPrompt = { kind: "name"; name: string } | { kind: "message" };
+
+/** Why Group cannot frame the selection yet, when `groupable` of its nodes are free. */
+function groupSelectionHelp(nodes: Node[], groupable: number): string {
+  const grouped = nodes.some(
+    (node) => node.selected && !node.hidden && !isGroupNode(node) && groupIdOf(node) !== undefined,
+  );
+  const howTo = "Shift+click the nodes you want to group, or Shift+drag around them.";
+  if (!grouped) return howTo;
+  return groupable === 0
+    ? "The selected nodes are already in a group."
+    : `Some selected nodes are already in a group. ${howTo}`;
+}
+
 function collectSessionPlaceholderUsages(nodes: Node[]): SessionPlaceholderUsage[] {
   const counts = new Map<string, number>();
 
@@ -238,7 +258,8 @@ export default function LoopEditor() {
   const [layoutUndo, setLayoutUndo] = useState<LayoutUndo | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [namingGroup, setNamingGroup] = useState<string | null>(null);
+  // What Group opened below the toolbar: the name form, or how to select nodes for it.
+  const [groupPrompt, setGroupPrompt] = useState<GroupPrompt | null>(null);
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
   const [pendingConnection, setPendingConnection] = useState<Connection | null>(null);
@@ -521,7 +542,7 @@ export default function LoopEditor() {
       // A save keeps the canvas as it is, so what an open group pushed aside is still to be put back.
       if (!savedFrom) roomPushes.current.clear();
       setSearchOpen(false);
-      setNamingGroup(null);
+      setGroupPrompt(null);
       if (!savedFrom) setCreatedFromNewCanvas(null);
       closeReview(savedFrom);
     },
@@ -1372,10 +1393,13 @@ export default function LoopEditor() {
 
   const selectedIds = nodes.filter((node) => node.selected).map((node) => node.id);
   const selectedGroupable = groupableIds(nodes, selectedIds);
+  const canGroupSelection = selectedGroupable.length >= 2;
+  if (groupPrompt?.kind === "message" && canGroupSelection) setGroupPrompt(null);
+  if (groupPrompt?.kind === "name" && !canGroupSelection) setGroupPrompt({ kind: "message" });
 
   const confirmGroup = () => {
-    const name = (namingGroup ?? "").trim();
-    if (!name || selectedGroupable.length === 0) return;
+    const name = groupPrompt?.kind === "name" ? groupPrompt.name.trim() : "";
+    if (!name) return;
     setNodes((current) =>
       groupNodes(
         current,
@@ -1386,7 +1410,7 @@ export default function LoopEditor() {
         name,
       ),
     );
-    setNamingGroup(null);
+    setGroupPrompt(null);
   };
 
   const handleTidyUp = () => {
@@ -1453,6 +1477,7 @@ export default function LoopEditor() {
       'input, textarea, [contenteditable], [role="dialog"]',
     );
     if (typing) return;
+    if (event.key === "Escape" && groupPrompt?.kind === "message") setGroupPrompt(null);
     const modifier = event.ctrlKey || event.metaKey;
     if (modifier && event.key.toLowerCase() === "z" && !event.shiftKey && layoutUndo) {
       event.preventDefault();
@@ -1677,6 +1702,9 @@ export default function LoopEditor() {
                       edgeTypes={edgeTypes}
                       onInit={onInit}
                       onNodeClick={onNodeClick}
+                      multiSelectionKeyCode={multiSelectionKeys}
+                      // A click that slips a few pixels stays a click, and toggles the selection.
+                      nodeDragThreshold={5}
                       onConnect={onConnect}
                       onEdgeClick={onEdgeClick}
                       // Not on a new loop: it would move the first node dropped away from the pointer.
@@ -1720,35 +1748,44 @@ export default function LoopEditor() {
                               className="palette-action"
                               onClick={handleTidyUp}
                               disabled={!canEdit || nodes.length === 0}
-                              title="Lay the graph out left to right"
+                              title={canEdit ? "Lay the graph out left to right" : readOnlyTitle}
                             >
                               Tidy up
                             </button>
-                            {layoutUndo && (
-                              <button
-                                type="button"
-                                className="palette-action"
-                                onClick={handleUndoLayout}
-                                title="Put the nodes back where they were before the last Tidy up (Ctrl+Z). Other edits are not undone."
-                              >
-                                Undo layout
-                              </button>
-                            )}
-                            {canEdit && selectedGroupable.length >= 2 && (
-                              <button
-                                type="button"
-                                className="palette-action"
-                                onClick={() => setNamingGroup("")}
-                                title="Frame the selected nodes in a group"
-                              >
-                                Group {selectedGroupable.length} nodes
-                              </button>
-                            )}
-                            {canEdit && selectedIds.length === 0 && (
-                              <span className="palette-hint">
-                                Select nodes (Shift+drag) to group them
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={handleUndoLayout}
+                              disabled={!canEdit || !layoutUndo}
+                              title={
+                                !canEdit
+                                  ? readOnlyTitle
+                                  : layoutUndo
+                                    ? "Put the nodes back where they were before the last Tidy up (Ctrl+Z). Other edits are not undone."
+                                    : "Nothing to undo. After Tidy up, this puts the nodes back."
+                              }
+                            >
+                              Undo layout
+                            </button>
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={() =>
+                                setGroupPrompt(
+                                  canGroupSelection
+                                    ? { kind: "name", name: "" }
+                                    : { kind: "message" },
+                                )
+                              }
+                              disabled={!canEdit}
+                              title={
+                                canEdit
+                                  ? "Frame nodes in a group. Select them with Shift+click or Shift+drag."
+                                  : readOnlyTitle
+                              }
+                            >
+                              Group
+                            </button>
                             <button
                               type="button"
                               className="palette-action"
@@ -1758,28 +1795,48 @@ export default function LoopEditor() {
                               Find
                             </button>
                           </div>
-                          {namingGroup !== null && (
+                          {groupPrompt?.kind === "name" && (
                             <form
-                              className="loop-group-namer"
+                              className="loop-group-prompt"
                               onSubmit={(event) => {
                                 event.preventDefault();
                                 confirmGroup();
                               }}
                             >
+                              <span className="loop-group-prompt-text">
+                                {selectedGroupable.length} nodes
+                              </span>
                               <input
                                 autoFocus
                                 aria-label="Group name"
                                 placeholder="Group name"
-                                value={namingGroup}
-                                onChange={(event) => setNamingGroup(event.target.value)}
+                                value={groupPrompt.name}
+                                onChange={(event) =>
+                                  setGroupPrompt({ kind: "name", name: event.target.value })
+                                }
                                 onKeyDown={(event) => {
-                                  if (event.key === "Escape") setNamingGroup(null);
+                                  if (event.key === "Escape") setGroupPrompt(null);
                                 }}
                               />
-                              <button type="submit" disabled={namingGroup.trim() === ""}>
+                              <button type="submit" disabled={groupPrompt.name.trim() === ""}>
                                 Create group
                               </button>
                             </form>
+                          )}
+                          {groupPrompt?.kind === "message" && (
+                            <div className="loop-group-prompt">
+                              <span className="loop-group-prompt-text" role="status">
+                                {groupSelectionHelp(nodes, selectedGroupable.length)}
+                              </span>
+                              <button
+                                type="button"
+                                className="loop-group-prompt-dismiss"
+                                aria-label="Dismiss"
+                                onClick={() => setGroupPrompt(null)}
+                              >
+                                ×
+                              </button>
+                            </div>
                           )}
                         </Panel>
                       )}

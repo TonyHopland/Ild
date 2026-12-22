@@ -223,19 +223,35 @@ export const GroupingTheSelection: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
-    await expect(page.queryByRole("button", { name: /^Group/ })).toBeNull();
-    await expect(page.getByText("Select nodes (Shift+drag) to group them")).toBeVisible();
-
     // Start and Done belong to no group.
     await userEvent.keyboard("{Control>}");
     for (const id of ["start", "done"]) {
       await userEvent.click(canvasElement.querySelector(`.react-flow__node[data-id="${id}"]`)!);
     }
     await userEvent.keyboard("{/Control}");
-    await userEvent.click(await page.findByRole("button", { name: "Group 2 nodes" }));
+    await userEvent.click(page.getByRole("button", { name: "Group" }));
+    await expect(
+      page.getByRole("textbox", { name: "Group name" }).closest("form"),
+    ).toHaveTextContent("2 nodes");
     await userEvent.type(page.getByRole("textbox", { name: "Group name" }), "Ends");
     await userEvent.click(page.getByRole("button", { name: "Create group" }));
     await expect(await page.findByText("Ends")).toBeVisible();
+  },
+};
+
+/** With nothing selected, Group says how to select, below the toolbar. */
+export const GroupingWithNothingSelected: Story = {
+  beforeEach: withLoop(false),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    const group = page.getByRole("button", { name: "Group" });
+    const before = group.getBoundingClientRect();
+    await userEvent.click(group);
+    const message = await page.findByRole("status");
+    await expect(message).toHaveTextContent("Shift+click the nodes you want to group");
+    await expect(group.getBoundingClientRect().toJSON()).toEqual(before.toJSON());
+    await expect(message.getBoundingClientRect().top).toBeGreaterThan(before.bottom);
   },
 };
 

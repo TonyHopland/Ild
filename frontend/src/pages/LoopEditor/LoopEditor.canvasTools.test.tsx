@@ -149,7 +149,7 @@ const nodeShown = (label: string) => screen.queryByText(label) !== null;
 const transformOf = (id: string) =>
   (document.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement).style.transform;
 const header = () => document.querySelector(".loop-editor-header") as HTMLElement;
-const undoButton = () => screen.queryByRole("button", { name: "Undo layout" });
+const undoButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Undo layout" });
 const expand = () =>
   fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
 const collapse = () =>
@@ -199,7 +199,7 @@ describe("groups on the canvas", () => {
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
     await waitFor(() => expect(ids.map(transformOf)).toEqual(before));
     // Opening a group is not a Tidy up: nothing to undo.
-    expect(undoButton()).toBeNull();
+    expect(undoButton().disabled).toBe(true);
     saved();
   });
 
@@ -231,7 +231,7 @@ describe("groups on the canvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Undo layout" }));
-    await waitFor(() => expect(undoButton()).toBeNull());
+    await waitFor(() => expect(undoButton().disabled).toBe(true));
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
@@ -425,9 +425,9 @@ describe("finding a node", { timeout: 15000 }, () => {
   test("Ctrl+Shift+Z does not undo a tidy-up", async () => {
     await openLoop(false);
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
-    await waitFor(() => expect(undoButton()).toBeTruthy());
+    await waitFor(() => expect(undoButton().disabled).toBe(false));
     fireEvent.keyDown(canvas(), { key: "z", ctrlKey: true, shiftKey: true });
-    expect(undoButton()).toBeTruthy();
+    expect(undoButton().disabled).toBe(false);
   });
 });
 
@@ -435,17 +435,17 @@ describe("tidying up", () => {
   test("Tidy up lays the nodes out and Undo, or Ctrl+Z, puts them back", async () => {
     await openLoop(false);
     const before = ["n-start", "n-brief", "n-ai", "n-end"].map(transformOf);
-    expect(undoButton()).toBeNull();
+    expect(undoButton().disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
     await waitFor(() => expect(transformOf("n-end")).not.toBe(before[3]));
     within(header()).getByText("Unsaved changes");
 
-    fireEvent.click(undoButton()!);
+    fireEvent.click(undoButton());
     await waitFor(() =>
       expect(["n-start", "n-brief", "n-ai", "n-end"].map(transformOf)).toEqual(before),
     );
-    expect(undoButton()).toBeNull();
+    expect(undoButton().disabled).toBe(true);
     saved();
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
@@ -458,10 +458,19 @@ describe("tidying up", () => {
 });
 
 describe("grouping the selection", () => {
-  test("with nothing selected there is a hint and no Group button (picking nodes is checked in e2e)", async () => {
+  test("Group says how to select nodes until the message is dismissed (picking nodes is checked in e2e)", async () => {
     await openLoop(false);
-    expect(screen.queryByRole("button", { name: /^Group/ })).toBeNull();
-    expect(screen.getByText("Select nodes (Shift+drag) to group them")).toBeTruthy();
+    const message = "Shift+click the nodes you want to group, or Shift+drag around them.";
+    const group = screen.getByRole("button", { name: "Group" });
+
+    fireEvent.click(group);
+    expect(screen.getByRole("status").textContent).toBe(message);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(message)).toBeNull();
+
+    fireEvent.click(group);
+    fireEvent.keyDown(canvas(), { key: "Escape" });
+    expect(screen.queryByText(message)).toBeNull();
   });
 });
 
