@@ -56,6 +56,7 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0053](./0053-pr-images-are-hosted-by-the-provider-never-committed.md) | PR images are hosted by the provider, never committed |
 | [0054](./0054-ai-providers-have-agents.md) | AI providers have two tiers: a provider with its login, and agents under it |
 | [0055](./0055-a-person-can-open-an-agents-own-cli-on-a-parked-run.md)        | A person can open an agent's own CLI on a parked run, which holds the run meanwhile                       |
+| [0056](./0056-provider-settings-can-be-made-in-the-clis-own-menus.md)        | A provider's settings can be made in its CLI's own menus, and are saved only after review                 |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
 

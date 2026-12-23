@@ -39,7 +39,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ### Getting started
 
-**1. Add a provider and its agents** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally a default model and extra arguments. The provider gets its first agent; add more with their own model or MCP servers, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once from the provider's **Open terminal**.
+**1. Add a provider and its agents** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally a default model and extra arguments. The provider gets its first agent; add more with their own model or MCP servers, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once from the provider's **Open terminal**. **Configure in CLI** opens that CLI to pick a model or add MCP servers there, and saves what you approve.
 
 ![Add an agent](docs/screenshots/AddAgent.png)
 

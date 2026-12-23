@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Configure in CLI opens a provider's or agent's own CLI, where you pick a model or have it add MCP servers, then review and save what changed; OpenCode and Pi providers can now be saved without a model.**
 - **Custom MCP servers can be reached by a web address with headers, and Pi takes custom MCP servers too.**
 - **The Container tab can open any configured agent in the run's worktree, signed in and ready to use, and the run waits until you close it.**
 - **Move an agent to another provider of its type, and delete agents and providers that have none.**
