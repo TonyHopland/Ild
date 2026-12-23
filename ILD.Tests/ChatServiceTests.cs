@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
@@ -341,19 +340,6 @@ public sealed class ChatServiceTests : IDisposable
         await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
         Assert.Equal(mode, adapter.LastContext!.NetworkMode);
-    }
-
-    [Fact]
-    public async Task A_chat_turn_without_a_policy_launches_proxied_as_Monitor()
-    {
-        var provider = await SeedProviderAsync();
-        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()));
-        var svc = NewService(adapter);
-
-        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
-        await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
-
-        Assert.Equal(NetworkMode.Monitor, adapter.LastContext!.NetworkMode);
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public interface ILoopEngine
     /// marks a driverless "Completed yet Running" row Failed, deliberately
     /// keeping the completion timestamp it was finalized with; and
     /// <c>WorkItemManager</c> writes Completed on the Cleanup→Backlog path and
-    /// Cancelled as its no-engine fallback. Routing any of those through here
+    /// Cancelled as its fallback for a stop that failed. Routing any of those through here
     /// would overwrite the outcome each one means to record.
     ///
     /// That is the point of the Active Work Item Set being derived: a run stops

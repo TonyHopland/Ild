@@ -751,7 +751,7 @@ public class WorkItemManager : IWorkItemManager
             // The latest pass's hold is only meaningful while the item is still Ready.
             RepositoryParallelismHold = remote.Status == RemoteWorkItemStatus.Ready ? _repositoryHolds.Get(remote.Id) : null,
             // Only a running item can be waiting on its container.
-            PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id) == true,
+            PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id),
         };
     }
 
@@ -1298,9 +1298,9 @@ public class WorkItemManager : IWorkItemManager
 
         // Wake the scheduler when a slot may have freed up (Done) or when a
         // run parked waiting for capacity might now be runnable.
-        if ((actual == RemoteWorkItemStatus.Done
+        if (actual == RemoteWorkItemStatus.Done
             || actual == RemoteWorkItemStatus.WaitingForIld
-            || actual == RemoteWorkItemStatus.Ready))
+            || actual == RemoteWorkItemStatus.Ready)
             _scheduler.Pulse();
 
         return true;
@@ -2286,7 +2286,7 @@ public class WorkItemManager : IWorkItemManager
         CheckLogFiles.DeleteForRun(runId);
         _runChecks.ReleaseRun(runId);
         await _requestEvents.StaleAsync(RequestKinds.AnswerRun, workItemId, r => RequestPayloads.AnswerRun.Read(r.Payload).RunId == runId,
-                "The run was deleted.", CancellationToken.None);
+            "The run was deleted.", CancellationToken.None);
         return true;
     }
 

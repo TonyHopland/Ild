@@ -144,7 +144,7 @@ public class TemplateFieldRenderSiteTests
 
         var remote = new Mock<IRemoteProvider>();
         var services = BaseServices(workItem);
-        services.AddAgentLaunch(providerStore.Object);
+        services.AddSingleton(providerStore.Object);
         services.AddSingleton(remote.Object);
         services.AddSingleton(Mock.Of<IRepositoryManager>());
         return (services, remote, repo);

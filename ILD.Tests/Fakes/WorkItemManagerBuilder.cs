@@ -1,7 +1,6 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
@@ -16,12 +15,10 @@ namespace ILD.Tests.Fakes;
 internal sealed class WorkItemManagerBuilder(TestDb db)
 {
     public IRepositoryManager? RepoManager { get; set; }
-    public IProviderStore? Providers { get; set; }
     public IEventLogService? EventLog { get; set; }
     public ILoopRunStore? LoopRuns { get; set; }
     public IWorkItemServerClient? Server { get; set; }
     public IWorkItemServerOptionsResolver? ServerOptions { get; set; }
-    public IRunReclaim? RunHost { get; set; }
     public IIssueLinkService? IssueLinks { get; set; }
     public IWorkItemNotifier? Notifier { get; set; }
     public IWorktreePreviewService? Preview { get; set; }
@@ -41,8 +38,6 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
     public WorkItemManager Build()
     {
         var repoManager = RepoManager ?? Mock.Of<IRepositoryManager>();
-        var providers = Providers ?? db.Providers;
-        var runHost = RunHost ?? LocalRunHost.Shared;
         var notifier = Notifier ?? new NoopWorkItemNotifier();
         var preview = Preview ?? new NoopPreviewService();
         var requests = Requests ?? new RequestStore(db.Context);
@@ -50,19 +45,19 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
 
         return new WorkItemManager(
             repoManager,
-            providers,
+            db.Providers,
             EventLog ?? Mock.Of<IEventLogService>(),
             LoopRuns ?? db.LoopRuns,
             Server ?? db.ServerClient,
             ServerOptions ?? db.ServerOptions,
             TestActors.Instance,
-            runHost,
+            LocalRunHost.Shared,
             IssueLinks ?? NoIssueLinks.Instance,
             notifier,
             preview,
             Scheduler ?? Mock.Of<IWorkItemScheduler>(),
             Engine ?? Mock.Of<ILoopEngine>(),
-            RunReclaimer ?? new RunReclaimer(repoManager, providers, runHost, preview, notifier),
+            RunReclaimer ?? new RunReclaimer(repoManager, db.Providers, LocalRunHost.Shared, preview, notifier),
             RemoteProvider ?? Mock.Of<IRemoteProvider>(),
             RepositoryHolds ?? new RepositoryParallelismHolds(),
             FinishedRunCleaner ?? Mock.Of<IFinishedRunCleaner>(),

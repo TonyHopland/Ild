@@ -43,7 +43,7 @@ internal sealed class ChatServiceBuilder(TestDb db)
         return new ChatService(
             context,
             Providers ?? db.Providers,
-            Registry ?? Mock.Of<IAgentAdapterRegistry>(),
+            Registry ?? Mock.Of<IAgentAdapterRegistry>().WithDeclaredTraits(),
             notifier,
             Options ?? new ChatOptions { ScratchRoot = Path.Combine(Path.GetTempPath(), "ild-chat-tests") },
             LoopRuns ?? db.LoopRuns,
