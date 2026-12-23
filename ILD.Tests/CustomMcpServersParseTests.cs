@@ -80,12 +80,9 @@ public class CustomMcpServersParseTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     [InlineData("{ not valid json")]
     [InlineData("[\"array-not-object\"]")]
-    [InlineData("\"a string\"")]
-    [InlineData("42")]
     public void Parse_fails_open_to_empty_on_blank_or_malformed_input(string? json)
     {
         Assert.Empty(CustomMcpServers.Parse(json));

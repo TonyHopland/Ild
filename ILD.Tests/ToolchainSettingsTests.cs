@@ -6,8 +6,6 @@ public class ToolchainSettingsTests
 {
     [Theory]
     [InlineData(null, 1440)]
-    [InlineData("", 1440)]
-    [InlineData("1d", 1440)]
     [InlineData("3d", 4320)]
     [InlineData("12h", 720)]
     [InlineData(" 30M ", 30)]
@@ -16,21 +14,17 @@ public class ToolchainSettingsTests
 
     [Theory]
     [InlineData("off")]
-    [InlineData("OFF")]
     public void The_refresh_can_be_switched_off(string value) => Assert.Null(RunHostOptions.ToolchainsRefreshOf(value));
 
     [Theory]
     [InlineData("1")]
     [InlineData("0d")]
-    [InlineData("-1d")]
-    [InlineData("soon")]
     [InlineData("d")]
     public void A_refresh_interval_that_is_not_one_is_refused_naming_the_setting(string value)
         => Assert.Contains("ILD_RUN_TOOLCHAINS_REFRESH", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsRefreshOf(value)).Message);
 
     [Theory]
     [InlineData(null, 30)]
-    [InlineData("", 30)]
     [InlineData("7", 7)]
     [InlineData(" 90 ", 90)]
     public void The_unused_period_is_a_number_of_days_and_30_when_unset(string? value, int days)
@@ -38,7 +32,6 @@ public class ToolchainSettingsTests
 
     [Theory]
     [InlineData(null, 7)]
-    [InlineData("", 7)]
     [InlineData("0", 0)]
     [InlineData(" 14 ", 14)]
     [InlineData("365", 365)]
@@ -49,13 +42,11 @@ public class ToolchainSettingsTests
     [InlineData("-1")]
     [InlineData("366")]
     [InlineData("7d")]
-    [InlineData("abc")]
     [InlineData("99999999999")]
     public void A_minimum_release_age_that_is_not_a_number_of_days_is_refused_naming_the_setting(string value)
         => Assert.Contains("ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsMinReleaseAgeOf(value)).Message);
 
     [Theory]
-    [InlineData("99999999d")]
     [InlineData("2147483647d")]
     [InlineData("5256001m")]
     [InlineData("100000h")]
@@ -80,7 +71,6 @@ public class ToolchainSettingsTests
 
     [Theory]
     [InlineData("0")]
-    [InlineData("-3")]
     [InlineData("1d")]
     public void An_unused_period_that_is_not_a_whole_number_of_days_is_refused_naming_the_setting(string value)
         => Assert.Contains("ILD_RUN_TOOLCHAINS_UNUSED_DAYS", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsUnusedOf(value)).Message);

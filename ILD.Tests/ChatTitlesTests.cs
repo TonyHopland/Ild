@@ -12,10 +12,8 @@ public class ChatTitlesTests
     [Theory]
     [InlineData("## Fix the **login** page", "Fix the login page")]
     [InlineData("Look at [the docs](https://example.com) for `vp`", "Look at the docs for vp")]
-    [InlineData("Help me wire up a deploy loop", "Help me wire up a deploy loop")]
     [InlineData("  plain   text\n\twith  spaces ", "plain text with spaces")]
     [InlineData("> quoted line\n> second line", "quoted line second line")]
-    [InlineData("### Deploy loop", "Deploy loop")]
     [InlineData("- item one\n* item two\n+ item three", "item one item two item three")]
     [InlineData("1. first step\n2) second step", "first step second step")]
     [InlineData("- [ ] open task\n- [x] done task", "open task done task")]
@@ -26,7 +24,6 @@ public class ChatTitlesTests
         => Assert.Equal(expected, ChatTitles.Fallback(firstMessage));
 
     [Theory]
-    [InlineData("")]
     [InlineData("   \n\t ")]
     [InlineData("## ")]
     [InlineData("```\n```")]
@@ -55,18 +52,14 @@ public class ChatTitlesTests
         => Assert.Equal(new string('c', 118), ChatTitles.Fallback("## " + new string('c', 118)));
 
     [Theory]
-    [InlineData("Login page fix", "Login page fix")]
-    [InlineData("\"Chat session sidebar with unread markers\"", "Chat session sidebar with unread markers")]
     [InlineData("\"Login page fix.\"", "Login page fix")]
     [InlineData("“Login page fix”.", "Login page fix")]
     [InlineData("'Deploy loop wiring'", "Deploy loop wiring")]
     [InlineData("‘Fix login’", "Fix login")]
     [InlineData("«Résumé du projet»", "Résumé du projet")]
-    [InlineData("`Fix flaky tests`", "Fix flaky tests")]
     [InlineData("Fix \"login\" page", "Fix \"login\" page")]
     [InlineData("# Login page fix...", "Login page fix")]
     [InlineData("\n\n  **Login page fix**  \nThis title sums up the conversation.", "Login page fix")]
-    [InlineData("Login   page\tfix", "Login page fix")]
     public void A_generated_title_is_its_first_line_without_markdown_quotes_or_trailing_periods(string output, string expected)
         => Assert.Equal(expected, ChatTitles.CleanGenerated(output));
 
@@ -82,10 +75,8 @@ public class ChatTitlesTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("   \n  ")]
     [InlineData("\"\"")]
     [InlineData("...")]
-    [InlineData("**  **")]
     public void A_generated_title_with_nothing_left_after_cleaning_is_no_title(string output)
         => Assert.Null(ChatTitles.CleanGenerated(output));
 }

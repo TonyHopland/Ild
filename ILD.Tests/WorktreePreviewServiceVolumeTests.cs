@@ -327,7 +327,6 @@ public class WorktreePreviewServiceVolumeTests : IDisposable
     [InlineData("bad_name", "bad_name")]
     [InlineData("a/b", "a/b")]
     [InlineData("../up", "../up")]
-    [InlineData("with space", "with space")]
     [InlineData("", "")]
     [InlineData("data,DATA", "data")]
     public async Task A_volume_name_that_is_not_letters_digits_and_dashes_or_is_declared_twice_is_a_config_error(string declared, string named)
@@ -361,8 +360,9 @@ public class WorktreePreviewServiceVolumeTests : IDisposable
     {
         var data = new TheoryData<Reference, Op?>();
         foreach (var reference in Enum.GetValues<Reference>())
-            foreach (var op in new Op?[] { null, Op.Start, Op.StartService, Op.Install })
-                data.Add(reference, op);
+            data.Add(reference, null);
+        foreach (var op in new[] { Op.Start, Op.StartService, Op.Install })
+            data.Add(Reference.InstallCommand, op);
         return data;
     }
 

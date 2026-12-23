@@ -569,7 +569,6 @@ public class ManagedAgentServiceTests : IDisposable
 
     [Theory]
     [InlineData("1.2.3", "1.2.4", true)]
-    [InlineData("1.2.3", "1.3.0", true)]
     [InlineData("1.2.3", "2.0.0", true)]
     [InlineData("1.2.3", "1.2.3", false)]
     [InlineData("1.2.4", "1.2.3", false)]

@@ -6,10 +6,10 @@ using ILD.Data.Stores.Interfaces;
 namespace ILD.Tests;
 
 /// <summary>
-/// One table of AI node provider-resolution cases, run through both
-/// AINodeExecutor (which provider it runs on) and RemoteWorkItemCoordinator
-/// (which provider its resume gate peeks). Sharing the table is what holds the
-/// two to the same answer: a case they disagree on strands or flaps a run.
+/// AI node provider-resolution cases. The full tables prove the rule on
+/// AiNodeProviderResolver; the wiring tables run through both AINodeExecutor
+/// (which provider it runs on) and RemoteWorkItemCoordinator (which provider its
+/// resume gate peeks), so the two cannot drift apart and strand or flap a run.
 ///
 /// Providers: Alpha holds tag "QA", Dflt is the default, Bravo is the work
 /// item's override target. In a node config, {Alpha}/{Dflt}/{Missing} stand
@@ -28,17 +28,11 @@ public static class AiNodeProviderResolutionScenarios
         { @"{""aiProviderTag"":""Nobody""}", RemoteAiProviderOverrideMode.None, true, Dflt },
         { @"{""aiProviderTag"":""   ""}", RemoteAiProviderOverrideMode.None, true, Dflt },
         { @"{}", RemoteAiProviderOverrideMode.None, true, Dflt },
-        // The legacy per-node provider id is ignored, whether or not it exists.
-        { @"{""aiProviderId"":""{Alpha}""}", RemoteAiProviderOverrideMode.None, true, Dflt },
-        { @"{""aiProviderId"":""{Missing}""}", RemoteAiProviderOverrideMode.None, true, Dflt },
-        { @"{""aiProviderId"":""{Dflt}"",""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.None, true, Alpha },
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
-        { @"{}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
         // OverrideDefault leaves a node alone only when its tag matched a provider.
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Alpha },
         { @"{""aiProviderTag"":""Nobody""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
         { @"{}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
-        { @"{""aiProviderId"":""{Alpha}""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
         // An override mode without a target is a no-op.
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideAll, false, Alpha },
         { @"{}", RemoteAiProviderOverrideMode.OverrideAll, false, Dflt },
@@ -51,15 +45,30 @@ public static class AiNodeProviderResolutionScenarios
     /// </summary>
     public static TheoryData<string, RemoteAiProviderOverrideMode, bool, string> NoDefaultCases => new()
     {
-        { @"{""aiProviderTag"":""Nobody""}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
-        { @"{""aiProviderTag"":""   ""}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
         { @"{}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
         { @"{""aiProviderTag"":""Nobody""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
-        { @"{""aiProviderTag"":""   ""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
         { @"{}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Alpha },
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.None, true, Alpha },
+    };
+
+    /// <summary>What the callers of the resolver hand it: the node's tag and the work item's override.</summary>
+    public static TheoryData<string, RemoteAiProviderOverrideMode, bool, string> WiringCases => new()
+    {
+        { @"{""aiProviderTag"":""qa""}", RemoteAiProviderOverrideMode.None, true, Alpha },
+        // The legacy per-node provider id is ignored.
+        { @"{""aiProviderId"":""{Alpha}""}", RemoteAiProviderOverrideMode.None, true, Dflt },
+        { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
+        { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Alpha },
+        { @"{}", RemoteAiProviderOverrideMode.OverrideDefault, true, Bravo },
+        { @"{}", RemoteAiProviderOverrideMode.OverrideAll, false, Dflt },
+    };
+
+    public static TheoryData<string, RemoteAiProviderOverrideMode, bool, string> NoDefaultWiringCases => new()
+    {
+        { @"{}", RemoteAiProviderOverrideMode.OverrideAll, true, Bravo },
+        { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.OverrideDefault, true, Alpha },
     };
 
     /// <summary>

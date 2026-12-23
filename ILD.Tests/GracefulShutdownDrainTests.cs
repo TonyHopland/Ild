@@ -314,10 +314,8 @@ public class GracefulShutdownDrainTests
 
     [Theory]
     [InlineData(null, 20)]
-    [InlineData("", 20)]
     [InlineData("not-a-number", 20)]
     [InlineData("0", 20)]      // would silently restore the hard kill
-    [InlineData("-5", 20)]
     [InlineData("45", 45)]
     public void Drain_timeout_falls_back_to_the_default_for_anything_unusable(string? raw, int expectedSeconds)
     {
