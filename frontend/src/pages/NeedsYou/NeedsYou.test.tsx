@@ -29,6 +29,16 @@ const parkedItem = (id: string, repositoryId: string): WorkItem =>
     createdAt: "2026-10-01T08:00:00Z",
   }) as WorkItem;
 
+const mergeRequest = (id: string, createdAt: string) =>
+  makeRequest({
+    id,
+    kind: "merge",
+    workItemId: `wi-${id}`,
+    repositoryId: "repo-1",
+    createdAt,
+    payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+  });
+
 function renderPage(address = "/needs-you", request?: () => Response) {
   routeEveryHub(signalRHook, fakeHub());
   stubFetch((call) => {
@@ -350,24 +360,15 @@ describe("answering in the inbox", () => {
   test("moves on to the entry now in the answered one's place", async () => {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
-    const merge = (id: string, createdAt: string) =>
-      makeRequest({
-        id,
-        kind: "merge",
-        workItemId: `wi-${id}`,
-        repositoryId: "repo-1",
-        createdAt,
-        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
-      });
     let pending = [
-      merge("a", "2026-10-01T12:00:00Z"),
-      merge("b", "2026-10-01T11:00:00Z"),
-      merge("c", "2026-10-01T10:00:00Z"),
+      mergeRequest("a", "2026-10-01T12:00:00Z"),
+      mergeRequest("b", "2026-10-01T11:00:00Z"),
+      mergeRequest("c", "2026-10-01T10:00:00Z"),
     ];
     stubFetch((call) => {
       if (call.path === "/api/v1/requests/b/approve") {
         pending = pending.filter((r) => r.id !== "b");
-        return reply(200, { ...merge("b", "2026-10-01T11:00:00Z"), state: "approved" });
+        return reply(200, { ...mergeRequest("b", "2026-10-01T11:00:00Z"), state: "approved" });
       }
       return call.path === "/api/v1/requests"
         ? reply(200, pending)
@@ -398,21 +399,12 @@ describe("the item that opens by itself", () => {
   test("stays open and is the one answered when another arrives that sorts first", async () => {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
-    const merge = (id: string, createdAt: string) =>
-      makeRequest({
-        id,
-        kind: "merge",
-        workItemId: `wi-${id}`,
-        repositoryId: "repo-1",
-        createdAt,
-        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
-      });
-    let pending = [merge("a", "2026-10-01T11:00:00Z")];
+    let pending = [mergeRequest("a", "2026-10-01T11:00:00Z")];
     const approved: string[] = [];
     stubFetch((call) => {
       if (call.path.endsWith("/approve")) {
         approved.push(call.path);
-        return reply(200, { ...merge("a", "2026-10-01T11:00:00Z"), state: "approved" });
+        return reply(200, { ...mergeRequest("a", "2026-10-01T11:00:00Z"), state: "approved" });
       }
       return call.path === "/api/v1/requests"
         ? reply(200, pending)
@@ -429,7 +421,7 @@ describe("the item that opens by itself", () => {
     );
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:a"));
 
-    pending = [merge("new", "2026-10-01T12:00:00Z"), ...pending];
+    pending = [mergeRequest("new", "2026-10-01T12:00:00Z"), ...pending];
     await hub.emit("RequestCreated", {});
 
     await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(2));
