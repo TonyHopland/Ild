@@ -476,8 +476,8 @@ preview `.env` are secrets rather than templates and are never expanded — see
 Every port alias in the profile is allocated when the preview starts — including
 aliases whose service you have not started yet, which is what lets `${PORT:name}`
 resolve on a per-service start. Stopping the preview discards the allocations;
-starting it again allocates afresh, so a service without a `suggestedPort` draws a
-different ephemeral port on each run. Tokens are expanded per launch against the
+starting it again allocates afresh, so a service without a `suggestedPort` can get a
+different port on each run: ILD chooses a free one, normally in 20000-29999. Tokens are expanded per launch against the
 current run's allocation, so a `${PORT:name}` cross-reference always carries the
 port the referenced service is listening on **in the run that launched it**.
 
@@ -495,7 +495,7 @@ launch. Two rules follow from that, and both are enforced rather than left to yo
   profile, which launches everything in one run.
 
 `suggestedPort` pins a service to a fixed port across restarts (ILD uses it when
-it is free and falls back to an ephemeral port when it is not), which is worth
+it is free and chooses one as above when it is not), which is worth
 having for a stable browser URL. Cross-references do not need it.
 
 ### Preview volumes
