@@ -22,6 +22,36 @@ public sealed class AgentTerminalScriptTests : IDisposable
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Ending_a_terminal_kills_what_carries_its_mark_in_a_session_of_its_own()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Process Start(string mark)
+        {
+            var psi = new ProcessStartInfo("setsid");
+            psi.ArgumentList.Add("sleep");
+            psi.ArgumentList.Add("300");
+            psi.Environment[AgentTerminalMark.Variable] = mark;
+            return Process.Start(psi)!;
+        }
+        var run = Guid.NewGuid().ToString("N");
+        using var marked = Start($"{run}/terminal-1");
+        using var other = Start($"{run}/terminal-10");
+
+        try
+        {
+            await RunAsync("sh", ExecRunHost.EndTerminalScript, $"{run}/terminal-1");
+
+            await marked.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+            Assert.False(other.HasExited);
+        }
+        finally
+        {
+            if (!marked.HasExited) marked.Kill();
+            other.Kill();
+        }
+    }
+
     [Theory]
     [InlineData("setsid")]
     [InlineData("sh")]

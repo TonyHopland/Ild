@@ -65,6 +65,8 @@ test("an agent opened on one run is not opened on the item's next run", async ()
     });
   }
   screen.getByText("agent on run-1");
+  // Editing would unmount the agent, and leaving the edit would start another.
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true);
 
   await act(async () => {
     view.rerender(dialog({ ...item, currentLoopRunId: "run-2" }));

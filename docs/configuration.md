@@ -1429,7 +1429,8 @@ except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,
 one-letter flag counts with its value attached too (`-mgpt-5`).
 
 The arguments are added, after ILD's own flags and before the prompt, to every
-launch of the agent: loop AI nodes and chat turns. The provider's terminal on the
+launch of the agent: loop AI nodes, chat turns and the agent terminal that **Open agent** opens on a
+run. The provider's terminal on the
 AI Providers page opens the CLI with them too (and with none of a run's flags),
 shows `Launched with: …` above the CLI's output, and keeps the CLI's error output
 and exit code on screen if it rejects them — so open the terminal after saving to

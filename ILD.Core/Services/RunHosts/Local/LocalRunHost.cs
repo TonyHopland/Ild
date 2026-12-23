@@ -218,6 +218,8 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         foreach (var (name, value) in psi.Environment)
             environment[name] = value ?? "";
         environment["TERM"] = "xterm-256color";
+        var mark = Guid.NewGuid().ToString("N");
+        environment[AgentTerminalMark.Variable] = mark;
 
         var pty = await PtyProvider.SpawnAsync(
             new PtyOptions
@@ -231,24 +233,71 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
                 Environment = environment,
             },
             ct);
-        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty)));
+        var cli = pty.Pid;
+        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark)));
     }
 
-    private static void EndLocal(IPtyConnection pty)
+    // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
+    // the mark either way, a child in a session of its own included.
+    private static void EndLocal(IPtyConnection pty, int cli, string mark)
     {
-        try
-        {
-            if (pty.WaitForExit(0)) return;
-            // The whole tree while the CLI still parents it: once it has gone, a child in a session of its own is nobody's.
-            using var process = Process.GetProcessById(pty.Pid);
-            process.Kill(entireProcessTree: true);
-            pty.Kill();
-            pty.WaitForExit((int)KillGrace.TotalMilliseconds);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        try { pty.Kill(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
         {
             // Already gone.
         }
+
+        // The CLI has this long to exit cleanly: it writes the last of its session as it does.
+        var waited = Stopwatch.StartNew();
+        while (IsRunning(cli) && waited.Elapsed < KillGrace)
+            Thread.Sleep(20);
+
+        // Again until none is found, as one may start another while being looked for.
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var left = Marked(mark);
+            if (left.Count == 0) return;
+            foreach (var id in left)
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(id);
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // Already gone.
+                }
+            }
+        }
+    }
+
+    // A zombie has ended and only waits to be collected.
+    private static bool IsRunning(int id)
+    {
+        try { return !File.ReadAllText($"/proc/{id}/stat").Contains(") Z ", StringComparison.Ordinal); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static List<int> Marked(string mark)
+    {
+        var found = new List<int>();
+        if (!Directory.Exists("/proc")) return found;
+        var entry = $"\0{AgentTerminalMark.Variable}={mark}\0";
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), out var id)) continue;
+            try
+            {
+                if (("\0" + File.ReadAllText(Path.Combine(directory, "environ"))).Contains(entry, StringComparison.Ordinal))
+                    found.Add(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Gone, or another user's.
+            }
+        }
+        return found;
     }
 
     public AgentIsolation.AgentCommand RouteTerminalCommand(string fileName, IReadOnlyList<string> arguments, Guid? providerId, ILD.Data.Enums.NetworkMode mode)

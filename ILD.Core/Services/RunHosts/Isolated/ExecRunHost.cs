@@ -133,17 +133,25 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// Ends the terminal whose session the wrapper recorded under <c>$1</c>: the shell and everything it started. Closing the
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
     /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
+    /// What an agent's CLI started in sessions of its own is found by <see cref="AgentTerminalMark"/>, which a shell's has not.
     /// </summary>
     internal const string EndTerminalScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
         mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"
-        [ -f "$f" ] || exit 0
-        sid=$(cat -- "$f"); rm -f -- "$f" "$f.end"
-        case "$sid" in ''|*[!0-9]*) exit 0 ;; esac
-        pkill -HUP -s "$sid" 2>/dev/null
-        i=0
-        while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
-        pkill -KILL -s "$sid" 2>/dev/null
+        sid=
+        if [ -f "$f" ]; then sid=$(cat -- "$f"); rm -f -- "$f" "$f.end"; fi
+        case "$sid" in *[!0-9]*) sid= ;; esac
+        if [ -n "$sid" ]; then
+            pkill -HUP -s "$sid" 2>/dev/null
+            i=0
+            while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
+            pkill -KILL -s "$sid" 2>/dev/null
+        fi
+        for e in /proc/[0-9]*/environ; do
+            tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
+            p=${e%/environ}
+            kill -s KILL "${p#/proc/}" 2>/dev/null
+        done
         exit 0
         """;
 
@@ -1524,6 +1532,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             {
                 // Recorded in the owner's process directory, so KillAllAsync ends a terminal that outlived its ILD.
                 var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+                environment[AgentTerminalMark.Variable] = session;
                 var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
                 return new AgentTerminal(pty, async () =>
                 {

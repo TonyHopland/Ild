@@ -283,7 +283,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     public Task ResumeRecoveredRunAsync(Guid runId)
     {
-        if (Holds.IsOpen(runId)) return Task.CompletedTask;
+        using var advancing = Holds.TryAdvance(runId);
+        if (advancing is null) return Task.CompletedTask;
         // If a loop already owns this run, recovery must be a no-op: re-driving
         // would corrupt a live execution, and relaunching is already blocked by
         // the single-owner gate. This is what makes the periodic scheduler's

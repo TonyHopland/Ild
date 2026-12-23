@@ -19,6 +19,13 @@ public sealed class AgentTerminalHolds
     private readonly object _lock = new();
     private readonly Dictionary<Guid, Terminal> _open = new();
     private readonly Dictionary<Guid, int> _advancing = new();
+    private readonly Dictionary<Guid, Removal> _removing = new();
+
+    private sealed class Removal
+    {
+        public int Claims;
+        public List<Action> Waiting { get; } = [];
+    }
 
     public bool AnyOpen
     {
@@ -30,45 +37,58 @@ public sealed class AgentTerminalHolds
         lock (_lock) return _open.ContainsKey(runId);
     }
 
+    /// <summary>Whether an agent terminal or the removal of its files holds the run, so automatic progress passes it over for now.</summary>
+    public bool IsHeld(Guid runId)
+    {
+        lock (_lock) return _open.ContainsKey(runId) || _removing.ContainsKey(runId);
+    }
+
     /// <summary>Claims the run for a terminal; null while one is open or the run is being advanced.</summary>
     public Terminal? TryOpen(Guid runId)
     {
         lock (_lock)
         {
-            if (_open.ContainsKey(runId) || _advancing.ContainsKey(runId)) return null;
+            if (_open.ContainsKey(runId) || _advancing.ContainsKey(runId) || _removing.ContainsKey(runId)) return null;
             return _open[runId] = new Terminal(this, runId);
         }
     }
 
-    /// <summary>Claims the run for as long as something advances it; null while a terminal is open. Several may advance at once.</summary>
+    /// <summary>
+    /// Claims the run for as long as something advances it; null while a terminal is open or the run's files are being removed.
+    /// Several may advance at once.
+    /// </summary>
     public IDisposable? TryAdvance(Guid runId)
     {
         lock (_lock)
         {
-            if (_open.ContainsKey(runId)) return null;
+            if (_open.ContainsKey(runId) || _removing.ContainsKey(runId)) return null;
             _advancing[runId] = _advancing.GetValueOrDefault(runId) + 1;
             return new Advance(this, runId);
         }
     }
 
     /// <summary>
-    /// Ends the run's terminal as <see cref="EndAsync(Guid, TimeSpan)"/> does, and keeps another from opening until the claim is
-    /// disposed: for what removes the run's files.
+    /// Ends the run's terminal as <see cref="EndAsync(Guid, TimeSpan)"/> does, and until the claim is disposed keeps another from
+    /// opening, the run from advancing and what waited for the terminal from running: for what removes the run's files.
     /// </summary>
     public async Task<IDisposable> EndAndClaimAsync(Guid runId, TimeSpan limit)
     {
         Terminal? terminal;
         lock (_lock)
         {
-            _advancing[runId] = _advancing.GetValueOrDefault(runId) + 1;
+            if (!_removing.TryGetValue(runId, out var removal)) _removing[runId] = removal = new Removal();
+            removal.Claims++;
             _open.TryGetValue(runId, out terminal);
         }
-        var claim = new Advance(this, runId);
+        var claim = new Claim(this, runId);
         if (terminal is not null) await EndAsync([terminal], limit);
         return claim;
     }
 
-    /// <summary>Runs <paramref name="action"/> once the run's terminal has closed; at once when none is open.</summary>
+    /// <summary>
+    /// Runs <paramref name="action"/> once the run's terminal has closed and nothing is removing its files; at once when neither
+    /// holds it.
+    /// </summary>
     public void WhenClosed(Guid runId, Action action)
     {
         lock (_lock)
@@ -76,6 +96,11 @@ public sealed class AgentTerminalHolds
             if (_open.TryGetValue(runId, out var terminal))
             {
                 terminal.OnClosed.Add(action);
+                return;
+            }
+            if (_removing.TryGetValue(runId, out var removal))
+            {
+                removal.Waiting.Add(action);
                 return;
             }
         }
@@ -121,13 +146,41 @@ public sealed class AgentTerminalHolds
 
         public void Dispose()
         {
+            Action[] due = [];
             lock (holds._lock)
             {
                 if (!holds._open.TryGetValue(runId, out var current) || current != this) return;
                 holds._open.Remove(runId);
+                if (holds._removing.TryGetValue(runId, out var removal)) removal.Waiting.AddRange(OnClosed);
+                else due = [.. OnClosed];
             }
             _closed.TrySetResult();
-            foreach (var action in OnClosed) action();
+            foreach (var action in due) action();
+        }
+    }
+
+    private sealed class Claim(AgentTerminalHolds holds, Guid runId) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            Action[] due;
+            lock (holds._lock)
+            {
+                var removal = holds._removing[runId];
+                if (--removal.Claims > 0) return;
+                holds._removing.Remove(runId);
+                // A terminal that outlived the wait for it keeps what waits for it.
+                if (holds._open.TryGetValue(runId, out var terminal))
+                {
+                    terminal.OnClosed.AddRange(removal.Waiting);
+                    return;
+                }
+                due = [.. removal.Waiting];
+            }
+            foreach (var action in due) action();
         }
     }
 

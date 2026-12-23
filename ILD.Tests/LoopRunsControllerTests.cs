@@ -40,11 +40,42 @@ public class LoopRunsControllerTests
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(true);
 
         var controller = BuildController(store, reclaimer);
-        var result = await controller.Delete(run.Id.ToString(), TestContext.Current.CancellationToken);
+        var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
 
         Assert.IsType<NoContentResult>(result);
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(run), Times.Once);
         store.Verify(s => s.DeleteAsync(run.Id), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_parked_run_holds_back_what_waited_for_its_terminal_until_the_removal_is_over(bool removed)
+    {
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.WaitingHuman, WorktreePath = "/tmp/wt/run-a" };
+        var holds = new AgentTerminalHolds();
+        var terminal = holds.TryOpen(run.Id)!;
+        terminal.Ending.Register(terminal.Dispose);
+        var waited = 0;
+        holds.WhenClosed(run.Id, () => waited++);
+        void StillHeld()
+        {
+            Assert.False(holds.IsOpen(run.Id));
+            Assert.Null(holds.TryAdvance(run.Id));
+            Assert.Null(holds.TryOpen(run.Id));
+            Assert.Equal(0, waited);
+        }
+        var store = new Mock<ILoopRunStore>();
+        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+        store.Setup(s => s.DeleteAsync(run.Id)).Callback(StillHeld).ReturnsAsync(true);
+        var reclaimer = new Mock<IRunReclaimer>();
+        reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).Callback(StillHeld).ReturnsAsync(removed);
+
+        await BuildController(store, reclaimer).Delete(run.Id.ToString(), holds, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, waited);
+        using var advancing = holds.TryAdvance(run.Id);
+        Assert.NotNull(advancing);
     }
 
     [Fact]
@@ -63,7 +94,7 @@ public class LoopRunsControllerTests
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(false);
 
         var controller = BuildController(store, reclaimer);
-        var result = await controller.Delete(run.Id.ToString(), TestContext.Current.CancellationToken);
+        var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
 
         // The row must survive a failed reclaim — deleting it would leave the
         // worktree/branch orphaned with nothing pointing at them.

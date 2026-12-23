@@ -120,6 +120,7 @@ export default function WorkItemModalV2({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   // What fills the Container tab: the launcher (null), a shell, the agent picker or an agent.
   const [terminal, setTerminal] = useState<"shell" | "pick-agent" | AgentChoice | null>(null);
+  const agentOpen = typeof terminal === "object" && terminal !== null;
   // VS Code attaches to the run's container on the engine's machine; where runs have none, the button goes.
   const [editorUnavailable, setEditorUnavailable] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -734,8 +735,11 @@ export default function WorkItemModalV2({
                   className="btn btn-secondary"
                   onClick={() => setEditMode(true)}
                   // Leaving an edit discards its staged files; an edit started
-                  // on top of another write could discard them mid-upload.
-                  disabled={detail.busy}
+                  // on top of another write could discard them mid-upload. An
+                  // edit also unmounts the Container tab, which would end the
+                  // agent and start another on the way back.
+                  disabled={detail.busy || agentOpen}
+                  title={agentOpen ? "Close the agent in the Container tab to edit" : undefined}
                 >
                   Edit
                 </button>

@@ -109,14 +109,20 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         var shared = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "shared")).FullName, "settings.json");
         File.WriteAllText(shared, """{"model":"mine","hook":"a && b 'é' <c>"}""");
         File.CreateSymbolicLink(Path.Combine(kept, "settings.json"), "../shared/settings.json");
-        var config = Path.Combine(_home, "dotfiles", "claude.json");
+        // A link whose own target passes through a linked folder, to a link relative to where that folder really is.
+        var config = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, "dots", "shared")).FullName, "claude.json");
         File.WriteAllText(config, """{"theme":"dark"}""");
-        File.CreateSymbolicLink(Config, config);
+        var cfg = Directory.CreateDirectory(Path.Combine(_home, "dots", "cfg")).FullName;
+        File.CreateSymbolicLink(Path.Combine(cfg, "claude.json"), "../shared/claude.json");
+        Directory.CreateSymbolicLink(Path.Combine(_home, "cfg"), cfg);
+        var first = Path.Combine(_home, "cfg", "claude.json");
+        File.CreateSymbolicLink(Config, first);
 
         await (await Adapter().OpenInteractiveAsync(Context("s", continued: false, "sk-ant-oat01-"))).DisposeAsync();
 
         Assert.Equal(kept, new DirectoryInfo(Path.Combine(_home, ".claude")).LinkTarget);
-        Assert.Equal(config, new FileInfo(Config).LinkTarget);
+        Assert.Equal(first, new FileInfo(Config).LinkTarget);
+        Assert.False(Directory.Exists(Path.Combine(_home, "shared")));
         Assert.Contains("\"theme\": \"dark\"", File.ReadAllText(config));
         Assert.Contains("hasCompletedOnboarding", File.ReadAllText(config));
         Assert.Equal("../shared/settings.json", new FileInfo(Path.Combine(kept, "settings.json")).LinkTarget);

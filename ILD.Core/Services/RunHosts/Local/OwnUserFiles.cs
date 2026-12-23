@@ -19,7 +19,7 @@ public static class OwnUserFiles
     public static void MakeRoomFor(string path)
     {
         if (new FileInfo(path).LinkTarget is not null)
-            throw new IOException($"{path} is a link that does not lead to a file");
+            throw new IOException($"{path} is a link, which writing the file there would replace");
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

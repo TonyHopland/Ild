@@ -35,6 +35,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
     private readonly AiAgent _agent;
     private readonly LoopRun _run;
     private int _released;
+    private int _saved;
     private IAgentTokenService? _tokens;
 
     public AgentTerminalServiceTests()
@@ -50,7 +51,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ReturnsAsync(() => new InteractiveAgent(
             RunCommand.Agent(new ProcessStartInfo("claude"), _run.Id, null, NetworkMode.Monitor, null),
-            "Install it.", _ => Task.CompletedTask, () => { _released++; return ValueTask.CompletedTask; }));
+            "Install it.", _ => { _saved++; return Task.CompletedTask; }, () => { _released++; return ValueTask.CompletedTask; }));
         _host.AgentTerminals = _ => new AgentTerminal(_pty, () => { _pty.Exit(0); return Task.CompletedTask; });
 
         var registry = _registry;
@@ -138,6 +139,8 @@ public sealed class AgentTerminalServiceTests : IDisposable
         using var advancing = _holds.TryAdvance(_run.Id);
         Assert.NotNull(advancing);
         Assert.Equal(way is "the provider is not signed in" or "the run is stopped during setup" ? 0 : 1, _released);
+        // What the CLI wrote is saved once it has ended, however it ended.
+        Assert.Equal(way is "the CLI exits" or "the connection is lost" or "the run is stopped" ? 1 : 0, _saved);
     }
 
     [Fact]

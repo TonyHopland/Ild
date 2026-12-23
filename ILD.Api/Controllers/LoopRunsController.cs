@@ -512,7 +512,7 @@ public class LoopRunsController : ControllerBase
         => ActOnParkedRunAsync(id, (guid, user) => _loopEngine.ResumeAfterFailureAsync(guid, request?.Note, user));
 
     [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Delete(string id, [FromServices] AgentTerminalHolds terminals, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
@@ -523,6 +523,9 @@ public class LoopRunsController : ControllerBase
             return BadRequest(new { error = "Cannot delete a running loop. Cancel it first." });
         if (User.Identity?.Name is not { Length: > 0 })
             return Unauthorized();
+
+        // Held until the row is gone: nothing may advance a parked run whose files are being removed.
+        using var removing = await terminals.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
         // The row may only go once the git state it names is verifiably gone —
         // a deleted row would leave the leftovers orphaned with nothing

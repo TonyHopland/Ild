@@ -112,7 +112,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private async Task PollRunAsync(LoopRun run, CancellationToken ct)
     {
         // Left as it is until the agent terminal closes: with nothing stored, what happened meanwhile is still new then.
-        if (_holds.IsOpen(run.Id))
+        if (_holds.IsHeld(run.Id))
             return;
 
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);

@@ -142,7 +142,7 @@ public sealed class ThrottledRunResumeSweeper : BackgroundService
             }
 
             // Waits for the run's agent terminal to close, without spending an attempt.
-            if (sp.GetRequiredService<AgentTerminalHolds>().IsOpen(run.Id))
+            if (sp.GetRequiredService<AgentTerminalHolds>().IsHeld(run.Id))
                 continue;
 
             var parkedAt = run.UpdatedAt ?? run.StartedAt ?? run.CreatedAt;

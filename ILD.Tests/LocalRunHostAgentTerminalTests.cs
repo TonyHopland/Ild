@@ -1,7 +1,11 @@
 using System.Diagnostics;
+using ILD.Api.Services;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Enums;
+using ILD.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Porta.Pty;
 
 namespace ILD.Tests;
 
@@ -18,19 +22,43 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
         catch (IOException) { return false; }
     }
 
-    [Fact]
-    public async Task Ending_a_terminal_ends_what_the_CLI_started_in_a_session_of_its_own()
+    private const string Child = "setsid sleep 300 < /dev/null > /dev/null 2>&1 & echo $! > child.pid.part && mv child.pid.part child.pid; ";
+
+    private async Task<(AgentTerminal Terminal, int Child)> OpenAsync(string script)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux with setsid");
-        var ct = TestContext.Current.CancellationToken;
-        var pidFile = Path.Combine(_dir, "child.pid");
         var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = _dir };
         psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add("setsid sleep 300 < /dev/null > /dev/null 2>&1 & echo $! > child.pid.part && mv child.pid.part child.pid; wait");
+        psi.ArgumentList.Add(script);
         var terminal = await LocalRunHost.Shared.OpenAgentTerminalAsync(
-            RunCommand.Agent(psi, Guid.NewGuid(), null, NetworkMode.Monitor, null), 80, 24, ct);
+            RunCommand.Agent(psi, Guid.NewGuid(), null, NetworkMode.Monitor, null), 80, 24, TestContext.Current.CancellationToken);
+        var pidFile = Path.Combine(_dir, "child.pid");
         await EgressProxyTests.WaitUntilAsync(() => File.Exists(pidFile));
-        var child = int.Parse(await File.ReadAllTextAsync(pidFile, ct));
+        return (terminal, int.Parse(await File.ReadAllTextAsync(pidFile, TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_lost_connection_ends_what_the_CLI_started_and_lets_the_CLI_exit_cleanly()
+    {
+        var (terminal, child) = await OpenAsync($"trap 'sleep 0.2; echo saved > goodbye; exit 0' HUP; {Child}while :; do sleep 0.05; done");
+        var (server, client) = WebSocketPair.Create();
+        var bridged = PtyWebSocketBridge.RunAsync(
+            server, new PtyOptions { App = "/bin/sh" }, NullLogger.Instance, TestContext.Current.CancellationToken,
+            spawn: (_, _) => Task.FromResult(terminal.Pty));
+
+        client.Abort();
+        await bridged.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await terminal.EndAsync();
+
+        Assert.True(File.Exists(Path.Combine(_dir, "goodbye")));
+        await EgressProxyTests.WaitUntilAsync(() => !Alive(child));
+    }
+
+    [Fact]
+    public async Task Ending_a_terminal_whose_CLI_exited_by_itself_ends_what_it_left_running()
+    {
+        var (terminal, child) = await OpenAsync(Child);
+        Assert.True(terminal.Pty.WaitForExit((int)TestLimits.Wait.TotalMilliseconds));
 
         await terminal.EndAsync();
 
