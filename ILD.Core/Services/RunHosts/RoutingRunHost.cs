@@ -113,6 +113,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, NetworkMode mode, CancellationToken ct = default)
         => ForExecution(options.Cwd).OpenTerminalAsync(options, mode, ct);
 
+    public Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+        => ForExecution(command.Start.WorkingDirectory).OpenAgentTerminalAsync(command, cols, rows, ct);
+
     // -- Bundles -----------------------------------------------------------------
 
     public Task<RunHostResult> PushBundleAsync(string targetPath, string originUrl, Stream bundle, CancellationToken ct = default)

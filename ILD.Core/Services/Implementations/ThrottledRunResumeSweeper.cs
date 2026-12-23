@@ -141,6 +141,10 @@ public sealed class ThrottledRunResumeSweeper : BackgroundService
                 continue;
             }
 
+            // Waits for the run's agent terminal to close, without spending an attempt.
+            if (sp.GetService<AgentTerminalHolds>()?.IsOpen(run.Id) == true)
+                continue;
+
             var parkedAt = run.UpdatedAt ?? run.StartedAt ?? run.CreatedAt;
             var delayDue = parkedAt + retryDelay;
             // The provider's own deadline is a floor, never a trigger: when it

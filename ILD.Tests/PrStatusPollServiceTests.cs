@@ -144,6 +144,28 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
+    public async Task A_state_that_turns_up_while_the_agent_terminal_is_open_fires_once_it_closes()
+    {
+        using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Failed), baseline: null);
+        h.Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
+            .ReturnsAsync(new[] { CustomEdge(h.RunNode.LoopNodeId, LoopOutputs.OnCiFailed) });
+        var holds = new AgentTerminalHolds();
+        PrStatusPollService Poller() => new(
+            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance, holds: holds);
+        var terminal = holds.TryOpen(h.Run.Id)!;
+
+        await Poller().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
+
+        terminal.Dispose();
+        await Poller().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Persists_snapshot_and_pushes_gui_update_every_tick()
     {
         using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Pending), baseline: null);

@@ -306,6 +306,10 @@ public sealed class RequestService : IRequestService
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }
+        catch (AgentTerminalOpenException ex)
+        {
+            return new(ex.Message, KeepPending: true);
+        }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
             return new(ex.Message);
@@ -347,6 +351,10 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (IsOutage(ex))
         {
             return WorkItemServerUnreachable;
+        }
+        catch (AgentTerminalOpenException ex)
+        {
+            return ex.Message;
         }
     }
 
@@ -417,6 +425,10 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
+        }
+        catch (AgentTerminalOpenException ex)
+        {
+            return new(ex.Message, KeepPending: true);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {

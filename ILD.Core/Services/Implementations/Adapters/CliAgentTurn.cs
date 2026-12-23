@@ -57,6 +57,15 @@ public abstract class CliAgentTurn : IAsyncDisposable
     public virtual Task PrepareAsync() => Task.CompletedTask;
 
     /// <summary>
+    /// What an agent terminal needs in place before the launch, besides <see cref="PrepareAsync"/>: such as settings that keep
+    /// the CLI's first-run prompts away. Only for <see cref="ILD.Data.DTOs.AgentExecutionContext.Interactive"/> launches.
+    /// </summary>
+    public virtual Task PrepareInteractiveAsync() => Task.CompletedTask;
+
+    /// <summary>Stores the sessions an agent terminal's CLI has written so far; called while it runs and after it ended. Never throws.</summary>
+    public virtual Task SaveInteractiveSessionsAsync(CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// The session the CLI is launched to resume, or null for a new one: what <see cref="ReadSessionAsync"/> made of the
     /// execution's session once it was forked and restored. Set by the base before the launch.
     /// </summary>

@@ -12,7 +12,7 @@ internal sealed class ExecPty : IPtyConnection
     private readonly Action? _onExit;
     private readonly Func<Task>? _end;
     private int _exitRaised;
-    private int _ended;
+    private Task? _ending;
 
     /// <param name="onExit">Runs once when the terminal has ended, however it ended.</param>
     /// <param name="end">Ends what the terminal left running; called when it is closed before its shell exited by itself.</param>
@@ -43,13 +43,20 @@ internal sealed class ExecPty : IPtyConnection
 
     public void Dispose() => Close();
 
+    /// <summary>Ends what the terminal runs, once, and completes when that is done; the output goes on until the exec ends with it.</summary>
+    public Task EndAsync()
+    {
+        lock (_exited)
+            return _ending ??= _end is null ? Task.CompletedTask : Task.Run(_end);
+    }
+
     private void Close()
     {
         var exitedByItself = _exited.Task.IsCompletedSuccessfully && _exited.Task.Result != ExecRunProcess.ConnectionLostExitCode;
         _exec.Dispose();
         _output.Dispose();
-        if (_end is not null && !exitedByItself && Interlocked.Exchange(ref _ended, 1) == 0)
-            _ = Task.Run(_end);
+        if (!exitedByItself)
+            _ = EndAsync();
     }
 
     // Porta.Pty constructs these itself; its constructor is internal.

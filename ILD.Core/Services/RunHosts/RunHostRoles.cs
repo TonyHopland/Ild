@@ -113,7 +113,16 @@ public interface IRunTerminals
     /// command of the run launched under <paramref name="mode"/> does; on ILD's own machine the caller routes the command itself.
     /// </summary>
     Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, NetworkMode mode, CancellationToken ct = default);
+
+    /// <summary>
+    /// Open <paramref name="command"/>, a command of a run, in a terminal of that run: with the files, environment and network
+    /// <see cref="IRunCommands.StartCommandAsync"/> would give it, and ended by <see cref="IRunCommands.KillAllAsync"/> like it.
+    /// </summary>
+    Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default);
 }
+
+/// <summary>A command running in a terminal. <see cref="EndAsync"/> ends its processes and waits for them to be gone.</summary>
+public sealed record AgentTerminal(IPtyConnection Pty, Func<Task> EndAsync);
 
 /// <summary>Moving a repository in and out of a run as a git bundle, and whether a directory is a clone the host trusts.</summary>
 public interface IRunBundles

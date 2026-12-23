@@ -275,8 +275,15 @@ public sealed partial class LoopEngine : ILoopEngine
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
 
+    private AgentTerminalHolds? Holds => _sp.GetService<AgentTerminalHolds>();
+
+    // Held while the run is advanced, so no agent terminal opens on it in between; refused while one is open.
+    private IDisposable? Advancing(Guid runId)
+        => Holds is { } holds ? holds.TryAdvance(runId) ?? throw new AgentTerminalOpenException() : null;
+
     public Task ResumeRecoveredRunAsync(Guid runId)
     {
+        if (Holds?.IsOpen(runId) == true) return Task.CompletedTask;
         // If a loop already owns this run, recovery must be a no-op: re-driving
         // would corrupt a live execution, and relaunching is already blocked by
         // the single-owner gate. This is what makes the periodic scheduler's
@@ -297,6 +304,8 @@ public sealed partial class LoopEngine : ILoopEngine
     public async Task<bool> ApplyPendingBranchRenameAsync(Guid runId)
     {
         if (_shutdown.IsStopping || _maintenance.IsActive) return false;
+        using var advancing = Holds?.TryAdvance(runId);
+        if (Holds is not null && advancing is null) return false;
         // Owned like a drive, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it, and a cancel that lands
         // meanwhile has the worktree removed as the rename lets the run go.
         var owned = TryOwnRun(runId, async ct =>
@@ -353,6 +362,7 @@ public sealed partial class LoopEngine : ILoopEngine
 
     public async Task ResumeRunAsync(Guid runId)
     {
+        using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
@@ -395,13 +405,18 @@ public sealed partial class LoopEngine : ILoopEngine
         // happened. The work item id still comes back: its slot is free either
         // way, which is all the caller asked.
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
+        {
+            await EndAgentTerminalAsync(runId);
             return run.WorkItemId;
+        }
 
         var old = run.Status;
         run.Status = LoopRunStatus.Cancelled;
         run.CompletedAt ??= DateTime.UtcNow;
         run.HumanFeedbackReason = reason;
         await loopRunStore.UpdateRunAsync(run);
+        // Before anything of the run's is removed: the terminal saves its session as it closes.
+        await EndAgentTerminalAsync(runId);
         await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         _progressBuffer.Clear(runId);
         if (scope.ServiceProvider.GetService<IEventLogService>() is { } eventLog)
@@ -423,6 +438,9 @@ public sealed partial class LoopEngine : ILoopEngine
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
         return run.WorkItemId;
     }
+
+    private Task EndAgentTerminalAsync(Guid runId)
+        => Holds?.EndAsync(runId, AgentTerminalHolds.EndLimit) ?? Task.CompletedTask;
 
     public async Task CancelRunAsync(Guid runId)
     {
@@ -580,6 +598,7 @@ public sealed partial class LoopEngine : ILoopEngine
 
     public async Task ResumeFromHaltAsync(Guid runId, string? note, ResumeTrigger trigger = ResumeTrigger.Person)
     {
+        using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
         var loopRunStore = sp.GetRequiredService<ILoopRunStore>();
@@ -679,6 +698,7 @@ public sealed partial class LoopEngine : ILoopEngine
 
     public async Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson)
     {
+        using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
@@ -722,6 +742,7 @@ public sealed partial class LoopEngine : ILoopEngine
 
     public async Task DeliverHumanFeedbackAsync(Guid runId, Guid runNodeId, NodeSignal signal, string feedback, string? edgeName, WorkItemActor? answeredBy)
     {
+        using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
         var loopRunStore = sp.GetRequiredService<ILoopRunStore>();
@@ -871,6 +892,7 @@ public sealed partial class LoopEngine : ILoopEngine
     /// <param name="onAccepted">Runs once the retry is certain to happen, before the node is launched again.</param>
     private async Task RetryCoreAsync(Guid runId, Guid runNodeId, bool resumeSession, string? note, Func<IServiceProvider, Task>? onAccepted)
     {
+        using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();

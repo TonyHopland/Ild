@@ -4,6 +4,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ILD.Core.Services.Interfaces;
@@ -21,6 +22,9 @@ public class PrSyncService : IPrSyncService
     private readonly BootstrapCredentials _instance;
     private readonly ILogger<PrSyncService> _logger;
 
+    private readonly AgentTerminalHolds? _holds;
+    private readonly IServiceScopeFactory? _scopes;
+
     public PrSyncService(
         ILoopRunStore loopRunStore,
         IEventLogService eventLog,
@@ -28,8 +32,12 @@ public class PrSyncService : IPrSyncService
         ILoopEngine loopEngine,
         IPrStatusPoller poller,
         BootstrapCredentials instance,
-        ILogger<PrSyncService>? logger = null)
+        ILogger<PrSyncService>? logger = null,
+        AgentTerminalHolds? holds = null,
+        IServiceScopeFactory? scopes = null)
     {
+        _holds = holds;
+        _scopes = scopes;
         _loopRunStore = loopRunStore;
         _eventLog = eventLog;
         _workItems = workItems;
@@ -44,6 +52,13 @@ public class PrSyncService : IPrSyncService
         if (payload == null || string.IsNullOrEmpty(payload.PullRequestUrl)) return;
         var run = await _loopRunStore.GetByPrUrlAsync(payload.PullRequestUrl);
         if (run == null) return;
+
+        using var advancing = _holds?.TryAdvance(run.Id);
+        if (_holds is not null && advancing is null)
+        {
+            _holds.WhenClosed(run.Id, () => _ = HandleLaterAsync(payload));
+            return;
+        }
 
         if (!string.IsNullOrEmpty(payload.Comment))
             await RecordCommentAsync(run, payload.Comment);
@@ -102,6 +117,21 @@ public class PrSyncService : IPrSyncService
         // none of them here.
         if (!string.IsNullOrEmpty(payload.Comment))
             _poller.Pulse();
+    }
+
+    /// <summary>A webhook that arrived while the run's agent terminal was open, handled now that it has closed. Lost if ILD stops first.</summary>
+    private async Task HandleLaterAsync(WebhookPayload payload)
+    {
+        try
+        {
+            using var scope = _scopes!.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IPrSyncService>().HandleWebhookAsync(payload);
+            _poller.Pulse();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not handle the webhook of {PullRequest} after its run's agent terminal closed", payload.PullRequestUrl);
+        }
     }
 
     /// <summary>

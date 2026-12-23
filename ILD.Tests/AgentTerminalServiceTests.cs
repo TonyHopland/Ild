@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Reflection;
+using System.Text;
+using ILD.Api.Services;
+using ILD.Core.Services;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.PackageFeeds;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Porta.Pty;
+
+namespace ILD.Tests;
+
+public sealed class AgentTerminalServiceTests : IDisposable
+{
+    private readonly TestDb _db = new();
+    private readonly AgentTerminalHolds _holds = new();
+    private readonly AiProviderConcurrencyTracker _concurrency = new();
+    private readonly FakeRunHost _host = new();
+    private readonly Mock<IAgentAdapter> _adapter = new();
+    private readonly ExitablePty _pty = new();
+    private readonly ServiceProvider _services;
+    private readonly AiAgent _agent;
+    private readonly LoopRun _run;
+    private int _released;
+
+    public AgentTerminalServiceTests()
+    {
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "claude-code", BaseUrl = "", Model = "m", Parallelism = 1 };
+        _agent = new AiAgent { Id = Guid.NewGuid(), AiProviderId = provider.Id, Name = "a" };
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        _run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "1", LoopTemplateVersionId = version.Id, Status = LoopRunStatus.WaitingHuman, WorktreePath = "/w" };
+        _db.Context.AddRange(provider, _agent, template, version, _run);
+        _db.Context.SaveChanges();
+
+        _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ReturnsAsync(() => new InteractiveAgent(
+            RunCommand.Agent(new ProcessStartInfo("claude"), _run.Id, null, NetworkMode.Monitor, null),
+            "Install it.", _ => Task.CompletedTask, () => { _released++; return ValueTask.CompletedTask; }));
+        _host.AgentTerminals = _ => new AgentTerminal(_pty, () => { _pty.Exit(0); return Task.CompletedTask; });
+
+        var registry = new Mock<IAgentAdapterRegistry>();
+        registry.Setup(r => r.ResolveForProvider(It.IsAny<AiProvider>())).Returns(() => _adapter.Object);
+        registry.Setup(r => r.GetTraits(It.IsAny<string?>())).Returns(AgentAdapterTraits.None);
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(w => w.GetWorkItemAsync("1")).ReturnsAsync(new WorkItemView { Id = "1" });
+
+        var services = new ServiceCollection();
+        services.AddSingleton<ILoopRunStore>(_db.LoopRuns);
+        services.AddSingleton<IProviderStore>(_db.Providers);
+        services.AddSingleton(registry.Object);
+        services.AddSingleton(workItems.Object);
+        services.AddSingleton<IPackageFeedResolver>(new PackageFeedResolver(_db.PackageFeeds, NullLogger<PackageFeedResolver>.Instance));
+        services.AddSingleton<IAgentTokenService>(new AgentTokenService(_db.Context));
+        _services = services.BuildServiceProvider();
+    }
+
+    public void Dispose()
+    {
+        _services.Dispose();
+        _db.Dispose();
+    }
+
+    private AgentTerminalService Service()
+    {
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([]);
+        return new AgentTerminalService(
+            _services.GetRequiredService<IServiceScopeFactory>(), _holds, _concurrency, new AiUsageLeases(), engine.Object, _host,
+            ShutdownState.NeverStopping, MaintenanceState.Never, NullLogger<AgentTerminalService>.Instance);
+    }
+
+    private AiSlot Slot => AiSlot.For(_db.Context.AiAgents.Include(a => a.AiProvider).Single(a => a.Id == _agent.Id));
+
+    [Theory]
+    [InlineData("the CLI exits")]
+    [InlineData("the connection is lost")]
+    [InlineData("the run is stopped")]
+    [InlineData("the CLI does not start")]
+    [InlineData("the provider is not signed in")]
+    public async Task Every_way_out_revokes_the_token_releases_the_slot_and_lets_the_run_advance(string way)
+    {
+        if (way == "the CLI does not start")
+            _host.AgentTerminals = _ => throw new IOException("no such file");
+        if (way == "the provider is not signed in")
+            _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ThrowsAsync(new AgentTerminalRefusedException("Sign in first."));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
+        var (server, client) = WebSocketPair.Create();
+
+        var terminal = Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, cts.Token);
+        if (way is "the CLI exits" or "the connection is lost" or "the run is stopped")
+        {
+            await _pty.Read.WaitAsync(cts.Token);
+            // While it is open the run cannot advance and the slot is taken.
+            Assert.Null(_holds.TryAdvance(_run.Id));
+            Assert.False(_concurrency.HasCapacity(Slot));
+            if (way == "the CLI exits") _pty.Exit(0);
+            else if (way == "the connection is lost") client.Abort();
+            else await _holds.EndAsync(_run.Id, TestLimits.Test).WaitAsync(cts.Token);
+        }
+        await terminal.WaitAsync(cts.Token);
+
+        var token = Assert.Single(await _db.Fresh().AgentTokens.ToListAsync(cts.Token));
+        Assert.Equal(_run.Id, token.SourceId);
+        Assert.NotNull(token.RevokedAt);
+        Assert.True(_concurrency.HasCapacity(Slot));
+        using var advancing = _holds.TryAdvance(_run.Id);
+        Assert.NotNull(advancing);
+        Assert.Equal(way == "the provider is not signed in" ? 0 : 1, _released);
+    }
+
+    [Theory]
+    [InlineData("at its parallel limit")]
+    [InlineData("already open")]
+    public async Task Opening_is_refused_while_a_limit_is_full_or_a_terminal_is_open(string refusal)
+    {
+        using var taken = refusal == "already open" ? _holds.TryOpen(_run.Id) : null;
+        if (refusal == "at its parallel limit") _concurrency.TryEnter(Slot);
+        var (server, client) = WebSocketPair.Create();
+
+        await Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken);
+
+        var buffer = new byte[1024];
+        var said = await client.ReceiveAsync(buffer, TestContext.Current.CancellationToken);
+        Assert.Contains(refusal, Encoding.UTF8.GetString(buffer, 0, said.Count));
+        Assert.Empty(await _db.Fresh().AgentTokens.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A terminal whose child runs until <see cref="Exit"/>.</summary>
+    private sealed class ExitablePty : IPtyConnection
+    {
+        private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ExitablePty() => ReaderStream = new UntilExit(this);
+
+        /// <summary>Completes once the terminal's output is being read.</summary>
+        public Task Read => _read.Task;
+        public Stream ReaderStream { get; }
+        public Stream WriterStream { get; } = Stream.Null;
+        public bool SupportsCancellableRead => true;
+        public int Pid => 0;
+        public int ExitCode => _exited.Task.IsCompleted ? _exited.Task.Result : 0;
+        public event EventHandler<PtyExitedEventArgs>? ProcessExited;
+
+        public void Exit(int code)
+        {
+            if (!_exited.TrySetResult(code)) return;
+            // Porta.Pty constructs these itself; its constructor is internal.
+            ProcessExited?.Invoke(this, (PtyExitedEventArgs)Activator.CreateInstance(
+                typeof(PtyExitedEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, null, [code], null)!);
+        }
+
+        public void Kill() => Exit(137);
+        public void Resize(int cols, int rows) { }
+        public bool WaitForExit(int milliseconds) => _exited.Task.IsCompleted;
+        public void Dispose() { }
+
+        private sealed class UntilExit(ExitablePty pty) : MemoryStream
+        {
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                pty._read.TrySetResult();
+                await pty._exited.Task.WaitAsync(cancellationToken);
+                return 0;
+            }
+        }
+    }
+}

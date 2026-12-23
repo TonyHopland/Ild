@@ -59,6 +59,30 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
             using var lease = usage.Acquire(providerType);
             return await inner.ExecuteAsync(context);
         }
+
+        public string? InteractiveUnavailableReason => inner.InteractiveUnavailableReason;
+        public Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+            => inner.HasSessionAsync(runId, worktreePath, sessionId, ct);
+
+        public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext context)
+        {
+            // Held for as long as the terminal is open, as the CLI in it runs from the install.
+            var lease = usage.Acquire(providerType);
+            try
+            {
+                var agent = await inner.OpenInteractiveAsync(context);
+                return new InteractiveAgent(agent.Command, agent.NotStartedHelp, agent.SaveSessionsAsync, async () =>
+                {
+                    try { await agent.DisposeAsync(); }
+                    finally { lease?.Dispose(); }
+                });
+            }
+            catch
+            {
+                lease?.Dispose();
+                throw;
+            }
+        }
     }
 
     public CredentialPath? GetCredentialPath(AiProvider provider)

@@ -210,6 +210,47 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => PtyProvider.SpawnAsync(options, ct);
 
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var psi = Launch(command, _credentials);
+        // The PTY library sets these over ILD's own environment, and takes an empty value as unsetting one.
+        var environment = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToDictionary(name => name, _ => "", StringComparer.Ordinal);
+        foreach (var (name, value) in psi.Environment)
+            environment[name] = value ?? "";
+        environment["TERM"] = "xterm-256color";
+
+        var pty = await PtyProvider.SpawnAsync(
+            new PtyOptions
+            {
+                Name = $"ild-agent-{command.OwnerId:N}",
+                Cols = cols,
+                Rows = rows,
+                Cwd = psi.WorkingDirectory,
+                App = psi.FileName,
+                CommandLine = psi.ArgumentList.ToArray(),
+                Environment = environment,
+            },
+            ct);
+        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty)));
+    }
+
+    private static void EndLocal(IPtyConnection pty)
+    {
+        try
+        {
+            if (pty.WaitForExit(0)) return;
+            pty.Kill();
+            if (pty.WaitForExit((int)KillGrace.TotalMilliseconds)) return;
+            using var process = Process.GetProcessById(pty.Pid);
+            process.Kill(entireProcessTree: true);
+            pty.WaitForExit((int)KillGrace.TotalMilliseconds);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
+    }
+
     public AgentIsolation.AgentCommand RouteTerminalCommand(string fileName, IReadOnlyList<string> arguments, Guid? providerId, ILD.Data.Enums.NetworkMode mode)
         => AgentIsolation.TerminalCommand(fileName, arguments, _credentials, providerId, mode);
 

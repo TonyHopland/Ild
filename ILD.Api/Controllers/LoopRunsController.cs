@@ -749,6 +749,69 @@ public class LoopRunsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Why no terminal opens on the run's worktree, or null when one does. A live worktree is open to any run that has stopped
+    /// executing — parked for review (WaitingHuman), failed (e.g. a node hitting a session/usage limit), or cancelled — so a
+    /// human can read the diff or recover work. Only a still-Running run is off-limits: its executor is actively writing the
+    /// worktree, so a concurrent terminal would race it.
+    /// </summary>
+    private async Task<string?> TerminalRefusalAsync(LoopRun run)
+    {
+        if (run.Status == LoopRunStatus.Running)
+            return "The terminal opens once the run stops executing: it is parked, done or failed.";
+        if (PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath))
+            return PredatesContainersException.Text;
+        if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await HttpContext.RequestServices.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, HttpContext.RequestAborted))
+            return "The run has no worktree any more: it was cleaned up.";
+        return null;
+    }
+
+    // A refusal is said over an accepted socket: refused before the upgrade, it reaches the browser as a failed connection with no reason at all.
+    private async Task<IActionResult> RefuseTerminalAsync(string refusal)
+    {
+        using var refused = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        await PtyWebSocketBridge.RefuseAsync(refused, refusal, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
+    /// <summary>The agents <b>Open agent</b> offers on the run, the sessions of the run each can continue, and which to preselect.</summary>
+    [HttpGet("{id}/agent-terminal/options")]
+    public async Task<IActionResult> AgentTerminalOptions(string id, [FromServices] AgentTerminalService agentTerminals)
+    {
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        var run = await _loopRunStore.GetByIdAsync(guid);
+        if (run is null) return NotFound();
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return Conflict(new { error = refusal });
+        return Ok(await agentTerminals.GetOptionsAsync(run, HttpContext.RequestAborted));
+    }
+
+    /// <summary>An agent's own CLI in a terminal of the run (ADR-0055): a new session, or <paramref name="sessionId"/> continued.</summary>
+    [HttpGet("{id}/agent-terminal")]
+    public async Task<IActionResult> OpenAgentTerminal(
+        string id, [FromServices] AgentTerminalService agentTerminals, [FromQuery] Guid agentId,
+        [FromQuery] string? sessionId = null, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+            return BadRequest(new { error = "Expected WebSocket upgrade request." });
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        var run = await _loopRunStore.GetByIdAsync(guid);
+        if (run is null) return NotFound();
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return await RefuseTerminalAsync(refusal);
+
+        // A lost connection that no close frame announces must still end the terminal, which holds the run.
+        using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(30),
+            KeepAliveTimeout = TimeSpan.FromSeconds(30),
+        });
+        await agentTerminals.RunAsync(socket, run.Id, agentId, string.IsNullOrEmpty(sessionId) ? null : sessionId, cols, rows, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
     [HttpGet("{id}/terminal")]
     public async Task<IActionResult> OpenWorktreeTerminal(string id, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
     {
@@ -759,26 +822,8 @@ public class LoopRunsController : ControllerBase
 
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
-        // A live worktree is inspectable for any run that has stopped executing
-        // — parked for review (WaitingHuman), failed (e.g. a node hitting a
-        // session/usage limit), or cancelled — so a human can read the diff or
-        // recover work. Only a still-Running run is off-limits: its executor is
-        // actively writing the worktree, so a concurrent shell would race it.
-        // A refusal is said over an accepted socket: refused before the upgrade, it
-        // reaches the browser as a failed connection with no reason at all.
-        string? refusal = null;
-        if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
-            refusal = "The terminal opens once the run stops executing: it is parked, done or failed.";
-        else if (PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath))
-            refusal = PredatesContainersException.Text;
-        else if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await HttpContext.RequestServices.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, HttpContext.RequestAborted))
-            refusal = "The run has no worktree any more: it was cleaned up.";
-        if (refusal is not null)
-        {
-            using var refused = await HttpContext.WebSockets.AcceptWebSocketAsync();
-            await PtyWebSocketBridge.RefuseAsync(refused, refusal, HttpContext.RequestAborted);
-            return new EmptyResult();
-        }
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return await RefuseTerminalAsync(refusal);
 
         // The worktree is the run's, so its shell gets the feeds the run's processes get.
         var feeds = await _packageFeeds.ResolveAsync(

@@ -3,6 +3,7 @@ using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -48,6 +49,15 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
+    public override string? InteractiveUnavailableReason => null;
+
+    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+        => IsSessionFileName(sessionId)
+            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+                || (SessionFilePath(worktreePath, sessionId) is { } path && await RunHost.FileExistsAsync(path, ct)));
+
+    private static bool IsSessionFileName(string sessionId)
+        => sessionId.Length > 0 && sessionId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     public override CredentialPath? CredentialPathFor(AiProvider provider) => CredentialPath.Gateway;
 
@@ -131,12 +141,39 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             return null;
         }
 
-        public override Task<AgentLaunch> LaunchAsync()
+        public override async Task<AgentLaunch> LaunchAsync()
         {
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger),
+                ctx.Interactive, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null);
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
-            return Task.FromResult(new AgentLaunch(psi, environment));
+            if (ctx.Interactive)
+                await adapter.SkipFirstRunPromptsAsync(worktreePath, environment.GetValueOrDefault("ANTHROPIC_API_KEY"), ctx.Cancel);
+            return new AgentLaunch(psi, environment);
+        }
+
+        // What the project's session directory held when the terminal opened, by length: what it gained since is the terminal's.
+        private Dictionary<string, long?> _sessionsBefore = new(StringComparer.Ordinal);
+
+        public override async Task PrepareInteractiveAsync()
+            => _sessionsBefore = await adapter.SessionFileLengthsAsync(worktreePath, ctx.Cancel);
+
+        // The session the terminal was opened on, and any other the CLI started or continued in it, as /clear and /resume do.
+        public override async Task SaveInteractiveSessionsAsync(CancellationToken ct)
+        {
+            try
+            {
+                foreach (var (path, length) in await adapter.SessionFileLengthsAsync(worktreePath, ct))
+                {
+                    var sessionId = Path.GetFileNameWithoutExtension(path);
+                    if (sessionId == ctx.SessionId || !_sessionsBefore.TryGetValue(path, out var before) || before != length)
+                        await adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
+                }
+            }
+            catch (Exception ex)
+            {
+                adapter._logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
+            }
         }
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
@@ -155,7 +192,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["--print", "-p", "--output-format", "--verbose", "--tools", "--strict-mcp-config", "--no-session-persistence",
-         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r"];
+         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
@@ -193,23 +230,28 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         IReadOnlyList<string>? additionalAllowedDirectories = null,
         string? model = null,
         bool noTools = false,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false,
+        string? newSessionId = null)
     {
         var psi = new ProcessStartInfo(binaryPath)
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
+            RedirectStandardOutput = !interactive,
+            RedirectStandardError = !interactive,
+            RedirectStandardInput = !interactive,
+            StandardInputEncoding = interactive ? null : new UTF8Encoding(false),
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
         };
 
-        psi.ArgumentList.Add("--print");
-        psi.ArgumentList.Add("--output-format");
-        psi.ArgumentList.Add("stream-json");
-        psi.ArgumentList.Add("--verbose");
+        if (!interactive)
+        {
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("--output-format");
+            psi.ArgumentList.Add("stream-json");
+            psi.ArgumentList.Add("--verbose");
+        }
 
         if (noTools)
         {
@@ -260,6 +302,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             psi.ArgumentList.Add("--resume");
             psi.ArgumentList.Add(sessionId);
+        }
+        else if (!string.IsNullOrWhiteSpace(newSessionId))
+        {
+            psi.ArgumentList.Add("--session-id");
+            psi.ArgumentList.Add(newSessionId);
         }
 
         foreach (var arg in extraArgs ?? [])
@@ -566,6 +613,61 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             var arguments = item.TryGetProperty("input", out var input) ? input : default;
             yield return $"\n{ToolMarkerFormatter.Format(GetString(item, "name"), arguments)}\n";
         }
+    }
+
+    /// <summary>
+    /// Records in the run's home what Claude Code's interactive UI would otherwise ask on a first start: onboarding, trust of the
+    /// folder, the permission bypass and, for an API key (here the gateway's placeholder), whether to use it. Other keys are kept.
+    /// </summary>
+    private async Task SkipFirstRunPromptsAsync(string worktreePath, string? apiKey, CancellationToken ct)
+    {
+        var home = RunHost.RunHomeFor(worktreePath) ?? EnvironmentVariables.Get("HOME");
+        if (string.IsNullOrEmpty(home)) return;
+
+        await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), root =>
+        {
+            root["hasCompletedOnboarding"] = true;
+            ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
+            if (apiKey is not { Length: > 0 }) return;
+            // Claude Code remembers an approved key by its last 20 characters.
+            var responses = ObjectAt(root, "customApiKeyResponses");
+            if (responses["approved"] is not JsonArray approved)
+                responses["approved"] = approved = [];
+            approved.Add((JsonNode)apiKey[^Math.Min(20, apiKey.Length)..]);
+        }, ct);
+
+        await MergeJsonFileAsync(
+            Path.Combine(home, ".claude", "settings.json"), root => root["skipDangerousModePermissionPrompt"] = true, ct);
+    }
+
+    private async Task MergeJsonFileAsync(string path, Action<JsonObject> change, CancellationToken ct)
+    {
+        JsonObject? root = null;
+        try { root = JsonNode.Parse(await RunHost.ReadTextFileAsync(path, ct) ?? "{}") as JsonObject; }
+        catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON, so it is written again", path); }
+        root ??= [];
+        change(root);
+        await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
+        await RunHost.WriteFileAsync(path, root.ToJsonString(), ct);
+    }
+
+    private static JsonObject ObjectAt(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonObject child) return child;
+        parent[name] = child = [];
+        return child;
+    }
+
+    /// <summary>The session files of the worktree's project, not those of subagents below them, with their lengths.</summary>
+    private async Task<Dictionary<string, long?>> SessionFileLengthsAsync(string worktreePath, CancellationToken ct)
+    {
+        var lengths = new Dictionary<string, long?>(StringComparer.Ordinal);
+        if (SessionFilePath(worktreePath, "any") is not { } sample) return lengths;
+        var directory = Path.GetDirectoryName(sample)!;
+        foreach (var (path, _) in await RunHost.ListFilesAsync(directory, "*.jsonl", ct))
+            if (Path.GetDirectoryName(path) == directory)
+                lengths[path] = await RunHost.GetFileLengthAsync(path, ct);
+        return lengths;
     }
 
     private async Task TryRestoreSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)

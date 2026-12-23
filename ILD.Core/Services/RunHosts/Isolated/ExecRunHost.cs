@@ -1455,7 +1455,6 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
-        var ptyHoldsRoute = false;
         RouteHold? hold = null;
         if (mode == ILD.Data.Enums.NetworkMode.Off)
             hold = await Routes.OpenForProcessAsync(owner, ct);
@@ -1471,31 +1470,82 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var variables = ThroughIld(merged.Variables, hostOwned.Keys);
             await SyncForwardsAsync(owner, ct);
 
-            // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
-            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-{Guid.NewGuid():N}", variables, ct);
-            var session = $"terminals/{Guid.NewGuid():N}";
-            var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", options.Cwd, envFile, merged.PathPrefix, session, options.App };
-            command.AddRange(options.CommandLine ?? []);
-
-            var exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
-            var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
-            ptyHoldsRoute = true;
-            try
-            {
-                pty.Resize(options.Cols, options.Rows);
-            }
-            catch
-            {
-                pty.Dispose();
-                throw;
-            }
-            return pty;
+            return await OpenPtyAsync(
+                owner, options.Cwd, $"terminals/{Guid.NewGuid():N}", variables, merged.PathPrefix, options.App, options.CommandLine ?? [], hold, options.Cols, options.Rows, ct);
         }
         catch
         {
-            if (!ptyHoldsRoute) hold?.Dispose();
+            hold?.Dispose();
             throw;
         }
+    }
+
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var holder = await RunHolders.ForCommandAsync(command, HostsChats, routed: false, Kind.ToString().ToLowerInvariant(), HeldOwnerAsync, ct);
+        if (holder.IsOwnDisk) throw new InvalidOperationException($"a terminal for a {Noun} needs the run it belongs to");
+        var owner = holder.ToExecOwner();
+
+        // The route as StartCommandAsync takes it, held until the terminal ends.
+        RouteHold? hold = null;
+        if (command.NetworkMode == ILD.Data.Enums.NetworkMode.Off)
+            hold = await Routes.OpenForProcessAsync(owner, ct);
+        else
+            await Routes.CloseIfUnusedAsync(owner, ct);
+        try
+        {
+            var psi = command.Start;
+            await SyncForwardsAsync(owner, ct);
+            var fileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
+            var merged = await EnvironmentForAsync(command, owner, ct);
+            var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
+            environment.TryAdd("TERM", "xterm-256color");
+            try
+            {
+                // Recorded in the owner's process directory, so KillAllAsync ends a terminal that outlived its ILD.
+                var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+                var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
+                return new AgentTerminal(pty, async () =>
+                {
+                    await pty.EndAsync();
+                    await RemoveStagedAsync(owner, readOnce);
+                });
+            }
+            catch
+            {
+                await RemoveStagedAsync(owner, readOnce);
+                throw;
+            }
+        }
+        catch
+        {
+            hold?.Dispose();
+            throw;
+        }
+    }
+
+    // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
+    // The route hold is the pty's once it is made.
+    private async Task<ExecPty> OpenPtyAsync(
+        ExecOwner owner, string directory, string session, IReadOnlyDictionary<string, string> variables, string pathPrefix,
+        string fileName, IReadOnlyList<string> arguments, RouteHold? hold, int cols, int rows, CancellationToken ct)
+    {
+        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-env-{Guid.NewGuid():N}", variables, ct);
+        var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", directory, envFile, pathPrefix, session, fileName };
+        command.AddRange(arguments);
+
+        var exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
+        var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
+        try
+        {
+            pty.Resize(cols, rows);
+        }
+        catch
+        {
+            pty.Dispose();
+            throw;
+        }
+        return pty;
     }
 
     private async Task EndTerminalAsync(ExecOwner owner, string session)

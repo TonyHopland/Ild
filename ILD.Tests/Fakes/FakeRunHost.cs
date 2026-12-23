@@ -144,6 +144,12 @@ internal sealed class FakeRunHost : IRunHost
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => throw new NotSupportedException("the fake run host has no terminal");
 
+    /// <summary>The terminal an agent terminal gets; the fake has none until a test sets this.</summary>
+    public Func<RunCommand, AgentTerminal>? AgentTerminals { get; set; }
+
+    public Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+        => AgentTerminals is { } open ? Task.FromResult(open(command)) : throw new NotSupportedException("the fake run host has no terminal");
+
     public Task<RunHostResult> PushBundleAsync(string targetPath, string originUrl, Stream bundle, CancellationToken ct = default)
     {
         lock (_gate) _directories.Add(targetPath);

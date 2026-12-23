@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 
 namespace ILD.Api.Services;
@@ -67,13 +68,17 @@ public sealed class GracefulRunDrainService : IHostedService
     private readonly IHostApplicationLifetime _lifetime;
     private readonly ILogger<GracefulRunDrainService> _log;
 
+    private readonly AgentTerminalHolds _holds;
+
     public GracefulRunDrainService(
         ILoopEngine engine,
         IShutdownState shutdown,
         ShutdownOptions options,
         IHostApplicationLifetime lifetime,
-        ILogger<GracefulRunDrainService> log)
+        ILogger<GracefulRunDrainService> log,
+        AgentTerminalHolds? holds = null)
     {
+        _holds = holds ?? new AgentTerminalHolds();
         _engine = engine;
         _shutdown = shutdown;
         _options = options;
@@ -88,6 +93,8 @@ public sealed class GracefulRunDrainService : IHostedService
         // claiming — sees "we are stopping" at the same moment, rather than each
         // learning it whenever its own stop happens to be reached.
         _lifetime.ApplicationStopping.Register(_shutdown.SignalStopping);
+        // At once, while the server still serves their sockets: an open terminal would hold the shutdown up.
+        _lifetime.ApplicationStopping.Register(() => _ = _holds.EndAllAsync(AgentTerminalHolds.EndLimit));
         return Task.CompletedTask;
     }
 
@@ -97,6 +104,9 @@ public sealed class GracefulRunDrainService : IHostedService
         // StopAsync without the lifetime callback having fired. Signalling is
         // idempotent, so raising it twice costs nothing.
         _shutdown.SignalStopping();
+
+        // Waited for, so their sessions are saved and their tokens revoked before the process goes.
+        await _holds.EndAllAsync(AgentTerminalHolds.EndLimit);
 
         try
         {

@@ -20,6 +20,8 @@ public sealed class RunReclaimer : IRunReclaimer
     private readonly IConfiguration? _config;
     private readonly ILogger<RunReclaimer>? _log;
 
+    private readonly AgentTerminalHolds? _holds;
+
     public RunReclaimer(
         IRepositoryManager repo,
         IProviderStore providers,
@@ -27,8 +29,10 @@ public sealed class RunReclaimer : IRunReclaimer
         IWorktreePreviewService? preview = null,
         IWorkItemNotifier? notifier = null,
         IConfiguration? config = null,
-        ILogger<RunReclaimer>? log = null)
+        ILogger<RunReclaimer>? log = null,
+        AgentTerminalHolds? holds = null)
     {
+        _holds = holds;
         _repo = repo;
         _host = host;
         _providers = providers;
@@ -40,6 +44,10 @@ public sealed class RunReclaimer : IRunReclaimer
 
     public async Task<bool> ReclaimLocalStateAsync(LoopRun run)
     {
+        // An agent terminal works in the worktree, and saves its session as it closes.
+        if (_holds is not null)
+            await _holds.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
+
         // Decided before anything reaches the run: stopping its preview could start a stopped container again.
         var keptPreviewData = await KeptPreviewDataOfAsync(run);
         await StopPreviewIfRunningAsync(run);
