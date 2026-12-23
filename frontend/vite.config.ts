@@ -91,6 +91,9 @@ export default defineConfig({
       // Every story is a test in headless Chrome; its play function is what it checks.
       {
         plugins: [storybookTest({ configDir: ".storybook" })],
+        // Without these, a cold cache (as in CI) finds them mid-run and reloads the page, which
+        // fails whichever story file is loading then.
+        optimizeDeps: { include: ["lowlight", "highlight.js/lib/languages/*"] },
         test: {
           ...testLimits,
           name: "storybook",
