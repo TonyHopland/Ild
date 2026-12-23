@@ -136,7 +136,8 @@ public class AiAgentsController : ControllerBase
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
         await configure.RunAsync(
-            socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted);
+            socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted,
+            AiAgentSettings.EffectiveModel(new AiAgent(), agent.AiProvider!));
         return new EmptyResult();
     }
 

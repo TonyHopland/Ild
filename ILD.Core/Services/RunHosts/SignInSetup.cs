@@ -4,11 +4,13 @@ namespace ILD.Core.Services.RunHosts;
 
 /// <summary>What a CLI opened to change its settings is started with, beyond what a sign-in has.</summary>
 /// <param name="Files">Written into the CLI's home before it starts, by name relative to it.</param>
+/// <param name="ReadOnlyFiles">Those of <paramref name="Files"/> the CLI may read and not change.</param>
 /// <param name="Environment">A null value unsets.</param>
 /// <param name="ProviderId">Whose egress rules the CLI's connections are held to.</param>
 /// <param name="Mode">The network mode, as for an agent's launch.</param>
 public sealed record SignInSetup(
     IReadOnlyDictionary<string, string> Files,
+    IReadOnlyCollection<string> ReadOnlyFiles,
     IReadOnlyDictionary<string, string?> Environment,
     Guid ProviderId,
     NetworkMode Mode);

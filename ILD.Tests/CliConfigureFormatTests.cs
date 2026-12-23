@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Files;
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 
@@ -32,7 +34,30 @@ public sealed class CliConfigureFormatTests
 
     private static CliConfigureLaunch Launch(AiProvider provider)
         => CliConfigureLaunch.Build(new CliLaunchRequest(
-            provider, Home, Gateway: null, TlsPort: null, CaPem: null, Models: [], StoredLogins: new Dictionary<string, string>(), ExtraArgs: []));
+            provider, Home, Gateway: null, TlsPort: null, CaPem: null, Models: [], StoredLogins: new Dictionary<string, string>(), ExtraArgs: []),
+            Adapter(provider.Type));
+
+    private static IAgentAdapter Adapter(string type) => type switch
+    {
+        "claude-code" => new ClaudeCodeAdapter(),
+        "codex" => new CodexAdapter(),
+        "copilot" => new CopilotAdapter(),
+        "opencode" => new OpenCodeAdapter(),
+        "pi" => new PiAdapter(),
+        _ => new AgyAdapter(),
+    };
+
+    private static CliChanges Read(CliConfigureLaunch launch, Dictionary<string, string> files)
+        => CliChanges.Between(launch.Baseline, launch.Format.Read(files, launch.Context));
+
+    private static void AssertNothingChanged(CliChanges changes)
+    {
+        Assert.Null(changes.Model);
+        Assert.Null(changes.ConfigPatch);
+        Assert.Empty(changes.Added);
+        Assert.Empty(changes.Changed);
+        Assert.Empty(changes.Removed);
+    }
 
     private static Dictionary<string, string> Read(CliConfigureLaunch launch)
         => launch.Files.Where(f => launch.Format.Files.Contains(f.Key)).ToDictionary();
@@ -90,7 +115,7 @@ public sealed class CliConfigureFormatTests
         // Enter in pi's model picker writes the session file alone.
         ["pi"] = files =>
         {
-            files[CliConfigureLaunch.PiSessionFile] += """{"type":"model_change","provider":"ild-local","modelId":"new-model"}""" + "\n";
+            files[PiAdapter.SettingsSessionFile] += """{"type":"model_change","provider":"ild-local","modelId":"new-model"}""" + "\n";
             files[".pi/agent/mcp.json"] = Servers();
         },
         ["agy"] = files =>
@@ -115,7 +140,7 @@ public sealed class CliConfigureFormatTests
         var files = Read(launch);
 
         var untouched = CliChanges.Between(launch.Baseline, launch.Format.Read(files, launch.Context));
-        Assert.True(untouched.IsEmpty);
+        AssertNothingChanged(untouched);
         Assert.Empty(untouched.NotKept);
 
         Edits[type](files);
@@ -137,8 +162,129 @@ public sealed class CliConfigureFormatTests
 
         var changes = CliChanges.Between(launch.Baseline, launch.Format.Read(files, launch.Context));
 
-        Assert.True(changes.IsEmpty);
+        AssertNothingChanged(changes);
         Assert.Equal([".claude/settings.json: hooks", ".claude/settings.json: permissions"], changes.NotKept);
+    }
+
+    [Fact]
+    public void A_change_to_the_OpenCode_config_is_found()
+    {
+        var launch = Launch(Provider("opencode", "{}"));
+        var files = Read(launch);
+        var global = JsonNode.Parse(files[".config/opencode/opencode.json"])!.AsObject();
+        global["theme"] = "dark";
+        files[".config/opencode/opencode.json"] = global.ToJsonString();
+
+        var changes = Read(launch, files);
+
+        Assert.Equal("""{"theme":"dark"}""", changes.ConfigPatch?.ToJsonString());
+    }
+
+    [Fact]
+    public void OpenCode_keeps_the_options_the_user_gave_its_provider()
+    {
+        var provider = Provider("opencode", "{}");
+        provider.Config = JsonSerializer.Serialize(new
+        {
+            provider = "local",
+            opencodeConfigJson = """{"provider":{"local":{"options":{"headers":{"X-Team":"a"}}}}}""",
+        });
+
+        var written = JsonNode.Parse(Launch(provider).Files[".config/opencode/opencode.json"])!["provider"]!["local"]!["options"]!;
+
+        Assert.Equal("a", written["headers"]?["X-Team"]?.ToString());
+        Assert.Equal(provider.BaseUrl, written["baseURL"]?.ToString());
+    }
+
+    [Theory]
+    [InlineData("opencode")]
+    [InlineData("pi")]
+    public void A_model_picked_from_another_provider_leaves_the_saved_one(string type)
+    {
+        var provider = Provider(type, "{}");
+        provider.Config = """{"provider":"local"}""";
+        var launch = Launch(provider);
+        var files = Read(launch);
+        if (type == "pi")
+            files[".pi/agent/settings.json"] = """{"defaultProvider":"elsewhere","defaultModel":"other"}""";
+        else
+        {
+            var global = JsonNode.Parse(files[".config/opencode/opencode.json"])!.AsObject();
+            global["model"] = "elsewhere/other";
+            files[".config/opencode/opencode.json"] = global.ToJsonString();
+        }
+
+        var changes = Read(launch, files);
+
+        Assert.Null(changes.Model);
+        Assert.Contains(changes.NotKept, line => line.Contains("elsewhere/other", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_server_that_is_off_or_has_settings_ILD_cannot_hold_is_said_to_be_not_kept()
+    {
+        var launch = Launch(Provider("agy", "{}"));
+        var files = Read(launch);
+        files[".gemini/config/mcp_config.json"] =
+            """{"mcpServers":{"off":{"command":"npx","disabled":true},"on":{"command":"npx","cwd":"/srv"}}}""";
+
+        var changes = Read(launch, files);
+
+        Assert.Equal(["on"], changes.Added.Keys);
+        Assert.Contains(changes.NotKept, line => line.EndsWith("MCP server 'off'", StringComparison.Ordinal));
+        Assert.Contains(changes.NotKept, line => line.EndsWith("MCP server 'on': cwd", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void What_Codex_makes_by_itself_is_not_listed()
+    {
+        var provider = Provider("codex");
+        var launch = Launch(provider);
+
+        var review = CliConfigureService.Review(
+            launch, provider, new HomeSnapshot(Read(launch), [], [".codex/skills/.system", ".codex/skills/mine"]), new HashSet<string>());
+
+        Assert.Equal([".codex/skills/mine"], review.Changes!.NotKept);
+    }
+
+    [Fact]
+    public void A_Pi_session_that_cannot_be_read_costs_only_the_session_pick()
+    {
+        var provider = Provider("pi");
+        var launch = Launch(provider);
+        var files = Read(launch);
+        files.Remove(PiAdapter.SettingsSessionFile);
+        files[".pi/agent/mcp.json"] = Servers();
+
+        var review = CliConfigureService.Review(
+            launch, provider, new HomeSnapshot(files, [PiAdapter.SettingsSessionFile], []), new HashSet<string>());
+
+        Assert.Equal(["added"], review.Changes!.Added.Keys);
+        Assert.Contains("for one session only", Assert.Single(review.Changes.NotKept));
+    }
+
+    // An agent saved without a model runs on its provider's.
+    [Theory]
+    [InlineData("sonnet", "sonnet")]
+    [InlineData("opus", "sonnet")]
+    public void Clearing_an_agents_model_shows_what_it_will_run_on(string opened, string inherited)
+    {
+        var review = new CliReview(
+            Guid.NewGuid(),
+            new CliChanges(string.Empty, new Dictionary<string, JsonObject>(), new Dictionary<string, JsonObject>(), new Dictionary<string, JsonObject>(), null, []),
+            new SettingsAtOpen(opened, null, null), [], InheritedModel: inherited);
+
+        var view = review.View();
+
+        if (opened == inherited)
+        {
+            Assert.Null(view.Model);
+            Assert.Contains("clearing the model", Assert.Single(view.NotKept));
+        }
+        else
+        {
+            Assert.Equal(new CliModelChange(opened, inherited), view.Model);
+        }
     }
 
     [Fact]

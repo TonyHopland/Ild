@@ -233,6 +233,18 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         lock (_gate) _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = true };
     }
 
+    /// <summary>Puts the network of a sign-in whose CLI was opened to change settings in the engine.</summary>
+    public void SeedSignInNetwork(string name, string instance)
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["app.kubernetes.io/managed-by"] = "ild",
+            ["ild/instance"] = instance,
+            ["ild/role"] = "signin",
+        };
+        lock (_gate) _networks[name] = new FakeNetwork(name, NextSubnet(), labels, new JsonObject());
+    }
+
     /// <summary>Puts a volume of the toolchain store in the engine as if a run host had made it: the tools role, no instance.</summary>
     public void SeedToolsVolume(string name)
     {

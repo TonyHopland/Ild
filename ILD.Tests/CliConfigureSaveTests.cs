@@ -1,11 +1,14 @@
 using System.Text.Json.Nodes;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ILD.Tests;
@@ -58,7 +61,7 @@ public sealed class CliConfigureSaveTests : IDisposable
             NotKept: []);
         var target = new CliTarget(true, agent.Id);
         var review = new CliReview(
-            Guid.NewGuid(), changes, new SettingsAtOpen(provider.Model, ProviderServers, null), []);
+            Guid.NewGuid(), changes, new SettingsAtOpen(agent.Model ?? provider.Model, ProviderServers, null), []);
         _reviews.Complete(target, _reviews.Begin(target), review);
         return review;
     }
@@ -92,11 +95,82 @@ public sealed class CliConfigureSaveTests : IDisposable
     public async Task A_model_equal_to_the_providers_stays_inherited()
     {
         var (provider, agent) = await SeedAsync();
+        agent.Model = "haiku";
+        await _db.Context.SaveChangesAsync(Ct);
         var review = Held(provider, agent, model: "sonnet");
 
-        await Agents().SaveReview(agent.Id, review.Id, _reviews);
+        Assert.IsType<OkObjectResult>(await Agents().SaveReview(agent.Id, review.Id, _reviews));
 
         Assert.Null((await StoredAsync()).Agent.Model);
+    }
+
+    private AiProvidersController Providers()
+    {
+        _db.Context.ChangeTracker.Clear();
+        var registry = new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits();
+        return new(
+            registry, _db.Context, _db.Providers, new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
+            new Mock<IManagedAgentProvisioner>().Object, new AiUsageLeases());
+    }
+
+    // What a terminal opened on the provider leaves.
+    private CliReview HeldForProvider(AiProvider provider, params string[] removed)
+    {
+        var changes = new CliChanges(
+            "opus",
+            new Dictionary<string, JsonObject> { ["mine"] = JsonNode.Parse("""{"command":"npx","args":["mine"]}""")!.AsObject() },
+            new Dictionary<string, JsonObject>(),
+            removed.ToDictionary(name => name, _ => new JsonObject()),
+            ConfigPatch: new JsonObject { ["theme"] = "dark" },
+            NotKept: []);
+        var target = new CliTarget(false, provider.Id);
+        var review = new CliReview(Guid.NewGuid(), changes, new SettingsAtOpen(provider.Model, ProviderServers, null), []);
+        _reviews.Complete(target, _reviews.Begin(target), review);
+        return review;
+    }
+
+    [Fact]
+    public async Task A_provider_saves_the_model_the_servers_and_the_OpenCode_config()
+    {
+        var (provider, _) = await SeedAsync();
+        var review = HeldForProvider(provider, "old");
+
+        Assert.IsType<OkObjectResult>(await Providers().SaveReview(provider.Id, review.Id, _reviews));
+
+        var stored = (await StoredAsync()).Provider;
+        Assert.Equal("opus", stored.Model);
+        var config = AiProviderConfig.Parse(stored.Config);
+        Assert.Equal(["shared", "mine"], JsonNode.Parse(config.CustomMcpServersJson!)!.AsObject().Select(p => p.Key));
+        Assert.Equal("""{"theme":"dark"}""", JsonNode.Parse(config.OpencodeConfigJson!)!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("changed meanwhile")]
+    [InlineData("breaks an agent")]
+    public async Task A_provider_save_that_is_refused_changes_nothing(string why)
+    {
+        var (provider, agent) = await SeedAsync();
+        if (why == "breaks an agent")
+        {
+            // The agent only adds to a server, so it has no command once the provider's is gone.
+            agent.CustomMcpServersJson = """{"shared":{"args":["mine"]}}""";
+            await _db.Context.SaveChangesAsync(Ct);
+        }
+        var review = HeldForProvider(provider, "shared");
+        if (why == "changed meanwhile")
+        {
+            _db.Context.ChangeTracker.Clear();
+            (await _db.Context.AiProviders.SingleAsync(Ct)).Model = "haiku";
+            await _db.Context.SaveChangesAsync(Ct);
+        }
+
+        var result = await Providers().SaveReview(provider.Id, review.Id, _reviews);
+
+        if (why == "breaks an agent") Assert.IsType<BadRequestObjectResult>(result);
+        else Assert.IsType<ConflictObjectResult>(result);
+        var stored = (await StoredAsync()).Provider;
+        Assert.Equal(why == "changed meanwhile" ? "haiku" : "sonnet", stored.Model);
+        Assert.Equal(provider.Config, stored.Config);
     }
 
     [Fact]

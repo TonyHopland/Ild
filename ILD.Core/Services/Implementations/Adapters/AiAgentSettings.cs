@@ -231,7 +231,7 @@ public static class AiAgentSettings
             : null;
     }
 
-    private static JsonObject? ParseObject(string? json)
+    internal static JsonObject? ParseObject(string? json)
     {
         if (json is null) return null;
         try
@@ -244,7 +244,7 @@ public static class AiAgentSettings
         }
     }
 
-    internal static string MergeJson(string? defaults, string own)
+    private static string MergeJson(string? defaults, string own)
     {
         var target = ParseObject(defaults) ?? new JsonObject();
         if (ParseObject(own) is { } patch) MergePatch(target, patch);

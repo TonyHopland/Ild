@@ -1005,8 +1005,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     protected override async Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
     {
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, ct));
-        if (isInstaller)
-            await RemoveNetworkAsync(Escaped(name), ct);
+        // A sign-in has one only when its CLI was opened to change settings; removing what is not there does nothing.
+        await RemoveNetworkAsync(Escaped(name), ct);
         return true;
     }
 

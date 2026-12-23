@@ -81,7 +81,6 @@ export default function ProviderForm({
     "parallelism",
     ...(!provider ? ["agentName"] : []),
     ...(!cliAuth ? ["baseUrl"] : []),
-    ...(supportsModel ? ["model"] : []),
     ...(takesApiKey ? ["apiKey"] : []),
     ...configSchema.map((field) => field.name),
   ];
@@ -225,9 +224,8 @@ export default function ProviderForm({
           <small>
             {modelSupport === "Optional"
               ? "Leave blank to use the CLI’s own default model."
-              : "Can be left blank and picked with Configure in CLI. Until then its agents cannot run."}
+              : "Can be left blank and picked with Configure in CLI. Until then, only agents with a model of their own can run."}
           </small>
-          <FieldError message={errorAt("model")} />
         </div>
       )}
       {takesApiKey && (

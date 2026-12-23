@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.RunHosts;
@@ -209,12 +210,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
     /// <summary>What pi is launched with: no update check or telemetry, its session and agent directories, and the provider's API key under the name its config reads.</summary>
     internal static Dictionary<string, string?> BuildRunEnvironment(PiAdapterSettings settings, string sessionDirectory)
     {
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["PI_SKIP_VERSION_CHECK"] = "1",
-            ["PI_TELEMETRY"] = "0",
-            ["PI_CODING_AGENT_SESSION_DIR"] = sessionDirectory,
-        };
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+        ApplyQuietStart(environment);
+        environment["PI_CODING_AGENT_SESSION_DIR"] = sessionDirectory;
         if (!string.IsNullOrWhiteSpace(settings.AgentDirectory))
             environment["PI_CODING_AGENT_DIR"] = settings.AgentDirectory;
         if (!string.IsNullOrWhiteSpace(settings.ApiKeyEnvironmentVariableName)
@@ -224,6 +222,46 @@ public sealed class PiAdapter : CliAgentAdapterBase
         }
         return environment;
     }
+
+    private static void ApplyQuietStart(IDictionary<string, string?> environment)
+    {
+        environment["PI_SKIP_VERSION_CHECK"] = "1";
+        environment["PI_TELEMETRY"] = "0";
+    }
+
+    private static void AddApiKey(ProcessStartInfo psi, string? apiKey)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey)) return;
+        psi.ArgumentList.Add("--api-key");
+        psi.ArgumentList.Add(apiKey);
+    }
+
+    /// <summary>Pi writes a session's model picks only to its session file, so it is given one of a known name.</summary>
+    internal const string SettingsSessionFile = "ild-session.jsonl";
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        ApplyQuietStart(terminal.Environment);
+        terminal.Environment["PI_CODING_AGENT_DIR"] = $"{terminal.Home}/.pi/agent";
+        terminal.Environment["PI_CODING_AGENT_SESSION_DIR"] = null;
+        if (Uri.TryCreate(terminal.Provider.BaseUrl, UriKind.Absolute, out _))
+            terminal.Environment[ProviderKeyVariable] = terminal.ModelKey;
+        else
+            AddApiKey(terminal.Start, terminal.ModelKey);
+        terminal.Start.ArgumentList.Add("--session");
+        terminal.Start.ArgumentList.Add($"{terminal.Home}/{SettingsSessionFile}");
+        terminal.Files[SettingsSessionFile] = JsonSerializer.Serialize(new
+        {
+            type = "session",
+            version = 3,
+            id = Guid.NewGuid().ToString(),
+            timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+            cwd = terminal.Home,
+        }) + "\n";
+    }
+
+    /// <summary>The variable a written <c>models.json</c> reads the provider's key from.</summary>
+    internal const string ProviderKeyVariable = "ILD_PI_PROVIDER_API_KEY";
 
     // The prompt is not an argument here — pi reads its turn from stdin (see
     // the StandardInput write in ExecuteAsync), so the extra arguments go last.
@@ -296,11 +334,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(settings.Model);
         }
 
-        if (settings.PassApiKeyViaCli && !string.IsNullOrWhiteSpace(settings.ApiKey))
-        {
-            psi.ArgumentList.Add("--api-key");
-            psi.ArgumentList.Add(settings.ApiKey);
-        }
+        if (settings.PassApiKeyViaCli)
+            AddApiKey(psi, settings.ApiKey);
 
         if (!string.IsNullOrWhiteSpace(sessionPath))
         {
@@ -665,7 +700,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             model = StripProviderPrefix(model, providerName);
 
             agentDirectory = runAgentDirectory;
-            apiKeyEnvironmentVariableName = "ILD_PI_PROVIDER_API_KEY";
+            apiKeyEnvironmentVariableName = ProviderKeyVariable;
             var baseUrl = provider.BaseUrl;
             if (gateway is not null)
             {

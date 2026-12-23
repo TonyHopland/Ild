@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
 
@@ -10,12 +9,14 @@ namespace ILD.Core.Services.Implementations.CliConfigure;
 /// <param name="Servers">The MCP servers by name, each in the shape of ILD's "Custom MCP servers" field.</param>
 /// <param name="Config">OpenCode's config apart from what ILD has fields for; empty for every other CLI.</param>
 /// <param name="Unsupported">Settings ILD has no field for, each named by where it is, with what it holds.</param>
+/// <param name="ModelElsewhere">The saved model is another provider's than ILD's, so <paramref name="Model"/> says nothing.</param>
 public sealed record CliSettings(
     string? Model,
     string? SessionModel,
     IReadOnlyDictionary<string, JsonObject> Servers,
     JsonObject Config,
-    IReadOnlyDictionary<string, string> Unsupported);
+    IReadOnlyDictionary<string, string> Unsupported,
+    bool ModelElsewhere = false);
 
 /// <summary>What the CLI's terminal changed, against what it was given.</summary>
 /// <param name="Model">The new model, empty when the CLI no longer names one; null when it did not change.</param>
@@ -29,12 +30,11 @@ public sealed record CliChanges(
     JsonObject? ConfigPatch,
     IReadOnlyList<string> NotKept)
 {
-    public bool IsEmpty => Model is null && Added.Count == 0 && Changed.Count == 0 && Removed.Count == 0 && ConfigPatch is null;
-
     public static CliChanges Between(CliSettings before, CliSettings after)
     {
         // A CLI that keeps a session's pick apart saves nothing for it, so the pick counts while the saved model is as it was.
-        var model = after.Model != before.Model ? after.Model ?? string.Empty
+        var saved = after.ModelElsewhere ? before.Model : after.Model;
+        var model = saved != before.Model ? saved ?? string.Empty
             : after.SessionModel is { } picked && picked != before.SessionModel && picked != before.Model ? picked
             : null;
 
@@ -54,7 +54,7 @@ public sealed record CliChanges(
     /// <summary><paramref name="serversJson"/> with these changes to its servers; the entries they leave alone stay as they were written.</summary>
     public string ApplyServers(string? serversJson)
     {
-        var servers = Parse(serversJson);
+        var servers = AiAgentSettings.ParseObject(serversJson) ?? [];
         foreach (var name in Removed.Keys)
             servers.Remove(name);
         foreach (var (name, entry) in Added.Concat(Changed))
@@ -68,7 +68,7 @@ public sealed record CliChanges(
     /// </summary>
     public string ApplyConfig(string? configJson)
     {
-        var config = Parse(configJson);
+        var config = AiAgentSettings.ParseObject(configJson) ?? [];
         if (ConfigPatch is not null) AiAgentSettings.MergePatch(config, ConfigPatch);
         if (config["mcp"] is JsonObject mcp)
         {
@@ -79,12 +79,5 @@ public sealed record CliChanges(
             if (mcp.Count == 0) config.Remove("mcp");
         }
         return config.Count == 0 ? string.Empty : config.ToJsonString();
-    }
-
-    private static JsonObject Parse(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonNode.Parse(json) as JsonObject ?? []; }
-        catch (JsonException) { return []; }
     }
 }

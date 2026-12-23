@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
@@ -36,21 +37,21 @@ public sealed class CliConfigureService(
     /// <summary>How often the settings are read while the terminal is open, so they survive losing its container.</summary>
     internal TimeSpan SnapshotInterval { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Where the logins are kept: ILD's own home. Replaced in tests.</summary>
-    internal string? StoreHome { get; init; }
-
     /// <summary>
     /// Runs the CLI of <paramref name="provider"/> in <paramref name="socket"/> and returns once it has closed and the
     /// review of <paramref name="target"/> is held.
     /// </summary>
     /// <param name="target">The provider or agent the settings are saved to.</param>
     /// <param name="provider">The provider, or the agent merged over its provider.</param>
-    public async Task RunAsync(WebSocket socket, CliTarget target, AiProvider provider, int cols, int rows, CancellationToken aborted)
+    /// <param name="inheritedModel">For an agent, the model it runs on with none of its own.</param>
+    public async Task RunAsync(
+        WebSocket socket, CliTarget target, AiProvider provider, int cols, int rows, CancellationToken aborted, string? inheritedModel = null)
     {
         var session = reviews.Begin(target);
         try
         {
-            await ConfigureAsync(socket, target, session, provider, Math.Clamp(cols, 20, 500), Math.Clamp(rows, 5, 200), aborted);
+            await ConfigureAsync(
+                socket, target, session, provider, inheritedModel, Math.Clamp(cols, 20, 500), Math.Clamp(rows, 5, 200), aborted);
         }
         catch (AgentTerminalRefusedException ex)
         {
@@ -68,7 +69,8 @@ public sealed class CliConfigureService(
     }
 
     private async Task ConfigureAsync(
-        WebSocket socket, CliTarget target, Guid session, AiProvider provider, int cols, int rows, CancellationToken aborted)
+        WebSocket socket, CliTarget target, Guid session, AiProvider provider, string? inheritedModel, int cols, int rows,
+        CancellationToken aborted)
     {
         // Taken before the launch command is resolved, so an update cannot swap the install under it.
         using var lease = usage?.Acquire(provider.Type);
@@ -110,10 +112,14 @@ public sealed class CliConfigureService(
 
         try
         {
+            // The home holds logins and the servers' secrets, and the scratch root may be shared.
+            if (sessionRoot is not null && !OperatingSystem.IsWindows())
+                File.SetUnixFileMode(sessionRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
             var models = await ModelsOfAsync(socket, provider, aborted);
             var launch = CliConfigureLaunch.Build(new CliLaunchRequest(
                 provider, signIn?.SignInHomeDirectory ?? Path.Combine(sessionRoot!, "home"), gatewayLease,
-                gatewayTls?.Port, ReadCertificate(), models, logins, extraArgs));
+                gatewayTls?.Port, ReadCertificate(), models, logins, extraArgs), adapter);
 
             var watch = new Watch(launch);
             if (signIn is null)
@@ -122,12 +128,12 @@ public sealed class CliConfigureService(
                 await RunInContainerAsync(socket, provider, binary, signIn, managed, launch, mode, watch, cols, rows, aborted);
 
             if (watch.Result is { } result)
-                reviews.Complete(target, session, Review(launch, provider, result, watch.Commands));
+                reviews.Complete(target, session, Review(launch, provider, result, watch.Commands) with { InheritedModel = inheritedModel });
         }
         finally
         {
             if (sessionRoot is not null)
-                try { await host.DeleteAsync([sessionRoot], CancellationToken.None); } catch { }
+                await DeleteHomeAsync(sessionRoot, provider);
         }
     }
 
@@ -141,30 +147,56 @@ public sealed class CliConfigureService(
         {
             var file = Path.Combine(home, name);
             await host.CreateDirectoryAsync(Path.GetDirectoryName(file)!, aborted);
-            await host.WriteFileAsync(file, content, aborted);
+            if (launch.ReadOnlyFiles.Contains(name))
+                await host.WriteReadOnlyFileAsync(file, content, aborted);
+            else
+                await host.WriteFileAsync(file, content, aborted);
         }
 
-        var routed = terminals.LocalTerminalCommands!.RouteTerminalCommand(binary, launch.Arguments, provider.Id, mode);
-        var environment = new Dictionary<string, string>(routed.Environment);
-        // The PTY takes an empty value as unsetting one.
-        foreach (var (name, value) in launch.Environment)
-            environment[name] = value ?? "";
+        var start = new ProcessStartInfo(binary) { WorkingDirectory = home, UseShellExecute = false };
+        foreach (var argument in launch.Arguments) start.ArgumentList.Add(argument);
+        // A run's terminal in all but where it is: none of ILD's secrets, and what the CLI starts ends with it.
+        var command = RunCommand.Agent(start, Guid.Empty, provider.Id, mode, launch.Environment) with { Home = home, SignIn = true };
         watch.Commands = ExecutablesOnPath();
 
-        var options = new PtyOptions
-        {
-            Name = $"ild-{provider.Type}",
-            Cols = cols,
-            Rows = rows,
-            Cwd = home,
-            App = routed.FileName,
-            CommandLine = routed.Arguments.ToArray(),
-            Environment = environment,
-        };
+        var options = new PtyOptions { Name = $"ild-{provider.Type}", Cols = cols, Rows = rows, App = binary, CommandLine = [.. launch.Arguments] };
         await watch.WhileAsync(
             (files, folders, ct) => HomeFiles.SnapshotAsync(home, files, folders, ct),
-            () => PtyWebSocketBridge.RunAsync(socket, options, logger, aborted, reportExit: true, host: host),
+            async () =>
+            {
+                AgentTerminal? terminal = null;
+                try
+                {
+                    await PtyWebSocketBridge.RunAsync(
+                        socket, options, logger, aborted, reportExit: true,
+                        spawn: async (size, ct) => (terminal = await host.OpenAgentTerminalAsync(command, size.Cols, size.Rows, ct)).Pty,
+                        host: host);
+                }
+                finally
+                {
+                    // Before the last read, so nothing is still writing.
+                    if (terminal is not null)
+                        try { await terminal.EndAsync(); }
+                        catch (IOException ex) { logger.LogWarning("Could not end the CLI of {ProviderName}: {Reason}", provider.Name, ex.Message); }
+                }
+            },
             SnapshotInterval, logger);
+    }
+
+    private async Task DeleteHomeAsync(string sessionRoot, AiProvider provider)
+    {
+        var reason = "something in it is still there";
+        try
+        {
+            if (await host.DeleteAsync([sessionRoot], CancellationToken.None)) return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            reason = ex.Message;
+        }
+        logger.LogWarning(
+            "Could not delete {Path}, the throwaway home of AI provider {ProviderName}, which may hold logins and secrets: {Reason}",
+            sessionRoot, provider.Name, reason);
     }
 
     private async Task RunInContainerAsync(
@@ -172,7 +204,7 @@ public sealed class CliConfigureService(
         CliConfigureLaunch launch, NetworkMode mode, Watch watch, int cols, int rows, CancellationToken aborted)
     {
         await PtyWebSocketBridge.SendNoticeAsync(socket, "Starting the CLI's container...", aborted);
-        var setup = new SignInSetup(launch.Files, launch.Environment, provider.Id, mode);
+        var setup = new SignInSetup(launch.Files, launch.ReadOnlyFiles, launch.Environment, provider.Id, mode);
         SignInTerminal? terminal = null;
         try
         {
@@ -197,7 +229,7 @@ public sealed class CliConfigureService(
     }
 
     /// <summary>The settings as last read while the terminal was open.</summary>
-    private sealed class Watch(CliConfigureLaunch launch)
+    internal sealed class Watch(CliConfigureLaunch launch)
     {
         public HomeSnapshot? Result { get; private set; }
         public IReadOnlySet<string> Commands { get; set; } = new HashSet<string>();
@@ -228,7 +260,11 @@ public sealed class CliConfigureService(
                 closed.Cancel();
                 await reading;
                 using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-                await ReadAsync(limit.Token);
+                try { await ReadAsync(limit.Token); }
+                catch (OperationCanceledException)
+                {
+                    logger.LogWarning("Reading the CLI's settings took too long; the last read is kept");
+                }
             }
 
             async Task ReadAsync(CancellationToken ct)
@@ -248,10 +284,12 @@ public sealed class CliConfigureService(
         var opened = SettingsAtOpen.Of(provider);
         try
         {
-            if (snapshot.Unreadable.Count > 0)
-                throw new CliFileUnreadableException(snapshot.Unreadable[0], "cannot be read: it is a link, not a file, or too large.");
+            if (snapshot.Unreadable.Except(launch.Format.SessionFiles).FirstOrDefault() is { } unreadable)
+                throw new CliFileUnreadableException(unreadable, "cannot be read: it is a link, not a file, or too large.");
             var changes = CliChanges.Between(launch.Baseline, launch.Format.Read(snapshot.Files, launch.Context));
-            changes = changes with { NotKept = [.. changes.NotKept, .. snapshot.Entries.Order(StringComparer.Ordinal)] };
+            var installed = snapshot.Entries.Except(launch.Format.OwnEntries).Order(StringComparer.Ordinal);
+            var lost = snapshot.Unreadable.Select(file => $"a model picked for one session only: {file} is too large or cannot be read");
+            changes = changes with { NotKept = [.. changes.NotKept, .. installed, .. lost] };
             return new CliReview(Guid.NewGuid(), changes, opened, CliReview.CommandWarnings(changes, commands).ToList());
         }
         catch (CliFileUnreadableException ex)
@@ -264,7 +302,7 @@ public sealed class CliConfigureService(
     {
         var logins = new Dictionary<string, string>(StringComparer.Ordinal);
         if (path != CredentialPath.ReadOnlyCopy) return logins;
-        var home = StoreHome ?? Environment.GetEnvironmentVariable("HOME");
+        var home = Environment.GetEnvironmentVariable("HOME");
         if (string.IsNullOrEmpty(home)) return logins;
         IReadOnlyList<string> files = provider.Type == "agy" ? AgyLogin.Files : [".pi/agent/auth.json"];
         foreach (var file in files)

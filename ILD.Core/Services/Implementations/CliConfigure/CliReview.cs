@@ -36,12 +36,14 @@ public sealed record SettingsAtOpen(string Model, string? Servers, string? Confi
 /// <summary>What one CLI terminal changed, held until the user saves or discards it.</summary>
 /// <param name="Changes">Null when the files could not be read, and <paramref name="Error"/> says why.</param>
 /// <param name="Warnings">What the user should know before saving.</param>
+/// <param name="InheritedModel">For an agent, the model it runs on with none of its own; null for a provider.</param>
 public sealed record CliReview(
     Guid Id,
     CliChanges? Changes,
     SettingsAtOpen Opened,
     IReadOnlyList<string> Warnings,
-    string? Error = null)
+    string? Error = null,
+    string? InheritedModel = null)
 {
     public const string Masked = "••••";
 
@@ -56,8 +58,13 @@ public sealed record CliReview(
             .Concat(Changes.Removed.Select(s => Server(s.Key, "removed", s.Value)))
             .OrderBy(s => s.Name, StringComparer.Ordinal)
             .ToList();
-        var model = Changes.Model is null ? null : new CliModelChange(Opened.Model, Changes.Model);
-        return new(Id, null, model, servers, ConfigChanges(Changes.ConfigPatch, "").ToList(), Changes.NotKept, Warnings);
+        // An agent saved without a model runs on its provider's, so that is what clearing it in the CLI comes to.
+        var to = Changes.Model is { Length: 0 } && !string.IsNullOrEmpty(InheritedModel) ? InheritedModel : Changes.Model;
+        var model = to is null || to == Opened.Model ? null : new CliModelChange(Opened.Model, to);
+        IReadOnlyList<string> notKept = Changes.Model is { Length: 0 } && to == Opened.Model
+            ? [.. Changes.NotKept, "clearing the model: an agent without one of its own runs on its provider's"]
+            : Changes.NotKept;
+        return new(Id, null, model, servers, ConfigChanges(Changes.ConfigPatch, "").ToList(), notKept, Warnings);
     }
 
     private static CliServerChange Server(string name, string change, JsonObject entry)
@@ -204,10 +211,9 @@ public readonly record struct CliTarget(bool IsAgent, Guid Id);
 /// The reviews waiting to be saved, one per provider or agent, in memory only: what they hold may be secret and is kept
 /// for a short while.
 /// </summary>
-public sealed class CliReviewStore(TimeProvider? clock = null)
+public sealed class CliReviewStore
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly ConcurrentDictionary<CliTarget, (Guid Session, CliReview? Review, DateTimeOffset Expires)> _reviews = new();
 
     /// <summary>Notes that a terminal is open for <paramref name="target"/>, dropping an earlier review of it.</summary>
@@ -223,7 +229,7 @@ public sealed class CliReviewStore(TimeProvider? clock = null)
     public void Complete(CliTarget target, Guid session, CliReview review)
     {
         if (_reviews.TryGetValue(target, out var held) && held.Session == session)
-            _reviews.TryUpdate(target, (session, review, _clock.GetUtcNow() + Lifetime), held);
+            _reviews.TryUpdate(target, (session, review, DateTimeOffset.UtcNow + Lifetime), held);
     }
 
     /// <summary>Gives up a terminal that never started.</summary>
@@ -236,7 +242,7 @@ public sealed class CliReviewStore(TimeProvider? clock = null)
     /// <summary>The review of <paramref name="target"/>; <paramref name="pending"/> while its terminal is still open.</summary>
     public CliReview? Get(CliTarget target, out bool pending)
     {
-        foreach (var expired in _reviews.Where(r => r.Value.Expires <= _clock.GetUtcNow()).ToList())
+        foreach (var expired in _reviews.Where(r => r.Value.Expires <= DateTimeOffset.UtcNow).ToList())
             _reviews.TryRemove(expired);
         pending = false;
         if (!_reviews.TryGetValue(target, out var held)) return null;

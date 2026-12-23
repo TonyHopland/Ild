@@ -26,11 +26,16 @@ public static class HomeFiles
         if (length == 0) return (true, string.Empty);
 
         string? text = null;
-        await AgentWritableFiles.ReadFileRangeAsync(path, 0, length, async content =>
+        try
         {
-            using var reader = new StreamReader(content);
-            text = await reader.ReadToEndAsync(ct);
-        }, ct);
+            await AgentWritableFiles.ReadFileRangeAsync(path, 0, length, async content =>
+            {
+                using var reader = new StreamReader(content);
+                text = await reader.ReadToEndAsync(ct);
+            }, ct);
+        }
+        // There and not readable, such as with its permissions taken away: never to be taken for absent.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (true, null); }
         return (true, text);
     }
 

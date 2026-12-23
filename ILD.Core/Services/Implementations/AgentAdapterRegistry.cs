@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Core.Services.Interfaces;
@@ -54,6 +55,7 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
         public AgentAdapterTraits Traits => inner.Traits;
         public CredentialPath? CredentialPathFor(AiProvider provider) => inner.CredentialPathFor(provider);
         public Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct) => inner.NotSignedInMessageAsync(provider, ct);
+        public void PrepareSettingsTerminal(SettingsTerminal terminal) => inner.PrepareSettingsTerminal(terminal);
 
         public async Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context)
         {

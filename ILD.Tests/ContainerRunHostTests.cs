@@ -3003,6 +3003,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     public async Task The_sweep_removes_sign_in_containers_a_killed_ild_left_but_not_open_ones_or_other_installs()
     {
         _api.SeedSignIn("ild-signin-left", Instance);
+        _api.SeedSignInNetwork("ild-signin-left", Instance);
         _api.SeedSignIn("ild-signin-other", "other");
         using var host = NewHost(Options(), [Claude]);
         AnswerInstaller(ClaudeLine);
@@ -3013,6 +3014,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await sweeper.SweepAsync(host, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("ild-signin-left", _api.Containers());
+        Assert.DoesNotContain("ild-signin-left", _api.Networks());
         Assert.Contains("ild-signin-other", _api.Containers());
         Assert.Contains(openName, _api.Containers());
     }

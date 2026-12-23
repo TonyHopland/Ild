@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
@@ -487,10 +488,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         };
 
         psi.ArgumentList.Add("--dangerously-bypass-approvals-and-sandbox");
-        // Its own server, not a shared one that would not have this launch's config and environment.
-        psi.ArgumentList.Add("--no-daemon");
-        psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add("check_for_update_on_startup=false");
+        AddTerminalFlags(psi);
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add($"projects={{{string.Join(",", worktreeNames.Select(name => $"{TomlString(name)}={{trust_level=\"trusted\"}}"))}}}");
         if (modelMigrations.Count > 0)
@@ -501,6 +499,23 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
         AddModelServersAndSession(psi, model, mcpServers, extraArgs, sessionId);
         return psi;
+    }
+
+    private static void AddTerminalFlags(ProcessStartInfo psi, int at = -1)
+    {
+        // Its own server, not a shared one that would not have this launch's config and environment.
+        string[] flags = ["--no-daemon", "-c", "check_for_update_on_startup=false"];
+        foreach (var (flag, i) in flags.Select((flag, i) => (flag, i)))
+            psi.ArgumentList.Insert(at < 0 ? psi.ArgumentList.Count : at + i, flag);
+    }
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        var codexHome = $"{terminal.Home}/.codex";
+        AddTerminalFlags(terminal.Start, at: 0);
+        if (terminal.Gateway is { } lease)
+            ApplyGateway(terminal.Start, terminal.Environment, lease, codexHome, interactive: true);
+        terminal.Environment["CODEX_HOME"] = codexHome;
     }
 
     private static void AddModelServersAndSession(

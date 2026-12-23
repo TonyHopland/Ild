@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
@@ -745,6 +746,14 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return (modelRef, merged.ToJsonString());
     }
 
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        // A server of its own: a cached one would not read this home's config.
+        terminal.Start.ArgumentList.Insert(0, Standalone);
+        foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT" })
+            terminal.Environment[name] = null;
+    }
+
     /// <summary>
     /// Deep-merge the provider's custom opencode config underneath ILD's generated config: ILD's values win,
     /// user keys ILD does not set survive at any depth. Invalid or non-object JSON is ignored, never fatal.
@@ -797,7 +806,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             obj.Remove(k);
     }
 
-    private static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
+    internal static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
     {
         foreach (var (key, value) in over.ToList())
         {

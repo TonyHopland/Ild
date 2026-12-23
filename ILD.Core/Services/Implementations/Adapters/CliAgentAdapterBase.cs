@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Data;
@@ -552,6 +553,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         => ModelSupport == AdapterModelSupport.Required && AiAgentSettings.Own(AiAgentSettings.EffectiveModel(new AiAgent(), provider)) is null
             ? $"{provider.Name} has no model set. Set one on the provider or agent under AI Providers, or pick one there with Configure in CLI."
             : null;
+
+    // Declared here, so the interface's refusing default is not what an adapter's own answers to.
+    public virtual void PrepareSettingsTerminal(SettingsTerminal terminal)
+        => throw new InvalidOperationException($"{Name} has no CLI ILD can configure.");
 
     /// <summary>
     /// The message that says the provider is not signed in, when ILD would have to supply its login through the gateway and holds none;

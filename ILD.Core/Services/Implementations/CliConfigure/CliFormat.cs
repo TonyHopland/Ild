@@ -9,10 +9,7 @@ namespace ILD.Core.Services.Implementations.CliConfigure;
 
 /// <summary>A file a CLI wrote that is there and cannot be read; the review then changes nothing.</summary>
 public sealed class CliFileUnreadableException(string path, string reason)
-    : Exception($"{path} {reason}")
-{
-    public string Path { get; } = path;
-}
+    : Exception($"{path} {reason}");
 
 /// <summary>Where the CLI runs and, for a CLI that names a model with its provider, what that provider is called.</summary>
 /// <param name="Home">The CLI's home, which is also its working directory.</param>
@@ -46,6 +43,12 @@ public abstract class CliFormat
 
     /// <summary>Folders whose new entries are listed as not kept, such as installed skills.</summary>
     public virtual IReadOnlyList<string> Folders => [];
+
+    /// <summary>Entries of <see cref="Folders"/> the CLI makes by itself on every start.</summary>
+    public virtual IReadOnlyList<string> OwnEntries => [];
+
+    /// <summary>Those of <see cref="Files"/> that hold only a session's model pick, so one that cannot be read costs just that.</summary>
+    public virtual IReadOnlyList<string> SessionFiles => [];
 
     public abstract IReadOnlyDictionary<string, string> Write(CliSeed seed, CliContext context);
 
@@ -91,22 +94,43 @@ public abstract class CliFormat
     protected static JsonObject Entry(CustomMcpServer server)
         => JsonSerializer.SerializeToNode(CustomMcpServers.BuildCustomMcpEntry(server))!.AsObject();
 
+    // What an entry ILD parses may name; a CLI's own spellings are renamed to these first.
+    private static readonly string[] ServerKeys = ["command", "args", "env", "url", "headers", "type", "enabled", "disabled"];
+
     /// <summary>
-    /// Adds the servers of <paramref name="named"/>, given in the <c>command</c>/<c>url</c> shape ILD parses; one it cannot
-    /// hold is listed as not kept.
+    /// Adds the servers of <paramref name="named"/>, once <paramref name="translate"/> has given each the
+    /// <c>command</c>/<c>url</c> shape ILD parses. What ILD cannot hold of them is listed as not kept; so is a server that
+    /// is switched off, which ILD would otherwise start.
     /// </summary>
     protected static void AddServers(
         IDictionary<string, JsonObject> servers, IDictionary<string, string> unsupported, string file, JsonObject? named,
-        Func<JsonObject, JsonObject>? translate = null)
+        Action<JsonObject>? translate = null)
     {
         foreach (var (name, node) in named ?? [])
         {
             if (string.Equals(name, "ild", StringComparison.OrdinalIgnoreCase)) continue;
-            var entry = node is JsonObject definition ? translate?.Invoke(definition) ?? definition : null;
-            var parsed = entry is null ? [] : CustomMcpServers.Parse(new JsonObject { [name] = entry.DeepClone() }.ToJsonString());
-            if (parsed.Count == 1) servers[name] = Entry(parsed[0]);
-            else unsupported[$"{file}: MCP server '{name}'"] = node?.ToJsonString() ?? "null";
+            var server = $"{file}: MCP server '{name}'";
+            var entry = (node as JsonObject)?.DeepClone().AsObject();
+            if (entry is not null) translate?.Invoke(entry);
+            var off = entry is not null && (Flag(entry["enabled"]) == false || Flag(entry["disabled"]) == true);
+            var parsed = entry is null || off ? [] : CustomMcpServers.Parse(new JsonObject { [name] = entry.DeepClone() }.ToJsonString());
+            if (parsed.Count != 1)
+            {
+                unsupported[server] = node?.ToJsonString() ?? "null";
+                continue;
+            }
+            servers[name] = Entry(parsed[0]);
+            Others(unsupported, server, entry!, ServerKeys);
         }
+    }
+
+    private static bool? Flag(JsonNode? node) => node is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
+
+    protected static void Rename(JsonObject entry, string from, string to)
+    {
+        if (entry[from] is not { } value) return;
+        entry.Remove(from);
+        entry[to] = value;
     }
 
     /// <summary>Lists every setting of <paramref name="root"/> that ILD has no field for.</summary>
@@ -119,8 +143,8 @@ public abstract class CliFormat
 
     protected static CliSettings Settings(
         string? model, Dictionary<string, JsonObject> servers, Dictionary<string, string> unsupported,
-        string? sessionModel = null, JsonObject? config = null)
-        => new(model, sessionModel, servers, config ?? [], unsupported);
+        string? sessionModel = null, JsonObject? config = null, bool modelElsewhere = false)
+        => new(model, sessionModel, servers, config ?? [], unsupported, modelElsewhere);
 
     protected static JsonObject ServersByName(IEnumerable<CustomMcpServer> servers, Func<CustomMcpServer, object> entry)
         => new(servers.Select(s => KeyValuePair.Create(s.Name, JsonSerializer.SerializeToNode(entry(s)))));
@@ -170,6 +194,7 @@ public abstract class CliFormat
 
         public override IReadOnlyList<string> Files => [ConfigFile];
         public override IReadOnlyList<string> Folders => [".codex/skills", ".codex/prompts"];
+        public override IReadOnlyList<string> OwnEntries => [".codex/skills/.system"];
 
         public override IReadOnlyDictionary<string, string> Write(CliSeed seed, CliContext context)
         {
@@ -221,16 +246,7 @@ public abstract class CliFormat
             }
             var servers = new Dictionary<string, JsonObject>();
             var unsupported = new Dictionary<string, string>();
-            var named = config["mcp_servers"] as JsonObject;
-            AddServers(servers, unsupported, ConfigFile, named, entry =>
-            {
-                var copy = entry.DeepClone().AsObject();
-                if (copy["http_headers"] is { } headers) copy["headers"] = headers.DeepClone();
-                return copy;
-            });
-            foreach (var (name, node) in named ?? [])
-                if (node is JsonObject entry)
-                    Others(unsupported, $"{ConfigFile}: MCP server '{name}'", entry, "command", "args", "env", "url", "http_headers");
+            AddServers(servers, unsupported, ConfigFile, config["mcp_servers"] as JsonObject, entry => Rename(entry, "http_headers", "headers"));
             // Written by the CLI itself: the folders it trusts and the notices it has shown.
             Others(unsupported, ConfigFile, config, "model", "mcp_servers", "projects", "notice", "tui");
             return Settings(Text(config["model"]), servers, unsupported);
@@ -262,7 +278,7 @@ public abstract class CliFormat
 
         public override IReadOnlyDictionary<string, string> Write(CliSeed seed, CliContext context)
         {
-            var settings = new JsonObject { ["trustedFolders"] = new JsonArray(context.Home) };
+            var settings = new JsonObject();
             if (seed.Model is not null) settings["model"] = seed.Model;
             var servers = ServersByName(seed.Servers, server =>
             {
@@ -274,6 +290,8 @@ public abstract class CliFormat
             return new Dictionary<string, string>
             {
                 [SettingsFile] = Json(settings),
+                // Trust is read from the state file, as a run writes it.
+                [StateFile] = Json(new JsonObject { ["trustedFolders"] = new JsonArray(context.Home) }),
                 [ServersFile] = Json(new JsonObject { ["mcpServers"] = servers }),
             };
         }
@@ -285,8 +303,12 @@ public abstract class CliFormat
             var servers = new Dictionary<string, JsonObject>();
             var unsupported = new Dictionary<string, string>();
             foreach (var file in ProjectFiles.Prepend(ServersFile))
-                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject);
-            Others(unsupported, SettingsFile, settings, "model", "trustedFolders");
+                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject, entry =>
+                {
+                    // Every tool is what a run allows; a narrower list is not kept.
+                    if (entry["tools"] is JsonArray { Count: 1 } tools && Text(tools[0]) == "*") entry.Remove("tools");
+                });
+            Others(unsupported, SettingsFile, settings, "model");
             if (state["installedPlugins"] is JsonArray { Count: > 0 } plugins)
                 unsupported[$"{StateFile}: installedPlugins"] = plugins.ToJsonString();
             var picked = state["recentModelIds"] is JsonArray { Count: > 0 } recent ? Text(recent[0]) : null;
@@ -323,13 +345,16 @@ public abstract class CliFormat
             {
                 var providers = config["provider"] as JsonObject;
                 if (providers is null) config["provider"] = providers = [];
-                providers[providerId] = new JsonObject
+                var declared = providers[providerId] as JsonObject;
+                providers.Remove(providerId);
+                // Merged as a run's is, so the headers or model limits the user added are there.
+                providers[providerId] = OpenCodeAdapter.DeepMerge(declared ?? [], new JsonObject
                 {
                     ["npm"] = "@ai-sdk/openai-compatible",
                     ["name"] = seed.ProviderName,
                     ["options"] = new JsonObject { ["baseURL"] = seed.BaseUrl, ["apiKey"] = seed.ApiKey ?? string.Empty },
                     ["models"] = new JsonObject((seed.Models ?? []).Select(m => KeyValuePair.Create<string, JsonNode?>(m, new JsonObject { ["name"] = m }))),
-                };
+                });
                 if (seed.Model is not null)
                 {
                     config["model"] = $"{providerId}/{seed.Model}";
@@ -359,9 +384,11 @@ public abstract class CliFormat
 
             var servers = new Dictionary<string, JsonObject>();
             var unsupported = new Dictionary<string, string>();
-            AddServers(servers, unsupported, "opencode.json", new JsonObject(named.Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))), Translate);
+            AddServers(servers, unsupported, "opencode.json", new JsonObject(named.Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))),
+                entry => Rename(entry, "environment", "env"));
 
-            var saved = Model(Text(config["model"]), context, unsupported);
+            var named0 = Text(config["model"]);
+            var saved = Model(named0, context, unsupported);
             var recent = ReadJson(files, StateFile)["recent"] is JsonArray { Count: > 0 } list ? list[0] : null;
             var picked = Text(recent?["providerID"]) is { } provider && Text(recent?["modelID"]) is { } id
                 ? Model($"{provider}/{id}", context, unsupported)
@@ -377,18 +404,7 @@ public abstract class CliFormat
             foreach (var key in NotImported.Concat(["provider", "model", "small_model", "$schema"]))
                 config.Remove(key);
 
-            return Settings(saved, servers, unsupported, picked, config);
-        }
-
-        private static JsonObject Translate(JsonObject entry)
-        {
-            var copy = entry.DeepClone().AsObject();
-            if (copy["environment"] is { } environment) copy["env"] = environment.DeepClone();
-            // ILD has no way to keep a server it does not run.
-            if (copy["enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var on) && !on
-                || copy["disabled"] is JsonValue disabled && disabled.TryGetValue<bool>(out var off) && off)
-                return [];
-            return copy;
+            return Settings(saved, servers, unsupported, picked, config, modelElsewhere: saved is null && named0 is not null);
         }
 
         private static string? Model(string? reference, CliContext context, IDictionary<string, string> unsupported)
@@ -407,8 +423,9 @@ public abstract class CliFormat
         private const string ProjectServersFile = ".pi/mcp.json";
         private const string ModelsFile = ".pi/agent/models.json";
 
-        public override IReadOnlyList<string> Files => [SettingsFile, ServersFile, ProjectServersFile, CliConfigureLaunch.PiSessionFile];
+        public override IReadOnlyList<string> Files => [SettingsFile, ServersFile, ProjectServersFile, PiAdapter.SettingsSessionFile];
         public override IReadOnlyList<string> Folders => [".pi/agent/extensions", ".pi/agent/skills", ".pi/agent/prompts", ".pi/extensions", ".pi/skills"];
+        public override IReadOnlyList<string> SessionFiles => [PiAdapter.SettingsSessionFile];
 
         public override IReadOnlyDictionary<string, string> Write(CliSeed seed, CliContext context)
         {
@@ -429,7 +446,7 @@ public abstract class CliFormat
             files[ServersFile] = Json(new JsonObject { ["mcpServers"] = ServersByName(seed.Servers, PiAdapter.BuildPiServer) });
             if (seed.BaseUrl is not null)
                 files[ModelsFile] = PiAdapter.BuildModelsJson(
-                    seed.BaseUrl, context.ModelProvider!, seed.Models ?? [], seed.Api, CliConfigureLaunch.PiKeyVariable, seed.ApiKey);
+                    seed.BaseUrl, context.ModelProvider!, seed.Models ?? [], seed.Api, PiAdapter.ProviderKeyVariable, seed.ApiKey);
             return files;
         }
 
@@ -439,20 +456,23 @@ public abstract class CliFormat
             var servers = new Dictionary<string, JsonObject>();
             var unsupported = new Dictionary<string, string>();
             foreach (var file in new[] { ServersFile, ProjectServersFile })
-                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject, Unescape);
+                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject, AsStored);
             // lastChangelogVersion: written by the CLI itself on every start.
             Others(unsupported, SettingsFile, settings, "defaultProvider", "defaultModel", "lastChangelogVersion");
 
             var saved = Model(Text(settings["defaultProvider"]), Text(settings["defaultModel"]), context, unsupported);
             string? picked = null;
-            if (files.TryGetValue(CliConfigureLaunch.PiSessionFile, out var session))
+            if (files.TryGetValue(PiAdapter.SettingsSessionFile, out var session))
                 foreach (var line in session.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var entry = ReadJson(new Dictionary<string, string> { [CliConfigureLaunch.PiSessionFile] = line }, CliConfigureLaunch.PiSessionFile);
+                    // A line still being written, when the terminal was cut off, is not an entry yet.
+                    JsonObject entry;
+                    try { entry = ReadJson(new Dictionary<string, string> { [PiAdapter.SettingsSessionFile] = line }, PiAdapter.SettingsSessionFile); }
+                    catch (CliFileUnreadableException) { continue; }
                     if (Text(entry["type"]) == "model_change")
                         picked = Model(Text(entry["provider"]), Text(entry["modelId"]), context, unsupported);
                 }
-            return Settings(saved, servers, unsupported, picked);
+            return Settings(saved, servers, unsupported, picked, modelElsewhere: saved is null && Text(settings["defaultModel"]) is not null);
         }
 
         private static string? Model(string? provider, string? model, CliContext context, IDictionary<string, string> unsupported)
@@ -464,16 +484,16 @@ public abstract class CliFormat
             return null;
         }
 
-        // pi reads $$ and $! in env and header values as $ and !.
-        private static JsonObject Unescape(JsonObject entry)
+        private static void AsStored(JsonObject entry)
         {
-            var copy = entry.DeepClone().AsObject();
+            // What every run's entry says.
+            if (Text(entry["exposure"]) == "direct") entry.Remove("exposure");
+            // pi reads $$ and $! in env and header values as $ and !.
             foreach (var key in new[] { "env", "headers" })
-                if (copy[key] is JsonObject map)
+                if (entry[key] is JsonObject map)
                     foreach (var (name, value) in map.ToList())
                         if (Text(value) is { } text)
                             map[name] = text.Replace("$!", "!").Replace("$$", "$");
-            return copy;
         }
     }
 
@@ -506,12 +526,7 @@ public abstract class CliFormat
             var servers = new Dictionary<string, JsonObject>();
             var unsupported = new Dictionary<string, string>();
             foreach (var file in new[] { ServersFile, ProjectServersFile })
-                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject, entry =>
-                {
-                    var copy = entry.DeepClone().AsObject();
-                    if (copy["serverUrl"] is { } url) copy["url"] = url.DeepClone();
-                    return copy;
-                });
+                AddServers(servers, unsupported, file, ReadJson(files, file)["mcpServers"] as JsonObject, entry => Rename(entry, "serverUrl", "url"));
             Others(unsupported, SettingsFile, settings, "model", "trustedWorkspaces");
             return Settings(Text(settings["model"]), servers, unsupported);
         }

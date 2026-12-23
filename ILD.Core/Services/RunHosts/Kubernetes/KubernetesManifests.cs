@@ -215,7 +215,8 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
 
     /// <summary>
     /// What the sign-in pod needs now that the namespace denies by default: egress to anywhere, so the OAuth flow can reach the
-    /// provider, and no ingress. It is made before the pod and deleted after the pod is gone.
+    /// provider, and no ingress. It is made before the pod and deleted after the pod is gone. With
+    /// <paramref name="onlyIld"/>, for a CLI that calls its model through ILD, egress is to ILD alone.
     /// </summary>
     public V1NetworkPolicy SignInPolicy(string name, Guid id, bool onlyIld = false) => new()
     {

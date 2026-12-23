@@ -2266,15 +2266,16 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public string SignInIldUrl => IldUrl;
 
     // Prints "F name base64" for a file, "U name" for one not to be read and "E name" for a folder's entry.
-    private const string SnapshotScript = """
+    internal const string SnapshotScript = """
         cd -- "$1" || exit 1
         real=$(pwd -P) || exit 1
         max=$2; shift 2
         while [ $# -gt 0 ] && [ "$1" != -- ]; do
             f=$1; shift
             { [ -e "$f" ] || [ -L "$f" ]; } || continue
-            if [ -f "$f" ] && [ "$(readlink -f -- "$f")" = "$real/$f" ] && [ "$(stat -c %s -- "$f")" -le "$max" ]; then
-                printf 'F %s %s\n' "$f" "$(base64 -w0 < "$f")"
+            if [ -f "$f" ] && [ "$(readlink -f -- "$f")" = "$real/$f" ] && [ "$(stat -c %s -- "$f")" -le "$max" ] \
+                && text=$(base64 -w0 < "$f"); then
+                printf 'F %s %s\n' "$f" "$text"
             else
                 printf 'U %s\n' "$f"
             fi
@@ -2318,10 +2319,10 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         return new HomeSnapshot(content, unreadable, entries);
     }
 
-    private async Task WriteSignInFileAsync(Guid id, string relativePath, string text, CancellationToken ct)
+    private async Task WriteSignInFileAsync(Guid id, string relativePath, string text, CancellationToken ct, bool readOnly = false)
     {
         using var content = new MemoryStream(Encoding.UTF8.GetBytes(text));
-        var written = await ExecAsync(id, IldScript("/bin/sh", "umask 077; " + WriteSignInFileScript, $"{SignInHome}/{relativePath}"), content, null, ct);
+        var written = await ExecAsync(id, IldScript("/bin/sh", (readOnly ? "umask 0277; " : "umask 077; ") + WriteSignInFileScript, $"{SignInHome}/{relativePath}"), content, null, ct);
         if (!written.Success)
             throw new IOException($"could not write {relativePath} in the sign-in {Noun}: {written.StdErr.Trim()}");
     }
@@ -2330,7 +2331,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private async Task PrepareSignInAsync(Guid id, SignInSetup setup, CancellationToken ct)
     {
         foreach (var (path, text) in setup.Files)
-            await WriteSignInFileAsync(id, path, text, ct);
+            await WriteSignInFileAsync(id, path, text, ct, setup.ReadOnlyFiles.Contains(path));
 
         var variables = new Dictionary<string, string>(StringComparer.Ordinal) { ["ILD_API_URL"] = IldUrl };
         var proxied = new List<string>();
