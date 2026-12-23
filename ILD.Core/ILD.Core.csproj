@@ -15,6 +15,9 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageReference Include="Porta.Pty" Version="2.2.4" />
+    <!-- Pin the transitive YamlDotNet (from KubernetesClient): 18.1.0 carries GHSA-r5w3-c3gf-w53h.
+         Remove once KubernetesClient depends on a fixed version. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
