@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue stays in view.
 - **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider becomes the default.
 - **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** The Develop example ships with its sections collapsed.
-- **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu, and Edit sits with the dialog's other actions.
+- **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu.
 - **Page back through the whole network log and filter it by work item, run or chat.**
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The work item dialog shows Edit only on the Overview tab.**
 - **The default AI provider can no longer be unticked; choose another default instead.**
 - **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
 - **A run that lacks a test tool such as `vp` now says how to declare it.**
@@ -51,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Normal use of the web UI no longer logs errors in the browser console when the live connection drops or Open agent is used on an executing run.**
 - **Dialog buttons line up with the content, attachment rows stay tidy, and "Needs you" says "Open work item".**
 - **The taskboard shows as soon as you create your first work item, without the setup checklist lingering.**
 - **An agent or provider form can't be closed while it saves, so a finished save no longer closes another form.**

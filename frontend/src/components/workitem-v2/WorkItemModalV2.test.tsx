@@ -1222,7 +1222,7 @@ describe("WorkItemModalV2", () => {
     }
   });
 
-  test("a finished item without a PR says so, and Edit is the only footer action", async () => {
+  test("a finished item without a PR says so, and Edit is in the Overview with no footer", async () => {
     mockServices();
     await renderDialog(
       makeWorkItem({ status: WorkItemStatus.Done, prUrl: null, pullRequests: [] }),
@@ -1231,8 +1231,8 @@ describe("WorkItemModalV2", () => {
     expect(prLinksInOverview()).toEqual([]);
     expect(screen.getByText("No PR linked")).toBeTruthy();
     const editButton = screen.getByRole("button", { name: "Edit" });
-    expect(editButton.closest(".wiv2-footer")).not.toBeNull();
-    expect(document.querySelectorAll(".wiv2-footer button")).toHaveLength(1);
+    expect(editButton.closest("#wiv2-panel-overview")).not.toBeNull();
+    expect(document.querySelector(".wiv2-footer")).toBeNull();
     expect(document.querySelector(".wiv2-header")!.textContent).not.toContain("Edit");
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Close" }).closest(".wiv2-header")).not.toBeNull();

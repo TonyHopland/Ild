@@ -786,7 +786,7 @@ public class LoopRunsController : ControllerBase
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
         if (await TerminalRefusalAsync(run) is { } refusal)
-            return Conflict(new { error = refusal });
+            return Ok(new AgentTerminalOptions([], null, refusal));
         return Ok(await agentTerminals.GetOptionsAsync(run, HttpContext.RequestAborted));
     }
 

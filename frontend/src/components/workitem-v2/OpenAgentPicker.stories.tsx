@@ -37,7 +37,11 @@ type Story = StoryObj<typeof meta>;
 
 /** A new session or the run's own, for the agent that last ran. */
 export const Choices: Story = {
-  beforeEach: answering({ agents: [claude, codex], preselectedAgentId: claude.id }),
+  beforeEach: answering({
+    agents: [claude, codex],
+    preselectedAgentId: claude.id,
+    unavailableReason: null,
+  }),
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("radio", { name: /Continue the run's session/ }));
@@ -47,7 +51,7 @@ export const Choices: Story = {
 };
 
 export const AgentNotAvailable: Story = {
-  beforeEach: answering({ agents: [codex], preselectedAgentId: null }),
+  beforeEach: answering({ agents: [codex], preselectedAgentId: null, unavailableReason: null }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("radio", { name: /Codex/ })).toBeDisabled();
@@ -57,10 +61,24 @@ export const AgentNotAvailable: Story = {
 };
 
 export const NoAgentConfigured: Story = {
-  beforeEach: answering({ agents: [], preselectedAgentId: null }),
+  beforeEach: answering({ agents: [], preselectedAgentId: null, unavailableReason: null }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(/No AI agent is configured/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Open" })).toBeDisabled();
+  },
+};
+
+export const NoTerminalOnTheRun: Story = {
+  beforeEach: answering({
+    agents: [],
+    preselectedAgentId: null,
+    unavailableReason: "The terminal opens once the run stops executing.",
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("stops executing");
+    await expect(canvas.queryByText(/No AI agent is configured/)).toBeNull();
     await expect(canvas.getByRole("button", { name: "Open" })).toBeDisabled();
   },
 };
@@ -69,6 +87,7 @@ export const NoSessionToContinue: Story = {
   beforeEach: answering({
     agents: [{ ...claude, sessions: [] }],
     preselectedAgentId: claude.id,
+    unavailableReason: null,
   }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

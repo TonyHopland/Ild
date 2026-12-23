@@ -70,6 +70,9 @@ test("an agent goes with its run's worktree and is not opened on the item's next
   }
   screen.getByText("agent on run-1");
   // Editing would unmount the agent, and leaving the edit would start another.
+  await act(async () => {
+    fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
+  });
   const edit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Edit" });
   expect(edit().disabled).toBe(true);
 
