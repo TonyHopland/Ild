@@ -130,3 +130,19 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
   });
   expect(faint).toEqual([]);
 }
+
+/** The chat button covers none of `controls`, once each is scrolled into view. */
+export async function expectClearOfChat(page: Page, controls: Locator) {
+  const chat = await box(page.getByRole("button", { name: "Open chat" }));
+  await expect(controls.first()).toBeVisible();
+  for (const control of await controls.all()) {
+    await control.scrollIntoViewIfNeeded();
+    const b = await box(control);
+    const apart =
+      b.x + b.width <= chat.x ||
+      chat.x + chat.width <= b.x ||
+      b.y + b.height <= chat.y ||
+      chat.y + chat.height <= b.y;
+    expect(apart, `${await control.textContent()} is under the chat button`).toBe(true);
+  }
+}

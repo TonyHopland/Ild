@@ -1,21 +1,7 @@
-import type { Locator, Page } from "playwright/test";
+import type { Locator } from "playwright/test";
 import { expect, test } from "./support/app";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../src/utils/permissions";
-import { box, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
-
-/** The chat button covers none of `controls`. */
-async function expectClearOfChat(page: Page, controls: Locator) {
-  const chat = await box(page.locator(".chat-bubble-fab"));
-  for (const control of await controls.all()) {
-    const b = await box(control);
-    const clear =
-      b.x + b.width <= chat.x ||
-      b.x >= chat.x + chat.width ||
-      b.y + b.height <= chat.y ||
-      b.y >= chat.y + chat.height;
-    expect(clear, (await control.textContent())!).toBe(true);
-  }
-}
+import { box, expectClearOfChat, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
 
 test.describe("work item form", () => {
   test.beforeEach(async ({ server, page }) => {

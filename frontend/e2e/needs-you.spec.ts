@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright/test";
+import type { Page } from "playwright/test";
 import {
   AGO,
   graph,
@@ -11,7 +11,7 @@ import {
 import { parkedRun } from "../src/test-fixtures/parkedNode";
 import { LoopRunNodeStatus, NodeType, type WorkItem } from "../src/types";
 import { expect, test, type FakeServer } from "./support/app";
-import { box, expectOnScreen } from "./support/geometry";
+import { box, expectClearOfChat, expectOnScreen } from "./support/geometry";
 
 const check = node("review", "Run checks", NodeType.Check, {
   outputs: [{ name: "OnSuccess" }, { name: "Needs Work" }],
@@ -42,22 +42,6 @@ function ask(server: FakeServer, ...parked: WorkItem[]) {
   );
   server.prompt = `Review this:\n\n${PLAN}`;
   server.message = PLAN;
-}
-
-/** The chat button covers none of `controls`, once each is scrolled into view. */
-async function expectClearOfChat(page: Page, controls: Locator) {
-  const chat = await box(page.getByRole("button", { name: "Open chat" }));
-  await expect(controls.first()).toBeVisible();
-  for (const control of await controls.all()) {
-    await control.scrollIntoViewIfNeeded();
-    const b = await box(control);
-    const apart =
-      b.x + b.width <= chat.x ||
-      chat.x + chat.width <= b.x ||
-      b.y + b.height <= chat.y ||
-      chat.y + chat.height <= b.y;
-    expect(apart, `${await control.textContent()} is under the chat button`).toBe(true);
-  }
 }
 
 function park(server: FakeServer, parked: WorkItem) {

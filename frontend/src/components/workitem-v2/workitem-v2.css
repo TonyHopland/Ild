@@ -824,8 +824,15 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
   width: 100%;
+}
+
+.wiv2-attach-staged {
+  gap: 0.25rem;
+}
+
+.wiv2-attach-list {
+  gap: var(--space-2);
 }
 
 .wiv2-attach-row,
@@ -836,10 +843,6 @@
   gap: 0.4rem;
   min-width: 0;
   font-size: 0.78rem;
-}
-
-.wiv2-attach-list {
-  gap: var(--space-2);
 }
 
 .wiv2-attach-info {
@@ -2175,8 +2178,10 @@
     padding: 0 var(--space-2);
   }
 
+  /* Above the actions, so a message never splits their row. */
   .wiv2-footer-error {
     flex-basis: 100%;
+    order: -1;
   }
 
   /* Answers fill the width row by row, each as wide as its label needs, with
