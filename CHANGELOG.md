@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A check that writes and removes temporary files is no longer restarted over and over, and a check given up on names the files that kept changing.**
 - **A preview service no longer fails to start now and then because another program took the port ILD had picked for it.**
 - **Number keys and J/K in Needs you do nothing while you are in the chat or have an image or menu open.**
 - **Pressing an answer twice in Needs you no longer shows a false "not delivered" message or answers the next question.**

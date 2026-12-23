@@ -59,13 +59,14 @@ public sealed class CheckNodeExecutor : INodeExecutor
 
         var previous = await PreviousVisitAsync(ctx, logger);
         IReadOnlyList<CheckNodeResult> results = [];
+        List<Guid> ids = [];
         for (var round = 1; round <= MaxRounds; round++)
         {
             await ClearAsync(checks, ctx.Run.Id, names, ct);
             var (starts, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
             await CheckRequest.From(CheckRequest.Node, starts).RecordAsync(
                 ctx.Services.GetRequiredService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id, logger);
-            var ids = starts.Select(s => s.Executions[^1].Id).ToList();
+            ids = starts.Select(s => s.Executions[^1].Id).ToList();
             // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
             await checks.WaitUntilAsync(ctx.Run.Id, rows => !ids.Any(id => IsPending(rows, id)), null, ctx.Services.GetRequiredService<TimeProvider>(), ct);
 
@@ -94,9 +95,10 @@ public sealed class CheckNodeExecutor : INodeExecutor
         if (!results.All(r => r.IsSettled))
         {
             var unsettled = string.Join(", ", results.Where(r => !r.IsSettled).Select(r => $"{r.Check} ({r.Status})"));
+            var errors = await ErrorsAsync(checks, ctx.Run.Id, ids, ct);
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksWithoutResult,
-                $"No result at the current tree for {unsettled} after starting the checks {MaxRounds} times: the worktree kept changing under them.\n\n{CheckNodeResults.Summary(results)}");
+                $"No result at the current tree for {unsettled} after starting the checks {MaxRounds} times: the worktree kept changing under them.\n\n{CheckNodeResults.Summary(results)}{errors}");
             yield break;
         }
 
@@ -116,6 +118,14 @@ public sealed class CheckNodeExecutor : INodeExecutor
             yield break;
         }
         yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", report);
+    }
+
+    /// <summary>Why each of the executions that ended without a result did, as a block to put after the summary; empty when none says.</summary>
+    private static async Task<string> ErrorsAsync(IRunChecks checks, Guid runId, List<Guid> ids, CancellationToken ct)
+    {
+        var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
+        var errors = ids.Select(id => Holder(rows, id)?.Error).Where(e => e is not null).ToList();
+        return errors.Count == 0 ? string.Empty : $"\n\n{string.Join("\n", errors)}";
     }
 
     /// <summary>Kills each check running at a tree the worktree no longer holds and cancels the repeats queued for it: neither can give its result at the current tree.</summary>

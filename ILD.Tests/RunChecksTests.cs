@@ -46,6 +46,7 @@ public class RunChecksTests : IDisposable
             ["hanging"] = new { command = $"echo $$ > {Quote("hanging.pid")}; echo x >> {Quote("hanging.count")}; exec sleep 600" },
             ["hangs-after-first"] = new { command = $"n=$(cat {Quote("hangs-after-first.count")} 2>/dev/null | wc -l); echo x >> {Quote("hangs-after-first.count")}; if [ \"$n\" -ge 1 ]; then exec sleep 600; fi" },
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
+            ["churns"] = new { command = $"echo x >> {Quote("churns.count")}; i=0; while [ ! -f {Quote("go")} ]; do i=$((i+1)); echo $i > {Quote("scratch")}; mv {Quote("scratch")} scratch.tmp; sleep 0.02; done; rm -f scratch.tmp" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
             ["shim-off"] = new { command = $"echo \"shim=$ILD_CHECK_SHIM\" > {Quote("shim-off.txt")}" },
@@ -633,6 +634,42 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_keeps_changing_and_is_removed_again_does_not_restart_the_check()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        var start = await checks.StartAsync(run, "churns", ct: Ct);
+        await WaitForAsync(() => File.Exists(Path.Combine(_worktree, "scratch.tmp")));
+
+        await Task.Delay(QuickWatch * 10, Ct);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+
+        var row = Assert.Single(await EndedAsync(checks, run, "churns", 1));
+        Assert.Equal(CheckExecutionState.Passed, row.State);
+        Assert.Equal(start.TreeHash, row.TreeHash);
+        Assert.Equal(1, Count("churns"));
+    }
+
+    [Fact]
+    public async Task A_lasting_edit_restarts_a_check_whose_temporary_file_keeps_changing()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        await checks.StartAsync(run, "churns", ct: Ct);
+        await WaitForAsync(() => File.Exists(Path.Combine(_worktree, "scratch.tmp")));
+
+        Edit("src/code.txt", "moved\n");
+
+        await WaitForAsync(() => Count("churns") == 2);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+        var row = Assert.Single(await EndedAsync(checks, run, "churns", 1));
+        Assert.Equal(CheckExecutionState.Passed, row.State);
+        Assert.Equal(await checks.CurrentTreeHashAsync(run, "churns", Ct), row.TreeHash);
+        // The killed process left its file behind, so the restarted one began with it and removed it: one more run.
+        Assert.Equal(3, Count("churns"));
+    }
+
+    [Fact]
     public async Task Cancelling_the_repeats_ends_the_running_and_queued_ones_and_keeps_the_finished_attempts()
     {
         var run = NewRun();
@@ -962,6 +999,7 @@ public class RunChecksTests : IDisposable
         var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
         Assert.Equal(CheckExecutionState.Cancelled, row.State);
         Assert.Contains("kept changing", row.Error);
+        Assert.Contains("churn.txt", row.Error);
         Assert.Null(await _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>().FindFinishedAsync(run, "changes-always", row.TreeHash, row.DefinitionHash, Ct));
     }
 

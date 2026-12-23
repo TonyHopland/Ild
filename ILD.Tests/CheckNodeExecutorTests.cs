@@ -503,6 +503,7 @@ public class CheckNodeExecutorTests
         var fixture = new Fixture("unit", "lint")
             .Ended("unit", CheckExecutionState.Passed)
             .Ended("lint", CheckExecutionState.Passed);
+        fixture.Executions["lint"].Error = "Check 'lint' was not reported: add scratch.tmp to .gitignore.";
         // The tree moves on every read: lint's attempts are never at the tree the worktree holds.
         var reads = 0;
         fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "lint", It.IsAny<CancellationToken>()))
@@ -513,6 +514,7 @@ public class CheckNodeExecutorTests
         var wait = Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]);
         Assert.Equal(HumanFeedbackReasons.ChecksWithoutResult, wait.Reason);
         Assert.Contains($"lint ({CheckResultFields.NotRun})", wait.Output);
+        Assert.Contains(fixture.Executions["lint"].Error!, wait.Output);
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
         Assert.Equal(CheckNodeExecutor.MaxRounds * 2, fixture.Started.Count);
     }
