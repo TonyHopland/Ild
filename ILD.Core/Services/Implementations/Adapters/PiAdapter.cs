@@ -153,11 +153,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
             return stamps;
         }
 
-        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
-        {
-            if (await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } sessionPath)
-                await _adapter.PersistSessionFileAsync(_ctx with { Cancel = ct }, sessionId, sessionPath, SessionSnapshotFormats.PiJsonl, _adapter._logger);
-        }
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } sessionPath
+                && await _adapter.PersistSessionFileAsync(_ctx with { Cancel = ct }, sessionId, sessionPath, SessionSnapshotFormats.PiJsonl, _adapter._logger);
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 

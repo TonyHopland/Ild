@@ -197,13 +197,14 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             return stamps;
         }
 
-        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
         {
             var path = ConversationPath(_home, sessionId);
             // Turns still in the write-ahead log are not in the file yet; the CLI folds them in as it closes.
-            if (await adapter.RunHost.GetFileLengthAsync(path + "-wal", ct) is > 0) return;
-            if (!await adapter.IsOfWorktreeAsync(path, await adapter.WorktreeNamesAsync(worktreePath, ct), ct)) return;
-            await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, path, SessionSnapshotFormats.AgyDb, adapter._logger);
+            if (await adapter.RunHost.GetFileLengthAsync(path + "-wal", ct) is > 0) return false;
+            // Another worktree's is left alone until it is written again.
+            if (!await adapter.IsOfWorktreeAsync(path, await adapter.WorktreeNamesAsync(worktreePath, ct), ct)) return true;
+            return await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, path, SessionSnapshotFormats.AgyDb, adapter._logger);
         }
 
         public override async Task<AgentLaunch> LaunchAsync()

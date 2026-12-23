@@ -162,7 +162,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
             => await adapter.SessionFileLengthsAsync(worktreePath, ct);
 
-        protected override Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
             => adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
 
         // The placeholder is new for every launch, so its approval goes with the terminal rather than piling up.
@@ -701,12 +701,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    private async Task TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
+    private async Task<bool> TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
     {
         var path = SessionFilePath(worktreePath, sessionId);
-        if (path is null) return;
+        if (path is null) return true;
 
-        await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
+        return await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
     }
 
     private string? SessionFilePath(string worktreePath, string sessionId)

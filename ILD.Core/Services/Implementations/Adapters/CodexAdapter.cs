@@ -241,11 +241,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return stamps;
         }
 
-        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
-        {
-            if (await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is { } rollout)
-                await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
-        }
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is { } rollout
+                && await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
 
         public override async Task<AgentLaunch> LaunchAsync()
         {

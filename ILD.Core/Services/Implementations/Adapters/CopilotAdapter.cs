@@ -148,6 +148,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     {
         private string? _mcpConfigPath;
         private string _stdout = string.Empty;
+        private IReadOnlyList<string> _trusted = [];
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Copilot, adapter.EnvironmentVariables));
@@ -181,7 +182,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             return stamps;
         }
 
-        protected override Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
             => adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, SessionFile(_sessions!, sessionId), SessionSnapshotFormats.CopilotJsonl, adapter._logger);
 
         public override async Task<AgentLaunch> LaunchAsync()
@@ -192,7 +193,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
                 BinaryPath, worktreePath, ctx.Prompt, ctx.AdditionalAllowedDirectories, _mcpConfigPath, ctx.Provider.Model, extraArgs,
                 ctx.Interactive, ResumeSessionId, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null);
             if (ctx.Interactive)
-                await adapter.TrustFolderAsync(worktreePath, ctx.Cancel);
+                _trusted = await adapter.TrustFolderAsync(worktreePath, ctx.Cancel);
             if (gateway.Value is { } lease)
             {
                 var tls = adapter.GatewayTls();
@@ -211,21 +212,56 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         public override StreamResult ParseStream() => new(_stdout.Trim(), null, null, SawJsonEvents: false, RawStdout: _stdout);
 
         public override BlankOutput BlankOutput => BlankOutput.Diagnostic;
+
+        // Every run has a worktree of its own, so its trust goes with the terminal rather than piling up.
+        public override async ValueTask DisposeAsync()
+        {
+            if (_trusted.Count > 0)
+                await adapter.ForgetTrustedFoldersAsync(worktreePath, _trusted);
+        }
     }
 
+    private static readonly string CopilotSettingsFile = Path.Combine(".copilot", "config.json");
+
     /// <summary>Records, in the run's home or on ILD's own machine in ILD's, the trust the terminal UI would otherwise ask for.</summary>
-    private async Task TrustFolderAsync(string worktreePath, CancellationToken ct)
+    /// <returns>The folders this added.</returns>
+    private async Task<IReadOnlyList<string>> TrustFolderAsync(string worktreePath, CancellationToken ct)
     {
         var (home, own) = CliHomeFor(worktreePath);
-        if (home is null) return;
+        if (home is null) return [];
         var names = await WorktreeNamesAsync(worktreePath, ct);
-        await MergeCliSettingsAsync(home, Path.Combine(".copilot", "config.json"), own, root =>
+        var added = new List<string>();
+        await MergeCliSettingsAsync(home, CopilotSettingsFile, own, root =>
         {
             var trusted = ArrayAt(root, "trustedFolders");
             foreach (var name in names)
                 if (!trusted.Any(entry => entry?.ToString() == name))
+                {
                     trusted.Add((JsonNode)name);
-        }, ct);
+                    added.Add(name);
+                }
+        }, ct, commented: true);
+        return added;
+    }
+
+    /// <summary>Takes back the trust a terminal added in ILD's own home; a run's home goes with its run. Never throws.</summary>
+    private async Task ForgetTrustedFoldersAsync(string worktreePath, IReadOnlyList<string> folders)
+    {
+        var (home, own) = CliHomeFor(worktreePath);
+        if (home is null || !own) return;
+        try
+        {
+            await MergeCliSettingsAsync(home, CopilotSettingsFile, own, root =>
+            {
+                if (root["trustedFolders"] is not JsonArray trusted) return;
+                foreach (var entry in trusted.Where(e => folders.Contains(e?.ToString())).ToList())
+                    trusted.Remove(entry);
+            }, CancellationToken.None, commented: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not remove a folder's trust from the Copilot settings: {Reason}", ex.Message);
+        }
     }
 
     private static string? SessionCwd(string firstLine)

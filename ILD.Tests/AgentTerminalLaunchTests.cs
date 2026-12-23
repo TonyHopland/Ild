@@ -10,6 +10,7 @@ using ILD.Data.Entities;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using System.Security.Cryptography;
@@ -258,6 +259,15 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
         Assert.Equal(new[] { loop, started }.Order(), saved.Select(s => s.SessionId).Order());
         Assert.True(await adapter.HasSessionAsync(Context("s", continued: false, type).Provider, _run.Id, Worktree, started, TestContext.Current.CancellationToken));
+
+        // Only what changed since it was stored is stored again.
+        await _db.Fresh().AdapterSessionSnapshots.ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken));
+        WriteSession(type, started, Worktree, turns: 3);
+        await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
+        saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
+        Assert.Equal([started], saved.Select(s => s.SessionId));
     }
 
     [Fact]
@@ -290,16 +300,23 @@ public sealed class AgentTerminalLaunchTests : IDisposable
 
         var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
         Assert.Equal([grown], saved.Select(s => s.SessionId));
+
+        // What was skipped is tried again, though not written since.
+        await _host.DeleteAsync([AgyAdapter.ConversationPath(_home, logged) + "-wal"], TestContext.Current.CancellationToken);
+        await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
+        saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { grown, logged }.Order(), saved.Select(s => s.SessionId).Order());
     }
 
     [Fact]
-    public async Task A_session_that_cannot_be_saved_leaves_the_others_to_save()
+    public async Task A_session_that_cannot_be_saved_leaves_the_others_to_save_and_is_tried_again()
     {
         var turn = new FailingSaveTurn();
 
-        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal(["a", "b"], turn.Tried);
+        Assert.Equal(["a", "b", "a"], turn.Tried);
     }
 
     private sealed class FailingSaveTurn : CliAgentTurn
@@ -313,10 +330,10 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         protected override Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
             => Task.FromResult<IReadOnlyDictionary<string, long?>>(new Dictionary<string, long?> { ["a"] = 1, ["b"] = 1 });
 
-        protected override Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
         {
             Tried.Add(sessionId);
-            throw new IOException("too large");
+            return sessionId == "a" ? throw new IOException("too large") : Task.FromResult(true);
         }
     }
 
@@ -374,19 +391,23 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     }
 
     [Fact]
-    public async Task Copilots_settings_with_comments_stay_a_link_and_keep_their_other_keys()
+    public async Task Copilots_settings_with_comments_stay_a_link_and_lose_only_the_trust_the_terminal_added()
     {
         var kept = Path.Combine(_home, "dotfiles.json");
         File.WriteAllText(kept, "// This file is managed automatically.\n{\"firstLaunchAt\": \"then\", \"trustedFolders\": [\"/mine\"]}");
         Directory.CreateDirectory(Path.GetDirectoryName(CopilotConfig)!);
         File.CreateSymbolicLink(CopilotConfig, kept);
 
-        await (await Adapter("copilot").OpenInteractiveAsync(Context(NewId("copilot"), continued: false, "copilot"))).DisposeAsync();
+        var agent = await Adapter("copilot").OpenInteractiveAsync(Context(NewId("copilot"), continued: false, "copilot"));
+        Assert.Equal(["/mine", Worktree], Trusted());
+        await agent.DisposeAsync();
 
         Assert.Equal(kept, new FileInfo(CopilotConfig).LinkTarget);
-        var config = JsonDocument.Parse(File.ReadAllText(kept)).RootElement;
-        Assert.Equal("then", config.GetProperty("firstLaunchAt").GetString());
-        Assert.Equal(["/mine", Worktree], config.GetProperty("trustedFolders").EnumerateArray().Select(f => f.GetString()));
+        Assert.Equal("then", JsonDocument.Parse(File.ReadAllText(kept)).RootElement.GetProperty("firstLaunchAt").GetString());
+        Assert.Equal(["/mine"], Trusted());
+
+        IEnumerable<string?> Trusted() => JsonDocument.Parse(File.ReadAllText(kept)).RootElement
+            .GetProperty("trustedFolders").EnumerateArray().Select(f => f.GetString()).ToList();
     }
 
     [Theory]
@@ -488,15 +509,18 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         Assert.False(await _host.FileExistsAsync(Path.Combine(_home, unwritten), TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone()
+    [Theory]
+    [InlineData("{ broken")]
+    // A person's comments would be lost by writing the file.
+    [InlineData("// mine\n{}")]
+    public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone(string written)
     {
-        File.WriteAllText(Config, "{ broken");
+        File.WriteAllText(Config, written);
 
         var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: false)));
 
         Assert.Contains(Config, refused.Message);
-        Assert.Equal("{ broken", File.ReadAllText(Config));
+        Assert.Equal(written, File.ReadAllText(Config));
     }
 
     [Fact]

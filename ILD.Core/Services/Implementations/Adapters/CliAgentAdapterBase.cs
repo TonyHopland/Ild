@@ -227,7 +227,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                     throw new AgentTerminalRefusedException("The session to continue could not be restored. Open a new one.");
                 turn.ResumeSessionId = resumed;
             }
-            await turn.PrepareInteractiveAsync(ctx.Cancel);
+            await turn.PrepareInteractiveAsync(ctx.SessionId, ctx.Cancel);
             var launch = await turn.LaunchAsync();
             var started = turn;
             return new InteractiveAgent(
@@ -250,7 +250,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     {
         try
         {
-            await turn.SaveInteractiveSessionsAsync(ctx.SessionId, ct);
+            await turn.SaveInteractiveSessionsAsync(ct);
         }
         catch (Exception ex)
         {
@@ -284,9 +284,11 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// <summary>
     /// Changes a CLI's JSON settings for an agent terminal. A file of ILD's <paramref name="own"/> home is the user's, so links in it
     /// are kept and it is replaced whole (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there a link at the file
-    /// or a folder of it is refused.
+    /// or a folder of it is refused. Comments are lost when the file is written, so only a file its CLI manages itself is read as
+    /// <paramref name="commented"/>; any other with comments is refused.
     /// </summary>
-    protected async Task MergeCliSettingsAsync(string home, string file, bool own, Action<JsonObject> change, CancellationToken ct)
+    protected async Task MergeCliSettingsAsync(
+        string home, string file, bool own, Action<JsonObject> change, CancellationToken ct, bool commented = false)
     {
         var path = Path.Combine(home, file);
         if (own) await ConfigWrites.WaitAsync(ct);
@@ -316,7 +318,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             }
 
             JsonObject? root = null;
-            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text, documentOptions: CommentedJson) as JsonObject; }
+            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text, documentOptions: commented ? CommentedJson : default) as JsonObject; }
             catch (JsonException ex) { Logger.LogWarning(ex, "{Path} is not JSON", path); }
             // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
             if (unread || root is null)
@@ -728,9 +730,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// cancellation fails the turn.
     /// No-ops without a DI scope.
     /// </summary>
-    protected async Task PersistSessionFileAsync(AgentExecutionContext ctx, string sessionId, string path, string format, ILogger logger)
+    /// <returns>False when the save failed or was given up, which is only logged.</returns>
+    protected async Task<bool> PersistSessionFileAsync(AgentExecutionContext ctx, string sessionId, string path, string format, ILogger logger)
     {
-        if (ScopeFactory is null) return;
+        if (ScopeFactory is null) return true;
         try
         {
             await using var scope = ScopeFactory.CreateAsyncScope();
@@ -738,7 +741,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             var key = SnapshotKey(ctx, sessionId);
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                if (await SaveSessionFileAsync(store, key, path, format, ctx.Cancel)) return;
+                if (await SaveSessionFileAsync(store, key, path, format, ctx.Cancel)) return true;
             }
             logger.LogWarning("The {Adapter} session {SessionId} changed in the store while it was being saved twice running, so this turn's save was skipped", Name, sessionId);
         }
@@ -751,6 +754,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             // A cancelled turn is not a failed save, and stopping the save must not fail the turn either.
             logger.LogInformation("Stopped saving the {Adapter} session {SessionId} because the turn was cancelled", Name, sessionId);
         }
+        return false;
     }
 
     /// <summary>True once the file is saved or there was nothing to save; false when an append lost a race and the save should be decided again.</summary>

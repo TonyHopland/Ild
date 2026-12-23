@@ -178,11 +178,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             }
         }
 
-        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
         {
             var (error, _) = await adapter.PersistManagedSessionAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, sessionId);
             if (error is not null)
                 adapter._logger.LogWarning("Could not save an agent terminal's session: {Error}", error);
+            return error is null;
         }
 
         // The session is exported, which is also where the answer is read back from when the stream carried none.
