@@ -130,7 +130,7 @@ public sealed class ChatTitleRetryTests : IDisposable
         await TurnAsync(chat, started.Id, "Try again please");
         var (replySequence, job) = Assert.Single(titles.Jobs);
         Assert.Equal(3, replySequence);
-        await job.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await job.WaitAsync(TestLimits.Wait, ct);
 
         var prompt = Assert.Single(_titlePrompts);
         Assert.Contains("Why does the login page break?", prompt);

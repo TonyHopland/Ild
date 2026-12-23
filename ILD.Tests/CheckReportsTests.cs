@@ -154,7 +154,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", false, false));
 
         // The clock stands still, so a wait would never end.
-        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.False(result.AllDone);
         Assert.Equal("running", Assert.Single(result.Checks).State);
@@ -172,7 +172,7 @@ public class CheckReportsTests : IDisposable
         fake.Clock.Advance(TimeSpan.FromMilliseconds(999));
         Assert.False(waiting.IsCompleted);
         fake.Clock.Advance(TimeSpan.FromMilliseconds(1));
-        var result = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await waiting.WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Equal(1, result.WaitedSeconds);
         Assert.False(result.AllDone);
@@ -224,7 +224,7 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Queued);
-        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Equal(0, result.WaitedSeconds);
         Assert.Equal("queued", Assert.Single(result.Checks).State);
@@ -242,7 +242,7 @@ public class CheckReportsTests : IDisposable
         var waiting = reports.WaitAsync(RunId, [unit.Id, lint.Id], null, 120, Ct);
         Assert.False(waiting.IsCompleted);
         fake.Finish(unit, CheckExecutionState.Passed);
-        var first = await waiting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        var first = await waiting.WaitAsync(TestLimits.Wait, Ct);
 
         Assert.False(first.AllDone);
         Assert.Equal(["passed", "running"], first.Checks.Select(c => c.State));
@@ -250,7 +250,7 @@ public class CheckReportsTests : IDisposable
         var second = reports.WaitAsync(RunId, [unit.Id, lint.Id], first.Cursor, 120, Ct);
         Assert.False(second.IsCompleted);
         fake.Finish(lint, CheckExecutionState.Failed);
-        var last = await second.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        var last = await second.WaitAsync(TestLimits.Wait, Ct);
         Assert.True(last.AllDone);
         Assert.Equal(lint.Id, Assert.Single(last.Checks).ExecutionId);
 

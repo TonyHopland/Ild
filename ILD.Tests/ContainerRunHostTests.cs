@@ -59,7 +59,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             "ILD_NETWORK_PROXY_PORT" => "3128",
             "GIT_AUTHOR_NAME" => "Ada",
             _ => null,
-        }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
+        }) with { ReadyTimeout = TestLimits.Wait };
 
     private static readonly string[] AdaIdentity =
         ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"];
@@ -67,7 +67,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     private static bool IsGitIdentity(string variable)
         => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
 
-    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
+    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null)
         => new(options, new ProcessRunner(), _log)
         {
             AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot,
@@ -80,7 +80,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
             // Long enough for the fake engine to answer on a machine busy with the whole suite; only a command it never ends waits it out.
-            ExitStatusTimeout = TimeSpan.FromSeconds(3),
+            ExitStatusTimeout = exitStatusTimeout ?? TestLimits.Wait,
             Agents = () => agents ?? [],
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
         };
@@ -270,7 +270,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         };
         await _host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), TestContext.Current.CancellationToken);
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (probe.EscapeObserved is null && DateTime.UtcNow < deadline) await Task.Delay(20, TestContext.Current.CancellationToken);
 
         Assert.False(probe.EscapeObserved);
@@ -459,8 +459,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             await e.DropAsync();
         };
 
-        using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        using var impatient = NewHost(Options(), exitStatusTimeout: TimeSpan.FromSeconds(3));
+        using var process = await impatient.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.Equal("partial", await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken));
@@ -730,7 +731,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await _host.CreateChatFolderAsync(second, "/unused", TestContext.Current.CancellationToken);
 
         using (var process = await ChatLaunchAsync(first, NetworkMode.Monitor)) await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope) && DateTime.UtcNow < deadline) await Task.Delay(20, TestContext.Current.CancellationToken);
 
         Assert.True(probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope));
@@ -758,7 +759,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         using var process = await ChatLaunchAsync(other, NetworkMode.Monitor);
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (asked() == 0 && DateTime.UtcNow < deadline) await Task.Delay(20, TestContext.Current.CancellationToken);
         await Task.Delay(300, TestContext.Current.CancellationToken);
 
@@ -2796,7 +2797,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         // The fake engine answers the sign-in's exec on its own task, which may not have run when the terminal is returned.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        limit.CancelAfter(TestLimits.Wait);
         while (!made.Keys.Any(name => name.StartsWith("ild-signin-", StringComparison.Ordinal)))
             await Task.Delay(10, limit.Token);
 
@@ -2845,7 +2846,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         // The fake engine answers the sign-in's exec on its own task, which may not have run when the terminal is returned.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        limit.CancelAfter(TestLimits.Wait);
         while (Volatile.Read(ref seen) is null)
             await Task.Delay(10, limit.Token);
 

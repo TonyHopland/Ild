@@ -182,7 +182,7 @@ public class RunChecksTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
@@ -697,7 +697,7 @@ public class RunChecksTests : IDisposable
 
         Assert.False(signal.IsCompleted);
         File.WriteAllText(Path.Combine(_outside, "go"), "");
-        await signal.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await signal.WaitAsync(TestLimits.Wait, Ct);
 
         await WaitUntilFinishedAsync(checks, run, start.Executions[0].Id);
     }

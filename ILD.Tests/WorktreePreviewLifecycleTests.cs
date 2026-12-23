@@ -103,7 +103,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
     private async Task WaitUntilOvertakenAsync(string worktree)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(TestLimits.Wait);
         // The overtaken start is listed before the wider one is swapped in, so both must be seen: a stop in
         // between would find only the overtaken start and leave the wider one running.
         while (Lifecycle(worktree) is not { OvertakenStartCount: > 0, IsStartingWhole: true })
@@ -113,7 +113,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
     private static async Task WaitUntilAsync(Func<bool> reached)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        limit.CancelAfter(TestLimits.Wait);
         while (!reached())
             await Task.Delay(5, limit.Token);
     }
@@ -121,7 +121,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
     private async Task WaitUntilJoinedAsync(string worktree)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        limit.CancelAfter(TestLimits.Wait);
         while (Lifecycle(worktree).JoinedStartCount == 0)
             await Task.Delay(5, limit.Token);
     }
@@ -242,7 +242,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
         var service = StartAsync(A, Service("web"));
         await _probe.ReachedAsync("web");
 
-        var begun = await BeginAsync(A).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var begun = await BeginAsync(A).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.False(service.IsCompleted);
         Assert.True(Lifecycle(A).IsStarting);
@@ -453,7 +453,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
         _probe.Release("web");
         await first;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        limit.CancelAfter(TestLimits.Wait);
         while ((await StatusAsync(B)).State != "running")
             await Task.Delay(5, limit.Token);
     }

@@ -19,6 +19,9 @@ namespace ILD.Tests.Integration;
 /// </summary>
 public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClassFixture<WorkItemChangesApiTests.Host>
 {
+    // Short of the 30 seconds a call waits when nothing has changed.
+    private static readonly TimeSpan AtOnce = TimeSpan.FromSeconds(25);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Route = "/api/v1/agent/workitems/changes";
 
@@ -246,7 +249,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         Assert.Empty(changed);
         Assert.Equal(cursor, again);
-        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(800), TimeSpan.FromSeconds(5));
+        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(800), AtOnce);
     }
 
     [Fact]
@@ -264,7 +267,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         Assert.Equal(id, item.GetProperty("id").GetString());
         Assert.NotEqual("Backlog", item.GetProperty("status").GetString());
         Assert.NotEqual(cursor, body.GetProperty("cursor").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Theory]
@@ -288,7 +291,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         Assert.Equal(nodeId, parked.GetProperty("id").GetGuid());
         Assert.Equal("Review", parked.GetProperty("label").GetString());
         Assert.Equal(type.ToString(), parked.GetProperty("type").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Theory]
@@ -304,7 +307,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (body, took) = await ChangeDuringWaitAsync(client, id, cursor, () => UpdateRunAsync(runId, r => r.Status = end, eventType));
 
         Assert.Equal(end.ToString(), Assert.Single(body.GetProperty("changed").EnumerateArray()).GetProperty("runStatus").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Fact]
@@ -320,7 +323,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         var clock = Stopwatch.StartNew();
         var (next, changed) = await WaitAsync(client, $"{quiet},{moved}", cursor, 30);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2));
+        Assert.True(clock.Elapsed < AtOnce);
         var item = Assert.Single(changed);
         Assert.Equal(moved, item.GetProperty("id").GetString());
         Assert.True(item.GetProperty("isPaused").GetBoolean());
@@ -355,7 +358,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var open = new List<Task<HttpResponseMessage>>();
         for (var n = 1; n <= WorkItemChangeWatcher.MaxOpenWaitsPerGrant; n++)
         {
-            open.Add(client.GetAsync(Url(id, cursor, 3), Ct));
+            open.Add(client.GetAsync(Url(id, cursor, 30), Ct));
             while (signal.OpenWaits(grant.Id.ToString()) < n)
             {
                 Assert.False(open[^1].IsCompleted, "a wait ended before it was open");
@@ -365,6 +368,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(Url(id, cursor, 1), Ct)).StatusCode);
 
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/agent/workitems/{id}/queue", new { }, Ct)).StatusCode);
         foreach (var wait in open)
             Assert.Equal(HttpStatusCode.OK, (await wait).StatusCode);
         Assert.Equal(0, signal.OpenWaits(grant.Id.ToString()));

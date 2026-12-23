@@ -187,7 +187,7 @@ internal sealed class LoopEngineHarness : IDisposable
     /// </summary>
     internal static async Task WaitUntilIdleAsync(LoopEngine engine, Guid runId, TimeSpan? timeout = null)
     {
-        var limit = timeout ?? TimeSpan.FromSeconds(10);
+        var limit = timeout ?? TestLimits.Wait;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.Elapsed < limit)
         {

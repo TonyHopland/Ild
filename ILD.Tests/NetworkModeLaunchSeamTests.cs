@@ -188,7 +188,7 @@ public sealed class NetworkModeLaunchSeamTests : IDisposable
             }),
         };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = service.RunAsync(server, provider, initialCols: 200, initialRows: 24, cancellationToken: cts.Token);
         var received = new MemoryStream();
         var buffer = new byte[4096];

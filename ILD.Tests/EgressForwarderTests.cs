@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -22,8 +23,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class EgressForwarderTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-
     private readonly TestDb _db = new();
     private readonly RecordingLog _log = new();
     private readonly RecordingLogger<EgressForwarder> _diagnostics = new();
@@ -156,7 +155,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         await _forwarder!.ReconcileAsync(default);
         // A process another test starts while a port is probed holds a copy of the probe's socket until it execs,
         // which on a loaded machine outlasts the probe. The forwarder retries such a bind, so this does too.
-        for (var attempt = 0; attempt < 50 && !_forwarder.ListeningPorts.Contains(forward.LocalPort); attempt++)
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && !_forwarder.ListeningPorts.Contains(forward.LocalPort);)
         {
             await Task.Delay(100);
             await _forwarder.ReconcileAsync(default);
@@ -168,7 +167,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     /// <summary>A closed listener's port stays held until its pending accept unwinds; declaring it again waits for that.</summary>
     private static async Task WaitUntilPortIsFreeAsync(int port)
     {
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (true)
         {
             var probe = new TcpListener(IPAddress.Loopback, port);
@@ -201,7 +200,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         await stream.WriteAsync(Encoding.ASCII.GetBytes(payload));
         var buffer = new byte[payload.Length];
         var got = 0;
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (got < buffer.Length)
         {
             var n = await stream.ReadAsync(buffer.AsMemory(got), cts.Token);
@@ -215,7 +214,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     private static async Task AssertEndsPromptlyAsync(TcpClient client)
     {
         var buffer = new byte[16];
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         try
         {
             Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token));
@@ -485,7 +484,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     {
         try
         {
-            await _log.AtLeast(count).WaitAsync(Timeout);
+            await _log.AtLeast(count).WaitAsync(TestLimits.Wait);
         }
         catch (TimeoutException)
         {
@@ -498,7 +497,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     // falls when the socket it carried is closed.
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "condition not met in time");

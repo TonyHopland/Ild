@@ -17,8 +17,6 @@ namespace ILD.Tests;
 /// </summary>
 public class LoopEngineFinishedRunCleanupTests
 {
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
-
     [Fact]
     public async Task A_run_that_completes_at_its_Cleanup_node_loses_its_local_state_after_the_loop_exits_and_keeps_its_history()
     {
@@ -38,7 +36,7 @@ public class LoopEngineFinishedRunCleanupTests
         });
 
         await h.LaunchAsync();
-        await cleaner.Removed(run.Id).WaitAsync(Guard, TestContext.Current.CancellationToken);
+        await cleaner.Removed(run.Id).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await h.WaitUntilIdleAsync();
 
         var after = h.ReloadRun();

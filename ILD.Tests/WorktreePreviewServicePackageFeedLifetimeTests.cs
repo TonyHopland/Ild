@@ -51,7 +51,7 @@ public sealed class WorktreePreviewServicePackageFeedLifetimeTests : IDisposable
     // The exit is reported on its own thread, a moment after the process is gone.
     private static async Task<bool> EventuallyAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             if (DateTime.UtcNow > deadline) return false;

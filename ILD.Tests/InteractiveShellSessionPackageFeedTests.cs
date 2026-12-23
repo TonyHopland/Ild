@@ -33,7 +33,7 @@ public sealed class InteractiveShellSessionPackageFeedTests : IDisposable
     private async Task<string> RunShellAsync(IReadOnlyList<PackageFeedCredential> feeds)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        cts.CancelAfter(TestLimits.Wait);
         var (server, client) = WebSocketPair.Create();
         var session = new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared)
             .RunAsync(server, _worktree, Guid.NewGuid().ToString("N"), 120, 30, feeds, cts.Token);

@@ -217,7 +217,7 @@ public class RunBranchRenameEngineTests
             .Returns(async (Guid id, bool _) => { ownedAtCleanup.Add((await h.Engine.GetActiveRunIdsAsync()).Contains(id)); return true; });
 
         var applying = h.Engine.ApplyPendingBranchRenameAsync(h.RunId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await h.Engine.StopRunAsync(h.RunId, "cancelled");
         release.SetResult();
         await applying;
@@ -267,7 +267,7 @@ public class RunBranchRenameEngineTests
         h.Registry.Register(blocker);
         Seed(h);
         await h.LaunchAsync();
-        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await blocker.Entered.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await h.Db.LoopRuns.SetPendingBranchNameAsync(h.RunId, New);
 
         var applied = await h.Engine.ApplyPendingBranchRenameAsync(h.RunId);

@@ -177,7 +177,7 @@ public sealed class IsolatedRunHostExecTests : IDisposable
         };
 
         using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), Ct);
-        await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await process.WaitForExitAsync(Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.Equal("partial", await process.StandardOutput.ReadToEndAsync(Ct));

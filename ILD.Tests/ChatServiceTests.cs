@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
@@ -180,7 +181,7 @@ public sealed class ChatServiceTests : IDisposable
         preparations.Begin(chat.Id, _ => ready.Task);
 
         var turn = svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", ct);
-        for (var i = 0; i < 500 && !leases.IsAgentInUse(provider.Id); i++) await Task.Delay(10, ct);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && !leases.IsAgentInUse(provider.Id);) await Task.Delay(10, ct);
 
         Assert.False(turn.IsCompleted);
         Assert.Null(leases.TryReserveAgent(provider.Id));
@@ -848,9 +849,9 @@ public sealed class ChatServiceTests : IDisposable
 
         // The job handed off never finishes; the turn must end regardless.
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "second", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // The jobs never title the chat, so the second turn tries again, with its own reply.
         Assert.Equal(new[] { (chat.Id, (string?)"WI-7", 1, true, 1), (chat.Id, (string?)"WI-7", 3, true, 2) }, titles.Scheduled);

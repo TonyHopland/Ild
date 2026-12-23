@@ -199,7 +199,7 @@ public class ChatKeeperTests
         _time.Advance(Timeout);
 
         var reaping = keeper.ReapIdleAsync(Ct);
-        await removing.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await removing.Task.WaitAsync(TestLimits.Wait, Ct);
         // What it sees is the container, still up: it must not trust that.
         Assert.True(_engine.Up);
         var starting = keeper.EnsureAsync(Ct);

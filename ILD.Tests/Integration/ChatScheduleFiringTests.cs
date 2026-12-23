@@ -387,12 +387,12 @@ public sealed class ChatScheduleFiringTests
         var first = host.PostRunAsync(id);
         await host.Registry.EnteredAsync(slow);
 
-        using (var second = await host.PostRunAsync(id).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var second = await host.PostRunAsync(id).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         body["name"] = "Renamed while firing";
-        using (var edit = await host.PutScheduleAsync(id, body).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var edit = await host.PutScheduleAsync(id, body).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
-        using (var delete = await host.Client.DeleteAsync($"/api/v1/chat/schedules/{id}", TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var delete = await host.Client.DeleteAsync($"/api/v1/chat/schedules/{id}", TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
 
         host.Registry.Release(slow);

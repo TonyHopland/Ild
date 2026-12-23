@@ -47,7 +47,7 @@ public class RunHostRolesTests
         var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()));
 
         await sweeper.StartAsync(Ct);
-        await warmed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await warmed.Task.WaitAsync(TestLimits.Wait, Ct);
         await sweeper.StopAsync(Ct);
 
         sweep.Verify(s => s.CheckAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -70,7 +70,7 @@ public class RunHostRolesTests
         };
 
         await sweeper.StartAsync(Ct);
-        await twice.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await twice.Task.WaitAsync(TestLimits.Wait, Ct);
         await sweeper.StopAsync(Ct);
 
         Assert.All(pruned, p => Assert.Equal([repository], p));
@@ -119,7 +119,7 @@ public class RunHostRolesTests
         };
 
         await sweeper.StartAsync(Ct);
-        await twice.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await twice.Task.WaitAsync(TestLimits.Wait, Ct);
         await sweeper.StopAsync(Ct);
 
         Assert.Contains(log.Warnings, w => w.Contains("Pruning the toolchain store failed", StringComparison.Ordinal));

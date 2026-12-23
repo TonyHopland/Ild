@@ -68,13 +68,13 @@ public class AgentAdapterRegistryLeaseTests
         var provider = Provider("opencode");
 
         var run = registry.ResolveForProvider(provider)().ExecuteAsync(ContextFor(provider));
-        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await probe.Entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.True(usage.IsBusy("opencode"));
         Assert.False(usage.IsBusy("pi"));
 
         probe.Release.SetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await run.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.False(usage.IsBusy("opencode"));
     }
 
@@ -86,7 +86,7 @@ public class AgentAdapterRegistryLeaseTests
         var provider = Provider("OpenCode");
 
         var run = registry.ResolveForProvider(provider)().ExecuteAsync(ContextFor(provider));
-        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await probe.Entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.True(usage.IsBusy("opencode"));
 
         probe.Release.SetResult();
@@ -101,12 +101,12 @@ public class AgentAdapterRegistryLeaseTests
         var provider = Provider("custom");
 
         var run = registry.ResolveForProvider(provider)().ExecuteAsync(ContextFor(provider));
-        await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await probe.Entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         foreach (var agent in ManagedAgentCatalog.All)
             Assert.False(usage.IsBusy(agent.Key));
 
         probe.Release.SetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await run.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 }

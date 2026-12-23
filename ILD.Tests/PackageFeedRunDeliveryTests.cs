@@ -332,7 +332,7 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
                 return Task.CompletedTask;
             });
 
-        var outcomes = await RunCmdAsync(ctx).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var outcomes = await RunCmdAsync(ctx).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Single(outcomes, o => o is NodeOutcome.Fail);
         Assert.False(string.IsNullOrEmpty(path), "the command got no npm user config");

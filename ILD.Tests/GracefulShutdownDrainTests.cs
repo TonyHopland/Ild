@@ -22,8 +22,6 @@ namespace ILD.Tests;
 /// </summary>
 public class GracefulShutdownDrainTests
 {
-    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(10);
-
     [Fact]
     public async Task Drain_parks_an_in_flight_ai_node_as_a_shutdown_halt()
     {
@@ -36,7 +34,7 @@ public class GracefulShutdownDrainTests
         await h.LaunchAsync();
         await blocking.Entered;
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
@@ -63,7 +61,7 @@ public class GracefulShutdownDrainTests
 
         await h.LaunchAsync();
         await blocking.Entered;
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         h.WorkItemsMock.Verify(m => m.TransitionAsync(
             It.IsAny<WorkItemActor>(), It.IsAny<string>(),
@@ -89,7 +87,7 @@ public class GracefulShutdownDrainTests
         await blocking.Entered;
         Assert.Contains(h.RunId, await h.Engine.GetActiveRunIdsAsync());
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         Assert.Empty(await h.Engine.GetActiveRunIdsAsync());
         var nodes = h.ReloadRunNodes();
@@ -110,7 +108,7 @@ public class GracefulShutdownDrainTests
 
         await h.LaunchAsync();
         await blocking.Entered;
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.Running, run.Status);
@@ -127,7 +125,7 @@ public class GracefulShutdownDrainTests
         h.AddNode("ai", NodeType.AI);
         h.SeedRun("ai");
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.Running, run.Status);
@@ -248,7 +246,7 @@ public class GracefulShutdownDrainTests
             stopping);
 
         await scheduler.StartAsync(CancellationToken.None);
-        try { await polled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); }
+        try { await polled.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken); }
         finally { await scheduler.StopAsync(CancellationToken.None); }
 
         Assert.NotEmpty(claimReadyValues);

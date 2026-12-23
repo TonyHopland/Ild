@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -227,7 +228,7 @@ public class WorktreePreviewServiceEnvironmentIsolationTests : IDisposable
 
     private static async Task<bool> WaitForExitAsync(int pid)
     {
-        for (var attempt = 0; attempt < 40; attempt++)
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait;)
         {
             if (!IsAlive(pid)) return true;
             await Task.Delay(50);

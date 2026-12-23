@@ -190,7 +190,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var first = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
 
@@ -222,7 +222,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var stop = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         _owned.Remove(runId);
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
 
@@ -255,7 +255,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var engineAttempt = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         _owned.Remove(runId);
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId, allowFailed: true));
 
