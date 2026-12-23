@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
@@ -94,6 +95,19 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         environment["GITHUB_TOKEN"] = null;
         psi.ArgumentList.Insert(0, "--no-auto-update");
         return true;
+    }
+
+    private static readonly string NoGatewayListener =
+        $"the model gateway's HTTPS listener, which the Copilot CLI needs, is switched off or its certificate could not be read: set {GatewayTlsEndpoint.PortVariable} to a free port other than 0.";
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        terminal.Environment["COPILOT_HOME"] = null;
+        if (terminal.Gateway is not { } lease) return;
+        const string caFile = ".ild/ca.pem";
+        if (terminal.CaPem is null || !TryApplyGateway(terminal.Start, terminal.Environment, lease, terminal.TlsPort, $"{terminal.Home}/{caFile}"))
+            throw new InvalidOperationException(NoGatewayListener);
+        terminal.Files[caFile] = terminal.CaPem;
     }
 
     /// <summary>The gateway's HTTPS listener, which ILD registers when it is switched on. Null without DI.</summary>
@@ -199,8 +213,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
                 var tls = adapter.GatewayTls();
                 var caCopy = Files.Add(adapter.TryWriteCaCopy(ctx, tls));
                 if (caCopy is null || !TryApplyGateway(psi, environment, lease, tls?.Port, caCopy))
-                    throw Failed(
-                        $"[copilot-error] the model gateway's HTTPS listener, which the Copilot CLI needs, is switched off or its certificate could not be read: set {GatewayTlsEndpoint.PortVariable} to a free port other than 0.");
+                    throw Failed($"[copilot-error] {NoGatewayListener}");
             }
             return new AgentLaunch(psi, environment);
         }

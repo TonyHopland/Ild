@@ -123,7 +123,7 @@ _Avoid_: teardown, end node
 ### Execution & Recovery
 
 **AI Provider**:
-A login to one provider type (sign-in or token, base URL, binary path) with the default settings of its **AI Agents** (model, MCP servers, extra CLI arguments, OpenCode config), a parallel limit counting all of them, and the network rules scoped to it. See [ADR-0054](docs/adr/0054-ai-providers-have-agents.md).
+A login to one provider type (sign-in or token, base URL, binary path) with the default settings of its **AI Agents** (model, MCP servers, extra CLI arguments, OpenCode config), a parallel limit counting all of them, and the network rules scoped to it. See [ADR-0054](docs/adr/0054-ai-providers-have-agents.md). The defaults and an agent's own values can also be made in the CLI's menus and saved after review ([ADR-0056](docs/adr/0056-provider-settings-can-be-made-in-the-clis-own-menus.md)).
 _Avoid_: account, connection
 
 **AI Agent**:

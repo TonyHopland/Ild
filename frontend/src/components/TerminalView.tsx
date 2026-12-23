@@ -26,6 +26,10 @@ interface Props {
    * StrictMode) never reaches the server. For a session only one may hold.
    */
   deferConnect?: boolean;
+  /** Said under the header, about what to do in this terminal. */
+  note?: string;
+  /** The server ended the session cleanly, such as when its program exited. */
+  onEnded?: () => void;
   onClose: () => void;
 }
 
@@ -37,6 +41,8 @@ export default function TerminalView({
   ariaLabel,
   embedded = false,
   deferConnect = false,
+  note,
+  onEnded,
   onClose,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -105,6 +111,8 @@ export default function TerminalView({
         setErrorText((prev) => prev || errorHint || "Connection error.");
       };
       ws.onclose = (ev) => {
+        // A socket this component closed itself has no one left to tell.
+        if (ev.code === 1000 && termRef.current === term) onEnded?.();
         setStatus("closed");
         const message = describeTerminalClose(ev.code, openedRef.current, errorHint, ev.reason);
         // The server's own reason replaces whatever onerror guessed; otherwise keep any
@@ -186,7 +194,11 @@ export default function TerminalView({
           Close
         </button>
       </div>
-      <div className="pt-body" ref={containerRef} />
+      {note && <p className="pt-note">{note}</p>}
+      <div className="pt-body">
+        {/* xterm counts its rows from this element's height, so the padding stays outside it. */}
+        <div className="pt-screen" ref={containerRef} />
+      </div>
       {errorText && <div className="pt-error">{errorText}</div>}
     </>
   );
@@ -226,6 +238,14 @@ export default function TerminalView({
           font-size: 0.85rem;
         }
         .pt-name { font-weight: 600; }
+        .pt-note {
+          margin: 0;
+          padding: 0.375rem 0.75rem;
+          font-size: 0.75rem;
+          line-height: 1.4;
+          color: #a0a0b0;
+          border-bottom: 1px solid #2d2d44;
+        }
         .pt-status {
           font-size: 0.7rem;
           padding: 0.125rem 0.375rem;
@@ -237,7 +257,15 @@ export default function TerminalView({
         .pt-status-error, .pt-status-closed { background-color: #3a1a1a; color: #ef4444; }
         .pt-body {
           flex: 1;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
           padding: 0.5rem;
+          overflow: hidden;
+        }
+        .pt-screen {
+          flex: 1;
+          min-height: 0;
           overflow: hidden;
         }
         .pt-body .xterm,
@@ -246,6 +274,8 @@ export default function TerminalView({
           width: 100% !important;
           height: 100% !important;
         }
+        /* xterm paints it black, which would show in what is left below the last whole row. */
+        .pt-body .xterm .xterm-viewport { background-color: #0f0f1f; }
         .pt-error {
           padding: 0.5rem 0.75rem;
           background-color: #3a1a1a;

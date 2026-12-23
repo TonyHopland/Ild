@@ -14,8 +14,8 @@ public sealed record SettingProblem(string Field, string Message);
 /// </summary>
 public static class AiAgentSettings
 {
-    private const string McpServersKey = "customMcpServersJson";
-    private const string OpencodeConfigKey = "opencodeConfigJson";
+    internal const string McpServersKey = "customMcpServersJson";
+    internal const string OpencodeConfigKey = "opencodeConfigJson";
     private const string ExtraArgsKey = "extraArgs";
 
     private static readonly JsonDocumentOptions NoDuplicates = new() { AllowDuplicateProperties = false };
@@ -131,13 +131,13 @@ public static class AiAgentSettings
     private static string ModelName(string model) => Own(model) ?? "the CLI's default";
 
     // The merge patch that turns the defaults into the wanted value; null when there is nothing to patch.
-    private static string? Diff(string? defaults, string? wanted)
+    internal static string? Diff(string? defaults, string? wanted)
     {
         var patch = Patch(ParseObject(defaults) ?? new JsonObject(), ParseObject(wanted) ?? new JsonObject());
         return patch.Count == 0 ? null : patch.ToJsonString();
     }
 
-    private static JsonObject Patch(JsonObject from, JsonObject to)
+    internal static JsonObject Patch(JsonObject from, JsonObject to)
     {
         var patch = new JsonObject();
         foreach (var (key, _) in from)
@@ -231,7 +231,7 @@ public static class AiAgentSettings
             : null;
     }
 
-    private static JsonObject? ParseObject(string? json)
+    internal static JsonObject? ParseObject(string? json)
     {
         if (json is null) return null;
         try
@@ -252,7 +252,7 @@ public static class AiAgentSettings
     }
 
     // JSON Merge Patch (RFC 7396).
-    private static void MergePatch(JsonObject target, JsonObject patch)
+    internal static void MergePatch(JsonObject target, JsonObject patch)
     {
         foreach (var (key, value) in patch)
         {

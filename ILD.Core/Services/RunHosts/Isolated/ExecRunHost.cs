@@ -2261,13 +2261,110 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         base64 -w0 -- "$f"
         """;
 
+    public string SignInHomeDirectory => SignInHome;
+
+    public string SignInIldUrl => IldUrl;
+
+    // Prints "F name base64" for a file, "U name" for one not to be read and "E name" for a folder's entry.
+    internal const string SnapshotScript = """
+        cd -- "$1" || exit 1
+        real=$(pwd -P) || exit 1
+        max=$2; shift 2
+        while [ $# -gt 0 ] && [ "$1" != -- ]; do
+            f=$1; shift
+            { [ -e "$f" ] || [ -L "$f" ]; } || continue
+            if [ -f "$f" ] && [ "$(readlink -f -- "$f")" = "$real/$f" ] && [ "$(stat -c %s -- "$f")" -le "$max" ] \
+                && text=$(base64 -w0 < "$f"); then
+                printf 'F %s %s\n' "$f" "$text"
+            else
+                printf 'U %s\n' "$f"
+            fi
+        done
+        [ $# -eq 0 ] || shift
+        for d; do
+            for e in "$d"/* "$d"/.[!.]*; do
+                [ ! -e "$e" ] || printf 'E %s\n' "$e"
+            done
+        done
+        """;
+
+    private const string CommandsScript = """IFS=:; for d in $PATH; do for f in "$d"/*; do [ ! -x "$f" ] || printf '%s\n' "$f"; done; done""";
+
+    // Writes stdin to "$1", making its folder. A read-only file is restricted once written: a umask doing it would also
+    // make the folder one that nothing can be written into.
+    internal static string WriteSignInFileScript(bool readOnly)
+        => """umask 077; mkdir -p -- "$(dirname -- "$1")" && cat > "$1" """ + (readOnly ? """&& chmod 0400 -- "$1" """ : "");
+
+    private const string SignInEnvironmentFile = ".ild/env";
+
+    private async Task<HomeSnapshot> SnapshotSignInAsync(Guid id, IReadOnlyList<string> files, IReadOnlyList<string> folders, CancellationToken ct)
+    {
+        var result = await RunScriptAsync(id, SnapshotScript,
+            [SignInHome, SettingsReadLimit.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), .. files, "--", .. folders], ct);
+        if (!result.Success)
+            throw new InvalidOperationException($"could not read the CLI's settings in the sign-in {Noun}: {result.StdErr.Trim()}");
+
+        var content = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unreadable = new List<string>();
+        var entries = new List<string>();
+        foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var rest = line[2..];
+            if (line[0] == 'E') entries.Add(rest);
+            else if (line[0] == 'U') unreadable.Add(rest);
+            else
+            {
+                var split = rest.IndexOf(' ');
+                content[rest[..split]] = Encoding.UTF8.GetString(Convert.FromBase64String(rest[(split + 1)..]));
+            }
+        }
+        return new HomeSnapshot(content, unreadable, entries);
+    }
+
+    private async Task WriteSignInFileAsync(Guid id, string relativePath, string text, CancellationToken ct, bool readOnly = false)
+    {
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes(text));
+        var written = await ExecAsync(id, IldScript("/bin/sh", WriteSignInFileScript(readOnly), $"{SignInHome}/{relativePath}"), content, null, ct);
+        if (!written.Success)
+            throw new IOException($"could not write {relativePath} in the sign-in {Noun}: {written.StdErr.Trim()}");
+    }
+
+    // The files the CLI starts from and, in a file its wrapper removes, its environment: nothing of it goes in a command line.
+    private async Task PrepareSignInAsync(Guid id, SignInSetup setup, CancellationToken ct)
+    {
+        foreach (var (path, text) in setup.Files)
+            await WriteSignInFileAsync(id, path, text, ct, setup.ReadOnlyFiles.Contains(path));
+
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal) { ["ILD_API_URL"] = IldUrl };
+        var proxied = new List<string>();
+        if (setup.Mode != ILD.Data.Enums.NetworkMode.Off
+            && new ILD.Core.Services.Implementations.Network.EgressProxyOptions(EgressProxyPort > 0, EgressProxyPort)
+                .ClientUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(ILD.Core.Services.Implementations.Network.LaunchKind.SignIn, Provider: setup.ProviderId)) is { } proxy)
+            foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))
+            {
+                variables[name] = value;
+                proxied.Add(name);
+            }
+        foreach (var (name, value) in setup.Environment)
+            if (value is not null) variables[name] = value;
+
+        var unset = string.Concat(setup.Environment.Where(e => e.Value is null).Select(e => $"unset {e.Key}\n"));
+        await WriteSignInFileAsync(id, SignInEnvironmentFile, unset + CommandEnvironment.ShellExports(ThroughIld(variables, proxied)), ct);
+    }
+
+    private async Task<IReadOnlySet<string>> SignInCommandsAsync(Guid id, CancellationToken ct)
+    {
+        var result = await ExecAsync(id, ["/bin/sh", "-c", CommandsScript], null, null, ct);
+        return result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>
     /// A terminal for a provider's login in a short-lived pod or container of the runner image of its own: the agent from the
     /// toolchain store (installed first if it is missing), a way out to the provider for the OAuth flow, and none of what a chat or
     /// run has. It writes the credentials that the model gateway keeps from agents, so nothing else shares it. It goes when the
     /// result is disposed, or on a failure to start.
     /// </summary>
-    public async Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct)
+    public async Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null)
     {
         var id = Guid.NewGuid();
         var name = RunNames.SignIn(id);
@@ -2287,13 +2384,20 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
             var tools = await ToolsForAsync("The provider sign-in", new RunToolPlan([], []), agents, null, ct);
-            await StartSignInAsync(name, id, tools, ct);
+            await StartSignInAsync(name, id, tools, setup, ct);
+            IReadOnlySet<string>? commands = null;
+            if (setup is not null)
+            {
+                await PrepareSignInAsync(id, setup, ct);
+                commands = await SignInCommandsAsync(id, ct);
+            }
 
             var exec = await OpenExecAsync(id, SignInTerminalCommand(command, arguments), environment: null, stdin: true, tty: true, ct);
             var pty = new ExecPty(exec);
             pty.Resize(cols, rows);
 
-            return new SignInTerminal(pty, (path, token) => ReadSignInFileAsync(id, path, token), RemoveAsync);
+            return new SignInTerminal(pty, (path, token) => ReadSignInFileAsync(id, path, token), RemoveAsync,
+                (files, folders, token) => SnapshotSignInAsync(id, files, folders, token), commands);
         }
         catch
         {
@@ -2306,7 +2410,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// Make the sign-in's pod or container under <paramref name="name"/>, with <see cref="SignInHome"/> as its home and
     /// <paramref name="tools"/> mounted read-only, and wait until it runs. No volume of a run or chat, and no run label.
     /// </summary>
-    protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct);
+    protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct);
 
     /// <summary>Remove the sign-in and what was made for it, whether or not it started. Never throws: what cannot be removed is logged and left to the sweep.</summary>
     protected abstract Task RemoveSignInAsync(string name);
@@ -2323,7 +2427,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     // The command that starts a sign-in CLI in its home, in a terminal.
     private static IReadOnlyList<string> SignInTerminalCommand(string command, IReadOnlyList<string> arguments)
-        => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && exec env TERM=xterm-256color \"$@\"", "sh",
+        => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && { [ ! -f .ild/env ] || { . ./.ild/env; rm -f .ild/env; }; } && exec env TERM=xterm-256color \"$@\"", "sh",
             Path.IsPathRooted(command) ? Path.GetFileName(command) : command, .. arguments];
 
     // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read

@@ -1,5 +1,6 @@
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -44,8 +45,8 @@ public class AiProvidersController : ControllerBase
     /// <summary>
     /// A type whose CLI handles its own sign-in (<see cref="AgentAdapterTraits.CliAuth"/>,
     /// e.g. a session the CLI stores under its home directory) needs no BaseUrl or
-    /// ApiKey on the AiProvider record. Whether a Model is required is a separate
-    /// question, answered by the adapter's declared <see cref="AdapterModelSupport"/>.
+    /// ApiKey on the AiProvider record. A type that requires a model may be saved without
+    /// one, to pick it in the CLI; its launches say what is missing.
     /// </summary>
     private SettingProblem? ValidateConnectionFields(AiProviderDto request)
     {
@@ -56,10 +57,6 @@ public class AiProvidersController : ControllerBase
             if (!Uri.TryCreate(request.BaseUrl, UriKind.Absolute, out _))
                 return new("baseUrl", "BaseUrl must be an absolute URL.");
         }
-
-        if (_adapterRegistry.GetModelSupport(request.Type) == AdapterModelSupport.Required
-            && string.IsNullOrWhiteSpace(request.Model))
-            return new("model", "Model is required for this provider type.");
 
         return null;
     }
@@ -200,6 +197,61 @@ public class AiProvidersController : ControllerBase
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
         await _interactiveSessions.RunAsync(socket, provider, cols, rows, HttpContext.RequestAborted);
         return new EmptyResult();
+    }
+
+    /// <summary>The provider's own CLI with its settings loaded, to change them there.</summary>
+    [HttpGet("{id:guid}/configure")]
+    public async Task<IActionResult> Configure(
+        Guid id, [FromServices] CliConfigureService configure, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+            return BadRequest(new { error = "Expected WebSocket upgrade request." });
+        var provider = await _db.AiProviders.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        if (provider is null) return NotFound();
+
+        using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        if (CliSave.Unreadable(provider) is { } unreadable)
+        {
+            await PtyWebSocketBridge.RefuseAsync(socket, unreadable.Message, HttpContext.RequestAborted);
+            return new EmptyResult();
+        }
+        await configure.RunAsync(socket, new CliTarget(false, id), provider, cols, rows, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
+    [HttpGet("{id:guid}/configure/review")]
+    public IActionResult Review(Guid id, [FromServices] CliReviewStore reviews)
+        => CliReviewResults.Show(reviews, new CliTarget(false, id));
+
+    [HttpDelete("{id:guid}/configure/review/{reviewId:guid}")]
+    public IActionResult DiscardReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
+        => CliReviewResults.Discard(reviews, new CliTarget(false, id), reviewId);
+
+    [HttpPost("{id:guid}/configure/review/{reviewId:guid}/save")]
+    public async Task<IActionResult> SaveReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
+    {
+        if (await _providerStore.GetAiProviderByIdAsync(id) is not { } p) return NotFound();
+        if (CliSave.Unreadable(p) is { } unreadable)
+            return Refused(unreadable);
+
+        var target = new CliTarget(false, id);
+        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(p));
+        if (refusal is not null) return refusal;
+
+        if (CliSave.ModelTooLong(changes!) is { } tooLong)
+            return Refused(tooLong);
+
+        // Checked on a copy before the tracked provider is changed.
+        var changed = new AiProvider { Type = p.Type, Model = p.Model, Config = p.Config };
+        CliSave.ToProvider(changes!, changed);
+        if (await BrokenAgentAsync(p.Id, p.Type, changed.Config) is { } broken)
+            return Refused(broken);
+        p.Model = changed.Model;
+        p.Config = changed.Config;
+        p.UpdatedAt = DateTime.UtcNow;
+        await _providerStore.UpdateAiProviderAsync(p);
+        reviews.Remove(target, reviewId);
+        return Ok(ToResponse(p));
     }
 
     [HttpPut("{id}")]

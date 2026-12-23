@@ -297,7 +297,7 @@ public sealed class InteractiveProviderSessionService
     /// True when <paramref name="command"/> can actually be launched: an explicit
     /// path must exist, a bare command must be found on <c>PATH</c>.
     /// </summary>
-    private static bool CommandResolves(string command)
+    internal static bool CommandResolves(string command)
     {
         if (string.IsNullOrWhiteSpace(command))
             return false;

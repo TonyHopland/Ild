@@ -114,7 +114,7 @@ const list: Story["play"] = async ({ canvasElement }) => {
   await fitsWidth(card);
   // The same action is at the same place on every row, whether or not the row can use it.
   const rows = within(card).getAllByRole("group");
-  for (const name of ["Set as default", "Edit", "Move", "Delete"]) {
+  for (const name of ["Set as default", "Edit", "Configure in CLI", "Move", "Delete"]) {
     const lefts = rows.map((row) =>
       Math.round(within(row).getByRole("button", { name }).getBoundingClientRect().left),
     );

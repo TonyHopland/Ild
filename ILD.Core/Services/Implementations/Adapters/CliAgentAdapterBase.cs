@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Data;
@@ -146,6 +147,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         if (Traits.PromptAsArgument && AgentPromptLimit.TooLargeMessage(CliName, ctx.Prompt, ctx.PromptVariables) is { } tooLarge)
             return NodeExecutionResult.Fail(tooLarge, failure: FailureKind.Failed);
 
+        if (ModelMissingMessage(ctx.Provider) is { } noModel)
+            return NodeExecutionResult.Fail(noModel, failure: FailureKind.Interrupted);
+
         // Started anyway, the agent's first call is refused and the CLI retries it for minutes, telling no one why.
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
             return NodeExecutionResult.Fail(notSignedIn, failure: FailureKind.Interrupted);
@@ -202,6 +206,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext ctx)
     {
         ctx = ctx with { Interactive = true };
+        if (ModelMissingMessage(ctx.Provider) is { } noModel)
+            throw new AgentTerminalRefusedException(noModel);
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
             throw new AgentTerminalRefusedException(notSignedIn);
 
@@ -542,12 +548,22 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
     public virtual CredentialPath? CredentialPathFor(AiProvider provider) => null;
 
+    /// <summary>What says the model is missing, for a CLI that cannot run without one; null otherwise.</summary>
+    private string? ModelMissingMessage(AiProvider provider)
+        => ModelSupport == AdapterModelSupport.Required && AiAgentSettings.Own(AiAgentSettings.EffectiveModel(new AiAgent(), provider)) is null
+            ? $"{provider.Name} has no model set. Set one on the provider or agent under AI Providers, or pick one there with Configure in CLI."
+            : null;
+
+    // Declared here, so the interface's refusing default is not what an adapter's own answers to.
+    public virtual void PrepareSettingsTerminal(SettingsTerminal terminal)
+        => throw new InvalidOperationException($"{Name} has no CLI ILD can configure.");
+
     /// <summary>
     /// The message that says the provider is not signed in, when ILD would have to supply its login through the gateway and holds none;
     /// null otherwise. Asks the same <see cref="IModelCredentialSource"/> the gateway asks, so a provider that needs no saved key
     /// (a base-URL server without one, a login the CLI reads from a read-only copy) is never held back.
     /// </summary>
-    private async Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct)
+    public async Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct)
     {
         if (ScopeFactory is null || CredentialPathFor(provider) != CredentialPath.Gateway) return null;
         var route = GatewayRoutes.RouteFor(provider.Type);

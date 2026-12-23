@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
@@ -82,6 +83,23 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
     }
 
+    // Claude Code asks before it uses a key from its environment, and remembers an approved one by its last 20 characters.
+    private static string? KeyToApprove(IDictionary<string, string?> environment)
+        => environment.TryGetValue("ANTHROPIC_API_KEY", out var key) && key is { Length: > 0 } ? key[^Math.Min(20, key.Length)..] : null;
+
+    private static void ApproveKey(JsonObject state, string key)
+        => ArrayAt(ObjectAt(state, "customApiKeyResponses"), "approved").Add((JsonNode)key);
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        if (terminal.Gateway is not { } lease) return;
+        ApplyGateway(terminal.Environment, lease, terminal.Provider);
+        if (KeyToApprove(terminal.Environment) is not { } key) return;
+        var state = JsonNode.Parse(terminal.Files[".claude.json"])!.AsObject();
+        ApproveKey(state, key);
+        terminal.Files[".claude.json"] = state.ToJsonString();
+    }
+
     protected override string CliName => "claude-code";
     protected override string StartHelp
         => "install or update Claude Code from the AI Provider page (or make sure the claude CLI is on PATH), and make sure the provider has its long-lived token (open the provider terminal).";
@@ -151,9 +169,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
             if (ctx.Interactive)
             {
-                // Claude Code remembers an approved key by its last 20 characters.
-                if (environment.GetValueOrDefault("ANTHROPIC_API_KEY") is { Length: > 0 } key)
-                    _approvedKey = key[^Math.Min(20, key.Length)..];
+                _approvedKey = KeyToApprove(environment);
                 await adapter.SkipFirstRunPromptsAsync(worktreePath, _approvedKey, ctx.Cancel);
             }
             return new AgentLaunch(psi, environment);
@@ -625,7 +641,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             root["hasCompletedOnboarding"] = true;
             ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
             if (approvedKey is null) return;
-            ArrayAt(ObjectAt(root, "customApiKeyResponses"), "approved").Add((JsonNode)approvedKey);
+            ApproveKey(root, approvedKey);
         }, ct);
 
         await MergeCliSettingsAsync(

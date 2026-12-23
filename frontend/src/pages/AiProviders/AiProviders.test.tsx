@@ -1297,7 +1297,7 @@ describe("AI Providers page", () => {
     expect(screen.queryByLabelText("Model (optional)")).toBeFalsy();
   });
 
-  test("a required-model provider marks the field required and sends the edited value", async () => {
+  test("a required model can be left to the CLI, and an edited value is sent", async () => {
     const providers = [
       {
         id: "ai-1",
@@ -1327,8 +1327,8 @@ describe("AI Providers page", () => {
     fireEvent.click(screen.getByText("Edit"));
 
     const input = (await screen.findByLabelText("Model")) as HTMLInputElement;
-    expect(input.required).toBe(true);
-    expect(screen.queryByText(/Leave blank to use the CLI/)).toBeFalsy();
+    expect(input.required).toBe(false);
+    expect(screen.queryByText(/picked with Configure in CLI/)).toBeTruthy();
 
     fireEvent.change(input, { target: { value: "gpt-5" } });
     fireEvent.click(screen.getByText("Update"));

@@ -149,10 +149,10 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         foreach (var (name, value) in AgentIsolation.BuildServerEnvironment)
             defaults.TryAdd(name, value);
 
-        var home = defaults.TryGetValue("HOME", out var own) && !string.IsNullOrWhiteSpace(own)
+        var home = command.Home ?? (defaults.TryGetValue("HOME", out var own) && !string.IsNullOrWhiteSpace(own)
             ? own
             // Never a fixed path in world-writable /tmp: npm would read a planted ~/.npmrc.
-            : AgentIsolation.CreatePrivateDirectory("home");
+            : AgentIsolation.CreatePrivateDirectory("home"));
         var local = Path.Combine(home, ".local");
         var bin = Path.Combine(local, "bin");
         // Made up front: a tool that walks PATH (Claude Code, for one) warns about an entry that is not there.
@@ -165,7 +165,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
         var hostOwned = new Dictionary<string, string?> { ["HOME"] = home, ["NPM_CONFIG_PREFIX"] = local };
         var proxy = command.AsAgent
-            ? AgentIsolation.LaunchProxy(credentials, command.NetworkMode, new LaunchScope(command.OwnerIsChat ? LaunchKind.Chat : LaunchKind.Run, command.OwnerId == Guid.Empty ? null : command.OwnerId, command.ProviderId))
+            ? AgentIsolation.LaunchProxy(credentials, command.NetworkMode, new LaunchScope(command.SignIn ? LaunchKind.SignIn : command.OwnerIsChat ? LaunchKind.Chat : LaunchKind.Run, command.OwnerId == Guid.Empty ? null : command.OwnerId, command.ProviderId))
             : command.EgressProxy;
         if (!string.IsNullOrWhiteSpace(proxy))
             foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))

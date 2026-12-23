@@ -906,21 +906,35 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // No run label: the sweep, which deletes what a run left, never takes it for a run's.
     private Dictionary<string, string> SignInLabels() => RunNames.Labels(_options.Instance, RunPaths.SignInRole);
 
-    // The engine's default network, for the OAuth flow; no volume of a run or chat, no ILD address.
-    protected override async Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct)
+    // The engine's default network, for the OAuth flow; no volume of a run or chat. A CLI opened to change its settings
+    // calls its model through the gateway, so it has a network of its own that reaches ILD: an internal one, as a run's,
+    // unless the network mode is Off.
+    protected override async Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct)
     {
-        await PostCreateAsync(
-            name,
-            ContainerBody(new[] { $"HOME={SignInHome}" }.Concat(tools?.For(SignInHome) ?? []), SignInLabels(), ToolBinds(tools?.Zones ?? [])),
-            tolerateConflict: false,
-            ct);
+        Placement? placement = null;
+        var direct = setup?.Mode == ILD.Data.Enums.NetworkMode.Off;
+        string? ild = null;
+        if (setup is not null)
+        {
+            await CreateInternalNetworkAsync(name, SignInLabels(), ct);
+            ild = await IldAddressAsync(name, "the provider's CLI", ct);
+            if (!direct) placement = new Placement(name, ild, Dns: false);
+        }
+        var body = ContainerBody(new[] { $"HOME={SignInHome}" }.Concat(tools?.For(SignInHome) ?? []), SignInLabels(), ToolBinds(tools?.Zones ?? []), placement: placement);
+        if (direct) ((Dictionary<string, object>)((Dictionary<string, object>)body)["HostConfig"])["ExtraHosts"] = IldHosts(ild!);
+        await PostCreateAsync(name, body, tolerateConflict: false, ct);
         await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);
+        if (direct) await _api.PostAsync($"/networks/{Escaped(name)}/connect", new { Container = name }, ct);
         await WaitRunningAsync(name, ct);
     }
 
     protected override async Task RemoveSignInAsync(string name)
     {
-        try { await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, CancellationToken.None)); }
+        try
+        {
+            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, CancellationToken.None));
+            await RemoveNetworkAsync(Escaped(name), CancellationToken.None);
+        }
         catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException)
         {
             Logger?.LogWarning(ex, "Could not remove the sign-in container {Name}; the next sweep removes it", name);
@@ -991,8 +1005,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     protected override async Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
     {
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, ct));
-        if (isInstaller)
-            await RemoveNetworkAsync(Escaped(name), ct);
+        // A sign-in has one only when its CLI was opened to change settings; removing what is not there does nothing.
+        await RemoveNetworkAsync(Escaped(name), ct);
         return true;
     }
 

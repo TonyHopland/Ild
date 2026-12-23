@@ -266,7 +266,7 @@ try
             if (ILD.Data.Security.SecretProtector.IsEnabled)
                 Log.Information("Secret encryption-at-rest is enabled (ILD_SECRET_KEY set)");
             else
-                Log.Warning("ILD_SECRET_KEY is not set — provider API keys and webhook secrets are stored in plaintext. Set it to enable encryption-at-rest.");
+                Log.Warning("ILD_SECRET_KEY is not set — API keys, webhook secrets and MCP server settings are stored in plaintext. Set it to enable encryption-at-rest.");
 
             if (ILD.Data.Security.SessionTokenHasher.IsPeppered)
                 Log.Information("Session tokens are hashed with a keyed pepper (ILD_SESSION_TOKEN_PEPPER set)");

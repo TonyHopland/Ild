@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -71,6 +72,30 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     {
         environment["AGY_LLM_GATEWAY_URL"] = gateway.UrlFor(GatewayRoutes.Google);
         environment["AGY_LLM_GATEWAY_API_KEY"] = gateway.Token;
+    }
+
+    // With a key the gateway supplies it; without one the CLI reads the login file it was given.
+    private static void ApplyCredential(IDictionary<string, string?> environment, bool hasKey, ModelGatewayLease? gateway)
+    {
+        if (!hasKey)
+            environment[ForceFileTokenStorage] = "1";
+        else if (gateway is not null)
+            ApplyGateway(environment, gateway);
+    }
+
+    private static void CompleteOnboarding(JsonNode root)
+    {
+        root["onboardingComplete"] = true;
+        root["consumerOnboardingComplete"] = true;
+        root["enterpriseOnboardingComplete"] = true;
+    }
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        ApplyCredential(terminal.Environment, ModelCredentialSource.UpstreamKey(terminal.Provider) is not null, terminal.Gateway);
+        var onboarding = new JsonObject();
+        CompleteOnboarding(onboarding);
+        terminal.Files[".gemini/antigravity-cli/cache/onboarding.json"] = onboarding.ToJsonString();
     }
 
     protected override string CliName => "agy";
@@ -210,12 +235,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            if (_hasKey)
-            {
-                if (gateway.Value is { } lease) ApplyGateway(environment, lease);
-            }
-            else if (_hasLogin)
-                environment[ForceFileTokenStorage] = "1";
+            if (_hasKey || _hasLogin)
+                ApplyCredential(environment, _hasKey, gateway.Value);
             else if (gateway.Value is not null)
                 throw Failed("[agy-error] this provider has no Gemini API key and no Google sign-in: save a key on the AI Provider page, or use Open terminal to sign in.");
 
@@ -273,12 +294,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     {
         var (home, own) = CliHomeFor(worktreePath);
         if (home is null) return;
-        await MergeCliSettingsAsync(home, Path.Combine(".gemini", "antigravity-cli", "cache", "onboarding.json"), own, root =>
-        {
-            root["onboardingComplete"] = true;
-            root["consumerOnboardingComplete"] = true;
-            root["enterpriseOnboardingComplete"] = true;
-        }, ct);
+        await MergeCliSettingsAsync(home, Path.Combine(".gemini", "antigravity-cli", "cache", "onboarding.json"), own, CompleteOnboarding, ct);
     }
 
     /// <summary>
@@ -479,7 +495,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     }
 
     // agy names a server's address serverUrl, and takes no type.
-    private static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
+    internal static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
     {
         var entry = new Dictionary<string, object?> { ["serverUrl"] = server.Url };
         if (server.Headers.Count > 0)

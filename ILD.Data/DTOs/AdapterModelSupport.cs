@@ -3,9 +3,8 @@ namespace ILD.Data.DTOs;
 /// <summary>
 /// Whether an adapter's CLI accepts a model selector, and what a blank
 /// <see cref="Entities.AiProvider.Model"/> means for it. Declared by the adapter
-/// rather than inferred from the provider type, so the UI and the
-/// connection-field validation both read one answer instead of keeping their
-/// own list of types.
+/// rather than inferred from the provider type, so the UI and the adapter's
+/// launch check both read one answer instead of keeping their own list of types.
 /// </summary>
 public enum AdapterModelSupport
 {
@@ -15,7 +14,10 @@ public enum AdapterModelSupport
     /// <summary>Blank is meaningful and means "whatever the CLI picks by default"; the flag is then omitted entirely.</summary>
     Optional,
 
-    /// <summary>The model is part of the provider's connection details; blank is a validation error.</summary>
+    /// <summary>
+    /// The model is part of the provider's connection details. It may be saved blank, to be picked in the CLI
+    /// (ADR-0056); until there is one, a launch is refused.
+    /// </summary>
     Required,
 }
 

@@ -22,7 +22,7 @@ public class AiAgentDto
     [Range(0, 1000)]
     public int? Parallelism { get; set; }
 
-    [StringLength(128)]
+    [StringLength(Entities.AiAgent.MaxModelLength)]
     public string? Model { get; set; }
 
     public string? CustomMcpServersJson { get; set; }

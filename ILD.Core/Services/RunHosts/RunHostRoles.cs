@@ -347,7 +347,16 @@ public interface ISignInTerminalHost
     /// Starts <paramref name="command"/> in a terminal in a container that no chat or run shares, with <paramref name="agent"/>
     /// (installed first if the toolchain store lacks it) on its PATH. The container is removed when the result is disposed.
     /// </summary>
-    Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct);
+    /// <param name="setup">
+    /// For a CLI opened to change its settings: what it starts from. It then also reaches ILD, for the model gateway.
+    /// </param>
+    Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null);
+
+    /// <summary>The CLI's home, which is also its working directory.</summary>
+    string SignInHomeDirectory { get; }
+
+    /// <summary>ILD's own address as the CLI reaches it.</summary>
+    string SignInIldUrl { get; }
 }
 
 /// <summary>The host that runs on ILD's own machine, where a terminal is started by the caller with the command line an agent launch would have.</summary>

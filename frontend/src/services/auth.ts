@@ -27,6 +27,7 @@ import {
   RemoteProvider,
   RemoteProviderTypeOption,
   ConnectionTestResult,
+  CliReview,
   AiAgent,
   AiAgentInput,
   AiAgentPreview,
@@ -1089,6 +1090,32 @@ export const aiAgentService = {
 
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/aiagents/${id}`);
+  },
+};
+
+/** What a CLI is configured for: a provider, or an agent as overrides of its provider. */
+export interface CliConfigureTarget {
+  kind: "provider" | "agent";
+  id: string;
+}
+
+export const cliConfigurePath = ({ kind, id }: CliConfigureTarget): string =>
+  `/${kind === "agent" ? "aiagents" : "aiproviders"}/${id}/configure`;
+
+export const cliConfigureService = {
+  /** `pending` while the CLI is open or its files are still being read. */
+  getReview: async (
+    target: CliConfigureTarget,
+  ): Promise<{ pending: boolean; review: CliReview | null }> =>
+    api.get<{ pending: boolean; review: CliReview | null }>(`${cliConfigurePath(target)}/review`),
+
+  /** Refused with 409 when a setting it would change was changed in ILD meanwhile. */
+  save: async (target: CliConfigureTarget, reviewId: string): Promise<void> => {
+    await api.post(`${cliConfigurePath(target)}/review/${reviewId}/save`, {});
+  },
+
+  discard: async (target: CliConfigureTarget, reviewId: string): Promise<void> => {
+    await api.delete<void>(`${cliConfigurePath(target)}/review/${reviewId}`);
   },
 };
 

@@ -287,7 +287,7 @@ public sealed class RunReadLimitsTests
         protected override Task RemoveRunAsync(Guid run, CancellationToken ct) => Task.CompletedTask;
         protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => throw new NotSupportedException();
         protected override Task RemoveToolInstallerAsync(string name) => throw new NotSupportedException();
-        protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct) => throw new NotSupportedException();
+        protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct) => throw new NotSupportedException();
         protected override Task RemoveSignInAsync(string name) => throw new NotSupportedException();
         protected override IChatEngine ChatEngine => throw new NotSupportedException();
         protected override string ToolZoneName(RunToolMount zone) => throw new NotSupportedException();

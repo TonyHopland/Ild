@@ -24,6 +24,9 @@ public class AiAgent : IHasUpdatedAt
     /// <summary>The agent's own limit beside the provider's; null is none.</summary>
     public int? Parallelism { get; set; }
 
+    /// <summary>The longest model name a save takes, on a provider or an agent; the columns hold more.</summary>
+    public const int MaxModelLength = 128;
+
     [MaxLength(256)]
     public string? Model { get; set; }
 
