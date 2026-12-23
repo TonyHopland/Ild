@@ -271,6 +271,7 @@ export class FakeServer {
     this.get("/managedagents", () => []);
     this.get("/requests", () => this.requests);
     this.post("/workitems/*/human-feedback/input", () => null);
+    this.post("/workitems/*/human-feedback/reject", () => null);
     this.get("/global-variables", () => []);
     this.get("/package-feeds", () => []);
     this.get("/analytics", () => ({

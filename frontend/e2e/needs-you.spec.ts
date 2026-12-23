@@ -344,17 +344,21 @@ test.describe("needs you", () => {
     const chat = page.getByRole("dialog", { name: "AI chat" });
     await chat.locator(".chat-panel-title").click();
     await expect(chat).toBeFocused();
-    await expect(chat).toHaveCSS("outline-style", "none");
 
     await page.keyboard.press(key);
     await page.keyboard.press("j");
+    // A browser draws a clicked element's focus outline only once a key is pressed.
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveCSS("outline-style", "none");
     await expect(page).toHaveURL(/item=parked(:|%3A)92/);
     expect(server.writes).toEqual([]);
 
+    // Another answer than the chat was sent, so one that leaked from it cannot pass for this one.
     await page.locator(".needs-you .page-title").click();
-    await page.keyboard.press(key);
+    const reject = page.locator(".needs-you-detail").getByRole("button", { name: "Reject" });
+    await page.keyboard.press((await reject.locator("kbd").textContent())!);
     await expect.poll(() => server.writes.map((w) => w.call)).toHaveLength(1);
-    expect(server.writes[0].call).toContain("/workitems/92/");
+    expect(server.writes[0].call).toContain("/workitems/92/human-feedback/reject");
   });
 
   test("the rejection reason has the app's field style", async ({ server, page }) => {
