@@ -157,6 +157,19 @@ public class LoopRunsControllerTests
     private static IRunPodRestorer NotLost => Mock.Of<IRunPodRestorer>();
 
     [Fact]
+    public async Task AgentTerminalOptions_of_an_executing_run_succeed_with_the_reason_and_no_agents()
+    {
+        var run = ContainerRun(LoopRunStatus.Running);
+
+        var result = await EditorController(run, EditorHost(RunHostKind.Container)).AgentTerminalOptions(run.Id.ToString(), null!);
+
+        var options = Assert.IsType<AgentTerminalOptions>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Empty(options.Agents);
+        Assert.Null(options.PreselectedAgentId);
+        Assert.Contains("stops executing", options.UnavailableReason);
+    }
+
+    [Fact]
     public async Task ContainerStats_without_figures_answer_run_pod_lost_when_the_runs_pod_no_longer_exists()
     {
         var run = ContainerRun();

@@ -2237,4 +2237,6 @@ export interface AgentTerminalAgent {
 export interface AgentTerminalOptions {
   agents: AgentTerminalAgent[];
   preselectedAgentId: string | null;
+  /** Why no terminal opens on the run; null when one does. */
+  unavailableReason: string | null;
 }

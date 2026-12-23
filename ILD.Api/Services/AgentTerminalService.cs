@@ -18,7 +18,9 @@ using Porta.Pty;
 namespace ILD.Api.Services;
 
 /// <summary>What <b>Open agent</b> offers on a run.</summary>
-public sealed record AgentTerminalOptions(IReadOnlyList<AgentTerminalAgent> Agents, Guid? PreselectedAgentId);
+/// <param name="UnavailableReason">Why no terminal opens on the run; null when one does.</param>
+public sealed record AgentTerminalOptions(
+    IReadOnlyList<AgentTerminalAgent> Agents, Guid? PreselectedAgentId, string? UnavailableReason = null);
 
 /// <param name="UnavailableReason">Why the agent's CLI cannot be opened in a terminal; null when it can.</param>
 /// <param name="Sessions">The sessions of the run it can continue; empty when there is none of its CLI.</param>

@@ -44,6 +44,10 @@ export default function OpenAgentPicker({ loopRunId, onOpen, onCancel }: Props) 
     loopRunService.getAgentTerminalOptions(loopRunId).then(
       (read) => {
         if (!current) return;
+        if (read.unavailableReason) {
+          setError(read.unavailableReason);
+          return;
+        }
         setOptions(read);
         setAgentId(read.preselectedAgentId);
       },
