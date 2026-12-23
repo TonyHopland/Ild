@@ -36,8 +36,8 @@ function loop(id: string, name: string, of: Pick<LoopTemplate, "nodes" | "edges"
     description: `The ${name.toLowerCase()}`,
     version: 3,
     recoveryPolicy: "AutoResume" as LoopTemplate["recoveryPolicy"],
-    nodes: of.nodes,
-    edges: of.edges,
+    // A copy: a test changes the nodes it is given, and the graph passed in outlives it.
+    ...structuredClone({ nodes: of.nodes, edges: of.edges }),
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     isArchived: false,
