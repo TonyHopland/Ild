@@ -81,6 +81,15 @@ A frontend lint warning fails `vp check` and `vp lint` just as an error does, so
 
 .NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj` (or `dotnet test --project ILD.Tests/ILD.Tests.csproj`, the form CI uses). A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.
 
+## When to add a test
+
+Every test costs time on each check round and in CI, so add one only when it can fail for a reason no other test would.
+
+- **Worth it:** a behaviour that would otherwise break unnoticed (a rule's branches and limits, a permission or approval, a secret, a migration, recovery after a restart) and a fixed bug. Not the framework, a mock, or how the code is written.
+- **Cheapest level that proves it, once:** a pure function or a service first; HTTP or a rendered page only for what exists there (routing, authorization, wiring, layout), with one success and one refusal rather than every case of the rule again.
+- **Cases:** one per branch and limit, not one per value that takes the same path.
+- **Keep it light:** share a web host per class (`IClassFixture`, stubs reset per test) unless a test changes host-wide state, use the smallest data that proves the point, and drive time with a fake clock instead of waiting.
+
 ## Changelog Entries
 
 `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). An entry is for someone
