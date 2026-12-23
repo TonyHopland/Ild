@@ -672,7 +672,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 baseUrl = gateway.UrlFor(GatewayRoutes.Upstream);
                 apiKey = gateway.Token;
             }
-            modelsJsonContent = BuildModelsJson(baseUrl, providerName!, model, api, apiKeyEnvironmentVariableName, apiKey);
+            modelsJsonContent = BuildModelsJson(baseUrl, providerName!, [model], api, apiKeyEnvironmentVariableName, apiKey);
             passApiKeyViaCli = false;
         }
 
@@ -744,7 +744,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return model;
     }
 
-    private static string BuildSyntheticProviderName(AiProvider provider)
+    internal static string BuildSyntheticProviderName(AiProvider provider)
     {
         var seed = provider.Id != Guid.Empty ? provider.Id.ToString("N") : provider.Name;
         seed = string.IsNullOrWhiteSpace(seed) ? "provider" : seed;
@@ -762,10 +762,10 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return sb.ToString().Trim('-');
     }
 
-    private static string BuildModelsJson(
+    internal static string BuildModelsJson(
         string baseUrl,
         string providerName,
-        string model,
+        IEnumerable<string> models,
         string api,
         string apiKeyEnvironmentVariableName,
         string? apiKey)
@@ -782,13 +782,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             // backend (e.g. vLLM) rejects it with 401. The "ild" literal mirrors
             // Pi's own "apiKey": "ollama" placeholder for keyless backends.
             ["apiKey"] = string.IsNullOrWhiteSpace(apiKey) ? "ild" : "$" + apiKeyEnvironmentVariableName,
-            ["models"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["id"] = model,
-                }
-            }
+            ["models"] = new JsonArray(models.Select(model => (JsonNode)new JsonObject { ["id"] = model }).ToArray()),
         };
 
         return new JsonObject
@@ -852,7 +846,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             """;
     }
 
-    private static Dictionary<string, object?> BuildPiServer(CustomMcpServer server)
+    internal static Dictionary<string, object?> BuildPiServer(CustomMcpServer server)
     {
         Dictionary<string, object?> entry;
         if (server.Url is not null)

@@ -411,11 +411,14 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     // -- Provider sign-in --------------------------------------------------------
 
     // A policy of its own that lets the OAuth flow reach the provider, made first so the pod never runs a moment without one.
-    protected override async Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct)
+    protected override async Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct)
     {
-        await _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.SignInPolicy(name, id), _namespace, cancellationToken: ct);
+        // A CLI opened to change its settings is held to what a run is, unless the network mode is Off.
+        var policy = _manifests.SignInPolicy(name, id, setup is not null && setup.Mode != ILD.Data.Enums.NetworkMode.Off);
+        await _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(policy, _namespace, cancellationToken: ct);
+        var ildAddress = setup is null ? null : await IldAddressAsync(ct);
         await _client.CoreV1.CreateNamespacedPodAsync(
-            _manifests.SignIn(name, id, SignInHome, tools?.For(SignInHome) ?? [], tools?.Zones ?? []), _namespace, cancellationToken: ct);
+            _manifests.SignIn(name, id, SignInHome, tools?.For(SignInHome) ?? [], tools?.Zones ?? [], ildAddress), _namespace, cancellationToken: ct);
         await WaitReadyAsync(name, "the provider sign-in", ct);
     }
 

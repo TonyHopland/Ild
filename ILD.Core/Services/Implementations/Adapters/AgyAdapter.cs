@@ -479,7 +479,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     }
 
     // agy names a server's address serverUrl, and takes no type.
-    private static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
+    internal static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
     {
         var entry = new Dictionary<string, object?> { ["serverUrl"] = server.Url };
         if (server.Headers.Count > 0)

@@ -1,6 +1,7 @@
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.DTOs;
@@ -123,6 +124,60 @@ public class AiAgentsController : ControllerBase
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return Ok(ToResponse(agent, agent.AiProvider!));
     }
+
+    /// <summary>The agent's CLI with its provider's settings and its own on top, to change its own there.</summary>
+    [HttpGet("{id:guid}/configure")]
+    public async Task<IActionResult> Configure(
+        Guid id, [FromServices] CliConfigureService configure, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+            return BadRequest(new { error = "Expected WebSocket upgrade request." });
+        if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return NotFound();
+
+        using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        await configure.RunAsync(
+            socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
+    [HttpGet("{id:guid}/configure/review")]
+    public IActionResult Review(Guid id, [FromServices] CliReviewStore reviews)
+        => CliReviewResults.Show(reviews, new CliTarget(true, id));
+
+    [HttpDelete("{id:guid}/configure/review/{reviewId:guid}")]
+    public IActionResult DiscardReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
+        => CliReviewResults.Discard(reviews, new CliTarget(true, id), reviewId);
+
+    [HttpPost("{id:guid}/configure/review/{reviewId:guid}/save")]
+    public async Task<IActionResult> SaveReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
+    {
+        if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return NotFound();
+        var target = new CliTarget(true, id);
+        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
+        if (refusal is not null) return refusal;
+
+        // Checked on a copy before the tracked agent is changed.
+        var changed = new AiAgent
+        {
+            AiProvider = agent.AiProvider,
+            Model = agent.Model,
+            CustomMcpServersJson = agent.CustomMcpServersJson,
+            ExtraArgs = agent.ExtraArgs,
+            OpencodeConfigJson = agent.OpencodeConfigJson,
+        };
+        CliSave.ToAgent(changes!, changed, RulesOf(agent));
+        if (Problem(agent.AiProvider!, changed) is { } problem)
+            return BadRequest(new { error = problem.Message, field = problem.Field });
+        agent.Model = changed.Model;
+        agent.CustomMcpServersJson = changed.CustomMcpServersJson;
+        agent.OpencodeConfigJson = changed.OpencodeConfigJson;
+        agent.UpdatedAt = DateTime.UtcNow;
+        await _providerStore.UpdateAiAgentAsync(agent);
+        reviews.Remove(target, reviewId);
+        return Ok(ToResponse(agent, agent.AiProvider!));
+    }
+
+    private ExtraCliArgsRules RulesOf(AiAgent agent) => _adapterRegistry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs;
 
     [HttpPost("{id:guid}/set-default")]
     public async Task<IActionResult> SetDefault(Guid id)

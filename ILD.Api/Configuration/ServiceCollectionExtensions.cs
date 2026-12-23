@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Backup;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Implementations;
@@ -157,6 +158,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<InteractiveProviderSessionService>>(), sp.GetService<IEgressPolicy>(), sp.GetService<IManagedAgentUsage>(), sp.GetService<IServiceScopeFactory>(),
                 selection.Host, selection.SignIn, selection.LocalTerminalCommands);
         });
+        services.AddSingleton<CliReviewStore>(_ => new CliReviewStore());
+        services.AddSingleton<CliConfigureService>();
         // Before GracefulRunDrainService, so it stops after the drain has parked the runs.
         services.AddHostedService<RunHostShutdownService>();
         services.AddHostedService(sp => new RunHostSweeper(

@@ -32,19 +32,7 @@ public static class CredentialImport
 
     /// <returns>The files imported, relative to the home.</returns>
     public static Task<IReadOnlyList<string>> ImportAsync(string throwawayHome, string storeHome, ILogger logger, CancellationToken ct)
-        => ImportAsync(async (relativePath, token) =>
-        {
-            var source = Path.Combine(throwawayHome, relativePath);
-            if (await AgentWritableFiles.GetFileLengthAsync(source, token) is not ({ } length and > 0 and <= MaxBytes)) return null;
-
-            string? text = null;
-            await AgentWritableFiles.ReadFileRangeAsync(source, 0, length, async content =>
-            {
-                using var reader = new StreamReader(content);
-                text = await reader.ReadToEndAsync(token);
-            });
-            return text;
-        }, storeHome, logger, ct);
+        => ImportAsync(async (relativePath, token) => (await HomeFiles.ReadAsync(throwawayHome, relativePath, MaxBytes, token)).Text, storeHome, logger, ct);
 
     /// <summary>
     /// Keeps the logins that <paramref name="read"/> finds, given a path relative to the home they were written in. It

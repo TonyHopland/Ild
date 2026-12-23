@@ -749,10 +749,8 @@ public class PiAdapterTests
         }
     }
 
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("gpt-5", true)]
-    public async Task ExecuteAsync_passes_provider_only_together_with_a_model(string model, bool expectProvider)
+    [Fact]
+    public async Task ExecuteAsync_passes_the_provider_together_with_the_model()
     {
         var runId = Guid.NewGuid();
         var worktreeDir = NewWorktree("ild-pi-provider");
@@ -764,27 +762,40 @@ public class PiAdapterTests
                 binaryPath: scriptPath,
                 worktreePath: worktreeDir,
                 runId: runId,
-                model: model,
+                model: "gpt-5",
                 config: JsonSerializer.Serialize(new { provider = "openai" }),
                 executionCount: 1));
 
             Assert.True(result.Success, result.Error);
             var argv = File.ReadAllLines(Path.Combine(worktreeDir, "argv.txt"));
-            if (expectProvider)
-            {
-                Assert.Equal("openai", argv[Array.IndexOf(argv, "--provider") + 1]);
-                Assert.Equal(model, argv[Array.IndexOf(argv, "--model") + 1]);
-            }
-            else
-            {
-                Assert.DoesNotContain("--provider", argv);
-                Assert.DoesNotContain("--model", argv);
-            }
+            Assert.Equal("openai", argv[Array.IndexOf(argv, "--provider") + 1]);
+            Assert.Equal("gpt-5", argv[Array.IndexOf(argv, "--model") + 1]);
         }
         finally
         {
             CleanUpRunScratch(runId);
             Directory.Delete(worktreeDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_without_a_model_says_what_is_missing_instead_of_launching()
+    {
+        var worktreeDir = NewWorktree("ild-pi-no-model");
+        var scriptPath = WriteRecordingPi(worktreeDir);
+
+        try
+        {
+            var result = await new PiAdapter().ExecuteAsync(BuildContext(
+                binaryPath: scriptPath, worktreePath: worktreeDir, runId: Guid.NewGuid(), model: "", executionCount: 1));
+
+            Assert.False(result.Success);
+            Assert.Contains("has no model set", result.Error);
+            Assert.False(File.Exists(Path.Combine(worktreeDir, "argv.txt")));
+        }
+        finally
+        {
+            Directory.Delete(worktreeDir, recursive: true);
         }
     }
 

@@ -38,8 +38,12 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<IReadOnlyList<DirectRoute>> DirectRoutesAsync(CancellationToken ct = default) => isolated.DirectRoutesAsync(ct);
 
-    public Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct)
-        => isolated.OpenSignInAsync(agent, command, arguments, cols, rows, ct);
+    public Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null)
+        => isolated.OpenSignInAsync(agent, command, arguments, cols, rows, ct, setup);
+
+    public string SignInHomeDirectory => isolated.SignInHomeDirectory;
+
+    public string SignInIldUrl => isolated.SignInIldUrl;
 
     public Task ShutdownAsync(CancellationToken ct) => isolated.ShutdownAsync(ct);
 

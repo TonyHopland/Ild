@@ -55,7 +55,7 @@ public sealed class ManagedAgentCommandEnvironmentTests : IDisposable
                 Name = $"{type}-managed",
                 Type = type,
                 BaseUrl = string.Empty,
-                Model = string.Empty,
+                Model = "openai/gpt-5",
                 Config = null,
             },
             Prompt: "fix it",

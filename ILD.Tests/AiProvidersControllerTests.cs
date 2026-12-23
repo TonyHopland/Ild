@@ -189,12 +189,7 @@ public class AiProvidersControllerTests : IDisposable
     [Theory]
     [InlineData("pi")]
     [InlineData("opencode")]
-    // The API accepts a type in any case, so a mixed-case one still has to be
-    // held to its adapter's Required declaration rather than slipping through.
-    [InlineData("Pi")]
-    [InlineData("OpenCode")]
-    [InlineData("OPENCODE")]
-    public async Task Create_rejects_a_required_model_adapter_without_a_model(string type)
+    public async Task Create_accepts_a_required_model_adapter_without_a_model_so_it_can_be_picked_in_the_CLI(string type)
     {
         var controller = CreateController();
 
@@ -206,8 +201,7 @@ public class AiProvidersControllerTests : IDisposable
             Model = string.Empty,
         });
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Contains("Model is required", System.Text.Json.JsonSerializer.Serialize(badRequest.Value));
+        Assert.IsType<CreatedAtActionResult>(result);
     }
 
     [Theory]
