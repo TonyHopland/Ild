@@ -311,6 +311,10 @@ public sealed class RequestService : IRequestService
         {
             return TerminalOpen(ex);
         }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
+        }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
             return new(ex.Message);
@@ -357,6 +361,10 @@ public sealed class RequestService : IRequestService
         {
             return ex.Message;
         }
+        catch (RunBeingRemovedException ex)
+        {
+            return ex.Message;
+        }
     }
 
     /// <summary>A failed call or a timeout of the WorkItem server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
@@ -379,7 +387,7 @@ public sealed class RequestService : IRequestService
         }
         catch (RunBeingRemovedException ex)
         {
-            return new(ex.Message);
+            return BeingRemoved(ex);
         }
         catch (Exception ex) when (IsOutage(ex))
         {
@@ -438,6 +446,10 @@ public sealed class RequestService : IRequestService
         catch (AgentTerminalOpenException ex)
         {
             return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -616,7 +628,7 @@ public sealed class RequestService : IRequestService
         }
         catch (RunBeingRemovedException ex)
         {
-            return new(ex.Message);
+            return BeingRemoved(ex);
         }
         catch (LoopRequiredException ex)
         {
@@ -737,6 +749,9 @@ public sealed class RequestService : IRequestService
     /// <param name="Error">Why it was not done; null when it was.</param>
     /// <param name="KeepPending">An error that is not final: the request stays pending.</param>
     private readonly record struct Applied(string? Error, string? Outcome = null, bool KeepPending = false, string? Code = null);
+
+    // Not final: a removal can fail, which leaves the run parked and still to be decided for.
+    private static Applied BeingRemoved(RunBeingRemovedException ex) => new(ex.Message, KeepPending: true);
 
     private static Applied TerminalOpen(AgentTerminalOpenException ex) => new(ex.Message, KeepPending: true, Code: AgentTerminalOpenException.Code);
 }

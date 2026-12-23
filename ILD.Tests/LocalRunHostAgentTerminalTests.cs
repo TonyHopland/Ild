@@ -66,6 +66,38 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
         terminal.Pty.Dispose();
     }
 
+    [Theory]
+    [InlineData("ild-no-such-cli")]
+    [InlineData("/ild/no/such/cli")]
+    public async Task A_CLI_that_is_not_installed_is_reported_as_the_terminal_opens(string command)
+    {
+        var psi = new ProcessStartInfo(command) { WorkingDirectory = _dir };
+
+        var missing = await Assert.ThrowsAsync<IOException>(() => LocalRunHost.Shared.OpenAgentTerminalAsync(
+            RunCommand.Agent(psi, Guid.NewGuid(), null, NetworkMode.Monitor, null), 80, 24, TestContext.Current.CancellationToken));
+
+        Assert.Contains(command, missing.Message);
+    }
+
+    [Fact]
+    public async Task A_process_that_cannot_be_ended_is_reported_though_no_later_pass_finds_it()
+    {
+        var (terminal, child) = await OpenAsync(Child);
+        var mark = (await File.ReadAllTextAsync($"/proc/{child}/environ", TestContext.Current.CancellationToken))
+            .Split('\0').Single(e => e.StartsWith(AgentTerminalMark.Variable + "=", StringComparison.Ordinal)).Split('=')[1];
+
+        // As a tree with a process of another user in it: the rest is ended and that one is not found again.
+        var failed = Assert.Throws<IOException>(() => LocalRunHost.EndLocal(terminal.Pty, terminal.Pty.Pid, mark, hasProc: true, killTree: id =>
+        {
+            using var process = Process.GetProcessById(id);
+            process.Kill();
+            throw new AggregateException("Not all processes in process tree could be terminated.");
+        }));
+
+        Assert.Contains($"process {child}", failed.Message);
+        terminal.Pty.Dispose();
+    }
+
     [Fact]
     public async Task Ending_a_terminal_whose_CLI_exited_by_itself_ends_what_it_left_running()
     {

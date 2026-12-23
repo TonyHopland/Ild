@@ -1005,14 +1005,17 @@ public sealed class RequestTests : IDisposable
     }
 
     [Theory]
-    [InlineData(RequestKinds.Merge)]
-    [InlineData(RequestKinds.ControlRun)]
-    public async Task A_request_approved_while_an_agent_terminal_is_open_stays_pending_and_says_so(string kind)
+    [InlineData(RequestKinds.Merge, false)]
+    [InlineData(RequestKinds.ControlRun, false)]
+    [InlineData(RequestKinds.Merge, true)]
+    [InlineData(RequestKinds.ControlRun, true)]
+    public async Task A_request_approved_while_a_run_is_held_stays_pending_and_says_so(string kind, bool beingRemoved)
     {
         var run = Guid.NewGuid();
+        Exception held = beingRemoved ? new RunBeingRemovedException() : new AgentTerminalOpenException();
         var control = new Mock<IRunControl>();
-        control.Setup(c => c.ResumeAsync(It.IsAny<WorkItemActor>(), Item, run)).ThrowsAsync(new AgentTerminalOpenException());
-        _manager.Setup(m => m.MergePullRequestAsync(TestActors.Human, Item, true, "abc")).ThrowsAsync(new AgentTerminalOpenException());
+        control.Setup(c => c.ResumeAsync(It.IsAny<WorkItemActor>(), Item, run)).ThrowsAsync(held);
+        _manager.Setup(m => m.MergePullRequestAsync(TestActors.Human, Item, true, "abc")).ThrowsAsync(held);
         var service = new RequestService(
             _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns,
             services: new ServiceCollection().AddSingleton(control.Object).BuildServiceProvider());
@@ -1022,8 +1025,27 @@ public sealed class RequestTests : IDisposable
 
         var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
 
-        Assert.Equal((RequestDecisionOutcome.StillPending, AgentTerminalOpenException.Code), (decision.Outcome, decision.Code));
+        Assert.Equal((RequestDecisionOutcome.StillPending, beingRemoved ? null : AgentTerminalOpenException.Code), (decision.Outcome, decision.Code));
+        Assert.Equal(held.Message, decision.Error);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+    }
+
+    // The removal can fail and leave the run parked, so the no must still be there to deliver.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_decision_on_an_open_pr_request_made_while_the_run_is_being_removed_stays_pending(bool approve)
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true))
+            .ThrowsAsync(new RunBeingRemovedException());
+
+        var decision = approve
+            ? await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct)
+            : await _service.RejectAsync(parked.Asked.Id, "no", TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, null), (decision.Outcome, decision.Code));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
 
     [Fact]

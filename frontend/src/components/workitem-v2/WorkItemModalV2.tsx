@@ -127,13 +127,14 @@ export default function WorkItemModalV2({
   const [openingEditor, setOpeningEditor] = useState(false);
   useEffect(() => setEditorError(null), [workItem?.id, workItem?.status]);
 
-  // A terminal belongs to the run it was opened on, and goes with that run's worktree. Reset while rendering, so that a
-  // later run of the item never renders it: an agent terminal would connect to that run and hold it.
+  // An agent and its picker belong to the run they were opened on, and go with that run's worktree. Reset while rendering,
+  // so that a later run of the item never renders them: an agent terminal would connect to that run and hold it. A shell
+  // stays, and reconnects to the item's next run.
   const terminalRunId = workItem?.worktreePath ? workItem.currentLoopRunId : null;
   const [terminalOfRun, setTerminalOfRun] = useState(terminalRunId);
   if (terminalOfRun !== terminalRunId) {
     setTerminalOfRun(terminalRunId);
-    setTerminal(null);
+    setTerminal((open) => (open === "shell" ? open : null));
   }
   const openInEditor = async (loopRunId: string) => {
     setOpeningEditor(true);

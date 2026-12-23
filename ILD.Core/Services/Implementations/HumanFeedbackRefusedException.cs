@@ -5,7 +5,7 @@ namespace ILD.Core.Services.Implementations;
 /// item's active run waiting on a person. Nothing was written. The message is
 /// for the person who sent the answer.
 /// </summary>
-public class HumanFeedbackRefusedException : InvalidOperationException
+public sealed class HumanFeedbackRefusedException : InvalidOperationException
 {
     public HumanFeedbackRefusedException(string message) : base(message)
     {

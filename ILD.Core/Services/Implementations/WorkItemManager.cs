@@ -2078,6 +2078,7 @@ public class WorkItemManager : IWorkItemManager
         try { await DeliverHumanFeedbackAsync(workItemId, runId, answer, answeredBy: mergedBy); }
         catch (RunClosedException) { }
         catch (HumanFeedbackRefusedException) { }
+        catch (RunBeingRemovedException) { }
         return output;
     }
 

@@ -715,7 +715,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             else
             {
                 var resolved = await RunHost.ResolveLinksAsync([home, path], ct);
-                if (resolved[0] is not { } realHome || resolved[1] != Path.Combine(realHome, file))
+                if (resolved[0] is not { } realHome || resolved[1] is not { } real)
+                    throw new AgentTerminalRefusedException($"ILD could not check {path} for links in the run's home. Try again.");
+                if (real != Path.Combine(realHome, file))
                     throw new AgentTerminalRefusedException($"{path} is reached through a link, which ILD does not follow in a run's home. Remove the link, then open the agent again.");
                 text = await RunHost.ReadTextFileAsync(path, ct);
                 unread = text is null && await RunHost.FileExistsAsync(path, ct);

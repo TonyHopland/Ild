@@ -18,6 +18,10 @@ vi.mock("../AgentTerminal", () => ({
   },
 }));
 
+vi.mock("../LoopRunTerminal", () => ({
+  default: ({ loopRunId }: { loopRunId: string }) => <div>shell on {loopRunId}</div>,
+}));
+
 vi.mock("./OpenAgentPicker", () => ({
   default: ({ onOpen }: { onOpen: (choice: unknown) => void }) => (
     <button onClick={() => onOpen({ agent: { id: "a", name: "Coder" }, sessionId: null })}>
@@ -89,4 +93,13 @@ test("an agent goes with its run's worktree and is not opened on the item's next
 
   expect(connected).not.toContain("run-2");
   screen.getByRole("button", { name: "Open agent" });
+
+  // A shell stays open over to the item's next run.
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Open Terminal" }));
+  });
+  await act(async () => {
+    view.rerender(dialog({ ...item, currentLoopRunId: "run-3" }));
+  });
+  screen.getByText("shell on run-3");
 });

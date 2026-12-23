@@ -1581,13 +1581,13 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch
         {
             // The engine may have started it before the open was cancelled or lost.
-            await TryEndTerminalAsync(owner, session);
+            await TryEndTerminalAsync(owner, session, variables.ContainsKey(AgentTerminalMark.Variable) ? LogLevel.Warning : LogLevel.Debug);
             throw;
         }
         // What outlives an agent's terminal holds its token and may still write in the worktree, so its caller is told.
         Func<Task> end = variables.ContainsKey(AgentTerminalMark.Variable)
             ? () => EndTerminalAsync(owner, session)
-            : () => TryEndTerminalAsync(owner, session);
+            : () => TryEndTerminalAsync(owner, session, LogLevel.Debug);
         var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, end);
         try
         {
@@ -1609,7 +1609,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             throw new IOException($"the terminal's processes in the run's {Noun} could not all be ended (exit {result.ExitCode}): {result.StdErr.Trim()}");
     }
 
-    private async Task TryEndTerminalAsync(ExecOwner owner, string session)
+    private async Task TryEndTerminalAsync(ExecOwner owner, string session, LogLevel level)
     {
         try
         {
@@ -1617,7 +1617,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Logger?.LogDebug(ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
+            Logger?.Log(level, ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
         }
     }
 

@@ -168,7 +168,8 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
             () => Adapter().OpenInteractiveAsync(Context("s-new", continued: false)));
 
         Assert.Contains("through a link", refused.Message);
-        Assert.False(await _host.FileExistsAsync(Path.Combine(_home, linked), TestContext.Current.CancellationToken));
+        var unwritten = linked == ".claude.json" ? linked : ".claude/settings.json";
+        Assert.False(await _host.FileExistsAsync(Path.Combine(_home, unwritten), TestContext.Current.CancellationToken));
     }
 
     [Fact]

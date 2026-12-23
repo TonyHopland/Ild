@@ -8,7 +8,7 @@ public sealed class AgentTerminalOpenException() : Exception(Text)
 }
 
 /// <summary>The run's files are being removed, so nothing may advance it: the run is as good as gone.</summary>
-public sealed class RunBeingRemovedException() : HumanFeedbackRefusedException("This run is being removed.");
+public sealed class RunBeingRemovedException() : Exception("This run is being removed.");
 
 /// <summary>
 /// Which runs have an agent terminal open, and which are being advanced right now: the two exclude each other. Kept in memory

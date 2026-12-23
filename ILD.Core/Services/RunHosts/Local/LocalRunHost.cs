@@ -220,6 +220,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         environment["TERM"] = "xterm-256color";
         var mark = Guid.NewGuid().ToString("N");
         environment[AgentTerminalMark.Variable] = mark;
+        RequireExecutable(psi);
 
         var pty = await PtyProvider.SpawnAsync(
             new PtyOptions
@@ -237,11 +238,30 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark, Directory.Exists("/proc"))));
     }
 
+    // The PTY does not say that a command is missing: its child only exits, with a code of no particular meaning.
+    private static void RequireExecutable(ProcessStartInfo psi)
+    {
+        var file = psi.FileName;
+        var folders = file.Contains('/') || file.Contains(Path.DirectorySeparatorChar)
+            ? [psi.WorkingDirectory]
+            : (psi.Environment.TryGetValue("PATH", out var path) ? path ?? "" : "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        // Windows finds a command by one of these endings.
+        string[] endings = OperatingSystem.IsWindows()
+            ? ["", .. (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';')]
+            : [""];
+        var found = folders.SelectMany(folder => endings.Select(ending => Path.Combine(folder, file + ending))).Any(candidate =>
+            File.Exists(candidate) && (OperatingSystem.IsWindows()
+                || (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0));
+        if (!found)
+            throw new IOException($"The command '{file}' was not found.");
+    }
+
     // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
     // the mark either way, a child in a session of its own included. Without /proc, as on macOS, there is no mark to read and
-    // only the CLI's own tree is ended. Throws when something is left running.
-    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc)
+    // only the CLI's own tree is ended, if the CLI does not exit by itself. Throws when something could not be ended.
+    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc, Action<int>? killTree = null)
     {
+        killTree ??= KillProcessTree;
         try { pty.Kill(); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
         {
@@ -249,11 +269,13 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         }
 
         // The CLI has this long to exit cleanly: it writes the last of its session as it does.
-        var failures = new List<string>();
+        // Kept across passes: what cannot be ended may be a process whose mark ILD cannot read, as one of another user is,
+        // so a later pass that finds nothing says nothing about it.
+        var failures = new Dictionary<int, string>();
         if (!hasProc)
         {
             if (!HasExited(pty))
-                KillTree(cli, failures);
+                TryKill(cli, killTree, failures);
         }
         else
         {
@@ -262,18 +284,23 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
                 Thread.Sleep(20);
 
             // Again until none is found, as one may start another while being looked for.
-            for (var pass = 0; pass < 3; pass++)
+            for (var pass = 0; ; pass++)
             {
                 var left = Marked(mark);
-                if (left.Count == 0) return;
-                failures.Clear();
+                if (left.Count == 0) break;
+                if (pass == 3)
+                {
+                    foreach (var id in left)
+                        failures.TryAdd(id, "still running");
+                    break;
+                }
                 foreach (var id in left)
-                    KillTree(id, failures);
+                    TryKill(id, killTree, failures);
             }
         }
 
         if (failures.Count > 0)
-            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures)}");
+            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"))}");
     }
 
     private static bool HasExited(IPtyConnection pty)
@@ -282,13 +309,18 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
     }
 
+    private static void KillProcessTree(int id)
+    {
+        using var process = Process.GetProcessById(id);
+        process.Kill(entireProcessTree: true);
+    }
+
     // One that cannot be ended, as a child running as another user cannot, does not keep the others from being ended.
-    private static void KillTree(int id, List<string> failures)
+    private static void TryKill(int id, Action<int> killTree, Dictionary<int, string> failures)
     {
         try
         {
-            using var process = Process.GetProcessById(id);
-            process.Kill(entireProcessTree: true);
+            killTree(id);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -296,7 +328,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         }
         catch (Exception ex) when (ex is AggregateException or System.ComponentModel.Win32Exception)
         {
-            failures.Add($"process {id}: {ex.Message}");
+            failures[id] = ex.Message;
         }
     }
 
