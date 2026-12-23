@@ -59,9 +59,7 @@ type Story = StoryObj<typeof meta>;
 
 // The map draws after React Flow has measured its nodes, which takes a moment in a cold browser.
 const mapReady = async (root: HTMLElement) => {
-  await waitFor(() => expect(root.querySelectorAll(".wiv2-run-map .loop-node")).toHaveLength(6), {
-    timeout: 10000,
-  });
+  await waitFor(() => expect(root.querySelectorAll(".wiv2-run-map .loop-node")).toHaveLength(6));
   await waitFor(() =>
     expect(root.querySelector(".wiv2-run-map .react-flow")).toHaveAttribute(
       "data-highlighting",

@@ -118,7 +118,7 @@ describe("chat permissions", () => {
     await resumeChat("Alpha");
     expect(within(header()).getByRole("img", { name: /Scope: Selected/ })).toBeTruthy();
     expect(within(header()).getByRole("img", { name: "Following 2 work items" })).toBeTruthy();
-  }, 15000);
+  });
 
   test("the icons follow a change made in another tab, announced by the settings hint", async () => {
     openChatAt(held());
@@ -179,7 +179,7 @@ describe("chat permissions", () => {
         false,
       ),
     );
-  }, 15000);
+  });
 
   test("the picker searches by id or title one page at a time, and picking adds the item to the list", async () => {
     openChatAt(controlsSelected, { selectedItems: [] });

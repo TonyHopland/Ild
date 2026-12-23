@@ -1,5 +1,6 @@
 import { defineConfig } from "playwright/test";
 import { chromeLaunchOptions } from "./chrome";
+import limits from "./test-limits.json" with { type: "json" };
 
 const env =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
@@ -10,12 +11,19 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e-artifacts",
   fullyParallel: true,
-  workers: 4,
+  workers: Math.min(4, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))),
   retries: 0,
   forbidOnly: !!env.CI,
-  timeout: 15_000,
+  timeout: limits.testTimeoutMs,
+  expect: { timeout: limits.waitTimeoutMs, toPass: { timeout: limits.waitTimeoutMs } },
   reporter: [["list"], ["junit", { outputFile: "e2e-results.xml" }]],
-  use: { baseURL, launchOptions: chromeLaunchOptions, trace: "retain-on-failure" },
+  use: {
+    baseURL,
+    launchOptions: chromeLaunchOptions,
+    trace: "retain-on-failure",
+    actionTimeout: limits.waitTimeoutMs,
+    navigationTimeout: limits.waitTimeoutMs,
+  },
   // Every test runs on the desktop; those tagged @phone run at phone width too.
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
@@ -30,5 +38,6 @@ export default defineConfig({
     command: `vp preview --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
+    timeout: limits.testTimeoutMs,
   },
 });

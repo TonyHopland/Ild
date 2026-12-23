@@ -72,7 +72,7 @@ describe("chat titles", () => {
     emitHubEvent("ChatTitleChanged", { chatSessionId: "a" });
     await screen.findByText("Login page redirect loop");
     expect(screen.queryByText("Login page fix")).toBeNull();
-  }, 15_000);
+  });
 
   test("a row is renamed inline: Enter saves, Cancel and Escape discard, and an empty name cannot be saved", async () => {
     server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta")];

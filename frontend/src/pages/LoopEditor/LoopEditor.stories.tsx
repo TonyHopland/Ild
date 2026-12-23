@@ -138,28 +138,25 @@ export const SectionsCollapsed: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-triage", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-triage");
     const canvas = canvasOf(canvasElement);
 
-    await waitFor(
-      () => {
-        const bounds = canvas.getBoundingClientRect();
-        const boxes = [...canvasElement.querySelectorAll<HTMLElement>(".loop-group")];
-        if (boxes.length !== 6) throw new Error(`${boxes.length} boxes, not 6`);
-        for (const box of boxes) {
-          const rect = box.getBoundingClientRect();
-          const inside =
-            rect.left >= bounds.left &&
-            rect.right <= bounds.right &&
-            rect.top >= bounds.top &&
-            rect.bottom <= bounds.bottom;
-          if (!inside) throw new Error("a box lies outside the canvas");
-          // At a normal zoom the name is readable.
-          if (rect.height < 30) throw new Error(`a box is only ${rect.height}px high`);
-        }
-      },
-      { timeout: 5000 },
-    );
+    await waitFor(() => {
+      const bounds = canvas.getBoundingClientRect();
+      const boxes = [...canvasElement.querySelectorAll<HTMLElement>(".loop-group")];
+      if (boxes.length !== 6) throw new Error(`${boxes.length} boxes, not 6`);
+      for (const box of boxes) {
+        const rect = box.getBoundingClientRect();
+        const inside =
+          rect.left >= bounds.left &&
+          rect.right <= bounds.right &&
+          rect.top >= bounds.top &&
+          rect.bottom <= bounds.bottom;
+        if (!inside) throw new Error("a box lies outside the canvas");
+        // At a normal zoom the name is readable.
+        if (rect.height < 30) throw new Error(`a box is only ${rect.height}px high`);
+      }
+    });
     // The members are hidden, and the sections are drawn as boxes.
     await expect(shownNodes(canvasElement)).not.toContain("develop");
     await expect(page.getByRole("button", { name: "Save" })).toBeVisible();
@@ -171,7 +168,7 @@ export const SectionExpanded: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-plan", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-plan");
     await expect(shownNodes(canvasElement)).not.toContain("save-plan");
 
     await userEvent.click(page.getByRole("button", { name: "Expand group Plan" }));
@@ -188,7 +185,7 @@ export const SectionsExpanded: Story = {
   beforeEach: withLoop(false),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     await expect(canvasElement.querySelectorAll(".loop-group-expanded")).toHaveLength(6);
     await waitFor(() => expect(shownNodes(canvasElement)).toContain("develop-retry"));
   },
@@ -199,7 +196,7 @@ export const FindingANode: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     await userEvent.keyboard("{Control>}f{/Control}");
 
     const box = await page.findByRole("searchbox", { name: "Find a node" });
@@ -222,7 +219,7 @@ export const GroupingTheSelection: Story = {
   beforeEach: withLoop(false),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     // Start and Done belong to no group.
     await userEvent.keyboard("{Control>}");
     for (const id of ["start", "done"]) {
@@ -244,7 +241,7 @@ export const GroupingWithNothingSelected: Story = {
   beforeEach: withLoop(false),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     const group = page.getByRole("button", { name: "Group" });
     const before = group.getBoundingClientRect();
     await userEvent.click(group);
@@ -260,7 +257,7 @@ export const TidyUpAndUndo: Story = {
   beforeEach: withLoop(false),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     const at = () =>
       canvasElement.querySelector<HTMLElement>('.react-flow__node[data-id="done"]')!.style
         .transform;
@@ -284,7 +281,7 @@ export const HeaderAndLoopsList: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
+    await page.findByTestId("loop-group-develop");
     const header = within(canvasElement.querySelector<HTMLElement>(".loop-editor-header")!);
     await expect(header.getByText("Develop")).toBeVisible();
     await expect(header.getByText("v7")).toBeVisible();

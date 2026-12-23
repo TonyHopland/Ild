@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { authService, loopRunService, networkService, workItemService } from "./auth";
 import { WorkItemStatus } from "../types";
+import limits from "../../test-limits.json";
 
 const okJsonResponse = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -422,10 +423,12 @@ describe("networkService.updateForward", () => {
     const stale = workItemService.getById("wi-5");
     const moved = workItemService.moveTo("wi-5", "Done");
     // Hold the old read until the transition has resolved and the read-back was made.
-    await vi.waitFor(() =>
-      expect(fetchSpy.mock.calls.map((call: unknown[]) => call[0] as string)).toContain(
-        "/api/v1/workitems/wi-5/transition",
-      ),
+    await vi.waitFor(
+      () =>
+        expect(fetchSpy.mock.calls.map((call: unknown[]) => call[0] as string)).toContain(
+          "/api/v1/workitems/wi-5/transition",
+        ),
+      { timeout: limits.waitTimeoutMs },
     );
     for (let i = 0; i < 10; i++) await Promise.resolve();
     releaseOld();

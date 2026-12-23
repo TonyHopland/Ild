@@ -119,7 +119,7 @@ describe("ChatBubble turn state", () => {
     expect(screen.getByLabelText("Stop")).toBeTruthy();
     emit("ChatTurnCompleted", { chatSessionId: "s1", turnId: "t4", interrupted: false });
     expect(screen.queryByLabelText("Stop")).toBeNull();
-  }, 15_000);
+  });
 
   test("a send waiting in one chat holds nothing back in another", async () => {
     // The pending state belongs to the chat it was sent to. Another chat reads its

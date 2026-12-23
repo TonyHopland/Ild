@@ -236,7 +236,7 @@ describe("Loop Editor first save of a new loop", () => {
     ).toHaveLength(1);
     expect(screen.getByTestId("react-flow")).toBeTruthy();
     expect(mockMounts.mock.calls.length).toBe(mountsBefore);
-  }, 15000);
+  });
 });
 
 describe("Loop Editor save after clone", () => {
@@ -259,7 +259,7 @@ describe("Loop Editor save after clone", () => {
     await waitFor(() => expect(screen.getByText("Saved!")).toBeTruthy());
     expect(screen.getByText("Initialize")).toBeTruthy();
     expect(screen.getByTestId("path").textContent).toBe("/loop-editor/clone-id");
-  }, 15000);
+  });
 });
 
 const documentOf = (name: string) => ({
@@ -314,7 +314,7 @@ describe("Loop Editor save after import", () => {
       ).toBe(true),
     );
     expect(postCount(calls)).toBe(1);
-  }, 15000);
+  });
 
   test("a file imported from disk, opened from the list and saved, updates it", async () => {
     const calls = setup([]);
@@ -337,66 +337,62 @@ describe("Loop Editor save after import", () => {
     );
     expect(postCount(calls)).toBe(1);
     expect(screen.getByText("Boot Up")).toBeTruthy();
-  }, 15000);
+  });
 });
 
 describe("Loop Editor first save when the list reload fails", () => {
   test.each([
     ["the saved loop can be fetched by id", false],
     ["the saved loop cannot be fetched either", true],
-  ])(
-    "the created id is still adopted when %s",
-    async (_, failGetById) => {
-      const calls = setup([], { failReloadAfterCreate: true, failGetById });
-      await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
-      fireEvent.click(screen.getByText("New Template"));
-      fireEvent.change(screen.getByPlaceholderText("Template name"), {
-        target: { value: "Brand New" },
+  ])("the created id is still adopted when %s", async (_, failGetById) => {
+    const calls = setup([], { failReloadAfterCreate: true, failGetById });
+    await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
+    fireEvent.click(screen.getByText("New Template"));
+    fireEvent.change(screen.getByPlaceholderText("Template name"), {
+      target: { value: "Brand New" },
+    });
+    for (const type of [NodeType.Start, NodeType.Cleanup]) {
+      fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
+        dataTransfer: { files: [], getData: () => type },
       });
-      for (const type of [NodeType.Start, NodeType.Cleanup]) {
-        fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
-          dataTransfer: { files: [], getData: () => type },
-        });
-        await waitFor(() => expect(nodeShown(type)).toBe(true));
-        await new Promise((r) => setTimeout(r, 5));
-      }
-      fireEvent.click(screen.getByTestId("link-nodes"));
-      fireEvent.click(await screen.findByText("Connect"));
-      const mountsBefore = mockMounts.mock.calls.length;
+      await waitFor(() => expect(nodeShown(type)).toBe(true));
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    fireEvent.click(screen.getByTestId("link-nodes"));
+    fireEvent.click(await screen.findByText("Connect"));
+    const mountsBefore = mockMounts.mock.calls.length;
 
-      await save();
-      await waitFor(() =>
-        expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
-      );
-      expect(screen.getByTestId("react-flow")).toBeTruthy();
-      expect(mockMounts.mock.calls.length).toBe(mountsBefore);
+    await save();
+    await waitFor(() =>
+      expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
+    );
+    expect(screen.getByTestId("react-flow")).toBeTruthy();
+    expect(mockMounts.mock.calls.length).toBe(mountsBefore);
+    expect(
+      calls.some((c) => c.method === "GET" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+    ).toBe(true);
+    if (failGetById) {
+      expect(screen.getByText("Failed to load the saved loop.")).toBeTruthy();
+      expect(screen.getByText("New")).toBeTruthy();
+    } else {
+      expect(screen.queryByText("Failed to load the saved loop.")).toBeNull();
+      // Fetched by id, the open loop is the saved one: the header shows its version.
+      expect(screen.getByText("v1")).toBeTruthy();
+    }
+
+    await save();
+    await waitFor(() =>
       expect(
-        calls.some((c) => c.method === "GET" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
-      ).toBe(true);
-      if (failGetById) {
-        expect(screen.getByText("Failed to load the saved loop.")).toBeTruthy();
-        expect(screen.getByText("New")).toBeTruthy();
-      } else {
-        expect(screen.queryByText("Failed to load the saved loop.")).toBeNull();
-        // Fetched by id, the open loop is the saved one: the header shows its version.
-        expect(screen.getByText("v1")).toBeTruthy();
-      }
-
-      await save();
-      await waitFor(() =>
-        expect(
-          calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
-        ).toBe(true),
-      );
-      expect(postCount(calls)).toBe(1);
-      // The second save keeps the name it was given instead of falling back to "Untitled".
-      const put = calls.find((c) => c.method === "PUT");
-      expect(put!.body.name).toBe("Brand New");
-      expect(screen.getByTestId("react-flow")).toBeTruthy();
-      expect(mockMounts.mock.calls.length).toBe(mountsBefore);
-    },
-    15000,
-  );
+        calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+      ).toBe(true),
+    );
+    expect(postCount(calls)).toBe(1);
+    // The second save keeps the name it was given instead of falling back to "Untitled".
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put!.body.name).toBe("Brand New");
+    expect(screen.getByTestId("react-flow")).toBeTruthy();
+    expect(mockMounts.mock.calls.length).toBe(mountsBefore);
+  });
 });
 
 /** A new loop saved while the list cannot be reloaded, with its version history shown. */
@@ -430,7 +426,7 @@ describe("an old version of a loop missing from the list", () => {
 
     await screen.findByText(/read-only/i);
     expect(screen.getByRole("heading", { name: "Brand New" })).toBeTruthy();
-  }, 15000);
+  });
 
   test("is refused with an error once another canvas is open", async () => {
     await versionsOfUnlistedLoop();
@@ -440,5 +436,5 @@ describe("an old version of a loop missing from the list", () => {
 
     await screen.findByText("Failed to load version: its loop is not in the list.");
     expect(screen.queryByText(/read-only/i)).toBeNull();
-  }, 15000);
+  });
 });
