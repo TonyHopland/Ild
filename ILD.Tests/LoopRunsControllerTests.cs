@@ -62,6 +62,8 @@ public class LoopRunsControllerTests
         {
             Assert.False(holds.IsOpen(run.Id));
             Assert.Null(holds.TryAdvance(run.Id));
+            // Not the refusal of an open terminal: the run is going away, so an answer to it has nowhere to go.
+            Assert.Throws<RunBeingRemovedException>(() => holds.AdvanceOrRefuse(run.Id));
             Assert.Null(holds.TryOpen(run.Id));
             Assert.Equal(0, waited);
         }

@@ -155,6 +155,22 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         Assert.Equal(Path.Combine(_home, "unmounted"), new DirectoryInfo(link).LinkTarget);
     }
 
+    [Theory]
+    [InlineData(".claude")]
+    [InlineData(".claude.json")]
+    [InlineData(".claude/settings.json")]
+    public async Task In_a_runs_own_home_a_linked_file_or_folder_refuses_the_open(string linked)
+    {
+        _host.RunHome = _home;
+        _host.Links[Path.Combine(_home, linked)] = "/elsewhere";
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(
+            () => Adapter().OpenInteractiveAsync(Context("s-new", continued: false)));
+
+        Assert.Contains("through a link", refused.Message);
+        Assert.False(await _host.FileExistsAsync(Path.Combine(_home, linked), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone()
     {

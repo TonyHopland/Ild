@@ -1886,7 +1886,7 @@ public class WorkItemManager : IWorkItemManager
         var runId = wi.CurrentLoopRunId.Value;
         // Held from before anything reaches the forge until the edge has fired: a merge made while the run cannot
         // go on would leave it parked for good.
-        using var advancing = _terminals.TryAdvance(runId) ?? throw new AgentTerminalOpenException();
+        using var advancing = _terminals.AdvanceOrRefuse(runId);
         // Every merge, the operator's and a grant's, goes through the one gate on a fresh read of the pull request,
         // and names the commit that was read. A grant must also find the run parked on its pull request node.
         if (requireParked)

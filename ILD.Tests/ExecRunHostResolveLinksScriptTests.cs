@@ -50,6 +50,23 @@ public sealed class ExecRunHostResolveLinksScriptTests : IDisposable
         Assert.Equal((0, Path.Combine(_dir, "inside", "a.txt")), Run(Path.Combine(_dir, "shortcut", "a.txt"), withTools));
     }
 
+    // What tells a link in a run's home apart before a file there is read or written.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_linked_file_and_a_file_in_a_linked_folder_never_resolve_to_the_path_as_written(bool withTools)
+    {
+        var file = Path.Combine(_dir, "settings.json");
+        File.CreateSymbolicLink(file, Path.Combine(_dir, "inside", "a.txt"));
+
+        foreach (var path in new[] { file, Path.Combine(_dir, "shortcut", "a.txt") })
+        {
+            var (exit, output) = Run(path, withTools);
+            Assert.Equal(0, exit);
+            Assert.NotEqual(path, output);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

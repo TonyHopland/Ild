@@ -277,9 +277,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private AgentTerminalHolds Holds => _sp.GetRequiredService<AgentTerminalHolds>();
 
-    // Held while the run is advanced, so no agent terminal opens on it in between; refused while one is open.
-    private IDisposable Advancing(Guid runId)
-        => Holds.TryAdvance(runId) ?? throw new AgentTerminalOpenException();
+    // Held while the run is advanced, so no agent terminal opens on it in between; refused while one is open or the run is removed.
+    private IDisposable Advancing(Guid runId) => Holds.AdvanceOrRefuse(runId);
 
     public Task ResumeRecoveredRunAsync(Guid runId)
     {

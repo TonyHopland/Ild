@@ -377,6 +377,10 @@ public sealed class RequestService : IRequestService
         {
             return TerminalOpen(ex);
         }
+        catch (RunBeingRemovedException ex)
+        {
+            return new(ex.Message);
+        }
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
@@ -609,6 +613,10 @@ public sealed class RequestService : IRequestService
         catch (AgentTerminalOpenException ex)
         {
             return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return new(ex.Message);
         }
         catch (LoopRequiredException ex)
         {

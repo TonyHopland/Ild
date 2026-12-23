@@ -56,9 +56,15 @@ internal sealed class ExecPty : IPtyConnection
     // An exec that outlives the end, as one whose wrapper is stuck setting up does, is closed.
     private async Task EndAndCloseAsync()
     {
-        await _end!();
-        if (await Task.WhenAny(_exited.Task, Task.Delay(CloseAfter)) != _exited.Task)
-            _exec.Dispose();
+        try
+        {
+            await _end!();
+        }
+        finally
+        {
+            if (await Task.WhenAny(_exited.Task, Task.Delay(CloseAfter)) != _exited.Task)
+                _exec.Dispose();
+        }
     }
 
     private void Close()

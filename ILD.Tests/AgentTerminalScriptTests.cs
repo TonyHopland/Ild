@@ -52,6 +52,42 @@ public sealed class AgentTerminalScriptTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Ending_a_terminal_kills_what_was_started_while_its_processes_were_being_looked_for()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var mark = $"{Guid.NewGuid():N}/terminal-1";
+        // The script runs tr on each process it lists, so this one starts its process once the list is made.
+        var late = Path.Combine(_directory, "late.pid");
+        var tr = Path.Combine(_directory, "tr");
+        File.WriteAllText(tr, $"""
+            #!/bin/sh
+            if [ ! -e {late} ]; then {AgentTerminalMark.Variable}={mark} setsid sleep 300 > /dev/null 2>&1 & echo $! > {late}; fi
+            PATH=/usr/bin:/bin exec tr "$@"
+            """);
+        File.SetUnixFileMode(tr, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        // The one that would have started it: a pass that kills something is followed by another.
+        var psi = new ProcessStartInfo("setsid");
+        psi.ArgumentList.Add("sleep");
+        psi.ArgumentList.Add("300");
+        psi.Environment[AgentTerminalMark.Variable] = mark;
+        using var first = Process.Start(psi)!;
+
+        await RunAsync("sh", $"PATH={_directory}:$PATH\n" + ExecRunHost.EndTerminalScript, mark);
+
+        var stat = $"/proc/{File.ReadAllText(late).Trim()}/stat";
+        try
+        {
+            // A zombie has ended and only waits to be collected.
+            await EgressProxyTests.WaitUntilAsync(() => !File.Exists(stat) || File.ReadAllText(stat).Contains(") Z "));
+        }
+        finally
+        {
+            if (File.Exists(stat) && !File.ReadAllText(stat).Contains(") Z ")) Process.GetProcessById(int.Parse(File.ReadAllText(late))).Kill();
+        }
+    }
+
     [Theory]
     [InlineData("setsid")]
     [InlineData("sh")]

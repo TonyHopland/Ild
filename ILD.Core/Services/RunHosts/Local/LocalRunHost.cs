@@ -234,12 +234,13 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             },
             ct);
         var cli = pty.Pid;
-        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark)));
+        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark, Directory.Exists("/proc"))));
     }
 
     // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
-    // the mark either way, a child in a session of its own included.
-    private static void EndLocal(IPtyConnection pty, int cli, string mark)
+    // the mark either way, a child in a session of its own included. Without /proc, as on macOS, there is no mark to read and
+    // only the CLI's own tree is ended. Throws when something is left running.
+    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc)
     {
         try { pty.Kill(); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
@@ -248,27 +249,54 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         }
 
         // The CLI has this long to exit cleanly: it writes the last of its session as it does.
-        var waited = Stopwatch.StartNew();
-        while (IsRunning(cli) && waited.Elapsed < KillGrace)
-            Thread.Sleep(20);
-
-        // Again until none is found, as one may start another while being looked for.
-        for (var pass = 0; pass < 3; pass++)
+        var failures = new List<string>();
+        if (!hasProc)
         {
-            var left = Marked(mark);
-            if (left.Count == 0) return;
-            foreach (var id in left)
+            if (!HasExited(pty))
+                KillTree(cli, failures);
+        }
+        else
+        {
+            var waited = Stopwatch.StartNew();
+            while (IsRunning(cli) && waited.Elapsed < KillGrace)
+                Thread.Sleep(20);
+
+            // Again until none is found, as one may start another while being looked for.
+            for (var pass = 0; pass < 3; pass++)
             {
-                try
-                {
-                    using var process = Process.GetProcessById(id);
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    // Already gone.
-                }
+                var left = Marked(mark);
+                if (left.Count == 0) return;
+                failures.Clear();
+                foreach (var id in left)
+                    KillTree(id, failures);
             }
+        }
+
+        if (failures.Count > 0)
+            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures)}");
+    }
+
+    private static bool HasExited(IPtyConnection pty)
+    {
+        try { return pty.WaitForExit((int)KillGrace.TotalMilliseconds); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
+    }
+
+    // One that cannot be ended, as a child running as another user cannot, does not keep the others from being ended.
+    private static void KillTree(int id, List<string> failures)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // Already gone.
+        }
+        catch (Exception ex) when (ex is AggregateException or System.ComponentModel.Win32Exception)
+        {
+            failures.Add($"process {id}: {ex.Message}");
         }
     }
 

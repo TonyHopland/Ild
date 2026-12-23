@@ -7,6 +7,9 @@ public sealed class AgentTerminalOpenException() : Exception(Text)
     public const string Text = "An agent terminal is open for this run. Close it, then try again.";
 }
 
+/// <summary>The run's files are being removed, so nothing may advance it: the run is as good as gone.</summary>
+public sealed class RunBeingRemovedException() : HumanFeedbackRefusedException("This run is being removed.");
+
 /// <summary>
 /// Which runs have an agent terminal open, and which are being advanced right now: the two exclude each other. Kept in memory
 /// only, as a terminal does not outlive the process that bridges it, so a restart leaves no run held.
@@ -37,6 +40,12 @@ public sealed class AgentTerminalHolds
         lock (_lock) return _open.ContainsKey(runId);
     }
 
+    /// <summary>Whether the run's files are being removed.</summary>
+    public bool IsBeingRemoved(Guid runId)
+    {
+        lock (_lock) return _removing.ContainsKey(runId);
+    }
+
     /// <summary>Whether an agent terminal or the removal of its files holds the run, so automatic progress passes it over for now.</summary>
     public bool IsHeld(Guid runId)
     {
@@ -64,6 +73,16 @@ public sealed class AgentTerminalHolds
             if (_open.ContainsKey(runId) || _removing.ContainsKey(runId)) return null;
             _advancing[runId] = _advancing.GetValueOrDefault(runId) + 1;
             return new Advance(this, runId);
+        }
+    }
+
+    /// <summary>As <see cref="TryAdvance"/>, for an act that is refused rather than passed over: the refusal says what holds the run.</summary>
+    public IDisposable AdvanceOrRefuse(Guid runId)
+    {
+        lock (_lock)
+        {
+            return TryAdvance(runId)
+                ?? throw (_removing.ContainsKey(runId) ? new RunBeingRemovedException() : new AgentTerminalOpenException());
         }
     }
 

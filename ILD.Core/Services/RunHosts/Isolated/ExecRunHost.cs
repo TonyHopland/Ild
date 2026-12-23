@@ -134,6 +134,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
     /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
     /// What an agent's CLI started in sessions of its own is found by <see cref="AgentTerminalMark"/>, which a shell's has not.
+    /// Those are looked for again until none is left, as one may start another meanwhile; exits 1 when some outlast that.
     /// </summary>
     internal const string EndTerminalScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
@@ -147,12 +148,20 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
             pkill -KILL -s "$sid" 2>/dev/null
         fi
-        for e in /proc/[0-9]*/environ; do
-            tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
-            p=${e%/environ}
-            kill -s KILL "${p#/proc/}" 2>/dev/null
+        pass=0
+        while [ "$pass" -lt 50 ]; do
+            left=
+            for e in /proc/[0-9]*/environ; do
+                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
+                p=${e%/environ}
+                kill -s KILL "${p#/proc/}" 2>/dev/null
+                left="$left ${p#/proc/}"
+            done
+            [ -n "$left" ] || exit 0
+            sleep 0.1; pass=$((pass+1))
         done
-        exit 0
+        echo "processes still running:$left" >&2
+        exit 1
         """;
 
     private const string KillCommandScript = $$"""
@@ -1530,14 +1539,15 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             environment.TryAdd("TERM", "xterm-256color");
             try
             {
-                // Recorded in the owner's process directory, so KillAllAsync ends a terminal that outlived its ILD.
+                // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
+                // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
                 var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
                 environment[AgentTerminalMark.Variable] = session;
                 var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
                 return new AgentTerminal(pty, async () =>
                 {
-                    await pty.EndAsync();
-                    await RemoveStagedAsync(owner, readOnce);
+                    try { await pty.EndAsync(); }
+                    finally { await RemoveStagedAsync(owner, readOnce); }
                 });
             }
             catch
@@ -1571,10 +1581,14 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch
         {
             // The engine may have started it before the open was cancelled or lost.
-            await EndTerminalAsync(owner, session);
+            await TryEndTerminalAsync(owner, session);
             throw;
         }
-        var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
+        // What outlives an agent's terminal holds its token and may still write in the worktree, so its caller is told.
+        Func<Task> end = variables.ContainsKey(AgentTerminalMark.Variable)
+            ? () => EndTerminalAsync(owner, session)
+            : () => TryEndTerminalAsync(owner, session);
+        var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, end);
         try
         {
             pty.Resize(cols, rows);
@@ -1589,10 +1603,17 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     private async Task EndTerminalAsync(ExecOwner owner, string session)
     {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var result = await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+        if (!result.Success)
+            throw new IOException($"the terminal's processes in the run's {Noun} could not all be ended (exit {result.ExitCode}): {result.StdErr.Trim()}");
+    }
+
+    private async Task TryEndTerminalAsync(ExecOwner owner, string session)
+    {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+            await EndTerminalAsync(owner, session);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

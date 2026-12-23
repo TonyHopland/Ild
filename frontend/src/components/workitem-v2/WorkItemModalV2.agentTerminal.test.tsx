@@ -33,7 +33,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("an agent opened on one run is not opened on the item's next run", async () => {
+test("an agent goes with its run's worktree and is not opened on the item's next run", async () => {
   routeEveryHub(signalRHook, fakeHub());
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
@@ -66,7 +66,22 @@ test("an agent opened on one run is not opened on the item's next run", async ()
   }
   screen.getByText("agent on run-1");
   // Editing would unmount the agent, and leaving the edit would start another.
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true);
+  const edit = () => screen.getByRole<HTMLButtonElement>("button", { name: "Edit" });
+  expect(edit().disabled).toBe(true);
+
+  // Cleaning up the run takes its worktree, and with it the tab that holds the agent's Close button.
+  await act(async () => {
+    view.rerender(dialog({ ...item, worktreePath: undefined }));
+  });
+  expect(edit().disabled).toBe(false);
+  await act(async () => {
+    view.rerender(dialog(item));
+  });
+  for (const name of [/Container/, "Open agent", "Pick"]) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole(name instanceof RegExp ? "tab" : "button", { name }));
+    });
+  }
 
   await act(async () => {
     view.rerender(dialog({ ...item, currentLoopRunId: "run-2" }));

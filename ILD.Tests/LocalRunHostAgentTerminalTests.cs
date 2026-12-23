@@ -55,6 +55,18 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
     }
 
     [Fact]
+    public async Task Without_proc_a_CLI_that_ignores_the_hang_up_is_killed_with_its_tree()
+    {
+        var (terminal, child) = await OpenAsync("trap '' HUP; sleep 300 & echo $! > child.pid.part && mv child.pid.part child.pid; wait");
+        var cli = terminal.Pty.Pid;
+
+        LocalRunHost.EndLocal(terminal.Pty, cli, "no-mark", hasProc: false);
+
+        await EgressProxyTests.WaitUntilAsync(() => !Alive(child) && !Alive(cli));
+        terminal.Pty.Dispose();
+    }
+
+    [Fact]
     public async Task Ending_a_terminal_whose_CLI_exited_by_itself_ends_what_it_left_running()
     {
         var (terminal, child) = await OpenAsync(Child);

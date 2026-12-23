@@ -339,7 +339,10 @@ internal sealed class FakeRunHost : IRunHost
     public Task<Uri> PreviewTargetAsync(string workingDirectory, int port, CancellationToken ct = default)
         => Task.FromResult(new Uri($"http://fake-run-host:{port}"));
 
-    public string? RunHomeFor(string workingDirectory) => null;
+    /// <summary>The run's own <c>HOME</c>, for a host that gives it one, as a container does.</summary>
+    public string? RunHome { get; set; }
+
+    public string? RunHomeFor(string workingDirectory) => RunHome;
 
     public Task<bool> IsRunCloneAsync(string path, CancellationToken ct = default)
         => Task.FromResult(TrustsClones || ILD.Core.Services.RunHosts.Local.LocalWorktrees.TrustedRepositoryRoot(path) is not null);

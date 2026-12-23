@@ -161,8 +161,9 @@ public sealed class AgentTerminalService(
 
         // Declared first, so it is given up last: the run advances only once everything below has ended.
         using var hold = holds.TryOpen(runId)
-            ?? throw new AgentTerminalRefusedException(holds.IsOpen(runId)
-                ? "An agent terminal is already open for this run."
+            ?? throw new AgentTerminalRefusedException(
+                holds.IsBeingRemoved(runId) ? "This run is being removed."
+                : holds.IsOpen(runId) ? "An agent terminal is already open for this run."
                 : "The run is being advanced right now. Try again in a moment.");
         // Read again now that the hold is taken: a restore raises its flag first and then looks for open terminals.
         if (maintenance.IsActive)

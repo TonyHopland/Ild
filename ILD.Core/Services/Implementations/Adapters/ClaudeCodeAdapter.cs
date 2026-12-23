@@ -641,7 +641,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         var (home, own) = CliHomeFor(worktreePath);
         if (home is null) return;
 
-        await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), own, root =>
+        await MergeJsonFileAsync(home, ".claude.json", own, root =>
         {
             root["hasCompletedOnboarding"] = true;
             ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
@@ -653,7 +653,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }, ct);
 
         await MergeJsonFileAsync(
-            Path.Combine(home, ".claude", "settings.json"), own, root => root["skipDangerousModePermissionPrompt"] = true, ct);
+            home, Path.Combine(".claude", "settings.json"), own, root => root["skipDangerousModePermissionPrompt"] = true, ct);
     }
 
     /// <summary>Takes back a placeholder's approval from ILD's own home; a run's home goes with its run. Never throws.</summary>
@@ -663,7 +663,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         if (home is null || !own) return;
         try
         {
-            await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), own, root =>
+            await MergeJsonFileAsync(home, ".claude.json", own, root =>
             {
                 if (root["customApiKeyResponses"]?["approved"] is not JsonArray approved) return;
                 foreach (var entry in approved.Where(e => e?.ToString() == approvedKey).ToList())
@@ -692,10 +692,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// A file of ILD's <paramref name="own"/> home is the user's, so links in it are kept and it is replaced whole
-    /// (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there no link is followed.
+    /// (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there a link at the file or a folder of it is refused.
     /// </summary>
-    private async Task MergeJsonFileAsync(string path, bool own, Action<JsonObject> change, CancellationToken ct)
+    private async Task MergeJsonFileAsync(string home, string file, bool own, Action<JsonObject> change, CancellationToken ct)
     {
+        var path = Path.Combine(home, file);
         if (own) await ConfigWrites.WaitAsync(ct);
         try
         {
@@ -713,6 +714,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             }
             else
             {
+                var resolved = await RunHost.ResolveLinksAsync([home, path], ct);
+                if (resolved[0] is not { } realHome || resolved[1] != Path.Combine(realHome, file))
+                    throw new AgentTerminalRefusedException($"{path} is reached through a link, which ILD does not follow in a run's home. Remove the link, then open the agent again.");
                 text = await RunHost.ReadTextFileAsync(path, ct);
                 unread = text is null && await RunHost.FileExistsAsync(path, ct);
             }

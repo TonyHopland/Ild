@@ -977,6 +977,26 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_agent_terminals_CLI_carries_its_mark_and_an_end_that_leaves_processes_running_is_reported()
+    {
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(e.Command.Contains(ExecRunHost.EndTerminalScript) ? 1 : 0);
+        };
+
+        var terminal = await _host.OpenAgentTerminalAsync(
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, null), 80, 24, TestContext.Current.CancellationToken);
+
+        var launch = _api.Execs.Single(e => e.Tty);
+        var session = launch.Command[launch.Command.ToList().IndexOf("claude") - 1];
+        Assert.Contains($"{AgentTerminalMark.Variable}={session}", launch.Env);
+        await Assert.ThrowsAsync<IOException>(terminal.EndAsync);
+        terminal.Pty.Dispose();
+    }
+
+    [Fact]
     public async Task A_terminal_whose_open_is_cancelled_as_it_starts_is_still_ended()
     {
         await CreateRunAsync();
