@@ -36,7 +36,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     public override string Name => "Pi";
     public override string[] SupportedProviderTypes => ["pi"];
-    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Required;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -109,7 +109,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
             await _adapter.RunHost.CreateDirectoryAsync(_sessionDirectory, _ctx.Cancel);
             await _adapter.PrepareRuntimeFilesAsync(_settings, _ctx.Cancel);
-            Files.Keep(_settings.IldExtensionPath);
+            // With custom servers it holds their env and header values, which go when the launch does, as the other CLIs' configs do.
+            if (_settings.HasCustomMcpServers)
+                Files.Add(_settings.IldExtensionPath);
+            else
+                Files.Keep(_settings.IldExtensionPath);
         }
 
         // Reuses the file pi already has for the session, else writes the stored one back; false when there is neither.
@@ -558,7 +562,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// Remove what pi keeps for a loop run or chat session (chat turns run under the
-    /// session id). The ILD extension holds the API token and lives where only the
+    /// session id). The ILD extension holds secrets (the API token among them) and lives where only the
     /// orchestrator can write, so failing to remove it throws, for the caller to keep
     /// its run or chat and retry. The agent and session directories are the agent's
     /// and may hold anything it planted; they are cleared without following links and never fail
@@ -623,23 +627,24 @@ public sealed class PiAdapter : CliAgentAdapterBase
         var api = config.Api ?? "openai-completions";
         var hasAbsoluteBaseUrl = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
         var enabledToolKeys = noTools ? [] : AiToolCatalog.NormalizeSelectedToolKeys(TypeTraits, selectedToolKeys);
-        // Pi reaches only the ild server, through its generated extension (ADR-0024): the custom servers of the set are not its to attach.
-        var ildServer = SelectMcpServers(TypeTraits, provider, selectedToolKeys, noTools, environment).Ild
+        // Pi is given its servers through a generated extension (ADR-0024).
+        var selected = SelectMcpServers(TypeTraits, provider, selectedToolKeys, noTools, environment);
+        var ildServer = selected.Ild
             ? ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment)
             : null;
         // The DLL its tool names are read from, whether the entry starts it through dotnet or its apphost.
         var ildServerDll = ildServer is null ? null : IldMcpServer.ResolveServerDll(environment);
-        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll);
+        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll, selected.Custom);
 
         // Loaded with `-e` from its own directory rather than from the agent dir,
         // which only exists for an absolute BaseUrl: ILD tools must not depend on it.
         string? ildExtensionPath = null;
         string? ildExtensionContent = null;
-        if (ildServer is not null)
+        if (ildServer is not null || selected.Custom.Count > 0)
         {
             ildExtensionPath = Path.Combine(
                 AgentIsolation.CreateAgentReadDirectory(ExtensionDirSegment, loopRunId.ToString("N")), "ild.ts");
-            ildExtensionContent = BuildIldExtensionContent(ildServer);
+            ildExtensionContent = BuildIldExtensionContent(ildServer, selected.Custom);
         }
 
         if (!string.IsNullOrWhiteSpace(provider.BaseUrl)
@@ -693,10 +698,12 @@ public sealed class PiAdapter : CliAgentAdapterBase
             ildExtensionContent,
             toolNames,
             noTools,
-            readOnlyAuthJson);
+            readOnlyAuthJson,
+            selected.Custom.Count > 0);
     }
 
-    private static IReadOnlyList<string> BuildPiToolNames(IReadOnlyList<string> enabledToolKeys, string? ildServerDll)
+    private static IReadOnlyList<string> BuildPiToolNames(
+        IReadOnlyList<string> enabledToolKeys, string? ildServerDll, IReadOnlyList<CustomMcpServer> customServers)
     {
         var enabled = new HashSet<string>(enabledToolKeys, StringComparer.OrdinalIgnoreCase);
         var toolNames = new List<string>();
@@ -712,6 +719,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
         if (ildServerDll is not null)
             toolNames.AddRange(IldMcpToolNames.Read(ildServerDll).Select(name => IldMcpToolPrefix + name));
+
+        // --tools hides what it does not name, and what a custom server offers is only known once it runs.
+        // pi writes `-` as `_` in tool names. A name pi refuses is left out: a `,` or `*` in it would widen the allowlist.
+        // With no --tools at all, nothing is hidden.
+        if (toolNames.Count > 0)
+            toolNames.AddRange(customServers
+                .Where(server => server.Name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+                .Select(server => $"mcp__{server.Name.Replace('-', '_')}__*"));
 
         return toolNames
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -787,34 +802,77 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// Build the <c>ild.ts</c> pi extension: it registers the ILD MCP server's launch
-    /// entry (<see cref="ClaudeCodeAdapter.BuildIldMcpEntry"/>) with pi's own MCP
-    /// client, which starts the server and exposes every tool it lists as
-    /// <c>mcp__ild__&lt;name&gt;</c> (ADR-0024).
+    /// entry (<see cref="ClaudeCodeAdapter.BuildIldMcpEntry"/>) and the custom servers with pi's own MCP
+    /// client, which starts or connects to each and exposes every tool it lists as
+    /// <c>mcp__&lt;server&gt;__&lt;name&gt;</c> (ADR-0024). pi throws on a name it does not take, so
+    /// <c>ild</c> goes first and each custom server is registered on its own.
     /// </summary>
-    private static string BuildIldExtensionContent(Dictionary<string, object?> ildServer)
+    private static string BuildIldExtensionContent(Dictionary<string, object?>? ildServer, IReadOnlyList<CustomMcpServer> customServers)
     {
-        var env = ((Dictionary<string, object?>)ildServer["env"]!)
-            .ToDictionary(kv => kv.Key, kv => PiLiteral((string)kv.Value!));
-        var server = JsonSerializer.Serialize(new Dictionary<string, object?>(ildServer)
+        var constants = new StringBuilder();
+        var registrations = new StringBuilder();
+
+        if (ildServer is not null)
         {
-            ["env"] = env,
-            ["exposure"] = "direct",
-            ["timeout"] = 330,
-        });
+            var env = ((Dictionary<string, object?>)ildServer["env"]!)
+                .ToDictionary(kv => kv.Key, kv => PiLiteral((string)kv.Value!));
+            var server = JsonSerializer.Serialize(new Dictionary<string, object?>(ildServer)
+            {
+                ["env"] = env,
+                ["exposure"] = "direct",
+                ["timeout"] = 330,
+            });
+            constants.AppendLine($"const SERVER = {server};");
+            registrations.AppendLine("""    pi.registerMcpServer("ild", SERVER);""");
+        }
+
+        if (customServers.Count > 0)
+        {
+            var servers = JsonSerializer.Serialize(customServers.Select(server => new object[] { server.Name, BuildPiServer(server) }));
+            constants.AppendLine($"const CUSTOM_SERVERS: [string, any][] = {servers};");
+            registrations.Append("""
+                    for (const [name, server] of CUSTOM_SERVERS) {
+                        try {
+                            pi.registerMcpServer(name, server);
+                        } catch {
+                            console.error(`ILD: pi does not take the MCP server ${name}`);
+                        }
+                    }
+
+                """);
+        }
 
         return $$"""
             import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-            const SERVER = {{server}};
-
+            {{constants}}
             export default function (pi: ExtensionAPI) {
-                pi.registerMcpServer("ild", SERVER);
-            }
+            {{registrations}}}
 
             """;
     }
 
-    // pi resolves MCP env values: `$NAME`/`${NAME}` expand and a leading `!` runs a
+    private static Dictionary<string, object?> BuildPiServer(CustomMcpServer server)
+    {
+        Dictionary<string, object?> entry;
+        if (server.Url is not null)
+        {
+            entry = new() { ["url"] = server.Url };
+            if (server.Headers.Count > 0)
+                entry["headers"] = server.Headers.ToDictionary(kv => kv.Key, kv => PiLiteral(kv.Value));
+        }
+        else
+        {
+            entry = CustomMcpServers.BuildCustomMcpEntry(server);
+            if (server.Env.Count > 0)
+                entry["env"] = server.Env.ToDictionary(kv => kv.Key, kv => PiLiteral(kv.Value));
+        }
+
+        entry["exposure"] = "direct";
+        return entry;
+    }
+
+    // pi resolves MCP env and header values: `$NAME`/`${NAME}` expand and a leading `!` runs a
     // shell command, while `$$` and `$!` read back as `$` and `!`. See
     // docs/adr/0024-pi-ild-tools-through-native-mcp.md (pi 1.0.4 dist/core/resolve-config-value.js).
     private static string PiLiteral(string value)
@@ -836,5 +894,6 @@ public sealed class PiAdapter : CliAgentAdapterBase
         string? IldExtensionContent,
         IReadOnlyList<string> ToolNames,
         bool NoTools,
-        string? ReadOnlyAuthJson = null);
+        string? ReadOnlyAuthJson = null,
+        bool HasCustomMcpServers = false);
 }

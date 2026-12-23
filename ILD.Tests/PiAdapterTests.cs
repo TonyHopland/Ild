@@ -499,6 +499,51 @@ public class PiAdapterTests
     }
 
     [Fact]
+    public async Task A_custom_server_reaches_pi_beside_ild_with_the_agents_value_over_the_providers()
+    {
+        var runId = Guid.NewGuid();
+        var worktreeDir = NewWorktree("ild-pi-mcp-custom");
+        var provider = new AiProvider
+        {
+            Id = Guid.NewGuid(),
+            Name = "pi-test",
+            Type = "pi",
+            BaseUrl = string.Empty,
+            Model = "model",
+            Config = JsonSerializer.Serialize(new
+            {
+                binaryPath = WriteRecordingPi(worktreeDir),
+                customMcpServersJson = """{ "my-docs": { "command": "docs-mcp", "env": { "TOKEN": "providers" } }, ",bash,": { "command": "x" } }""",
+            }),
+        };
+        var agent = new AiAgent
+        {
+            AiProvider = provider,
+            CustomMcpServersJson = """{ "my-docs": { "env": { "TOKEN": "!agent$HOME" } } }""",
+        };
+
+        try
+        {
+            var settings = PiAdapter.ResolveSettings(
+                AiAgentSettings.Merge(agent, PiAdapter.TypeTraits.ExtraCliArgs),
+                new LoopRunContext(runId, "wi", "t", "d", worktreeDir, "main", new List<string>(), null),
+                ["ild", "read"], null, ProcessEnvironment.Current, noTools: false);
+
+            Assert.DoesNotContain(settings.ToolNames, name => name.Contains(','));
+            var ildTs = settings.IldExtensionContent!;
+            Assert.Contains("pi.registerMcpServer(\"ild\", SERVER);", ildTs);
+            Assert.Contains("""["my-docs",{"command":"docs-mcp","env":{"TOKEN":"$!agent$$HOME"},"exposure":"direct"}]""", ildTs);
+            Assert.Contains("mcp__my_docs__*", settings.ToolNames);
+            Assert.Contains("mcp__ild__get_workitem", settings.ToolNames);
+        }
+        finally
+        {
+            await PiAdapter.DeleteRunFilesAsync(runId, TestContext.Current.CancellationToken);
+            Directory.Delete(worktreeDir, true);
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_with_ild_off_loads_no_extension_and_lists_no_ild_tools()
     {
         var runId = Guid.NewGuid();

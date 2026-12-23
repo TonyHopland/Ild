@@ -408,7 +408,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     /// <c>ild</c> server (only when that tool is selected) with any
     /// provider-scoped custom MCP servers, which are written even when <c>ild</c>
     /// is off. Entries take the Claude Code shape plus Copilot's
-    /// <c>type: "local"</c> and <c>tools: ["*"]</c>. Returns <c>null</c> when
+    /// <c>tools: ["*"]</c>, and <c>type: "local"</c> for a server that is started. Returns <c>null</c> when
     /// there is nothing to write, which is not logged, or the temp file can't be
     /// written, which is logged to <paramref name="logger"/>.
     /// </summary>
@@ -438,7 +438,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
     private static Dictionary<string, object?> WithCopilotKeys(Dictionary<string, object?> entry)
     {
-        entry["type"] = "local";
+        entry.TryAdd("type", "local");
         entry["tools"] = new[] { "*" };
         return entry;
     }

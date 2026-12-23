@@ -163,8 +163,8 @@ public class AiAgentSettingsTests
         { Config("customMcpServersJson", "not json"), """{"a":{"command":"a"}}""", null, null, "of the provider is not a JSON object" },
         { Config("opencodeConfigJson", "[]"), null, "{}", null, "of the provider is not a JSON object" },
         // The agent only changes a server's env, and the provider has no such server.
-        { null, """{"a":{"env":{"X":"1"}}}""", null, null, "'a' would have no command" },
-        { Config("customMcpServersJson", """{"a":{"command":"a"}}"""), """{"a":{"command":null}}""", null, null, "'a' would have no command" },
+        { null, """{"a":{"env":{"X":"1"}}}""", null, null, "'a' would have no command or supported http(s) address" },
+        { Config("customMcpServersJson", """{"a":{"command":"a"}}"""), """{"a":{"command":null}}""", null, null, "'a' would have no command or supported http(s) address" },
         { null, null, null, "--model opus", "--model is not allowed" },
         { Config("extraArgs", "--say 'open"), null, null, "--debug", "of the provider" },
         // The agent's value is fine by itself; what it is merged into is not.

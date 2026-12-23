@@ -4,20 +4,23 @@ namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>
 /// One custom MCP server attached to an AI provider through the per-provider
-/// "Custom MCP servers (JSON)" config field. This is the normalized, internal
-/// superset of the two CLI-native shapes: <see cref="Command"/> holds the
-/// executable plus any inline argv tokens, <see cref="Args"/> is appended after
-/// it, and <see cref="Env"/> becomes the server process's environment. Each
-/// adapter formats this into its own native config shape (see
-/// <see cref="OpenCodeAdapter"/> and <see cref="ClaudeCodeAdapter"/>).
-/// <see cref="Command"/> is guaranteed non-empty — <see cref="CustomMcpServers.Parse"/>
-/// drops any server whose command is missing.
+/// "Custom MCP servers (JSON)" config field, normalized for the adapters, each of
+/// which formats it into its own native config shape. A server is either started
+/// by the agent's CLI (<see cref="Command"/> holds the executable plus any inline argv
+/// tokens, <see cref="Args"/> is appended after it, <see cref="Env"/> becomes its
+/// environment) or reached over HTTP at <see cref="Url"/> with <see cref="Headers"/>,
+/// in which case <see cref="Command"/> is empty. <see cref="CustomMcpServers.Parse"/>
+/// drops any server that has neither.
 /// </summary>
 public sealed record CustomMcpServer(
     string Name,
     IReadOnlyList<string> Command,
     IReadOnlyList<string> Args,
-    IReadOnlyDictionary<string, string> Env);
+    IReadOnlyDictionary<string, string> Env)
+{
+    public string? Url { get; init; }
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>
 /// Tolerant parser for the per-provider "Custom MCP servers (JSON)" blob.
@@ -32,11 +35,17 @@ public sealed record CustomMcpServer(
 ///   "chrome-devtools": {
 ///     "command": ["npx", "-y", "chrome-devtools-mcp@latest", "--headless"],
 ///     "env": { "FOO": "bar" }
+///   },
+///   "docs": {
+///     "url": "https://mcp.example.com/mcp",
+///     "headers": { "Authorization": "Bearer …" }
 ///   }
 /// }
 /// </code>
 /// <c>command</c> may be a string or an array of strings; <c>args</c> and
-/// <c>env</c> are optional.
+/// <c>env</c> are optional. <c>url</c> is an absolute http(s) address and
+/// <c>headers</c> is optional; a server with a <c>command</c> ignores both.
+/// <c>"type": "sse"</c> marks a transport ILD does not pass on.
 /// </summary>
 public static class CustomMcpServers
 {
@@ -47,13 +56,23 @@ public static class CustomMcpServers
     private const string ReservedIldName = "ild";
 
     /// <summary>
-    /// Format a server as the <c>{ "command": "npx", "args": [argv…], "env": {…} }</c>
-    /// entry Claude Code and Copilot take in their MCP config, and codex's launch
-    /// file holds. The server's first command token becomes <c>command</c> and
-    /// the rest are prepended to its args. <c>args</c>/<c>env</c> are omitted when empty.
+    /// Format a server as the entry Claude Code and Copilot take in their MCP config:
+    /// <c>{ "command": "npx", "args": [argv…], "env": {…} }</c>, or
+    /// <c>{ "type": "http", "url": …, "headers": {…} }</c> for a server with an address.
+    /// Codex's launch file and agy's config hold the first form too. The server's first command
+    /// token becomes <c>command</c> and the rest are prepended to its args.
+    /// <c>args</c>/<c>env</c>/<c>headers</c> are omitted when empty.
     /// </summary>
     public static Dictionary<string, object?> BuildCustomMcpEntry(CustomMcpServer server)
     {
+        if (server.Url is not null)
+        {
+            var http = new Dictionary<string, object?> { ["type"] = "http", ["url"] = server.Url };
+            if (server.Headers.Count > 0)
+                http["headers"] = server.Headers.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
+            return http;
+        }
+
         var args = new List<string>(server.Command.Skip(1));
         args.AddRange(server.Args);
 
@@ -113,14 +132,32 @@ public static class CustomMcpServers
         if (value.ValueKind != JsonValueKind.Object) return null;
 
         var command = ReadStringList(value, "command");
-        // A server with no command has nothing to launch — skip it rather than
+        if (command.Count > 0)
+            return new CustomMcpServer(
+                name, command, ReadStringList(value, "args"), ReadMap(value, "env"));
+
+        // A server with neither has nothing to launch or reach — skip it rather than
         // emit a broken entry into the agent's config.
-        if (command.Count == 0) return null;
+        if (ReadUrl(value) is not { } url) return null;
 
-        var args = ReadStringList(value, "args");
-        var env = ReadEnv(value);
+        // A line break or NUL cannot travel in a header, and a NUL would stop the launch that carries it.
+        var headers = ReadMap(value, "headers")
+            .Where(header => header.Key.Length > 0 && header.Value.AsSpan().IndexOfAny('\r', '\n', '\0') < 0)
+            .ToDictionary(header => header.Key, header => header.Value);
+        return new CustomMcpServer(name, [], [], new Dictionary<string, string>()) { Url = url, Headers = headers };
+    }
 
-        return new CustomMcpServer(name, command, args, env);
+    private static string? ReadUrl(JsonElement obj)
+    {
+        if (obj.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
+            && string.Equals(type.GetString(), "sse", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return obj.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String
+            && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var parsed)
+            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps)
+                ? url.GetString()
+                : null;
     }
 
     /// <summary>Read a property that may be a single string or an array of strings.</summary>
@@ -148,16 +185,16 @@ public static class CustomMcpServers
         return items;
     }
 
-    private static IReadOnlyDictionary<string, string> ReadEnv(JsonElement obj)
+    private static IReadOnlyDictionary<string, string> ReadMap(JsonElement obj, string propertyName)
     {
-        if (!obj.TryGetProperty("env", out var env) || env.ValueKind != JsonValueKind.Object)
+        if (!obj.TryGetProperty(propertyName, out var map) || map.ValueKind != JsonValueKind.Object)
             return new Dictionary<string, string>();
 
         var result = new Dictionary<string, string>();
-        foreach (var property in env.EnumerateObject())
+        foreach (var property in map.EnumerateObject())
         {
-            // Coerce scalar values to their raw text so numeric/boolean env
-            // values survive; skip objects/arrays which have no shell meaning.
+            // Coerce scalar values to their raw text so numeric/boolean
+            // values survive; skip objects/arrays which have no text form.
             var v = property.Value.ValueKind switch
             {
                 JsonValueKind.String => property.Value.GetString(),

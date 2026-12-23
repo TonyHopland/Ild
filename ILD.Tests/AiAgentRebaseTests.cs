@@ -115,10 +115,10 @@ public sealed class AiAgentRebaseTests
     }
 
     [Theory]
-    [InlineData("""{"web":{"url":"https://mcp.example.com"}}""", null)]
-    [InlineData(null, """{"web":{"url":"https://mcp.example.com"}}""")]
-    [InlineData("""{"web":{"url":"https://mcp.example.com"}}""", """{"web":{"command":"web-mcp"}}""")]
-    [InlineData("""{"web":{"command":"web-mcp"}}""", """{"web":{"url":"https://mcp.example.com"}}""")]
+    [InlineData("""{"web":{"type":"sse","url":"https://mcp.example.com"}}""", null)]
+    [InlineData(null, """{"web":{"type":"sse","url":"https://mcp.example.com"}}""")]
+    [InlineData("""{"web":{"type":"sse","url":"https://mcp.example.com"}}""", """{"web":{"command":"web-mcp"}}""")]
+    [InlineData("""{"web":{"command":"web-mcp"}}""", """{"web":{"type":"sse","url":"https://mcp.example.com"}}""")]
     public void An_entry_launches_skip_never_stops_a_move(string? running, string? inherited)
     {
         var agent = Under(Provider(servers: running));
