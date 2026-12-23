@@ -533,7 +533,8 @@ public sealed class RunChecks : IRunChecks
             return unlisted ? $"{message} The files that changed could not be listed. If the check writes them itself, add them to .gitignore." : message;
         var named = string.Join(", ", changed.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Take(MaxNamedFiles).Select(c => c.Key));
         var more = changed.Count > MaxNamedFiles ? $", and {changed.Count - MaxNamedFiles} more" : string.Empty;
-        return $"{message} If the check writes these files itself, add them to .gitignore: {named}{more}.";
+        var partly = unlisted ? " Some changes could not be listed." : string.Empty;
+        return $"{message}{partly} If the check writes these files itself, add them to .gitignore: {named}{more}.";
     }
 
     /// <summary>

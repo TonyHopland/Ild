@@ -157,13 +157,14 @@ public class RunChecksTests : IDisposable
         return proxy;
     }
 
-    /// <summary>Run commands whose list of what changed between two trees is over the output limit.</summary>
-    private IRunCommands TooManyChangesToList()
+    /// <summary>Run commands whose first <paramref name="times"/> lists of what changed between two trees are over the output limit.</summary>
+    private IRunCommands TooManyChangesToList(int times = int.MaxValue)
     {
         var real = _services.GetRunCommands();
+        var lists = 0;
         return Overriding(real, new()
         {
-            [nameof(IRunCommands.RunToolAsync)] = args => ((IReadOnlyList<string>)args[2]!).Any(a => a.Contains("diff-tree"))
+            [nameof(IRunCommands.RunToolAsync)] = args => ((IReadOnlyList<string>)args[2]!).Any(a => a.Contains("diff-tree")) && lists++ < times
                 ? Task.FromException<RunHostOutput>(new ReadLimitExceededException(1))
                 : real.RunToolAsync((string)args[0]!, (string)args[1]!, (IReadOnlyList<string>)args[2]!, (RunToolStreams?)args[3], (CancellationToken)args[4]!),
         });
@@ -713,13 +714,15 @@ public class RunChecksTests : IDisposable
         Git("init", "--quiet", "sub");
         CommitInSubmodule("first");
         Edit(".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n");
-        Git("add", "sub", ".gitmodules");
+        // Newer git stages such a submodule only when forced to, as someone does who means to commit it.
+        Git("add", "-f", "sub", ".gitmodules");
         var run = NewRun();
         var checks = Service(treeWatch: QuickWatch);
         await checks.StartAsync(run, "gated", ct: Ct);
         await WaitForAsync(() => Count("gated") == 1);
 
         CommitInSubmodule("second");
+        Git("add", "-f", "sub");
 
         await WaitForAsync(() => Count("gated") == 2);
         await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
@@ -1087,6 +1090,18 @@ public class RunChecksTests : IDisposable
         var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
 
         Assert.Contains("could not be listed", error.Message);
+    }
+
+    [Fact]
+    public async Task Giving_up_says_that_names_are_missing_when_only_some_changes_could_be_listed()
+    {
+        var run = NewRun();
+        var checks = ServiceWith(commands: TooManyChangesToList(times: 1));
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
+
+        Assert.Contains("Some changes could not be listed.", error.Message);
+        Assert.EndsWith(": churn.txt.", error.Message);
     }
 
     [Fact]
