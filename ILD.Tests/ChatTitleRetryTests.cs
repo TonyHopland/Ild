@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -86,9 +87,12 @@ public sealed class ChatTitleRetryTests : IDisposable
     }
 
     private ChatService NewChatService(IChatTitleScheduler titles)
-        => new(_db.Context, _db.Providers, new Registry(this), Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), titles: titles, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Registry = new Registry(this),
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            Titles = titles,
+        }.Build();
 
     private Task TurnAsync(ChatService chat, Guid id, string message)
         => chat.ExecuteTurnAsync(id, Guid.NewGuid(), message, CancellationToken.None);
@@ -117,6 +121,8 @@ public sealed class ChatTitleRetryTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddSingleton(EgressPolicies.Reporting(NetworkMode.Monitor));
         services.AddScoped<ChatTitleGenerator>();
         using var serviceProvider = services.BuildServiceProvider();
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(serviceProvider);

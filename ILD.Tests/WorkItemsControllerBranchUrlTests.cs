@@ -103,14 +103,11 @@ public class WorkItemsControllerBranchUrlTests
             .ReturnsAsync(1L);
 
         var repoMgr = new Mock<IRepositoryManager>();
-        var mgr = new WorkItemManager(
-            repoMgr.Object,
-            db.Providers,
-            eventLog.Object,
-            db.LoopRuns,
-            db.ServerClient,
-            db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+        }.Build();
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Link me", "", repo.Id);
         var worktree = Path.Combine(Path.GetTempPath(), "ild-link-" + Guid.NewGuid().ToString("N"));

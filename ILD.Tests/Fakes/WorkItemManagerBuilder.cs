@@ -1,0 +1,81 @@
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
+using Moq;
+
+namespace ILD.Tests.Fakes;
+
+/// <summary>
+/// A <see cref="WorkItemManager"/> over a <see cref="TestDb"/> with a working default for every dependency,
+/// so a test names only what it is about. A property left null gets the default.
+/// </summary>
+internal sealed class WorkItemManagerBuilder(TestDb db)
+{
+    public IRepositoryManager? RepoManager { get; set; }
+    public IProviderStore? Providers { get; set; }
+    public IEventLogService? EventLog { get; set; }
+    public ILoopRunStore? LoopRuns { get; set; }
+    public IWorkItemServerClient? Server { get; set; }
+    public IWorkItemServerOptionsResolver? ServerOptions { get; set; }
+    public IRunReclaim? RunHost { get; set; }
+    public IIssueLinkService? IssueLinks { get; set; }
+    public IWorkItemNotifier? Notifier { get; set; }
+    public IWorktreePreviewService? Preview { get; set; }
+    public IWorkItemScheduler? Scheduler { get; set; }
+    public ILoopEngine? Engine { get; set; }
+    public IRunReclaimer? RunReclaimer { get; set; }
+    public IRemoteProvider? RemoteProvider { get; set; }
+    public RepositoryParallelismHolds? RepositoryHolds { get; set; }
+    public IFinishedRunCleaner? FinishedRunCleaner { get; set; }
+    public IRequestStore? Requests { get; set; }
+    public RunPreparations? RunPreparations { get; set; }
+    public IWorkItemChangeFeed? ChangeFeed { get; set; }
+    public IRequestEvents? RequestEvents { get; set; }
+    public IWorkItemDefaultsWriter? DefaultsWriter { get; set; }
+    public WorkItemPermissionCutoff? CarryOverCutoff { get; set; }
+
+    public WorkItemManager Build()
+    {
+        var repoManager = RepoManager ?? Mock.Of<IRepositoryManager>();
+        var providers = Providers ?? db.Providers;
+        var runHost = RunHost ?? LocalRunHost.Shared;
+        var notifier = Notifier ?? new NoopWorkItemNotifier();
+        var preview = Preview ?? new NoopPreviewService();
+        var requests = Requests ?? new RequestStore(db.Context);
+        var changeFeed = ChangeFeed ?? Mock.Of<IWorkItemChangeFeed>();
+
+        return new WorkItemManager(
+            repoManager,
+            providers,
+            EventLog ?? Mock.Of<IEventLogService>(),
+            LoopRuns ?? db.LoopRuns,
+            Server ?? db.ServerClient,
+            ServerOptions ?? db.ServerOptions,
+            TestActors.Instance,
+            runHost,
+            IssueLinks ?? NoIssueLinks.Instance,
+            notifier,
+            preview,
+            Scheduler ?? Mock.Of<IWorkItemScheduler>(),
+            Engine ?? Mock.Of<ILoopEngine>(),
+            RunReclaimer ?? new RunReclaimer(repoManager, providers, runHost, preview, notifier),
+            RemoteProvider ?? Mock.Of<IRemoteProvider>(),
+            RepositoryHolds ?? new RepositoryParallelismHolds(),
+            FinishedRunCleaner ?? Mock.Of<IFinishedRunCleaner>(),
+            requests,
+            RunPreparations ?? new RunPreparations(),
+            changeFeed,
+            new AgentAttachmentStore(db.Context),
+            Mock.Of<IRunChecks>(),
+            RequestEvents ?? new RequestEvents(requests, notifier, changeFeed),
+            DefaultsWriter ?? Mock.Of<IWorkItemDefaultsWriter>(),
+            // Nothing was made before the epoch, so no item carries its tags over.
+            CarryOverCutoff ?? TestPermissionCutoff.At(db.Settings, DateTime.UnixEpoch),
+            new EveryItemHasALoop(),
+            db.LoopTemplates);
+    }
+}

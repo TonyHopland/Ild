@@ -23,8 +23,8 @@ public sealed class ChatTitleGenerator
     private readonly IChatNotifier _notifier;
     private readonly IWorkItemManager _workItems;
     private readonly ILogger<ChatTitleGenerator> _log;
-    private readonly IEgressPolicy? _egressPolicy;
-    private readonly IAiUsageLeases? _leases;
+    private readonly IEgressPolicy _egressPolicy;
+    private readonly IAiUsageLeases _leases;
 
     public ChatTitleGenerator(
         AppDbContext db,
@@ -33,9 +33,9 @@ public sealed class ChatTitleGenerator
         IAppSettingStore settings,
         IChatNotifier notifier,
         IWorkItemManager workItems,
-        ILogger<ChatTitleGenerator> log,
-        IEgressPolicy? egressPolicy = null,
-        IAiUsageLeases? leases = null)
+        IEgressPolicy egressPolicy,
+        IAiUsageLeases leases,
+        ILogger<ChatTitleGenerator> log)
     {
         _leases = leases;
         _db = db;

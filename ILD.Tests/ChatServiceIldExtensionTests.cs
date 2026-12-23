@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -157,10 +158,11 @@ public sealed class ChatServiceIldExtensionTests : IDisposable
     {
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();
-        return new ChatService(
-            _db.Context, _db.Providers, registry, Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        return new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+        }.Build();
     }
 
     private async Task<Guid> StartChatAsync(ChatService svc)

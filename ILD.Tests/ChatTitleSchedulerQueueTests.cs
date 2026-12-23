@@ -109,6 +109,8 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddSingleton(EgressPolicies.Reporting(NetworkMode.Monitor));
         services.AddScoped<ChatTitleGenerator>();
         return services.BuildServiceProvider();
     }

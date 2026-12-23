@@ -535,16 +535,14 @@ public sealed class ChatContextPreambleAccumulationTests : IDisposable
     // ------------------------------------------------------------------
 
     private ChatService NewService(IAgentAdapter adapter)
-        => new(
-            _db.Context,
-            _db.Providers,
-            Mock.Of<IAgentAdapterRegistry>(r =>
+        => new ChatServiceBuilder(_db)
+        {
+            Registry = Mock.Of<IAgentAdapterRegistry>(r =>
                 r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits(),
-            new NullChatNotifier(),
-            new ChatOptions { ScratchRoot = _scratchRoot },
-            _db.LoopRuns,
-            _loopScratchpad,
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+            Notifier = new NullChatNotifier(),
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            LoopScratchpad = _loopScratchpad,
+        }.Build();
 
     private sealed class NullChatNotifier : IChatNotifier
     {

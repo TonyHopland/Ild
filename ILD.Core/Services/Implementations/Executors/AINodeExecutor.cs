@@ -56,7 +56,7 @@ public sealed class AINodeExecutor : INodeExecutor
             yield break;
         }
         using var launch = await AiAgentLaunch.BeginAsync(
-            providerStore, sp.GetService<IAiUsageLeases>(), agent, ctx.CancellationToken);
+            providerStore, sp.GetRequiredService<IAiUsageLeases>(), agent, ctx.CancellationToken);
         if (launch is null)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"AI agent '{agent.Name}' was deleted");

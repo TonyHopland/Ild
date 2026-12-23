@@ -38,9 +38,14 @@ public sealed class ChatControlTests : IDisposable
             .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}", Permissions = new ILD.Core.Services.Remote.RemoteWorkItemPermissions { OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, CreateWorkItems = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask } } : null) : throw readFails);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter!)).WithDeclaredTraits();
-        return new ChatService(context ?? _db.Context, _db.Providers, registry, _notifier.Object,
-            new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
-            claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, workItems: workItems.Object);
+        return new ChatServiceBuilder(_db)
+        {
+            Context = context ?? _db.Context,
+            Registry = registry,
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            WorkItems = workItems.Object,
+        }.Build();
     }
 
     private async Task<AiProvider> SeedProviderAsync()

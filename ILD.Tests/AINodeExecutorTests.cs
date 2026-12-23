@@ -55,7 +55,7 @@ public class AINodeExecutorTests
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore);
+        services.AddAgentLaunch(providerStore);
         services.AddSingleton(lrsMock);
         services.AddSingleton(wimMock);
         // When no registry is supplied the executor fails with "No agent adapter
@@ -105,7 +105,7 @@ public class AINodeExecutorTests
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var sp = BuildServices(providerStore.Object, registry: RegistryReturning(adapterResult));
         return (sp, providerStore);
     }
@@ -143,7 +143,7 @@ public class AINodeExecutorTests
         var adapter = new CapturingAdapter();
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", Parallelism = 1, CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
             && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
@@ -200,7 +200,7 @@ public class AINodeExecutorTests
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", Parallelism = 1, CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
             && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);

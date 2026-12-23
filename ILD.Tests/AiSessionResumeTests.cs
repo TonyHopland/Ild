@@ -49,10 +49,10 @@ public class AiSessionResumeTests
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var services = new ServiceCollection();
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton(Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>()) == Task.FromResult<WorkItemView?>(new WorkItemView { Id = "WI-1", Title = "T", RepositoryId = null })));
@@ -181,7 +181,7 @@ public class AiSessionResumeTests
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var h = new LoopEngineHarness(configure: s =>
         {
             s.AddSingleton(providerStore.Object);

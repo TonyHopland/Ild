@@ -106,9 +106,10 @@ public sealed class RepositoryParallelismTests : IDisposable
 
     private static IReadOnlyList<string> Ids(IEnumerable<RemoteWorkItem> items) => items.Select(w => w.Id).ToList();
 
-    private WorkItemManager Manager() => new(new Mock<IRepositoryManager>().Object, _db.Providers,
-        new Mock<IEventLogService>().Object, _db.LoopRuns, _db.ServerClient, _db.ServerOptions, TestActors.Instance,
-        repositoryHolds: _holds, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+    private WorkItemManager Manager() => new WorkItemManagerBuilder(_db)
+    {
+        RepositoryHolds = _holds,
+    }.Build();
 
     [Fact]
     public async Task With_parallelism_one_items_run_one_after_another_and_the_rest_stay_in_ready_untouched()

@@ -24,13 +24,7 @@ public sealed class WorkItemTriageTests : IDisposable
 
     public WorkItemTriageTests()
     {
-        _mgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object,
-            _db.Providers,
-            new Mock<IEventLogService>().Object,
-            _db.LoopRuns,
-            _db.ServerClient,
-            _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        _mgr = new WorkItemManagerBuilder(_db).Build();
     }
 
     public void Dispose() => _db.Dispose();

@@ -375,14 +375,11 @@ public class WorkItemsControllerDiffBaseTests
             .ReturnsAsync((string _, string path, string content, string? __, WorktreeDiffRange? ___) => WorktreeFileWriteResult.Saved(
                 new WorktreeFileContentResponse { Path = path, ChangeStatus = "modified", Content = content }));
 
-        var mgr = new WorkItemManager(
-            repoManager.Object,
-            db.Providers,
-            eventLog.Object,
-            db.LoopRuns,
-            db.ServerClient,
-            db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoManager.Object,
+            EventLog = eventLog.Object,
+        }.Build();
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id);
         // Editing is only offered while the item waits on a human, so that is

@@ -178,14 +178,10 @@ public class WorkItemsControllerRepositoryTests
         eventLog.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(1L);
 
-        var mgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object,
-            db.Providers,
-            eventLog.Object,
-            db.LoopRuns,
-            db.ServerClient,
-            db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            EventLog = eventLog.Object,
+        }.Build();
 
         var branchNames = new Mock<IBranchNameOverrideService>();
         branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

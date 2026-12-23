@@ -80,10 +80,10 @@ public class TemplateFieldRenderSiteTests
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var services = BaseServices(Wi());
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(Mock.Of<ILoopRunStore>());
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
 
@@ -144,7 +144,7 @@ public class TemplateFieldRenderSiteTests
 
         var remote = new Mock<IRemoteProvider>();
         var services = BaseServices(workItem);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(remote.Object);
         services.AddSingleton(Mock.Of<IRepositoryManager>());
         return (services, remote, repo);

@@ -58,9 +58,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     private WorkItemManager ManagerWith(IWorkItemDefaultsWriter writer, DateTime cutoff)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, cutoff));
+        => new WorkItemManagerBuilder(_db)
+        {
+            DefaultsWriter = writer,
+            CarryOverCutoff = TestPermissionCutoff.At(_db.Settings, cutoff),
+        }.Build();
 
     public void Dispose() => _db.Dispose();
 
@@ -361,13 +363,15 @@ public sealed class WorkItemPermissionsTests : IDisposable
     // ── Races and an unreachable server ─────────────────────────────────
 
     private WorkItemManager ManagerWith(Mock<IWorkItemServerClient> server, IWorkItemDefaultsWriter writer)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, DateTime.UtcNow.AddDays(1)));
+        => new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            DefaultsWriter = writer,
+            CarryOverCutoff = TestPermissionCutoff.At(_db.Settings, DateTime.UtcNow.AddDays(1)),
+        }.Build();
 
     private WorkItemManager ManagerOver(Mock<IWorkItemServerClient> server)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        => new WorkItemManagerBuilder(_db) { Server = server.Object }.Build();
 
     private static RemoteWorkItem ItemWithoutBlock(string id, Guid repositoryId, params string[] tags)
         => new() { Id = id, Title = "old", Tags = tags, RepositoryId = repositoryId, Status = RemoteWorkItemStatus.Backlog };
@@ -457,8 +461,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
         server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new WorkItemIldConflictException("w"));
         var notifier = new Mock<IWorkItemNotifier>();
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            Notifier = notifier.Object,
+        }.Build();
         var humans = TestActors.SignedIn(new WorkItemsController(
             manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
             _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
@@ -473,8 +480,10 @@ public sealed class WorkItemPermissionsTests : IDisposable
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
         var notifier = new Mock<IWorkItemNotifier>();
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
 
         await manager.SetPermissionsAsync(TestActors.Human, id, AllAllow());
 
@@ -512,9 +521,10 @@ public sealed class WorkItemPermissionsTests : IDisposable
         });
         await _db.Context.SaveChangesAsync(Ct);
         var remote = new Mock<IRemoteProvider>(MockBehavior.Strict);
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            remoteProvider: remote.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            RemoteProvider = remote.Object,
+        }.Build();
 
         foreach (var merge in new[] { RemoteWorkItemPermissionState.Allow, RemoteWorkItemPermissionState.Ask, RemoteWorkItemPermissionState.Allow })
         {

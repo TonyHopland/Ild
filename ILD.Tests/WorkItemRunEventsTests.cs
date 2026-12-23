@@ -32,7 +32,7 @@ public class WorkItemRunEventsTests
         public Guid RepoId { get; }
         public Guid VersionId { get; }
 
-        public Rig(TestDb? db = null, IEventLogService? events = null, ILoopEngine? engine = null, bool noEngine = false)
+        public Rig(TestDb? db = null, IEventLogService? events = null, ILoopEngine? engine = null)
         {
             Db = db ?? new TestDb();
             Events = events ?? RunTimeline.EventLog(Db);
@@ -43,7 +43,7 @@ public class WorkItemRunEventsTests
             Db.Context.SaveChanges();
             RepoId = repo.Id;
             VersionId = RunTimeline.SeedVersion(Db);
-            Manager = RunTimeline.Manager(Db, noEngine ? null : engine ?? Engine.Object, Events);
+            Manager = RunTimeline.Manager(Db, engine ?? Engine.Object, Events);
         }
 
         public Task<string> WorkItemAsync() => Manager.CreateWorkItemAsync(TestActors.Human, "item", "body", RepoId);
@@ -207,7 +207,6 @@ public class WorkItemRunEventsTests
         WaitingWithNoWaitingNode,
         StaleRunId,
         ConversationEnded,
-        NoEngine,
         EarlierRunWhileTheNextIsRunning,
         EarlierRunWhileTheNextIsWaiting,
         HaltedWithAnOldQuestionOpen,
@@ -253,8 +252,6 @@ public class WorkItemRunEventsTests
                 await rig.Events.AppendAsync(run.Id, EventType.LoopRunFailed, "The run failed while the question was open");
                 return run.Id;
             }
-            case Refusal.NoEngine:
-                return Parked(rig.Db, id, versionId, human).Run.Id;
             case Refusal.EarlierRunWhileTheNextIsRunning:
             {
                 var earlier = Parked(rig.Db, id, versionId, human, LoopRunStatus.Cancelled, DateTime.UtcNow.AddHours(-1)).Run;
@@ -298,24 +295,22 @@ public class WorkItemRunEventsTests
 
     private static async Task AssertRefusedAsync(Refusal refusal, Answer answer)
     {
-        using var h = refusal == Refusal.NoEngine ? null : new LoopEngineHarness();
-        using var rig = h is null
-            ? new Rig(noEngine: true)
-            : new Rig(h.Db, h.Services.GetRequiredService<IEventLogService>(), h.Engine);
-        var versionId = h?.TemplateVersionId ?? rig.VersionId;
-        var human = h is null ? RunTimeline.SeedNode(rig.Db, versionId, NodeType.Human, "Plan check") : RoutedHumanNode(h);
+        using var h = new LoopEngineHarness();
+        using var rig = new Rig(h.Db, h.Services.GetRequiredService<IEventLogService>(), h.Engine);
+        var versionId = h.TemplateVersionId;
+        var human = RoutedHumanNode(h);
         var id = await WaitingItemAsync(rig);
         var runId = await SeedRefusalAsync(rig, id, versionId, human, refusal);
         var before = RunState(rig.Db, id);
 
         var result = await AnswerAsync(Controller(rig), id, answer, runId, "late");
-        if (h is not null) await DrainAsync(h);
+        await DrainAsync(h);
 
         AssertErrorFor(result, 409);
         AssertNoAnswerRecorded(rig.Db);
         Assert.Equal(before, RunState(rig.Db, id));
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, (await rig.Manager.GetWorkItemAsync(id))!.Status);
-        h?.WorkItemsMock.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
+        h.WorkItemsMock.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
@@ -384,9 +379,11 @@ public class WorkItemRunEventsTests
     }
 
     [Fact]
-    public async Task Without_an_engine_marking_an_item_Done_still_records_the_run_it_ends_as_cancelled()
+    public async Task A_run_the_engine_fails_to_stop_is_still_recorded_as_cancelled_when_its_item_is_marked_Done()
     {
-        using var rig = new Rig(noEngine: true);
+        using var rig = new Rig();
+        rig.Engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()))
+            .ThrowsAsync(new InvalidOperationException("The run could not be stopped"));
         var id = await rig.WorkItemAsync();
         var (run, _) = ParkedAtHuman(rig, id);
 

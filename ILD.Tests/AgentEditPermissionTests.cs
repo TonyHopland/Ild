@@ -50,10 +50,11 @@ public sealed class AgentEditPermissionTests : IDisposable
         var notifier = new Mock<IWorkItemNotifier>().Object;
         _store = new RequestStore(_db.Context);
         var events = new RequestEvents(_store, notifier);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            notifier: notifier, requests: _store);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            Notifier = notifier,
+            Requests = _store,
+        }.Build();
         var requests = new RequestService(
             _store, events, _manager, new Mock<IIssueTracker>().Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
