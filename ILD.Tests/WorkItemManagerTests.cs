@@ -1833,6 +1833,26 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task Ending_an_active_run_by_hand_leaves_its_agent_terminal_for_the_engine_to_end()
+    {
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        using var terminal = holds.TryOpen(runId)!;
+        // Ended before the run is Cancelled, the terminal's release would let held progress advance it.
+        bool? endedEarly = null;
+        engine.Setup(e => e.StopRunAsync(runId, It.IsAny<string>(), It.IsAny<Guid?>()))
+            .Callback(() => endedEarly = terminal.Ending.IsCancellationRequested)
+            .ReturnsAsync(id);
+
+        Assert.True(await mgr.CleanupToDoneAsync(TestActors.Human, id));
+
+        Assert.False(endedEarly);
+    }
+
+    [Fact]
     public async Task MergePullRequest_merges_deletes_branch_and_fires_on_merged()
     {
         var remote = new Mock<IRemoteProvider>();

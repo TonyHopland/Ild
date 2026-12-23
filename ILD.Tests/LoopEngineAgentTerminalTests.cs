@@ -34,12 +34,9 @@ public sealed class LoopEngineAgentTerminalTests
 
         terminal.Dispose();
         await Answer();
-        // The next node is launched after the answer returns, so it is waited for.
-        bool WentOn() => h.ReloadRunNodes().Any(n => n.LoopNodeId == h.NodesById["done"].Id);
-        await EgressProxyTests.WaitUntilAsync(WentOn);
         await h.WaitUntilIdleAsync();
 
-        Assert.True(WentOn());
+        Assert.Contains(h.ReloadRunNodes(), n => n.LoopNodeId == h.NodesById["done"].Id);
     }
 
     [Fact]

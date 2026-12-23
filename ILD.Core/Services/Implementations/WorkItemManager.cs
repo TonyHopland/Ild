@@ -158,10 +158,13 @@ public class WorkItemManager : IWorkItemManager
     /// </summary>
     private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
-        // A run that already ended, a Failed one above all, is not stopped below but may still have a terminal open.
-        await _terminals.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
+        {
+            // A run that already ended, a Failed one above all, may still have a terminal open. An active run's is
+            // ended by StopRunAsync, once the run is Cancelled and nothing waiting for the terminal can advance it.
+            await _terminals.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
             return;
+        }
 
         try { await _engine.StopRunAsync(run.Id, reason, actorChatSessionId); } catch { /* best effort */ }
         // StopRunAsync persisted through its own scope; refresh our tracked

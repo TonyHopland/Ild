@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 
@@ -106,6 +107,7 @@ public sealed class GracefulRunDrainService : IHostedService
         _shutdown.SignalStopping();
 
         // Beside the drain, so a slow terminal takes none of the time runs are parked in; waited for below.
+        var spent = Stopwatch.StartNew();
         var terminals = _holds.EndAllAsync(AgentTerminalHolds.EndLimit);
 
         try
@@ -121,7 +123,10 @@ public sealed class GracefulRunDrainService : IHostedService
             _log.LogError(ex, "Shutdown drain failed");
         }
 
-        // So their sessions are saved and their tokens revoked before the process goes, for as long as the host allows.
-        await terminals.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // So their sessions are saved and their tokens revoked before the process goes. Within the drain's budget: what
+        // the host allows beyond it is for the services that stop after this one.
+        var left = _options.DrainTimeout - spent.Elapsed;
+        await terminals.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 }

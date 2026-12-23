@@ -313,6 +313,24 @@ public class GracefulShutdownDrainTests
         await service.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_terminal_that_never_closes_is_waited_for_no_longer_than_the_drain_budget()
+    {
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.DrainForShutdownAsync(It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        var holds = new AgentTerminalHolds();
+        using var terminal = holds.TryOpen(Guid.NewGuid());
+        var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromMilliseconds(50) };
+        var service = new GracefulRunDrainService(
+            engine.Object, new ShutdownState(), options, new NoopLifetime(),
+            NullLogger<GracefulRunDrainService>.Instance, holds);
+
+        // Well short of the terminal's own limit, which is what would be waited out otherwise.
+        await service.StopAsync(CancellationToken.None).WaitAsync(AgentTerminalHolds.EndLimit / 2, TestContext.Current.CancellationToken);
+
+        Assert.True(terminal!.Ending.IsCancellationRequested);
+    }
+
     [Theory]
     [InlineData(null, 20)]
     [InlineData("not-a-number", 20)]

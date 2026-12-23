@@ -530,7 +530,8 @@ function RunDetail({
 
   // Halt, steer and abandon act on the work item's current run, which need not
   // be the run shown here; they hold that run's slot. Their handlers come from
-  // the dialog and handle their own failures.
+  // the dialog and handle their own failures, but for a resume note's, which the
+  // steer control shows.
   const currentRunId = workItem.currentLoopRunId;
   const holdingCurrentRun = <A extends unknown[]>(
     kind: RunAction,

@@ -977,6 +977,28 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_terminal_whose_open_is_cancelled_as_it_starts_is_still_ended()
+    {
+        await CreateRunAsync();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var answered = new TaskCompletionSource();
+        _api.BeforeRequest = async request =>
+        {
+            if (!request.EndsWith("/start", StringComparison.Ordinal) || _api.Execs.LastOrDefault()?.Tty != true) return;
+            await cancel.CancelAsync();
+            await answered.Task;
+        };
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _host.OpenTerminalAsync(Terminal(), NetworkMode.Monitor, cancel.Token));
+        }
+        finally { answered.SetResult(); }
+
+        Assert.Contains(_api.Execs, e => e.Command.Contains(ExecRunHost.EndTerminalScript));
+    }
+
+    [Fact]
     public async Task A_terminals_environment_travels_in_the_exec_create_env_field()
     {
         await CreateRunAsync();

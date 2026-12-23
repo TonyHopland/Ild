@@ -1538,7 +1538,17 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", directory, envFile, pathPrefix, session, fileName };
         command.AddRange(arguments);
 
-        var exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
+        IExecStream exec;
+        try
+        {
+            exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
+        }
+        catch
+        {
+            // The engine may have started it before the open was cancelled or lost.
+            await EndTerminalAsync(owner, session);
+            throw;
+        }
         var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
         try
         {
