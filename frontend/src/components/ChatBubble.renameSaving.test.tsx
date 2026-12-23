@@ -94,8 +94,13 @@ describe("chat titles", () => {
 
     input = startRenamingRow("Beta");
     fireEvent.change(input, { target: { value: "Thrown away too" } });
+    // The Escape is the draft's alone, so an open work item behind it stays open.
+    const pageEscape = vi.fn();
+    document.addEventListener("keydown", pageEscape);
     fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+    document.removeEventListener("keydown", pageEscape);
     expect(renameInput()).toBeUndefined();
+    expect(pageEscape).not.toHaveBeenCalled();
 
     input = startRenamingRow("Beta");
     fireEvent.change(input, { target: { value: "   " } });
@@ -111,7 +116,7 @@ describe("chat titles", () => {
     expect(screen.queryByText("Thrown away too")).toBeNull();
   });
 
-  test("a failed rename shows an error and keeps the old title", async () => {
+  test("a failed rename shows an error, keeps the old title and can be edited again", async () => {
     server.chats = [chatSummary("a", "Alpha")];
     chatService.rename.mockRejectedValue(new Error("Name is taken"));
     await renderChatBubble();
@@ -124,8 +129,9 @@ describe("chat titles", () => {
     pressEnter(input);
 
     await within(panel()).findByText("Name is taken");
-    const draft = renameInput();
-    if (draft) fireEvent.keyDown(draft, { key: "Escape", code: "Escape" });
+    expect(renameInput()!.readOnly).toBe(false);
+    expect(within(panel()).getByRole("alert").textContent).toBe("Name is taken");
+    fireEvent.keyDown(renameInput()!, { key: "Escape", code: "Escape" });
     expect(screen.getByText("Alpha")).toBeTruthy();
     expect(screen.queryByText("Deploy loop wiring")).toBeNull();
   });
@@ -181,23 +187,6 @@ describe("a rename being saved", () => {
     await act(async () => saved());
     await screen.findByText("Deploy loop wiring");
     await waitFor(() => expect(renameInput()).toBeUndefined());
-  });
-
-  test("can be edited again once a save fails", async () => {
-    server.chats = [chatSummary("a", "Alpha")];
-    chatService.rename.mockRejectedValue(new Error("Name is taken"));
-    await renderChatBubble();
-    await openChatPanel();
-    await openChatList();
-    await screen.findByText("Alpha");
-
-    const input = startRenamingRow("Alpha");
-    fireEvent.change(input, { target: { value: "Deploy loop wiring" } });
-    pressEnter(input);
-
-    await within(panel()).findByText("Name is taken");
-    expect(renameInput()!.readOnly).toBe(false);
-    expect(within(panel()).getByRole("alert").textContent).toBe("Name is taken");
   });
 
   test("cancelled mid-save still holds its chat: a new rename of it waits for the first to settle", async () => {
@@ -281,30 +270,5 @@ describe("a rename being saved", () => {
 
     await waitFor(() => expect(chatService.rename).toHaveBeenCalledWith("a", "Deploy loop"));
     await screen.findByText("Deploy loop");
-  });
-});
-
-describe("a rename draft", () => {
-  test("cancelled with Escape leaves the page's own Escape alone, so an open work item stays open", async () => {
-    server.chats = [chatSummary("a", "Alpha")];
-    const pageEscape = vi.fn();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") pageEscape();
-    };
-    document.addEventListener("keydown", onKey);
-    try {
-      await renderChatBubble();
-      await openChatPanel();
-      await openChatList();
-      await screen.findByText("Alpha");
-
-      fireEvent.keyDown(startRenamingRow("Alpha"), { key: "Escape", code: "Escape" });
-
-      expect(renameInput()).toBeUndefined();
-      expect(pageEscape).not.toHaveBeenCalled();
-      expect(chatService.rename).not.toHaveBeenCalled();
-    } finally {
-      document.removeEventListener("keydown", onKey);
-    }
   });
 });

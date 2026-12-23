@@ -95,6 +95,11 @@ describe("the chat list handle in the bubble", () => {
     expect(h.getAttribute("aria-valuemin")).toBe("240");
     expect(h.getAttribute("aria-valuemax")).toBe("480");
     expect(drawn()).toBe("");
+
+    // A press and release without movement saves nothing.
+    drag(50, 50);
+    expect(getPreference(KEY)).toBeUndefined();
+    expect(drawn()).toBe("");
   });
 
   test("dragging resizes live by the pointer's movement and saves only when released", async () => {
@@ -128,15 +133,6 @@ describe("the chat list handle in the bubble", () => {
     expect(getPreference(KEY)).toBe("240");
   });
 
-  test("a press and release without movement saves nothing", async () => {
-    await openPanel();
-
-    drag(50, 50);
-
-    expect(getPreference(KEY)).toBeUndefined();
-    expect(drawn()).toBe("");
-  });
-
   test("the arrow keys step by 16px from the drawn width, within the limits, and save each press", async () => {
     await openPanel();
 
@@ -152,10 +148,10 @@ describe("the chat list handle in the bubble", () => {
     fireEvent.keyDown(handle(), { key: "ArrowUp" });
     expect(getPreference(KEY)).toBe("256");
 
-    for (let i = 0; i < 30; i++) fireEvent.keyDown(handle(), { key: "ArrowLeft" });
+    for (let i = 0; i < 2; i++) fireEvent.keyDown(handle(), { key: "ArrowLeft" });
     expect(drawn()).toBe("240px");
     expect(getPreference(KEY)).toBe("240");
-    for (let i = 0; i < 30; i++) fireEvent.keyDown(handle(), { key: "ArrowRight" });
+    for (let i = 0; i < 16; i++) fireEvent.keyDown(handle(), { key: "ArrowRight" });
     expect(drawn()).toBe("480px");
     expect(getPreference(KEY)).toBe("480");
   });
@@ -183,16 +179,14 @@ describe("the chat list handle in the bubble", () => {
     expect(getPreference(PAGE_KEY)).toBe("300");
   });
 
-  test.each(["null", "not json{", '"wide"'])(
-    "a stored %s leaves the default untouched",
-    async (raw) => {
-      setPreference(KEY, raw);
-      await openPanel();
+  // Which stored values count as unset is chatPlacement.test.ts's.
+  test("an unreadable stored width leaves the default, and is not written over", async () => {
+    setPreference(KEY, "not json{");
+    await openPanel();
 
-      expect(drawn()).toBe("");
-      expect(getPreference(KEY)).toBe(raw);
-    },
-  );
+    expect(drawn()).toBe("");
+    expect(getPreference(KEY)).toBe("not json{");
+  });
 
   test("hiding and showing the list brings it back at the chosen width", async () => {
     await openPanel();

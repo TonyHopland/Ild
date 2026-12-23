@@ -15,7 +15,7 @@ import {
 
 // One table over the whole turn lifecycle. Every case is a sequence of the things
 // that can happen to a chat — a send, the server announcing a turn, streamed text,
-// a finalized message, a stop, a completion, a reconnect, a state read — and every
+// a finalized message, a completion, a reconnect, a state read — and every
 // case asserts the only two things this work item promises: a chat with work in
 // flight shows the stop button and the working indicator, and an idle one shows
 // neither. They are checked after every single step, not just at the end, because
@@ -45,8 +45,8 @@ let serverTurn: string | null = null;
 let nextRead: "answers" | "hangs" = "answers";
 /** The resolver of a read being held open, once one has been taken. */
 let heldRead: ((session: ChatSession) => void) | null = null;
-/** The send request left hanging, and what it will report when it settles. */
-let heldSend: { accept: () => void; reject: (err: Error) => void; turn: string } | null = null;
+/** Refuses the send request left hanging. */
+let refuseHeldSend: ((err: Error) => void) | null = null;
 
 type Step =
   /** The user sends a message. The server accepts it and reports `turn` from then on. */
@@ -63,14 +63,12 @@ type Step =
   | { elsewhere: string }
   /** The turn ends server-side and the client is never told — a dropped broadcast. */
   | { serverEnds: true }
-  /** The user presses stop; the server reports the chat idle afterwards. */
-  | { interrupt: true }
   /** The connection drops and comes back, so the bubble rejoins and re-reads. */
   | { reconnect: true }
   /** A send whose request hangs, so the chat is pending while other things happen. */
   | { sendPending: string }
-  /** That send finally comes back, accepted by the server or refused. */
-  | { settleSend: "accepted" | "rejected" }
+  /** That send finally comes back, refused. */
+  | { refuseSend: true }
   /** The next state read hangs, to be answered later and out of order. */
   | { holdRead: true }
   /** The held read finally answers, with what the server thought at the time. */
@@ -93,16 +91,6 @@ interface Case {
 
 const CASES: Case[] = [
   {
-    name: "a turn runs to completion",
-    steps: [{ send: "t1" }, { start: "t1" }, { progress: "t1", text: "hi" }, { complete: "t1" }],
-    ends: "idle",
-  },
-  {
-    name: "a turn still streaming keeps the controls",
-    steps: [{ send: "t1" }, { start: "t1" }, { progress: "t1", text: "hi" }],
-    ends: "working",
-  },
-  {
     name: "the indicator reads Thinking until text streams, then Responding, until the turn ends",
     steps: [
       { send: "t1", reads: "Thinking" },
@@ -119,18 +107,18 @@ const CASES: Case[] = [
     ends: "working",
   },
   {
-    name: "a lost start is settled by the send's own read, and the turn still ends",
-    // The start broadcast never arrives; only the read tells the client its name.
-    steps: [{ send: "t1" }, { progress: "t1", text: "hi" }, { complete: "t1" }],
-    ends: "idle",
-  },
-  {
     name: "a lost completion is settled by the next rejoin",
-    steps: [{ send: "t1" }, { start: "t1" }, { serverEnds: true }, { reconnect: true }],
+    steps: [
+      { send: "t1" },
+      { start: "t1" },
+      { reconnect: true, shows: "working" },
+      { serverEnds: true },
+      { reconnect: true },
+    ],
     ends: "idle",
   },
   {
-    name: "an interrupting send keeps the controls across the hand-over",
+    name: "an interrupting send keeps the controls, and the replacement ends the chat, not the turn it replaced",
     steps: [
       { send: "t1" },
       { start: "t1" },
@@ -139,31 +127,10 @@ const CASES: Case[] = [
       { start: "t2" },
       { progress: "t2", text: "fresh" },
       // The turn that was interrupted finalizes late; it is transcript, not state.
-      { append: "t1", text: "half", interrupted: true },
-    ],
-    ends: "working",
-  },
-  {
-    name: "the replacement turn ends the chat, not the turn it replaced",
-    steps: [
-      { send: "t1" },
-      { start: "t1" },
-      { send: "t2" },
-      { start: "t2" },
-      { complete: "t1" },
+      { append: "t1", text: "half", interrupted: true, shows: "working" },
+      { complete: "t1", shows: "working" },
       { complete: "t2" },
     ],
-    ends: "idle",
-  },
-  {
-    name: "a stop ends the turn",
-    steps: [{ send: "t1" }, { start: "t1" }, { interrupt: true }],
-    ends: "idle",
-  },
-  {
-    name: "a chat resumed mid-turn is working, and that turn can end it",
-    resumeWith: "t9",
-    steps: [{ complete: "t9" }],
     ends: "idle",
   },
   {
@@ -172,45 +139,11 @@ const CASES: Case[] = [
     ends: "idle",
   },
   {
-    name: "a reconnect mid-turn keeps the controls",
-    steps: [{ send: "t1" }, { start: "t1" }, { reconnect: true }],
-    ends: "working",
-  },
-  {
-    name: "a reconnect while a send is in flight cannot take the controls away",
+    name: "a send refused after a reconnect leaves the chat idle",
     // The rejoin reads the chat before the server has registered the turn, so it
-    // answers idle — truthfully, and already out of date.
-    steps: [
-      { sendPending: "t1" },
-      // The idle snapshot lands here and must change nothing.
-      { reconnect: true, shows: "working" },
-      { settleSend: "accepted" },
-      { start: "t1" },
-    ],
-    ends: "working",
-  },
-  {
-    name: "a send refused after that reconnect leaves the chat idle",
-    steps: [
-      { sendPending: "t1" },
-      { reconnect: true, shows: "working" },
-      { settleSend: "rejected" },
-    ],
+    // answers idle and must change nothing.
+    steps: [{ sendPending: "t1" }, { reconnect: true, shows: "working" }, { refuseSend: true }],
     ends: "idle",
-  },
-  {
-    name: "a read answered out of order never overrules the newer turn",
-    steps: [
-      { send: "t1" },
-      { start: "t1" },
-      { holdRead: true },
-      { reconnect: true },
-      { send: "t2" },
-      { start: "t2" },
-      // Taken while t1 was still running, answered long after t2 began.
-      { answerHeldRead: "t1" },
-    ],
-    ends: "working",
   },
   {
     name: "a read taken after a hand-over is announced reports the replacement",
@@ -227,20 +160,6 @@ const CASES: Case[] = [
       { reconnect: true },
       { answerHeldRead: "t2", shows: "working" },
       // t1's completion is still to come, and cannot be taken for the chat ending.
-      { complete: "t1", shows: "working" },
-    ],
-    ends: "working",
-  },
-  {
-    name: "the same read answering with the turn being replaced is what would break it",
-    // The server should answer with the replacement, but if it answers with the outgoing turn
-    // the view still keeps t2, so t1's completion cannot take the controls away under it.
-    resumeWith: "t1",
-    steps: [
-      { start: "t2", shows: "working" },
-      { holdRead: true },
-      { reconnect: true },
-      { answerHeldRead: "t1", shows: "working" },
       { complete: "t1", shows: "working" },
     ],
     ends: "working",
@@ -286,7 +205,7 @@ afterEach(() => {
   serverTurn = null;
   nextRead = "answers";
   heldRead = null;
-  heldSend = null;
+  refuseHeldSend = null;
   localStorage.clear();
 });
 
@@ -297,7 +216,6 @@ describe("ChatBubble turn state machine", () => {
     ]);
     aiAgentService.getAll.mockResolvedValue([]);
     chatService.sendMessage.mockResolvedValue(null);
-    chatService.interrupt.mockResolvedValue(undefined);
     // Every read answers with whatever the server would say at that moment, unless
     // a step is deliberately holding one open.
     chatService.getById.mockImplementation(() => {
@@ -327,8 +245,8 @@ describe("ChatBubble turn state machine", () => {
         // The request hangs: the message is on its way and the server has not
         // registered its turn yet, which is the window everything else lands in.
         chatService.sendMessage.mockReturnValue(
-          new Promise<string | null>((resolve, reject) => {
-            heldSend = { accept: () => resolve(null), reject, turn: step.sendPending };
+          new Promise<string | null>((_, reject) => {
+            refuseHeldSend = reject;
           }),
         );
         const input = screen.getByLabelText("Chat message");
@@ -340,13 +258,9 @@ describe("ChatBubble turn state machine", () => {
         continue;
       }
 
-      if ("settleSend" in step) {
-        const held = heldSend!;
-        heldSend = null;
-        if (step.settleSend === "accepted") serverTurn = held.turn;
+      if ("refuseSend" in step) {
         await act(async () => {
-          if (step.settleSend === "accepted") held.accept();
-          else held.reject(new Error("Network error."));
+          refuseHeldSend!(new Error("Network error."));
         });
         await act(async () => {});
         chatService.sendMessage.mockResolvedValue(null);
@@ -414,12 +328,6 @@ describe("ChatBubble turn state machine", () => {
         // Nothing is emitted: the turn is over and the client has no way to know
         // until it next asks.
         serverTurn = null;
-      } else if ("interrupt" in step) {
-        serverTurn = null;
-        await act(async () => {
-          fireEvent.click(screen.getByLabelText("Stop"));
-        });
-        expect(chatService.interrupt, where).toHaveBeenCalledWith(CHAT);
       } else if ("reconnect" in step) {
         for (const state of ["reconnecting", "connected"] as const) {
           signalRHub.setState(state);

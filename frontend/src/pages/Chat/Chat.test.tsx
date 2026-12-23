@@ -413,6 +413,8 @@ describe("Opening the Chat tab", () => {
     expect(await screen.findByText("s1 reply")).toBeTruthy();
     expect(screen.queryByText(NO_CONTEXT)).toBeNull();
     expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
+    // A wide screen shows the chat beside the list, never the list alone.
+    expect(document.querySelector(".chat-page")!.classList.contains("chat-page--list")).toBe(false);
     // Marked read up to its newest message, once.
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
     await settle(3);
@@ -1088,7 +1090,7 @@ describe("the Chat tab on a phone", () => {
   const page = () => document.querySelector(".chat-page")!;
   const listShown = () => page().classList.contains("chat-page--list");
 
-  test("the tab opens on the chat list; picking a chat shows it, and Chats goes back", async () => {
+  test("the tab opens on the chat list; picking a chat shows it, Chats goes back, and New chat shows the start form", async () => {
     seedTwoChats();
     renderShell("/chat");
 
@@ -1104,6 +1106,10 @@ describe("the Chat tab on a phone", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Chats" }));
     expect(listShown()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(currentPath()).toBe("/chat"));
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
   });
 
   test("a link to one chat shows that chat, not the list", async () => {
@@ -1112,26 +1118,5 @@ describe("the Chat tab on a phone", () => {
 
     expect(await screen.findByText("s2 reply")).toBeTruthy();
     expect(listShown()).toBe(false);
-  });
-
-  test("New chat from the list shows the start form", async () => {
-    seedTwoChats();
-    renderShell("/chat");
-    await waitFor(() => expect(currentPath()).toBe("/chat/s1"));
-
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
-  });
-});
-
-describe("the Chat tab on a wide screen", () => {
-  test("the tab shows the chat beside the list, never the list alone", async () => {
-    seedTwoChats();
-    renderShell("/chat");
-
-    await waitFor(() => expect(currentPath()).toBe("/chat/s1"));
-    expect(await screen.findByText("s1 reply")).toBeTruthy();
-    expect(document.querySelector(".chat-page")!.classList.contains("chat-page--list")).toBe(false);
   });
 });
