@@ -286,8 +286,7 @@ test.describe("needs you", () => {
     await page.goto("/needs-you");
     const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
     await approve.click();
-    // Short of the 30 s after which the silent hub reconnects, which reads the list too.
-    await expect.poll(() => rereading, { timeout: 5_000 }).toBe(true);
+    await expect.poll(() => rereading).toBe(true);
     // Forced: a held button must take the press and do nothing with it.
     await approve.click({ force: true });
     await expect(approve).toBeDisabled();

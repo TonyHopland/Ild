@@ -25,9 +25,13 @@ import {
 import { makeAgent } from "../../src/test-fixtures/aiAgents";
 import { aiAgent, aiProvider, loops, repository } from "./data";
 
+type Connection = { hub: string; socket: WebSocketRoute; ping: ReturnType<typeof setInterval> };
+
 type Answer = (request: { url: URL; body: any; params: string[] }) => unknown;
 
 const SEPARATOR = "\u001e";
+/** Well within the 30 s of silence after which the client reconnects, and reads its lists again. */
+const PING_MS = 10_000;
 
 /**
  * The server the app talks to, mocked in the browser: every `/api/v1` request is answered from
@@ -69,7 +73,7 @@ export class FakeServer {
   /** The body of every write, by `METHOD /path`. */
   readonly writes: { call: string; body: any }[] = [];
   private readonly answers: [string, RegExp, Answer][] = [];
-  private readonly sockets: { hub: string; socket: WebSocketRoute }[] = [];
+  private readonly sockets = new Set<Connection>();
   private readonly invocations: string[] = [];
 
   constructor() {
@@ -367,6 +371,16 @@ export class FakeServer {
     for (const s of this.sockets) if (s.hub === hub) s.socket.send(message);
   }
 
+  /** Stops the pings of every connection still open. */
+  dispose(): void {
+    for (const s of this.sockets) this.drop(s);
+  }
+
+  private drop(connection: Connection): void {
+    clearInterval(connection.ping);
+    this.sockets.delete(connection);
+  }
+
   /** Whether a client has called the hub method, such as joining a chat's group. */
   invoked(method: string): boolean {
     return this.invocations.includes(method);
@@ -417,12 +431,20 @@ export class FakeServer {
     );
     await page.routeWebSocket(/\/hubs\//, (socket) => {
       const hub = new URL(socket.url()).pathname.split("/").pop()!;
+      let connection: Connection | undefined;
+      socket.onClose(() => {
+        if (connection) this.drop(connection);
+        // Handling the close stops Playwright passing it on by itself.
+        void socket.close();
+      });
       socket.onMessage((data) => {
         for (const frame of String(data).split(SEPARATOR).filter(Boolean)) {
           const message = JSON.parse(frame);
           if (message.protocol) {
             socket.send(`{}${SEPARATOR}`);
-            this.sockets.push({ hub, socket });
+            const ping = setInterval(() => socket.send(`{"type":6}${SEPARATOR}`), PING_MS);
+            connection = { hub, socket, ping };
+            this.sockets.add(connection);
           } else if (message.type === 1) {
             this.invocations.push(message.target);
             if (message.invocationId)
@@ -448,6 +470,7 @@ export const test = base.extend<{ server: FakeServer }>({
       });
       await server.install(page);
       await use(server);
+      server.dispose();
       expect(server.unanswered, "requests the mocked API does not answer").toEqual([]);
       expect(errors, "uncaught errors in the page").toEqual([]);
     },
