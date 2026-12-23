@@ -12,6 +12,7 @@ import { workItemService, loopRunService } from "../../services/auth";
 import { agentLabel } from "../../utils/agentLabel";
 import { parseTags } from "../../utils/workItemJson";
 import TagAutocomplete from "../TagAutocomplete";
+import DialogFooter from "./DialogFooter";
 import AttachmentPicker from "./AttachmentPicker";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import PermissionsPanel from "./PermissionsPanel";
@@ -782,7 +783,7 @@ export default function EditPanel({
           </div>
         </div>
       </div>
-      <div className="wiv2-footer">
+      <DialogFooter>
         {workItem && onRequestDelete && (
           <button
             type="button"
@@ -826,7 +827,7 @@ export default function EditPanel({
             </button>
           </>
         )}
-      </div>
+      </DialogFooter>
     </form>
   );
 }

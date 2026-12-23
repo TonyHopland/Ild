@@ -107,7 +107,7 @@ function ParkedDetail({
             </span>
           )}
           {branch && <code>{branch}</code>}
-          <Link to={itemPath(item.id)}>Open</Link>
+          <Link to={itemPath(item.id)}>Open work item</Link>
           {item.prUrl && (
             <a href={item.prUrl} target="_blank" rel="noopener noreferrer">
               Open PR
@@ -194,7 +194,7 @@ function RequestDetail({
         <p className="needs-you-detail-meta">
           <span>{requestKindLabel(request.kind)}</span>
           {repository && <span>{repository}</span>}
-          {request.workItemId && <Link to={itemPath(request.workItemId)}>Open</Link>}
+          {request.workItemId && <Link to={itemPath(request.workItemId)}>Open work item</Link>}
         </p>
       </header>
       <RequestCard

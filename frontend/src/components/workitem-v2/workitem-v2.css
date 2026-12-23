@@ -838,6 +838,36 @@
   font-size: 0.78rem;
 }
 
+.wiv2-attach-list {
+  gap: var(--space-2);
+}
+
+.wiv2-attach-info {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wiv2-attach-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.wiv2-attach-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+@media (max-width: 767px) {
+  .wiv2-attach-actions .btn.btn-icon {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .wiv2-attach-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -2133,8 +2163,20 @@
     padding: var(--space-2) var(--space-3);
   }
 
+  /* The actions share the row, so it ends up in one piece below the chat button. */
+  .wiv2-footer-spacer {
+    display: none;
+  }
+
   .wiv2-footer .btn {
+    flex: 1 1 auto;
+    justify-content: center;
     min-height: 40px;
+    padding: 0 var(--space-2);
+  }
+
+  .wiv2-footer-error {
+    flex-basis: 100%;
   }
 
   /* Answers fill the width row by row, each as wide as its label needs, with

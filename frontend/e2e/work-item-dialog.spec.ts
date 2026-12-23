@@ -66,6 +66,41 @@ test.describe("work item dialog, Overview", () => {
     await expectNoSidewaysScroll(page, dialog);
   });
 
+  test(
+    "each attachment keeps its actions on one line, with Remove in one column",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      const file = (id: string, fileName: string, contentType: string) => ({
+        id,
+        fileName,
+        contentType,
+        sizeBytes: 12_345,
+        createdAt: "2026-06-01T10:00:00Z",
+      });
+      const long = "screenshot-of-the-export-dialog-with-every-option-expanded-".repeat(2);
+      server.items[0].attachments = [
+        file("a", "a.png", "image/png"),
+        file("b", `${long}.png`, "image/png"),
+        file("c", "b.log", "text/plain"),
+        file("d", `${long}.log`, "text/plain"),
+      ];
+      server.items[0].agentUploadedAttachmentIds = ["b"];
+      await page.reload();
+
+      const rows = page.locator(".wiv2-attach-list-entry");
+      await expect(rows).toHaveCount(4);
+      const removeAt: number[] = [];
+      for (const row of await rows.all()) {
+        await expectInside(row.getByRole("button"), row);
+        const tops = [];
+        for (const button of await row.getByRole("button").all()) tops.push((await box(button)).y);
+        expect(new Set(tops).size).toBe(1);
+        removeAt.push((await box(row.getByRole("button", { name: /^Remove/ }))).x);
+      }
+      expect(new Set(removeAt).size).toBe(1);
+    },
+  );
+
   test("nothing overflows horizontally", { tag: "@phone" }, async ({ page }) => {
     const dialog = page.getByRole("dialog", { name: "Work item details" });
     await expect(dialog.locator(".wiv2-description")).toBeVisible();

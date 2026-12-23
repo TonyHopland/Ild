@@ -128,6 +128,10 @@ test.describe("needs you", () => {
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       await expect(detail.getByRole("button", { name: "Needs Work" })).toBeVisible();
       await expect(detail.locator(".wiv2-check-report")).toContainText("- unit: failed");
+      await expect(detail.getByRole("link", { name: "Open work item" })).toHaveAttribute(
+        "href",
+        "/taskboard/92",
+      );
       const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
       await expect(answers).toHaveCount(3);
       // The detail scrolls, so only the width has to hold them.
