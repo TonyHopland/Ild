@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { requestService } from "../services/requests";
 import RelativeTime from "./RelativeTime";
@@ -6,6 +6,7 @@ import { requesterOf, requestKindLabel, requestSubjectOf } from "../utils/reques
 import RequestDecision from "./RequestDecision";
 import { openPrPayloadOf, slotOf, type RepositoryLookup } from "./RequestContent";
 import OpenPrEditForm from "./OpenPrEditForm";
+import { RequestDrafts } from "./requestDrafts";
 import type { AiRequest, OpenPrEdit } from "../types";
 import "./RequestCard.css";
 
@@ -32,6 +33,8 @@ export interface RequestCardProps {
   itemKnown?: boolean;
   /** The outputs the waiting node is connected through, for a suggested answer; it warns when the answer is not one of them. */
   connectedOutputs?: readonly string[];
+  /** Keeps what is typed here past this card, for an owner that shows it again; the card keeps its own without. */
+  drafts?: RequestDrafts;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -105,6 +108,7 @@ export default function RequestCard({
   repositories,
   itemKnown = false,
   connectedOutputs,
+  drafts,
 }: RequestCardProps) {
   const state = displayStateOf(request);
   const slot = slotOf(request, repositories, connectedOutputs);
@@ -112,17 +116,13 @@ export default function RequestCard({
   const subject = requestSubjectOf(request, itemKnown);
   // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
   const [refusal, setRefusal] = useState<string | null>(null);
-  // What the person is making of a pull request they are asked to open, for this request only; a refresh of the
-  // same request keeps it.
-  const [openPrDraft, setOpenPrDraft] = useState<(OpenPrEdit & { requestId: string }) | null>(null);
+  // What the person is making of this request; a refresh of the same request keeps it.
+  const [ownDrafts] = useState(() => new RequestDrafts());
+  const store = drafts ?? ownDrafts;
+  const draft = useSyncExternalStore(store.subscribe, () => store.read(request.id));
+  const setEdit = (edit: OpenPrEdit | null) => store.update(request.id, { edit });
   const asked = request.kind === "openPr" ? openPrPayloadOf(request) : null;
-  const editing =
-    asked !== null &&
-    request.state === "pending" &&
-    decidable &&
-    openPrDraft?.requestId === request.id
-      ? openPrDraft
-      : null;
+  const editing = asked !== null && request.state === "pending" && decidable ? draft.edit : null;
   const edited =
     editing !== null &&
     (editing.title !== (asked?.title ?? "") || editing.description !== (asked?.body ?? ""));
@@ -178,7 +178,7 @@ export default function RequestCard({
           branch={asked.branch ?? ""}
           target={asked.target ?? ""}
           draft={editing}
-          onChange={(draft) => setOpenPrDraft({ ...draft, requestId: request.id })}
+          onChange={setEdit}
         />
       ) : (
         slot.content
@@ -211,7 +211,7 @@ export default function RequestCard({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setOpenPrDraft(null)}
+                onClick={() => setEdit(null)}
               >
                 Discard edits
               </button>
@@ -219,13 +219,7 @@ export default function RequestCard({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  setOpenPrDraft({
-                    requestId: request.id,
-                    title: asked.title ?? "",
-                    description: asked.body ?? "",
-                  })
-                }
+                onClick={() => setEdit({ title: asked.title ?? "", description: asked.body ?? "" })}
               >
                 Edit
               </button>
@@ -234,6 +228,8 @@ export default function RequestCard({
             slot.extraActions
           )
         }
+        draft={draft}
+        onDraftChange={(change) => store.update(request.id, change)}
         onSettled={(reason, decided, stillPending) => {
           setRefusal(reason);
           onSettled?.(reason, decided, stillPending);

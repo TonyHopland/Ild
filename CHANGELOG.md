@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Tags field suggests the most recently used tags first,** and never a loop's name.
 - **A refused move says why.**
 - **Needs you keeps a half-typed answer while you look at other items.**
+- **Needs you keeps your edits to a request, and a half-typed reason for rejecting, while you look at other items.**
 - **A link to an item that no longer waits says so instead of showing another item's question.**
 - **Needs you shows an agent's question and a long reason once.**
 - **On a phone, the chat button no longer covers answers, and a long repository name no longer pushes the filter off screen.**

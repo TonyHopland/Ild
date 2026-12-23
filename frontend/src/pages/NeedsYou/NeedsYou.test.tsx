@@ -550,6 +550,81 @@ describe("the item that opens by itself", () => {
   });
 });
 
+describe("a draft of a request", () => {
+  const first = mergeRequest("a", "2026-10-01T12:00:00Z");
+  const second = mergeRequest("b", "2026-10-01T11:00:00Z");
+
+  /** Types a reason for rejecting the first request, and returns how to change what the server lists. */
+  async function typedReason() {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    let pending = () => reply(200, [first, second]);
+    stubFetch((call) =>
+      call.path === "/api/v1/requests"
+        ? pending()
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : call.path === "/api/v1/repositories"
+            ? reply(200, [{ id: "repo-3", name: "Gamma" }])
+            : reply(404, { error: "not stubbed" }),
+    );
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Not yet" } });
+    return async (next: () => Response) => {
+      pending = next;
+      await hub.emit("RequestDecided", {});
+    };
+  }
+  const reason = () => screen.queryByRole<HTMLTextAreaElement>("textbox")?.value;
+  const rows = () => screen.queryAllByTestId("inbox-row");
+
+  test("goes once its request leaves the list", async () => {
+    const list = await typedReason();
+
+    await list(() => reply(200, [second]));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await list(() => reply(200, [first, second]));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    fireEvent.click(rows()[0]);
+
+    expect(reason()).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(reason()).toBe("");
+  });
+
+  test("stays when the list cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const list = await typedReason();
+
+    await list(() => reply(500, { error: "down" }));
+    expect(await screen.findByText(/What is waiting for you could not be read/)).toBeTruthy();
+    await list(() => reply(200, [first, second]));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    fireEvent.click(rows()[0]);
+
+    expect(reason()).toBe("Not yet");
+  });
+
+  test("stays while the repository filter hides its request", async () => {
+    await typedReason();
+    await screen.findByRole("option", { name: "Gamma" });
+    const filter = screen.getByLabelText(/Repository/);
+
+    fireEvent.change(filter, { target: { value: "repo-3" } });
+    expect(rows()).toHaveLength(0);
+    fireEvent.change(filter, { target: { value: "" } });
+    fireEvent.click(rows()[0]);
+
+    expect(reason()).toBe("Not yet");
+  });
+});
+
 describe("a repository nothing concerns", () => {
   test("says so in place of the rows", async () => {
     renderPage();

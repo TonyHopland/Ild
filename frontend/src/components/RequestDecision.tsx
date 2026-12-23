@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { confirmToneOf, outputLabel } from "./feedbackAnswers";
+import type { RequestDraft } from "./requestDrafts";
 import type { ApiError } from "../types";
+
+type RejectDraft = Pick<RequestDraft, "reason" | "rejectOpen">;
 
 interface RequestDecisionProps {
   /** Only a pending request offers a decision; an error from one already made stays shown. */
@@ -28,6 +31,9 @@ interface RequestDecisionProps {
   extraActionsPlacement?: "first" | "last";
   /** Whether the extra actions only show while it is pending; they do by default. */
   extraActionsOnlyWhilePending?: boolean;
+  /** The reason and whether the box is open, from an owner that keeps them; given with `onDraftChange`. */
+  draft?: RejectDraft;
+  onDraftChange?: (change: Partial<RejectDraft>) => void;
 }
 
 // The run feedback buttons say the same, so a person answers a request and a question alike.
@@ -59,7 +65,7 @@ function leftPending(err: unknown): boolean {
 /**
  * Approve (when given), and Reject with an optional reason, for a request a human decides.
  * Reject asks to be confirmed the way the run feedback buttons do. The busy flags, the
- * reason being typed and the errors are this component's own.
+ * errors are this component's own, as is the reason being typed unless the owner keeps it.
  */
 export default function RequestDecision({
   pending,
@@ -72,11 +78,16 @@ export default function RequestDecision({
   extraActions,
   extraActionsPlacement = "last",
   extraActionsOnlyWhilePending = true,
+  draft,
+  onDraftChange,
 }: RequestDecisionProps) {
   const [approveBusy, setApproveBusy] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [reasonDraft, setReasonDraft] = useState("");
+  const [ownDraft, setOwnDraft] = useState<RejectDraft>({ reason: "", rejectOpen: false });
+  const { reason: reasonDraft, rejectOpen } = draft ?? ownDraft;
+  const changeDraft =
+    onDraftChange ??
+    ((change: Partial<RejectDraft>) => setOwnDraft((own) => ({ ...own, ...change })));
   const [rejectBusy, setRejectBusy] = useState(false);
   const [rejectError, setRejectError] = useState<string | null>(null);
   const decisionBusy = approveBusy || rejectBusy;
@@ -90,10 +101,14 @@ export default function RequestDecision({
     };
   }, []);
 
-  // The confirmation takes focus, as the run feedback's does.
+  // The confirmation takes focus when Reject is pressed, as the run feedback's does; not when it is shown
+  // already open, which would take the keyboard from a person moving through a list.
   const confirmRef = useRef<HTMLTextAreaElement>(null);
+  const focusConfirm = useRef(false);
   useEffect(() => {
-    if (rejectOpen) confirmRef.current?.focus();
+    if (!rejectOpen || !focusConfirm.current) return;
+    focusConfirm.current = false;
+    confirmRef.current?.focus();
   }, [rejectOpen]);
 
   const handleApprove = async (approve: () => Promise<unknown>) => {
@@ -153,7 +168,10 @@ export default function RequestDecision({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setRejectOpen(true)}
+              onClick={() => {
+                focusConfirm.current = true;
+                changeDraft({ rejectOpen: true });
+              }}
               disabled={decisionBusy}
             >
               {REJECT}
@@ -173,7 +191,7 @@ export default function RequestDecision({
             aria-label="Rejection reason (optional)"
             placeholder={rejectPlaceholder}
             value={reasonDraft}
-            onChange={(e) => setReasonDraft(e.target.value)}
+            onChange={(e) => changeDraft({ reason: e.target.value })}
             maxLength={2000}
             rows={2}
             disabled={rejectBusy}
@@ -191,7 +209,7 @@ export default function RequestDecision({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
-                setRejectOpen(false);
+                changeDraft({ rejectOpen: false });
                 setRejectError(null);
               }}
               disabled={rejectBusy}
