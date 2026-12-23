@@ -44,8 +44,8 @@ public sealed class RunReclaimer : IRunReclaimer
 
     public async Task<bool> ReclaimLocalStateAsync(LoopRun run)
     {
-        // An agent terminal works in the worktree, and saves its session as it closes.
-        await _holds.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
+        // An agent terminal works in the worktree, and saves its session as it closes; none opens while the run's state is removed.
+        using var removing = await _holds.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
         // Decided before anything reaches the run: stopping its preview could start a stopped container again.
         var keptPreviewData = await KeptPreviewDataOfAsync(run);

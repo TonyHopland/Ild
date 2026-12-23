@@ -60,8 +60,8 @@ public static class RunCleanup
 
         var worktreePath = run.WorktreePath;
 
-        // A closing agent terminal saves its sessions, so it goes before they do.
-        await terminals.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
+        // A closing agent terminal saves its sessions, so it goes before they do; none opens while the worktree is removed.
+        using var removing = await terminals.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
         // Nothing resumes a finished run's sessions, so they go whether or not the
         // git state can be removed this time.

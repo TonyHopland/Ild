@@ -105,7 +105,10 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
     {
         var kept = Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "claude")).FullName;
         Directory.CreateSymbolicLink(Path.Combine(_home, ".claude"), kept);
-        File.WriteAllText(Path.Combine(kept, "settings.json"), """{"model":"mine"}""");
+        // A link relative to the linked folder's real place, not to the path it is reached by.
+        var shared = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "shared")).FullName, "settings.json");
+        File.WriteAllText(shared, """{"model":"mine","hook":"a && b 'é' <c>"}""");
+        File.CreateSymbolicLink(Path.Combine(kept, "settings.json"), "../shared/settings.json");
         var config = Path.Combine(_home, "dotfiles", "claude.json");
         File.WriteAllText(config, """{"theme":"dark"}""");
         File.CreateSymbolicLink(Config, config);
@@ -116,14 +119,34 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         Assert.Equal(config, new FileInfo(Config).LinkTarget);
         Assert.Contains("\"theme\": \"dark\"", File.ReadAllText(config));
         Assert.Contains("hasCompletedOnboarding", File.ReadAllText(config));
-        Assert.Contains("\"model\": \"mine\"", File.ReadAllText(Path.Combine(kept, "settings.json")));
-        Assert.Contains("skipDangerousModePermissionPrompt", File.ReadAllText(Path.Combine(kept, "settings.json")));
+        Assert.Equal("../shared/settings.json", new FileInfo(Path.Combine(kept, "settings.json")).LinkTarget);
+        var settings = File.ReadAllText(shared);
+        Assert.Contains("\"model\": \"mine\"", settings);
+        // What the user wrote stays as they wrote it, not as \u escapes.
+        Assert.Contains("a && b 'é' <c>", settings);
+        Assert.Contains("skipDangerousModePermissionPrompt", settings);
+        Assert.False(Directory.Exists(Path.Combine(_home, "shared")));
 
         var written = File.GetLastWriteTimeUtc(config).AddDays(-1);
         File.SetLastWriteTimeUtc(config, written);
         await (await Adapter().OpenInteractiveAsync(Context("s2", continued: false, "sk-ant-oat01-"))).DisposeAsync();
 
         Assert.Equal(written, File.GetLastWriteTimeUtc(config));
+    }
+
+    [Fact]
+    public async Task Restoring_a_session_on_ILDs_own_machine_refuses_rather_than_removes_a_link_in_the_way()
+    {
+        var link = Path.Combine(_home, ".claude");
+        Directory.CreateSymbolicLink(link, Path.Combine(_home, "unmounted"));
+        await new AdapterSessionSnapshotStore(_db.Context).ReplaceAsync(
+            new SessionSnapshotKey(_run.Id, null, Adapter().Name, "s"), SessionSnapshotFormats.ClaudeJsonl,
+            new MemoryStream("{}\n"u8.ToArray()), TestContext.Current.CancellationToken);
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: true)));
+
+        Assert.Contains("without replacing", refused.Message);
+        Assert.Equal(Path.Combine(_home, "unmounted"), new DirectoryInfo(link).LinkTarget);
     }
 
     [Fact]

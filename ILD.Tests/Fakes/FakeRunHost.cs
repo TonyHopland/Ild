@@ -184,7 +184,7 @@ internal sealed class FakeRunHost : IRunHost
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? bytes.Length : null);
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
         byte[] bytes;
         lock (_gate) bytes = _files.TryGetValue(path, out var found) ? found : throw new FileNotFoundException(path);
@@ -193,6 +193,8 @@ internal sealed class FakeRunHost : IRunHost
 
     /// <summary>Every stream written to a file, kept after the file is deleted.</summary>
     public List<(string Path, byte[] Content)> WrittenStreams { get; } = [];
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
     {

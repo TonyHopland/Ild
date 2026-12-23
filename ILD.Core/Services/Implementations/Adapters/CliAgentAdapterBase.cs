@@ -641,7 +641,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     {
         var length = Math.Min(end, SessionSnapshotFormats.TailWindow);
         using var tail = new MemoryStream((int)length);
-        await RunHost.ReadFileRangeAsync(path, end - length, length, content => content.CopyToAsync(tail, ct));
+        await RunHost.ReadFileRangeAsync(path, end - length, length, content => content.CopyToAsync(tail, ct), ct);
         return SessionSnapshotFormats.TailHash(tail.GetBuffer().AsSpan(0, (int)tail.Length));
     }
 
@@ -661,10 +661,27 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
         await using var content = await store.OpenReadAsync(key, 0, ctx.Cancel);
         if (content is null) return false;
-        await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
-        await RunHost.WriteFileAsync(path, content, ctx.Cancel);
+        if (ctx.Interactive && IsInOwnHome(ctx.RunContext.WorktreePath, path))
+        {
+            // The run host's helper is for folders an agent controls: it would remove a link of the user's that is in the way.
+            try { OwnUserFiles.MakeRoomFor(path); }
+            catch (IOException ex)
+            {
+                throw new AgentTerminalRefusedException($"The session cannot be restored to {path} without replacing what is there, so ILD leaves it as it is: {ex.Message}");
+            }
+        }
+        else
+        {
+            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
+        }
+        await RunHost.ReplaceFileAsync(path, content, ctx.Cancel);
         return true;
     }
+
+    private bool IsInOwnHome(string worktreePath, string path)
+        => RunHost.RunHomeFor(worktreePath) is null
+            && EnvironmentVariables.Get("HOME") is { Length: > 0 } home
+            && path.StartsWith(home.TrimEnd('/') + "/", StringComparison.Ordinal);
 
     /// <summary>The lines of the session file at <paramref name="path"/>, last first; none when there is no regular file there.</summary>
     protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct)

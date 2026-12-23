@@ -38,7 +38,7 @@ internal class RangeLimitedRunHost : DispatchProxy
         if (method!.Name == nameof(IRunFiles.GetFileLengthAsync) && FailLength)
             return Task.FromException<long?>(new IOException("the file could not be measured"));
         if (method.Name == nameof(IRunFiles.ReadFileRangeAsync))
-            return ReadRangeAsync((string)args![0]!, (long)args[1]!, (long)args[2]!, (Func<Stream, Task>)args[3]!);
+            return ReadRangeAsync((string)args![0]!, (long)args[1]!, (long)args[2]!, (Func<Stream, Task>)args[3]!, (CancellationToken)args[4]!);
         try
         {
             return method.Invoke(LocalRunHost.Shared, args);
@@ -50,16 +50,16 @@ internal class RangeLimitedRunHost : DispatchProxy
         }
     }
 
-    private async Task ReadRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    private async Task ReadRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct)
     {
         lock (Ranges) Ranges.Add((path, offset, count));
         if (count > MaxRangeBytes) throw new ReadLimitExceededException(MaxRangeBytes);
         if (FailRange(offset)) throw new IOException("the range could not be read");
         if (!ShortRanges)
         {
-            await LocalRunHost.Shared.ReadFileRangeAsync(path, offset, count, consume);
+            await LocalRunHost.Shared.ReadFileRangeAsync(path, offset, count, consume, ct);
             return;
         }
-        await LocalRunHost.Shared.ReadFileRangeAsync(path, offset, count - 1, consume);
+        await LocalRunHost.Shared.ReadFileRangeAsync(path, offset, count - 1, consume, ct);
     }
 }

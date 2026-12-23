@@ -147,8 +147,10 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default) => For(path).GetFileLengthAsync(path, ct);
 
-    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
-        => For(path).ReadFileRangeAsync(path, offset, count, consume);
+    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+        => For(path).ReadFileRangeAsync(path, offset, count, consume, ct);
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default) => For(path).ReplaceFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, Stream content, CancellationToken ct = default) => For(path).WriteFileAsync(path, content, ct);
 

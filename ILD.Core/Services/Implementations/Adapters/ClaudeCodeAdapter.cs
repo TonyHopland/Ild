@@ -3,6 +3,7 @@ using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
@@ -682,7 +683,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         return (EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : null, true);
     }
 
-    // One at a time, so two terminals opening or closing do not drop each other's change.
+    // The user's settings stay readable: by default && and é are written as \u escapes.
+    private static readonly JsonSerializerOptions ConfigJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // One at a time, so two terminals opening or closing do not drop each other's change. Only for ILD's own home, which they share:
+    // a run's container that stops answering must not hold up every other run's terminal.
     private static readonly SemaphoreSlim ConfigWrites = new(1, 1);
 
     /// <summary>
@@ -691,7 +696,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     /// </summary>
     private async Task MergeJsonFileAsync(string path, bool own, Action<JsonObject> change, CancellationToken ct)
     {
-        await ConfigWrites.WaitAsync(ct);
+        if (own) await ConfigWrites.WaitAsync(ct);
         try
         {
             string? text;
@@ -724,15 +729,16 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
             if (own)
             {
-                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct);
+                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(ConfigJson), ct);
                 return;
             }
             await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
-            await RunHost.WriteFileAsync(path, root.ToJsonString(), ct);
+            using var content = new MemoryStream(Encoding.UTF8.GetBytes(root.ToJsonString(ConfigJson)));
+            await RunHost.ReplaceFileAsync(path, content, ct);
         }
         finally
         {
-            ConfigWrites.Release();
+            if (own) ConfigWrites.Release();
         }
     }
 
@@ -769,7 +775,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             await RestoreSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or AgentTerminalRefusedException))
         {
             _logger.LogWarning(ex, "Could not restore Claude session {SessionId}, so it resumes without its saved history: {Reason}", sessionId, ex.Message);
         }

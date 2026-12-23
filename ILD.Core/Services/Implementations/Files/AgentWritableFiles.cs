@@ -120,8 +120,9 @@ public static class AgentWritableFiles
     /// never read through. The stream throws if the file is gone or ends before the range does,
     /// so a consumer that reads it to the end never takes a short read for the whole range.
     /// </summary>
-    public static async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public static async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         using var process = LocalShell.Start(
@@ -129,6 +130,12 @@ public static class AgentWritableFiles
             [path, (offset + 1).ToString(CultureInfo.InvariantCulture), count.ToString(CultureInfo.InvariantCulture)]);
         process.StandardInput.Close();
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        // Ends a read that hangs: its pipe closes with the processes.
+        await using var stopping = ct.Register(() =>
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+        });
         var range = new ExactLengthStream(process.StandardOutput.BaseStream, count, path);
         try
         {
@@ -136,6 +143,7 @@ public static class AgentWritableFiles
         }
         catch (IOException ex) when (range.EndedEarly)
         {
+            ct.ThrowIfCancellationRequested();
             // Say why tail or head stopped, when one of them failed rather than the file being gone or short.
             await process.WaitForExitAsync(CancellationToken.None);
             if (process.ExitCode is not (0 or 3))

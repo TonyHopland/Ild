@@ -46,6 +46,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
         _run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "1", LoopTemplateVersionId = version.Id, Status = LoopRunStatus.WaitingHuman, WorktreePath = "/w" };
         _db.Context.AddRange(provider, _agent, template, version, _run);
         _db.Context.SaveChanges();
+        _host.WithDirectory("/w");
 
         _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ReturnsAsync(() => new InteractiveAgent(
             RunCommand.Agent(new ProcessStartInfo("claude"), _run.Id, null, NetworkMode.Monitor, null),
@@ -60,6 +61,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddSingleton<ILoopRunStore>(_db.LoopRuns);
+        services.AddSingleton<IRunFiles>(_host);
         services.AddSingleton<IProviderStore>(_db.Providers);
         services.AddSingleton(registry.Object);
         services.AddSingleton(workItems.Object);
@@ -154,19 +156,29 @@ public sealed class AgentTerminalServiceTests : IDisposable
         Assert.True(_concurrency.HasCapacity(Slot));
     }
 
-    [Fact]
-    public async Task The_picker_offers_the_runs_sessions_and_preselects_the_agent_that_last_ran()
+    [Theory]
+    [InlineData("the run's last step ran on it")]
+    [InlineData("the step is configured for it")]
+    [InlineData("no step ran, so the default")]
+    public async Task The_picker_offers_the_runs_sessions_of_the_same_CLI_and_preselects_an_agent(string preselects)
     {
         var other = new AiAgent { Id = Guid.NewGuid(), AiProviderId = _agent.AiProviderId, Name = "z", IsDefault = true };
         var stub = new AiProvider { Id = Guid.NewGuid(), Name = "q", Type = "pi", BaseUrl = "", Model = "m" };
         var unopenable = new AiAgent { Id = Guid.NewGuid(), AiProviderId = stub.Id, Name = "stub" };
-        var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = _run.LoopTemplateVersionId, NodeType = NodeType.AI, Label = "code" };
+        var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = _run.LoopTemplateVersionId, NodeType = NodeType.AI, Label = "code", Config = """{"aiProviderTag":"coder"}""" };
         _db.Context.AddRange(other, stub, unopenable, node,
-            new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = node.Id, AiProvider = _agent.Name, AiSessionId = "loop" });
+            new AiAgentTag { Id = Guid.NewGuid(), AiAgentId = _agent.Id, Name = "coder", NormalizedName = AiAgentTag.Normalize("coder") });
+        if (preselects != "no step ran, so the default")
+            _db.Context.Add(new LoopRunNode
+            {
+                Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = node.Id,
+                AiProvider = preselects == "the run's last step ran on it" ? _agent.Name : null,
+            });
+        _run.CurrentAiSessionId = "loop";
         _db.Context.SaveChanges();
         var snapshots = _services.GetRequiredService<IAdapterSessionSnapshotStore>();
-        foreach (var session in new[] { "loop", "terminal" })
-            await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, "claude", session), "jsonl", new MemoryStream([1]), TestContext.Current.CancellationToken);
+        foreach (var (cli, session) in new[] { ("claude", "loop"), ("claude", "terminal"), ("codex", "another-clis") })
+            await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, cli, session), "jsonl", new MemoryStream([1]), TestContext.Current.CancellationToken);
         _adapter.Setup(a => a.Name).Returns("claude");
         _adapter.Setup(a => a.HasSessionAsync(_run.Id, "/w", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var pi = new Mock<IAgentAdapter>();
@@ -175,7 +187,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         var options = await Service().GetOptionsAsync(_run, TestContext.Current.CancellationToken);
 
-        Assert.Equal(_agent.Id, options.PreselectedAgentId);
+        Assert.Equal(preselects == "no step ran, so the default" ? other.Id : _agent.Id, options.PreselectedAgentId);
         Assert.Equal(["loop:run", "terminal:terminal"], options.Agents.Single(a => a.Id == _agent.Id).Sessions.Select(s => $"{s.Id}:{s.Kind}"));
         var stubbed = options.Agents.Single(a => a.Id == unopenable.Id);
         Assert.Equal(("Not yet.", 0), (stubbed.UnavailableReason, stubbed.Sessions.Count));
@@ -184,13 +196,19 @@ public sealed class AgentTerminalServiceTests : IDisposable
     [Theory]
     [InlineData("at its parallel limit")]
     [InlineData("already open")]
+    [InlineData("no worktree any more")]
     public async Task Opening_is_refused_while_a_limit_is_full_or_a_terminal_is_open(string refusal)
     {
         using var taken = refusal == "already open" ? _holds.TryOpen(_run.Id) : null;
         if (refusal == "at its parallel limit") _concurrency.TryEnter(Slot);
+        // Removed between the request being checked and the run being claimed.
+        if (refusal == "no worktree any more") _run.WorktreePath = "/gone";
+        _db.Context.SaveChanges();
         var (server, client) = WebSocketPair.Create();
 
-        await Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken);
+        // Refused at once; a terminal that opens instead would stay open.
+        await Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken)
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var buffer = new byte[1024];
         var said = await client.ReceiveAsync(buffer, TestContext.Current.CancellationToken);

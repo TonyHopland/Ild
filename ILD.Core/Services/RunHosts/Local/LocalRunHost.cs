@@ -239,10 +239,10 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         try
         {
             if (pty.WaitForExit(0)) return;
-            pty.Kill();
-            if (pty.WaitForExit((int)KillGrace.TotalMilliseconds)) return;
+            // The whole tree while the CLI still parents it: once it has gone, a child in a session of its own is nobody's.
             using var process = Process.GetProcessById(pty.Pid);
             process.Kill(entireProcessTree: true);
+            pty.Kill();
             pty.WaitForExit((int)KillGrace.TotalMilliseconds);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
@@ -348,8 +348,11 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
         => AgentWritableFiles.GetFileLengthAsync(path, ct);
 
-    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
-        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume);
+    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume, ct);
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+        => AgentWritableFiles.WriteFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
         => AgentWritableFiles.WriteFileAsync(path, content, ct);

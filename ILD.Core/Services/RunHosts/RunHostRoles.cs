@@ -160,7 +160,13 @@ public interface IRunFiles
     Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default);
 
     /// <summary>Stream <paramref name="count"/> bytes of the file from <paramref name="offset"/> to <paramref name="consume"/>, for a file too big to read whole.</summary>
-    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume);
+    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="WriteFileAsync(string, Stream, CancellationToken)"/> for a file that must never be left part-written, such as a
+    /// session: it takes the old one's place only once all of <paramref name="content"/> has arrived.
+    /// </summary>
+    Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default);
 
     /// <summary>Write <paramref name="content"/> to the file, replacing it, owned by whoever runs the agent.</summary>
     Task WriteFileAsync(string path, Stream content, CancellationToken ct = default);

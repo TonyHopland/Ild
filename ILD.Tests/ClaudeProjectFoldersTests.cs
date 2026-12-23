@@ -220,7 +220,13 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
         var reclaimer = new Mock<IRunReclaimer>();
         // As the real one does: a terminal nothing closed earlier ends only here, after the snapshots are deleted.
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()))
-            .Returns(async () => { await holds.EndAsync(runId, TestLimits.Wait); return true; });
+            .Returns(async () =>
+            {
+                await holds.EndAsync(runId, TestLimits.Wait);
+                // No terminal opens on a worktree that is being removed.
+                Assert.Null(holds.TryOpen(runId));
+                return true;
+            });
 
         var run = (await _db.LoopRuns.GetByIdAsync(runId))!;
         await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, snapshots, _folders, holds);

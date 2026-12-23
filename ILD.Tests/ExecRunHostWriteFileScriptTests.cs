@@ -12,11 +12,33 @@ public sealed class ExecRunHostWriteFileScriptTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
+    [Fact]
+    public void A_replacement_takes_the_files_place_only_when_all_of_it_arrived()
+    {
+        var file = Path.Combine(_dir, "session.jsonl");
+        File.WriteAllText(file, "old");
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var beside = file + ".part";
+
+        Assert.Equal(0, Start(ExecRunHost.WriteBesideScript, "half", file, beside).Exit);
+        Assert.Equal(5, Start(ExecRunHost.MoveIntoPlaceScript, "", file, beside, "8").Exit);
+        Assert.Equal("old", File.ReadAllText(file));
+
+        Assert.Equal(0, Start(ExecRunHost.WriteBesideScript, "whole!!!", file, beside).Exit);
+        Assert.Equal(0, Start(ExecRunHost.MoveIntoPlaceScript, "", file, beside, "8").Exit);
+        Assert.Equal("whole!!!", File.ReadAllText(file));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
+        Assert.False(File.Exists(beside));
+    }
+
     private (int Exit, string StdErr) Run(string path, string mode, string content)
+        => Start(ExecRunHost.WriteFileScript, content, path, mode);
+
+    private static (int Exit, string StdErr) Start(string script, string content, params string[] arguments)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux with bash");
         var psi = new ProcessStartInfo("bash") { RedirectStandardInput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-c", ExecRunHost.WriteFileScript, "sh", path, mode }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "-c", script, "sh" }.Concat(arguments)) psi.ArgumentList.Add(a);
         using var process = Process.Start(psi)!;
         try
         {

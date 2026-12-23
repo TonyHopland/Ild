@@ -13,13 +13,32 @@ public static class OwnUserFiles
         => File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
 
     /// <summary>
+    /// Makes the folder a new file at <paramref name="path"/> goes in, through the user's links. Throws an
+    /// <see cref="IOException"/>, with nothing removed, where only replacing what is there would make room.
+    /// </summary>
+    public static void MakeRoomFor(string path)
+    {
+        if (new FileInfo(path).LinkTarget is not null)
+            throw new IOException($"{path} is a link that does not lead to a file");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException(ex.Message, ex);
+        }
+    }
+
+    /// <summary>
     /// Puts <paramref name="content"/> in the file at <paramref name="path"/>. The new content is written beside the file and renamed
     /// over it, so a write that fails leaves the old file whole. The file keeps its mode; a new one is only the user's to read.
     /// </summary>
     public static async Task ReplaceAsync(string path, string content, CancellationToken ct = default)
     {
-        var file = new FileInfo(path);
-        var target = file.LinkTarget is null ? file.FullName : file.ResolveLinkTarget(returnFinalTarget: true)!.FullName;
+        // Folder by folder, as a relative link in a linked folder counts from where that folder really is.
+        var target = LocalWorktrees.ResolveLinks(Path.GetFullPath(path))
+            ?? throw new IOException($"{path} is a chain of links too long to follow");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
         var temporary = $"{target}.ild-{Guid.NewGuid():N}";

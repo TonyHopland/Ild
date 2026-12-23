@@ -51,6 +51,23 @@ public sealed class AgentTerminalHolds
         }
     }
 
+    /// <summary>
+    /// Ends the run's terminal as <see cref="EndAsync(Guid, TimeSpan)"/> does, and keeps another from opening until the claim is
+    /// disposed: for what removes the run's files.
+    /// </summary>
+    public async Task<IDisposable> EndAndClaimAsync(Guid runId, TimeSpan limit)
+    {
+        Terminal? terminal;
+        lock (_lock)
+        {
+            _advancing[runId] = _advancing.GetValueOrDefault(runId) + 1;
+            _open.TryGetValue(runId, out terminal);
+        }
+        var claim = new Advance(this, runId);
+        if (terminal is not null) await EndAsync([terminal], limit);
+        return claim;
+    }
+
     /// <summary>Runs <paramref name="action"/> once the run's terminal has closed; at once when none is open.</summary>
     public void WhenClosed(Guid runId, Action action)
     {

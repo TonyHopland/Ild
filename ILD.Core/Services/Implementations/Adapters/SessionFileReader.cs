@@ -45,7 +45,7 @@ internal static class SessionFileReader
     private static Task ReadPieceAsync(IRunFiles files, string path, long offset, Memory<byte> piece, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return files.ReadFileRangeAsync(path, offset, piece.Length, range => range.ReadExactlyAsync(piece, ct).AsTask());
+        return files.ReadFileRangeAsync(path, offset, piece.Length, range => range.ReadExactlyAsync(piece, ct).AsTask(), ct);
     }
 
     // Only whole lines are decoded, so a character cut by two pieces is read as one.

@@ -998,6 +998,61 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains(_api.Execs, e => e.Command.Contains(ExecRunHost.EndTerminalScript));
     }
 
+    /// <summary>Gives a few bytes and is then cancelled, as a restore is whose terminal is closed part-way.</summary>
+    private sealed class CancelledPartWay(CancellationTokenSource cancel) : MemoryStream
+    {
+        private bool _given;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_given)
+            {
+                _given = true;
+                "half"u8.CopyTo(buffer.Span);
+                return 4;
+            }
+            await cancel.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task A_file_replacement_cancelled_part_way_leaves_the_file_as_it_was()
+    {
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(0);
+        };
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var session = $"{RunPaths.HomeDirectory(_run)}/session.jsonl";
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _host.ReplaceFileAsync(session, new CancelledPartWay(cancel), cancel.Token));
+
+        Assert.DoesNotContain(_api.Execs, e => e.Command.Contains(ExecRunHost.MoveIntoPlaceScript));
+        Assert.Contains(_api.Execs, e => e.Command.Any(c => c.StartsWith("rm -f", StringComparison.Ordinal)) && e.Command[^1].StartsWith($"{session}.ild-write-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Reading_a_file_from_a_container_that_does_not_answer_can_be_cancelled()
+    {
+        await CreateRunAsync();
+        var silent = new TaskCompletionSource();
+        _api.OnExec = _ => silent.Task;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(100));
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => _host.ReadFileRangeAsync($"{RunPaths.HomeDirectory(_run)}/session.jsonl", 0, 10, _ => Task.CompletedTask, cancel.Token)
+                    .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
+        }
+        finally { silent.SetResult(); }
+    }
+
     [Fact]
     public async Task A_terminals_environment_travels_in_the_exec_create_env_field()
     {

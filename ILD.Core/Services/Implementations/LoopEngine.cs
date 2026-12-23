@@ -305,7 +305,12 @@ public sealed partial class LoopEngine : ILoopEngine
     {
         if (_shutdown.IsStopping || _maintenance.IsActive) return false;
         using var advancing = Holds.TryAdvance(runId);
-        if (advancing is null) return false;
+        if (advancing is null)
+        {
+            // Applied as the terminal closes: a parked run may reach no other boundary.
+            Holds.WhenClosed(runId, () => _ = TrySafe(runId, () => ApplyPendingBranchRenameAsync(runId)));
+            return false;
+        }
         // Owned like a drive, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it, and a cancel that lands
         // meanwhile has the worktree removed as the rename lets the run go.
         var owned = TryOwnRun(runId, async ct =>

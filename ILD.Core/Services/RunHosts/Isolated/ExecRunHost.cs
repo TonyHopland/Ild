@@ -1,3 +1,4 @@
+using System.Globalization;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using System.Collections.Concurrent;
@@ -192,6 +193,21 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
             cat > "$1"
         fi
+        """;
+
+    // $1 the file, $2 a new file beside it: given the old one's mode by copying it first, then filled from stdin.
+    internal const string WriteBesideScript = """
+        mkdir -p -- "$(dirname -- "$1")" || exit
+        [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
+        [ ! -f "$1" ] || cp -p -- "$1" "$2" || exit
+        cat > "$2"
+        """;
+
+    // $1 the file, $2 what was written beside it, $3 the bytes it must hold.
+    internal const string MoveIntoPlaceScript = """
+        [ "$(wc -c < "$2")" -eq "$3" ] || { echo "$1 did not arrive whole" >&2; exit 5; }
+        [ ! -L "$1" ] && [ ! -d "$1" ] || { echo "$1 is not a file" >&2; exit 4; }
+        mv -f -- "$2" "$1"
         """;
 
     /// <summary>
@@ -1675,10 +1691,35 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         return content;
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
-        await using var range = await ReadRangeAsync(path, offset, count) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
+        await using var range = await ReadRangeAsync(path, offset, count, ct) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
         await consume(range);
+    }
+
+    public async Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+    {
+        var owner = OwnerFor(path);
+        var temporary = $"{path}.ild-write-{Guid.NewGuid():N}";
+        var counted = new CountingStream(content);
+        try
+        {
+            var result = await ExecAsync(owner, IldScript("/bin/sh", WriteBesideScript, path, temporary), counted, null, ct);
+            if (result.Success)
+            {
+                // The command ends alike when its input was cut off, so what arrived is checked against what was sent.
+                if (!counted.Ended) throw new IOException($"could not write {path} in the run's {Noun}: its content was not all sent");
+                result = await ExecAsync(owner, IldScript("/bin/sh", MoveIntoPlaceScript, path, temporary, counted.Count.ToString(CultureInfo.InvariantCulture)), null, null, ct);
+            }
+            if (!result.Success) throw WriteFailed(path, result.StdErr);
+        }
+        catch
+        {
+            using var limit = new CancellationTokenSource(CleanupLimit);
+            try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [temporary], limit.Token); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A part-written file could not be removed from the run's {Noun}", Noun); }
+            throw;
+        }
     }
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
@@ -1702,9 +1743,42 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             owner,
             IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : "rw"),
             content, null, ct);
-        if (result.Success) return;
-        var message = $"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}";
-        throw RunFileDoesNotFitException.Matches(result.StdErr) ? new RunFileDoesNotFitException(message) : new IOException(message);
+        if (!result.Success) throw WriteFailed(path, result.StdErr);
+    }
+
+    private IOException WriteFailed(string path, string error)
+    {
+        var message = $"could not write {path} in the run's {Noun}: {error.Trim()}";
+        return RunFileDoesNotFitException.Matches(error) ? new RunFileDoesNotFitException(message) : new IOException(message);
+    }
+
+    /// <summary>A stream read on to its end, counting what it gave.</summary>
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        public long Count { get; private set; }
+        public bool Ended { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            Count += read;
+            Ended |= read == 0 && !buffer.IsEmpty;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Count; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     public async Task CreateDirectoryAsync(string path, CancellationToken ct = default)
