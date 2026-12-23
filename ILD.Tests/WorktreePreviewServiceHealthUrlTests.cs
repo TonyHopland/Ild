@@ -3,7 +3,6 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using System.Net;
-using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -144,7 +143,7 @@ public sealed class WorktreePreviewServiceHealthUrlTests
     {
         for (var attempt = 1; ; attempt++)
         {
-            var port = FreePort();
+            var port = PreviewPorts.FindFreePort();
             var listener = new HttpListener();
             listener.Prefixes.Add($"http://127.0.0.1:{port}/");
             try
@@ -157,15 +156,6 @@ public sealed class WorktreePreviewServiceHealthUrlTests
                 listener.Close();
             }
         }
-    }
-
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     private static async Task<PreviewProfile> ValidateAsync(string healthUrl)

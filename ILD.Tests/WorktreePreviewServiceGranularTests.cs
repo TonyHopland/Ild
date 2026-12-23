@@ -85,7 +85,7 @@ public class WorktreePreviewServiceGranularTests : IDisposable
     [Fact]
     public async Task StartServiceAsync_starts_only_the_requested_service()
     {
-        WriteTwoServiceConfig(FindFreePort(), FindFreePort());
+        WriteTwoServiceConfig(PreviewPorts.FindFreePort(), PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var response = await service.StartServiceAsync(_worktree, "web", cancellationToken: TestContext.Current.CancellationToken);
@@ -100,7 +100,7 @@ public class WorktreePreviewServiceGranularTests : IDisposable
     [Fact]
     public async Task StopServiceAsync_stops_only_the_requested_service_and_leaves_the_others_running()
     {
-        WriteTwoServiceConfig(FindFreePort(), FindFreePort());
+        WriteTwoServiceConfig(PreviewPorts.FindFreePort(), PreviewPorts.FindFreePort());
         var service = BuildService();
 
         await service.StartServiceAsync(_worktree, "web", cancellationToken: TestContext.Current.CancellationToken);
@@ -121,7 +121,7 @@ public class WorktreePreviewServiceGranularTests : IDisposable
     [Fact]
     public async Task StartServiceAsync_throws_for_an_unknown_service()
     {
-        WriteTwoServiceConfig(FindFreePort(), FindFreePort());
+        WriteTwoServiceConfig(PreviewPorts.FindFreePort(), PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -217,14 +217,5 @@ public class WorktreePreviewServiceGranularTests : IDisposable
         """;
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.UpdateServiceConfigAsync(_worktree, "web", invalid, cancellationToken: TestContext.Current.CancellationToken));
-    }
-
-    private static int FindFreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

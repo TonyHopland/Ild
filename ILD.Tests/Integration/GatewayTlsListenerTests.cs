@@ -1,6 +1,6 @@
 using System.Net;
-using System.Net.Sockets;
 using ILD.Api.Configuration;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.ModelGateway;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -18,18 +18,11 @@ public class GatewayTlsListenerTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static int FreePort()
-    {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
-    }
-
     [Fact]
     public async Task Only_the_gateway_port_is_served_with_the_gateway_certificate()
     {
-        var plainPort = FreePort();
-        var tls = GatewayTlsEndpoint.Create(FreePort(), _directory, (name, _) => Path.Combine(_directory, name));
+        var plainPort = PreviewPorts.FindFreePort();
+        var tls = GatewayTlsEndpoint.Create(PreviewPorts.FindFreePort(new HashSet<int> { plainPort }), _directory, (name, _) => Path.Combine(_directory, name));
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls($"http://127.0.0.1:{plainPort}", GatewayTlsListener.Url(tls, IPAddress.Loopback));
         builder.WebHost.ConfigureKestrel(kestrel => GatewayTlsListener.Configure(kestrel, tls));

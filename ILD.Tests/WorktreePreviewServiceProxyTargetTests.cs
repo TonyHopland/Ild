@@ -1,6 +1,4 @@
 using ILD.Core.Services.RunHosts.Local;
-using System.Net;
-using System.Net.Sockets;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using Microsoft.Extensions.Configuration;
@@ -77,7 +75,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   {
                     "name": "app",
                     "port": "frontend",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "public": true,
@@ -86,7 +84,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   {
                     "name": "api",
                     "port": "backend",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "public": {{(alsoPublic == "api" ? "true" : "false")}}
@@ -94,7 +92,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   {
                     "name": "work-item-server",
                     "port": "workitems",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/"
                   }
@@ -340,14 +338,5 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         // Both forms: one filters the collection, the other scans it.
         Assert.Equal(PreviewTargetOutcome.Resolved, (await service.ResolvePreviewTargetAsync("wi-7", workItems, TestContext.Current.CancellationToken)).Outcome);
         Assert.Equal(PreviewTargetOutcome.Resolved, (await service.ResolvePreviewTargetAsync("wi-7-api", workItems, TestContext.Current.CancellationToken)).Outcome);
-    }
-
-    private static int FindFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }
