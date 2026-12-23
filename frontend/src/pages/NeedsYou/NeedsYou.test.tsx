@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import NeedsYou from "./index";
 import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
+import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemStatus, type WorkItem } from "../../types";
 
 function LocationProbe() {
@@ -392,6 +393,71 @@ describe("answering in the inbox", () => {
     const current = document.querySelector('[data-testid="inbox-row"][aria-current="true"]');
     expect(current?.getAttribute("data-entry-id")).toBe("request:c");
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:c"));
+  });
+});
+
+describe("an answer the run had moved on from", () => {
+  const waiting = {
+    ...parkedItem("wi-1", "repo-1"),
+    humanFeedbackReason: "Human Input Needed",
+    humanFeedbackActions: "OnSuccess",
+    currentLoopRunId: "run-1",
+    latestLoopRunId: "run-1",
+  };
+  const list = () => reply(200, { items: [waiting], total: 1 });
+
+  /** Approves, is refused with 409, and leaves the list read that follows for the test to answer. */
+  async function refusedWithTheListStillBeingRead() {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode();
+    let refused = false;
+    let answerList: ((response: Response) => void) | undefined;
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/wi-1/human-feedback/input") {
+        refused = true;
+        return reply(409, { error: "The question this answer is for is no longer open." });
+      }
+      if (call.path === "/api/v1/workitems/wi-1") return reply(200, waiting);
+      if (call.path === "/api/v1/requests" || call.path === "/api/v1/repositories")
+        return reply(200, []);
+      if (call.path !== "/api/v1/workitems/page") return reply(404, { error: "not stubbed" });
+      if (!refused || answerList) return list();
+      return new Promise<Response>((resolve) => {
+        answerList = resolve;
+      });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/ }));
+    await waitFor(() => expect(answerList).toBeDefined());
+    return { hub, answerList: (response: Response) => act(async () => answerList!(response)) };
+  }
+
+  const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ });
+
+  test("holds the buttons until the list has been read again", async () => {
+    const { answerList } = await refusedWithTheListStillBeingRead();
+    expect(approve().disabled).toBe(true);
+
+    await answerList(list());
+
+    await waitFor(() => expect(approve().disabled).toBe(false));
+  });
+
+  test("keeps them held, and says so, when the list cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { hub, answerList } = await refusedWithTheListStillBeingRead();
+
+    await answerList(reply(500, { error: "down" }));
+    await hub.emit("WorkItemStateChanged", {});
+
+    expect(await screen.findByText(/this view could not be refreshed/)).toBeTruthy();
+    expect(approve().disabled).toBe(true);
   });
 });
 

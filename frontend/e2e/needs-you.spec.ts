@@ -209,15 +209,32 @@ test.describe("needs you", () => {
     page,
   }) => {
     ask(server, item("92"));
+    // The list read that follows the answer is kept back, to press again on both sides of it.
+    let land = () => {};
+    const landing = new Promise<void>((resolve) => (land = resolve));
+    let rereading = false;
+    await page.route(
+      (url) => url.pathname === "/api/v1/requests" && url.searchParams.get("state") === "pending",
+      async (route) => {
+        if (server.writes.length > 0) {
+          rereading = true;
+          await landing;
+        }
+        await route.fallback();
+      },
+    );
     await page.goto("/needs-you");
     const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
-    const answered = page.waitForResponse("**/human-feedback/input");
-    const reread = page.waitForResponse("**/api/v1/requests?state=pending");
     await approve.click();
-    await answered;
-    await reread;
-
+    // Short of the 30 s after which the silent hub reconnects, which reads the list too.
+    await expect.poll(() => rereading, { timeout: 5_000 }).toBe(true);
     // Forced: a held button must take the press and do nothing with it.
+    await approve.click({ force: true });
+    await expect(approve).toBeDisabled();
+
+    const reread = page.waitForResponse("**/api/v1/requests?state=pending");
+    land();
+    await reread;
     await approve.click({ force: true });
     await expect(approve).toBeDisabled();
     await expect(page.getByRole("alert")).toHaveCount(0);
