@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AiAgent, AiProvider, ApiError } from "../../types";
 import { aiAgentService } from "../../services/auth";
+import FormDialog from "./FormDialog";
 
 /** Moves an agent to another provider of its type, after showing what the server says will change. */
 export default function MoveAgentModal({
@@ -61,82 +62,57 @@ export default function MoveAgentModal({
     await onMoved();
   };
 
-  // A move under way reports here: closed, its end would close whichever dialog is open by then.
-  const close = () => {
-    if (!moving) onClose();
-  };
-
   return (
-    <div className="modal-overlay" onMouseDown={close}>
-      <div
-        className="modal-content"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Move agent"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <h2>Move {agent.name}</h2>
-          <button className="btn-close" aria-label="Close" disabled={moving} onClick={close}>
-            &times;
-          </button>
-        </div>
-        <div className="modal-body">
-          <p className="ap-form-note">
-            The agent keeps its name, tags, default mark and own parallel limit, so whatever uses it
-            keeps working.
-          </p>
-          <div className="form-group">
-            <label htmlFor="moveTarget">Move from {agent.providerName} to</label>
-            <select
-              id="moveTarget"
-              value={targetId}
-              disabled={moving}
-              onChange={(e) => setTargetId(e.target.value)}
-            >
-              <option value="">Select provider…</option>
-              {targets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {changes && (
-            <div className="ap-changes">
-              {changes.length === 0 ? (
-                <p>Nothing changes for this agent.</p>
-              ) : (
-                <>
-                  <p>This changes for the agent:</p>
-                  <ul>
-                    {changes.map((change) => (
-                      <li key={change}>{change}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          )}
-          {error && (
-            <div role="alert" className="ap-form-error">
-              {error}
-            </div>
-          )}
-        </div>
-        <div className="modal-footer">
-          <button className="btn btn-secondary" disabled={moving} onClick={close}>
-            Cancel
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={!changes || moving}
-            onClick={() => void move()}
-          >
-            Move
-          </button>
-        </div>
+    <FormDialog
+      title={`Move ${agent.name}`}
+      label="Move agent"
+      busy={moving}
+      submitLabel="Move"
+      submitDisabled={!changes}
+      onSubmit={() => void move()}
+      onClose={onClose}
+    >
+      <p className="ap-form-note">
+        The agent keeps its name, tags, default mark and own parallel limit, so whatever uses it
+        keeps working.
+      </p>
+      <div className="form-group">
+        <label htmlFor="moveTarget">Move from {agent.providerName} to</label>
+        <select
+          id="moveTarget"
+          value={targetId}
+          disabled={moving}
+          onChange={(e) => setTargetId(e.target.value)}
+        >
+          <option value="">Select provider…</option>
+          {targets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
       </div>
-    </div>
+      {changes && (
+        <div className="ap-changes">
+          {changes.length === 0 ? (
+            <p>Nothing changes for this agent.</p>
+          ) : (
+            <>
+              <p>This changes for the agent:</p>
+              <ul>
+                {changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="ap-form-error">
+          {error}
+        </div>
+      )}
+    </FormDialog>
   );
 }

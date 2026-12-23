@@ -12,6 +12,7 @@ import { agentAdapterService, aiAgentService } from "../../services/auth";
 import { agentLabel } from "../../utils/agentLabel";
 import { sameTag } from "../../utils/providerTags";
 import { adapterFor, isSettingField } from "./adapters";
+import FormDialog from "./FormDialog";
 import { FieldError, saveProblem, type SaveProblem } from "./saveProblem";
 
 /** How long typing pauses before the server is asked what the agent would get. */
@@ -238,142 +239,115 @@ export default function AgentForm({
   };
 
   return (
-    <div className="modal-overlay" onMouseDown={onClose}>
-      <div
-        className="modal-content"
-        onMouseDown={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={agent ? "Edit Agent" : "New Agent"}
-      >
-        <div className="modal-header">
-          <h2>{agent ? "Edit Agent" : "New Agent"}</h2>
-          <button className="btn-close" onClick={onClose}>
-            &times;
-          </button>
-        </div>
-        <div className="modal-body">
-          <p className="ap-form-note">
-            An agent of {provider.name}. What it has no value of its own for is the
-            provider&rsquo;s.
-          </p>
-          <div className="form-group">
-            <label htmlFor="agentName">Name</label>
-            <input
-              id="agentName"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            <FieldError message={saveErrorAt("name")} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="agentTags">Tags (comma-separated)</label>
-            <input
-              id="agentTags"
-              type="text"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="QA, Fast, Thinking"
-            />
-            <small>AI nodes with one of these tags run on this agent.</small>
-            {tagMoves.map((move) => (
-              <div key={move.tag} className="ap-tag-move">
-                Saving moves {move.tag} from {move.from}
-              </div>
-            ))}
-            <FieldError message={saveErrorAt("tags")} />
-          </div>
-          {supportsModel && (
-            <Setting
-              id="agent-model"
-              label="Model"
-              own={own.model}
-              onToggle={() => toggle("model")}
-            >
-              <input
-                id="agent-model"
-                type="text"
-                value={own.model ? values.model : (inheritedModel ?? "")}
-                readOnly={!own.model}
-                placeholder={
-                  own.model ? "An alias or a full model id" : "The CLI's own default model"
-                }
-                onChange={(e) => change("model", e.target.value)}
-              />
-              <FieldError message={settingError("model")} />
-            </Setting>
-          )}
-          <FieldError
-            message={
-              schemaFailed
-                ? "Could not load the other settings of this provider type. Close the form and try again."
-                : null
-            }
-          />
-          {settingFields.map(({ name: field, label }) => (
-            <Setting
-              key={field}
-              id={`agent-${field}`}
-              label={label}
-              own={own[field]}
-              onToggle={() => toggle(field)}
-            >
-              <textarea
-                id={`agent-${field}`}
-                rows={3}
-                value={own[field] ? values[field] : (provider[field] ?? "")}
-                readOnly={!own[field]}
-                placeholder={own[field] ? "" : "The provider sets nothing"}
-                spellCheck={false}
-                onChange={(e) => change(field, e.target.value)}
-              />
-              <FieldError message={settingError(field)} />
-              <small>{MERGE_NOTES[field]}</small>
-              <span className="ap-result-label">The agent gets</span>
-              <pre
-                className={field === "extraArgs" ? "ap-result" : "ap-result ap-result-json"}
-                data-testid={`result-${field}`}
-              >
-                {resultOf(field)}
-              </pre>
-            </Setting>
-          ))}
-          <Setting
-            id="agent-parallelism"
-            label="Parallel limit"
-            own={own.parallelism}
-            onToggle={() => toggle("parallelism")}
-          >
-            <input
-              id="agent-parallelism"
-              type={own.parallelism ? "number" : "text"}
-              min={1}
-              max={1000}
-              value={own.parallelism ? limit || "" : provider.parallelism || "Unlimited"}
-              readOnly={!own.parallelism}
-              onChange={(e) => setLimit(parseInt(e.target.value, 10) || 0)}
-            />
-            <FieldError message={saveErrorAt("parallelism")} />
-            <small>
-              An own limit applies beside the provider&rsquo;s, which counts all its agents
-              together.
-            </small>
-          </Setting>
-          <FieldError
-            message={problem && !shownFields.includes(problem.field ?? "") ? problem.message : null}
-          />
-        </div>
-        <div className="modal-footer">
-          <button className="btn btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn btn-primary" disabled={saving} onClick={() => void handleSave()}>
-            {agent ? "Update" : "Create"}
-          </button>
-        </div>
+    <FormDialog
+      title={agent ? "Edit Agent" : "New Agent"}
+      busy={saving}
+      submitLabel={agent ? "Update" : "Create"}
+      onSubmit={() => void handleSave()}
+      onClose={onClose}
+    >
+      <p className="ap-form-note">
+        An agent of {provider.name}. What it has no value of its own for is the provider&rsquo;s.
+      </p>
+      <div className="form-group">
+        <label htmlFor="agentName">Name</label>
+        <input
+          id="agentName"
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
+        <FieldError message={saveErrorAt("name")} />
       </div>
-    </div>
+      <div className="form-group">
+        <label htmlFor="agentTags">Tags (comma-separated)</label>
+        <input
+          id="agentTags"
+          type="text"
+          value={tagsText}
+          onChange={(e) => setTagsText(e.target.value)}
+          placeholder="QA, Fast, Thinking"
+        />
+        <small>AI nodes with one of these tags run on this agent.</small>
+        {tagMoves.map((move) => (
+          <div key={move.tag} className="ap-tag-move">
+            Saving moves {move.tag} from {move.from}
+          </div>
+        ))}
+        <FieldError message={saveErrorAt("tags")} />
+      </div>
+      {supportsModel && (
+        <Setting id="agent-model" label="Model" own={own.model} onToggle={() => toggle("model")}>
+          <input
+            id="agent-model"
+            type="text"
+            value={own.model ? values.model : (inheritedModel ?? "")}
+            readOnly={!own.model}
+            placeholder={own.model ? "An alias or a full model id" : "The CLI's own default model"}
+            onChange={(e) => change("model", e.target.value)}
+          />
+          <FieldError message={settingError("model")} />
+        </Setting>
+      )}
+      <FieldError
+        message={
+          schemaFailed
+            ? "Could not load the other settings of this provider type. Close the form and try again."
+            : null
+        }
+      />
+      {settingFields.map(({ name: field, label }) => (
+        <Setting
+          key={field}
+          id={`agent-${field}`}
+          label={label}
+          own={own[field]}
+          onToggle={() => toggle(field)}
+        >
+          <textarea
+            id={`agent-${field}`}
+            rows={3}
+            value={own[field] ? values[field] : (provider[field] ?? "")}
+            readOnly={!own[field]}
+            placeholder={own[field] ? "" : "The provider sets nothing"}
+            spellCheck={false}
+            onChange={(e) => change(field, e.target.value)}
+          />
+          <FieldError message={settingError(field)} />
+          <small>{MERGE_NOTES[field]}</small>
+          <span className="ap-result-label">The agent gets</span>
+          <pre
+            className={field === "extraArgs" ? "ap-result" : "ap-result ap-result-json"}
+            data-testid={`result-${field}`}
+          >
+            {resultOf(field)}
+          </pre>
+        </Setting>
+      ))}
+      <Setting
+        id="agent-parallelism"
+        label="Parallel limit"
+        own={own.parallelism}
+        onToggle={() => toggle("parallelism")}
+      >
+        <input
+          id="agent-parallelism"
+          type={own.parallelism ? "number" : "text"}
+          min={1}
+          max={1000}
+          value={own.parallelism ? limit || "" : provider.parallelism || "Unlimited"}
+          readOnly={!own.parallelism}
+          onChange={(e) => setLimit(parseInt(e.target.value, 10) || 0)}
+        />
+        <FieldError message={saveErrorAt("parallelism")} />
+        <small>
+          An own limit applies beside the provider&rsquo;s, which counts all its agents together.
+        </small>
+      </Setting>
+      <FieldError
+        message={problem && !shownFields.includes(problem.field ?? "") ? problem.message : null}
+      />
+    </FormDialog>
   );
 }
