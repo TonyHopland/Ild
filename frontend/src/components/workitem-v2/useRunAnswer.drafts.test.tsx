@@ -70,6 +70,21 @@ describe("a kept reply", () => {
     expect(back.result.current.replyFor("run")).toMatchObject({ input: "text", error: "down" });
   });
 
+  test("leaves the next question answerable, with its visit sent, after an accepted one", async () => {
+    const send = vi.spyOn(workItemService, "humanFeedbackInput").mockResolvedValue();
+    const drafts = new AnswerDrafts();
+    drafts.waitsAt("run", "first");
+    const open = view(drafts);
+    await act(() => open.result.current.handleApprove("run", "first"));
+    await act(() => open.result.current.handleApprove("run", "first"));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    drafts.waitsAt("run", "second");
+    await act(() => open.result.current.handleApprove("run", "second"));
+
+    expect(send).toHaveBeenLastCalledWith("1", "run", "", "second");
+  });
+
   test("leaves the next question answerable after one whose item could not be read back", async () => {
     const send = vi.spyOn(workItemService, "humanFeedbackInput").mockResolvedValue();
     const drafts = new AnswerDrafts();
