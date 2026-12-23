@@ -262,6 +262,7 @@ export default function TerminalView({
         className="pt-modal"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label={ariaLabel ?? `Interactive terminal for ${title}`}
       >
         {inner}

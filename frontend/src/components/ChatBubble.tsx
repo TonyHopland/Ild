@@ -254,6 +254,8 @@ function ChatBubbleFrame() {
             className={`chat-panel${isMobile ? " chat-panel--sheet" : ""}`}
             role="dialog"
             aria-label="AI chat"
+            // A click on its plain text then puts the keyboard here, not on the page behind.
+            tabIndex={-1}
             style={
               isMobile
                 ? undefined

@@ -125,7 +125,13 @@ export default function ProviderForm({
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
-      <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="modal-content"
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={provider ? "Edit Provider" : "New Provider"}
+      >
         <div className="modal-header">
           <h2>{provider ? "Edit Provider" : "New Provider"}</h2>
           <button className="btn-close" onClick={onClose}>

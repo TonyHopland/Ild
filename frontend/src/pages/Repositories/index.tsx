@@ -416,7 +416,13 @@ export default function Repositories() {
             setEditingRepo(null);
           }}
         >
-          <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content"
+            onMouseDown={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingRepo ? "Edit Repository" : "New Repository"}
+          >
             <div className="modal-header">
               <h2>{editingRepo ? "Edit Repository" : "New Repository"}</h2>
               <button

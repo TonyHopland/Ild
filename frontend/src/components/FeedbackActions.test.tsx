@@ -1,6 +1,7 @@
 import { describe, expect, test, vi, afterEach } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import FeedbackActions from "./FeedbackActions";
+import ImageLightbox from "./ImageLightbox";
 
 afterEach(cleanup);
 
@@ -651,5 +652,49 @@ describe("FeedbackActions destinations and keys", () => {
     expect(screen.getByRole("dialog", { name: "Confirm merge" })).toBeTruthy();
     fireEvent.keyDown(window, { key: "3" });
     expect(onReject).not.toHaveBeenCalled();
+  });
+
+  test("a digit does nothing while an image preview is open over the answers", () => {
+    const onApprove = vi.fn();
+    const answers = (
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={onApprove}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        shortcuts
+      />
+    );
+    const { rerender } = render(
+      <>
+        {answers}
+        <ImageLightbox url="blob:shot" alt="Shot" onClose={vi.fn()} />
+      </>,
+    );
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+
+    rerender(<>{answers}</>);
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  test("digits answer from inside the modal dialog the buttons are part of", () => {
+    const onApprove = vi.fn();
+    render(
+      <div role="dialog" aria-modal="true" aria-label="Work item">
+        <FeedbackActions
+          actions="OnSuccess,OnFailure"
+          onApprove={onApprove}
+          onReject={vi.fn()}
+          onEdge={vi.fn()}
+          shortcuts
+        />
+      </div>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Approve" }), { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
   });
 });

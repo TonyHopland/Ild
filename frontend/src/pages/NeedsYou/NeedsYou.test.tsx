@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import NeedsYou from "./index";
+import MenuButton from "../../components/MenuButton";
 import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
@@ -354,6 +355,55 @@ describe("the prompt of a parked run", () => {
       expect(screen.getAllByText("Is the scope right?").length).toBeGreaterThan(1),
     );
     expect(reads).toHaveLength(1);
+  });
+});
+
+describe("the keys on the Needs you page", () => {
+  test("are left to a dialog they come from and to an open menu", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stageParkedNode();
+    const parked = (id: string) => ({
+      ...parkedItem(id, "repo-1"),
+      humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
+      currentLoopRunId: id.replace("wi", "run"),
+    });
+    let posts = 0;
+    stubFetch((call) => {
+      if (call.method === "POST") posts++;
+      if (call.path === "/api/v1/workitems/page")
+        return reply(200, { items: [parked("wi-1"), parked("wi-2")], total: 2 });
+      if (call.path === "/api/v1/requests" || call.path === "/api/v1/repositories")
+        return reply(200, []);
+      return reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter initialEntries={["/needs-you?item=parked:wi-1"]}>
+        <NeedsYou />
+        <MenuButton label="Admin" items={[{ id: "a", label: "Settings", onSelect() {} }]} />
+        <div role="dialog" aria-label="Elsewhere" />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: "Approve" });
+    const press = (from: Element | Window) => {
+      for (const key of ["j", "1"]) fireEvent.keyDown(from, { key });
+      expect(screen.getByTestId("search").textContent).toBe("?item=parked:wi-1");
+      expect(posts).toBe(0);
+    };
+
+    press(screen.getByRole("dialog", { name: "Elsewhere" }));
+    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    press(window);
+
+    // With the menu closed the same keys work, so it was the menu that held them back.
+    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
+    fireEvent.keyDown(window, { key: "1" });
+    await waitFor(() => expect(posts).toBe(1));
+    fireEvent.keyDown(window, { key: "j" });
+    expect(screen.getByTestId("search").textContent).toBe("?item=parked:wi-2");
   });
 });
 

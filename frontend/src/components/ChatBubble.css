@@ -46,6 +46,10 @@
   overflow: hidden;
 }
 
+.chat-panel:focus {
+  outline: none;
+}
+
 .chat-resize-handle {
   position: absolute;
   right: 0;
