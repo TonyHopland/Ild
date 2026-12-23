@@ -137,22 +137,9 @@ describe("Settings sections", () => {
 });
 
 function Where() {
-  return <div data-testid="where">{useLocation().pathname}</div>;
+  const { pathname, search } = useLocation();
+  return <div data-testid="where">{pathname + search}</div>;
 }
-
-describe("the old Global Variables address", () => {
-  test("redirects /global-variables to its Settings section", () => {
-    render(
-      <MemoryRouter initialEntries={["/global-variables"]}>
-        <Routes>
-          {adminPageRedirects}
-          <Route path="/settings/:section" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId("where").textContent).toBe("/settings/global-variables");
-  });
-});
 
 describe("a crashing section", () => {
   test("keeps the Settings menu and shows the error inline, with Try again", async () => {
@@ -172,21 +159,23 @@ describe("a crashing section", () => {
   });
 });
 
-describe("the old Repositories and AI Providers addresses", () => {
+describe("the old admin page addresses", () => {
   test.each([
     ["/repositories", "/settings/repositories"],
     ["/remote-providers", "/settings/repositories"],
     ["/ai-providers", "/settings/ai-providers"],
-  ])("redirects %s to its Settings section", (from, to) => {
+    ["/global-variables", "/settings/global-variables"],
+    ["/work-item-server", "/settings/work-item-server"],
+  ])("redirects %s to its Settings section and keeps the query", (from, to) => {
     render(
-      <MemoryRouter initialEntries={[from]}>
+      <MemoryRouter initialEntries={[`${from}?from=bookmark`]}>
         <Routes>
           {adminPageRedirects}
           <Route path="/settings/:section" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByTestId("where").textContent).toBe(to);
+    expect(screen.getByTestId("where").textContent).toBe(`${to}?from=bookmark`);
   });
 });
 

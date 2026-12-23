@@ -65,6 +65,7 @@ vi.mock("../../components/LoopHighlightLayer", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   mockMounts.mockClear();
   setCurrentChatSessionId(null);
@@ -204,6 +205,8 @@ describe("Loop Editor first save of a new loop", () => {
     fireEvent.click(await screen.findByText("Connect"));
     const mountsBefore = mockMounts.mock.calls.length;
 
+    // So that the "Saved!" timer the save starts can be run without waiting for it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await save();
     await waitFor(() =>
       expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
@@ -220,8 +223,11 @@ describe("Loop Editor first save of a new loop", () => {
     // The canvas was not remounted, so the viewport is untouched.
     expect(mockMounts.mock.calls.length).toBe(mountsBefore);
 
-    // Still open after the "Saved!" timer would have run.
-    await new Promise((r) => setTimeout(r, 3200));
+    // Still open after the "Saved!" timer has run.
+    await waitFor(() => expect(screen.getByText("Saved!")).toBeTruthy());
+    await act(() => vi.advanceTimersByTimeAsync(3200));
+    vi.useRealTimers();
+    expect(screen.queryByText("Saved!")).toBeNull();
     expect(screen.getByTestId("react-flow")).toBeTruthy();
     expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`);
 
