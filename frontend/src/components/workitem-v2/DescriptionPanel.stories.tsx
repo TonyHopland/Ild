@@ -18,7 +18,7 @@ const description = [
   `| ${columns.map(() => "---").join(" | ")} |`,
   `| ${columns.map(() => "unremarkable value").join(" | ")} |`,
   "",
-  "![A wide screenshot](wide.svg)",
+  "![A wide screenshot](/ild.svg)",
   "",
   `https://example.com/${"averylongpathsegment".repeat(30)}`,
 ].join("\n");
