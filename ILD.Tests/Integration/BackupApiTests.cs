@@ -32,8 +32,9 @@ namespace ILD.Tests.Integration;
 /// application/octet-stream body). The archive it serves begins with a 4-byte
 /// big-endian length, then that many bytes of manifest JSON, then opaque bytes.
 /// </summary>
-// A host per test: backups read and write the host's data root and the settings it holds.
-public class BackupApiTests
+// Tests that leave nothing behind share one host. A test that stores a backup, imports or runs a background
+// pass starts its own: those read and write the host's data root and the settings it holds.
+public class BackupApiTests(BackupApiTests.Shared shared) : IClassFixture<BackupApiTests.Shared>
 {
     private const string Url = "/api/v1/storage/backups";
     internal const string Pass = "correct horse battery";
@@ -86,6 +87,17 @@ public class BackupApiTests
         public int ExportCalls => Volatile.Read(ref _export);
         public int ImportCalls => Volatile.Read(ref _import);
         public int Calls => ExportCalls + ImportCalls + Volatile.Read(ref _info);
+
+        public void Reset()
+        {
+            _export = _import = _info = 0;
+            Archive = BackupApiTests.Archive();
+            Offered = true;
+            InfoThrows = false;
+            Imported = null;
+            Actors.Clear();
+            Authorizations.Clear();
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -250,6 +262,24 @@ public class BackupApiTests
         }
     }
 
+    public sealed class Shared : IAsyncLifetime
+    {
+        private Host _host = null!;
+
+        public async ValueTask InitializeAsync() => _host = await Host.StartAsync();
+
+        public ValueTask DisposeAsync() => _host.DisposeAsync();
+
+        internal Host Reset()
+        {
+            _host.Wi.Reset();
+            _host.Engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(Array.Empty<Guid>());
+            _host.Previews.Reset();
+            _host.Chats.Reset();
+            return _host;
+        }
+    }
+
     private static JsonElement DbStatus(JsonElement status, string db)
     {
         var dbs = status.GetProperty("databases");
@@ -284,7 +314,7 @@ public class BackupApiTests
     [Fact]
     public async Task Every_endpoint_answers_401_without_auth_and_403_for_the_agent_and_produces_nothing()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
         using var anonymous = host.Factory.CreateClient();
         var file = new byte[] { 1, 2, 3 };
 
@@ -326,7 +356,7 @@ public class BackupApiTests
     [InlineData("workitems", "eleven-char")]
     public async Task A_passphrase_shorter_than_12_characters_is_refused_and_nothing_is_produced(string db, string passphrase)
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         using var response = await host.CreateAsync(db, passphrase);
 
@@ -339,7 +369,7 @@ public class BackupApiTests
     [Fact]
     public async Task A_missing_passphrase_is_refused_and_an_unknown_database_is_404()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         using var missing = await host.User.PostAsJsonAsync($"{Url}/workitems", new { }, Ct);
         using var unknown = await host.CreateAsync("nonsense", Pass);
@@ -358,7 +388,7 @@ public class BackupApiTests
     [Fact]
     public async Task A_backup_is_an_opaque_file_that_carries_the_raw_archive_and_the_acting_user_to_the_server()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         using var response = await host.CreateAsync("workitems", Pass);
         var file = await response.Content.ReadAsByteArrayAsync(Ct);
@@ -484,7 +514,7 @@ public class BackupApiTests
     [InlineData("unknown-migration")]
     public async Task A_refused_restore_changes_nothing_and_leaves_no_files_behind(string scenario)
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
         host.Wi.Archive = scenario switch
         {
             "other-database" => Archive(database: "core"),
@@ -530,7 +560,7 @@ public class BackupApiTests
     [InlineData("chat")]
     public async Task A_restore_while_a_run_a_preview_or_a_chat_turn_is_active_is_refused_with_409_and_changes_nothing(string busy)
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
         var backup = await host.CreateBackupAsync("workitems", Pass);
         var exportsBefore = host.Wi.ExportCalls;
         switch (busy)
@@ -607,7 +637,7 @@ public class BackupApiTests
     [InlineData("server-unreachable")]
     public async Task When_the_tracker_offers_no_backup_the_workitems_backup_is_unavailable_with_a_reason(string how)
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
         if (how == "tracker-without-backup") host.Wi.Offered = false;
         else host.Wi.InfoThrows = true;
 
@@ -627,7 +657,7 @@ public class BackupApiTests
     [Fact]
     public async Task The_core_backup_is_unavailable_with_a_reason_when_the_database_is_not_PostgreSQL()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         var core = DbStatus(await host.StatusAsync(), "core");
         using var create = await host.CreateAsync("core", Pass);
@@ -640,7 +670,7 @@ public class BackupApiTests
     [Fact]
     public async Task The_workitems_backup_is_available_and_the_status_names_whether_a_secret_key_is_configured()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         var status = await host.StatusAsync();
 
@@ -687,7 +717,7 @@ public class BackupApiTests
     [Fact]
     public async Task The_restore_upload_has_no_request_size_limit_and_no_multipart_limit()
     {
-        await using var host = await Host.StartAsync();
+        var host = shared.Reset();
 
         var endpoint = host.Factory.Services.GetServices<Microsoft.AspNetCore.Routing.EndpointDataSource>()
             .SelectMany(s => s.Endpoints)

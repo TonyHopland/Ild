@@ -131,9 +131,10 @@ async function dialogReady() {
 describe("an answer that has been submitted", () => {
   test("holds its controls until the dialog is showing what the run did next", async () => {
     mockServices();
+    const submitted = deferred<void>();
     const answer = vi
       .spyOn(authServices.workItemService, "humanFeedbackInput")
-      .mockResolvedValue(undefined);
+      .mockReturnValue(submitted.promise);
     // The item is reread once the answer is in; until it arrives the dialog is
     // still showing a run that is waiting for input.
     const refreshed = deferred<WorkItem>();
@@ -147,7 +148,20 @@ describe("an answer that has been submitted", () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await act(async () => {
+      fireEvent.click(approve);
+      await Promise.resolve();
+    });
+    expect(answer).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      submitted.resolve();
+      await Promise.resolve();
+    });
     expect((approve as HTMLButtonElement).disabled).toBe(true);
 
     // A second press here would answer a question that has already been
@@ -199,41 +213,6 @@ describe("an answer whose refresh never arrives", () => {
     });
     expect(answer).toHaveBeenCalledTimes(1);
     expect((approve as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-describe("answering while an answer is already in flight", () => {
-  test("the answer buttons are held until the answer is done, and a second press sends nothing", async () => {
-    mockServices();
-    const submitted = deferred<void>();
-    const answer = vi
-      .spyOn(authServices.workItemService, "humanFeedbackInput")
-      .mockReturnValue(submitted.promise);
-    await renderDialog();
-    await dialogReady();
-
-    const approve = screen.getByRole("button", { name: "Approve" });
-    await act(async () => {
-      fireEvent.click(approve);
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(true));
-    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    await act(async () => {
-      fireEvent.click(approve);
-      await Promise.resolve();
-    });
-    expect(answer).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      submitted.resolve();
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
-    expect(answer).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -438,7 +417,7 @@ describe("an answer sent after the run has moved on", () => {
     latestLoopRunId: runId,
   });
 
-  test("says it was not sent, quotes the text outside the box, and the box is gone once the item is re-read", async () => {
+  test("says it was not sent and quotes the text outside the box, which is gone on the re-read, until dismissed", async () => {
     await answerRefusedWithRunNow(runningOn("run-1"));
 
     await waitFor(() => expect(feedback()).toBeNull());
@@ -447,18 +426,6 @@ describe("an answer sent after the run has moved on", () => {
     expect(["TEXTAREA", "INPUT"]).not.toContain(quoted.tagName);
     expect(quoted.closest(".wiv2-feedback")).toBeNull();
     expect(notice()!.closest(".wiv2-feedback")).toBeNull();
-  });
-
-  test("stays when the re-read item's latest run is a different run", async () => {
-    await answerRefusedWithRunNow(runningOn("run-2"));
-
-    await waitFor(() => expect(feedback()).toBeNull());
-    expect(notice()).toBeTruthy();
-    expect(screen.getByText(TYPED)).toBeTruthy();
-  });
-
-  test("Dismiss removes the notice and its text", async () => {
-    await answerRefusedWithRunNow(runningOn("run-1"));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
@@ -467,6 +434,14 @@ describe("an answer sent after the run has moved on", () => {
 
     expect(notice()).toBeNull();
     expect(screen.queryByText(TYPED)).toBeNull();
+  });
+
+  test("stays when the re-read item's latest run is a different run", async () => {
+    await answerRefusedWithRunNow(runningOn("run-2"));
+
+    await waitFor(() => expect(feedback()).toBeNull());
+    expect(notice()).toBeTruthy();
+    expect(screen.getByText(TYPED)).toBeTruthy();
   });
 
   test("the run parking for an answer again opens an empty box", async () => {

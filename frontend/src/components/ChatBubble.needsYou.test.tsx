@@ -146,18 +146,12 @@ describe("the chat list's Needs you mark", () => {
     expect(services.chatService.getById).toHaveBeenCalledTimes(reads);
   });
 
-  test("a click on the rest of the row only opens the chat", async () => {
+  test("a click on the rest of the row only opens the chat, and the mark's highlight goes away", async () => {
     await openPanel();
     await openFromRow("Alpha");
     await screen.findByText("Oldest change");
     expect(scrolled).toEqual([]);
     expect(cardOf("Oldest change").hasAttribute("data-revealed")).toBe(false);
-  });
-
-  test("the highlight goes away", async () => {
-    await openPanel();
-    await openFromRow("Alpha");
-    await screen.findByText("Oldest change");
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       fireEvent.click(mark());

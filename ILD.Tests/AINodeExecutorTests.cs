@@ -488,7 +488,7 @@ public class AINodeExecutorTests
     };
 
     [Theory]
-    [MemberData(nameof(AiNodeProviderResolutionScenarios.Cases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.WiringCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
     public async Task Runs_on_the_provider_the_tag_default_and_override_rules_pick(
         string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
     {
@@ -505,7 +505,7 @@ public class AINodeExecutorTests
     }
 
     [Theory]
-    [MemberData(nameof(AiNodeProviderResolutionScenarios.NoDefaultCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.NoDefaultWiringCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
     public async Task With_no_default_provider_an_applicable_override_still_picks_the_provider(
         string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
     {

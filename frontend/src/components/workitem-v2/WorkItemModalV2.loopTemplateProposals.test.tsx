@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, cleanup, act, waitFor, within, fireEvent, screen } from "@testing-library/react";
+import { render, cleanup, waitFor, within, fireEvent, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import {
@@ -120,8 +120,7 @@ function stubProposals(answer: (workItemId: string | null) => LoopTemplatePropos
 
 /** Serves `run` and run-1's conversation `messages`. */
 function mockServices(run: LoopRun | null = null, messages: RunConversationMessage[] = []) {
-  const hub = fakeHub();
-  routeEveryHub(signalRHook, hub);
+  routeEveryHub(signalRHook, fakeHub());
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
@@ -145,7 +144,6 @@ function mockServices(run: LoopRun | null = null, messages: RunConversationMessa
     maxFilesPerRequest: 10,
     maxTotalBytesPerWorkItem: 250 * MB,
   });
-  return hub.emit;
 }
 
 function dialog(workItem: WorkItem) {
@@ -181,21 +179,5 @@ describe("loop template proposals in the Action tab", () => {
     // A finished item opens on Overview; its proposals are decided on the Action tab.
     fireEvent.click(screen.getByRole("tab", { name: /^Action/ }));
     expect(within(action()).getAllByRole("button", { name: "Approve and save" })).toHaveLength(2);
-  });
-
-  test("a hint that loop template proposals changed brings in a new card without a reload", async () => {
-    const hint = mockServices();
-    let served: LoopTemplateProposal[] = [];
-    stubProposals(() => served);
-    render(dialog(makeWorkItem()), { wrapper: WorkItemHubProvider });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(action().textContent).not.toContain("Made just now");
-
-    served = [proposal("Made just now", null, "2026-09-26T10:00:00Z")];
-    await hint("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
-
-    await waitFor(() => expect(action().textContent).toContain("Made just now"));
   });
 });

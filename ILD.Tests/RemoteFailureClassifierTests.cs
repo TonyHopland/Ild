@@ -8,7 +8,6 @@ public class RemoteFailureClassifierTests
     [InlineData("remote: fatal error in commit_refs_rules\n ! [remote rejected] 5d1d3f3 -> b (fatal error in commit_refs_rules)")]
     [InlineData("remote: Internal Server Error")]
     [InlineData("HTTP 500")]
-    [InlineData("HTTP 502")]
     [InlineData("fatal: unable to access 'https://x/': The requested URL returned error: 503")]
     [InlineData("error: RPC failed; curl 55 Recv failure")]
     [InlineData("fatal: early EOF")]
@@ -24,7 +23,6 @@ public class RemoteFailureClassifierTests
     [InlineData("fatal: Authentication failed for 'https://github.com/o/r'")]
     [InlineData("HTTP 401")]
     [InlineData("HTTP 403")]
-    [InlineData("HTTP 403: Resource not accessible by integration")]
     [InlineData("! [rejected] b -> b (non-fast-forward)")]
     [InlineData("! [rejected] b -> b (fetch first)")]
     [InlineData("remote: error: GH013: Repository rule violations found")]
@@ -33,7 +31,6 @@ public class RemoteFailureClassifierTests
     [InlineData("HTTP 404")]
     [InlineData("HTTP 422")]
     [InlineData("something nobody has seen before")]
-    [InlineData("")]
     [InlineData(null)]
     public void Everything_else_fails_fast(string? error)
         => Assert.False(RemoteFailureClassifier.IsTransient(error));

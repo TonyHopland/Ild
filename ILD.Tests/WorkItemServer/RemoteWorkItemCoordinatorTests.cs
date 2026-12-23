@@ -869,7 +869,7 @@ public sealed class RemoteWorkItemCoordinatorTests
     }
 
     [Theory]
-    [MemberData(nameof(AiNodeProviderResolutionScenarios.Cases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.WiringCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
     public async Task Resume_gates_on_exactly_the_provider_the_executor_runs_on(
         string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
     {
@@ -894,7 +894,7 @@ public sealed class RemoteWorkItemCoordinatorTests
     }
 
     [Theory]
-    [MemberData(nameof(AiNodeProviderResolutionScenarios.NoDefaultCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.NoDefaultWiringCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
     public async Task With_no_default_provider_resume_gates_on_the_provider_the_executor_runs_on(
         string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
     {

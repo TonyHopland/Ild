@@ -18,22 +18,24 @@ namespace ILD.Tests.Integration;
 /// A work item needs a loop only to be queued or started: a tag that names no
 /// loop keeps it out of WorkQueue and Ready, whichever way it is moved there.
 /// </summary>
-public class WorkItemLoopRequiredApiTests
+public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host) : IClassFixture<WorkItemLoopRequiredApiTests.Host>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed class Host : IAsyncDisposable
+    public sealed class Host : IAsyncLifetime
     {
         public Mock<ILoopEngine> Engine { get; } = new();
         public ApiFactory Factory { get; }
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; } = Guid.NewGuid();
+        public Guid QueueingRepositoryId { get; } = Guid.NewGuid();
 
-        private readonly WorkItemStatus _intake;
-
-        public Host(ILoopTemplateResolver? resolver = null, WorkItemStatus intake = WorkItemStatus.Backlog)
+        public Host() : this(resolver: null)
         {
-            _intake = intake;
+        }
+
+        internal Host(ILoopTemplateResolver? resolver)
+        {
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
@@ -42,7 +44,7 @@ public class WorkItemLoopRequiredApiTests
             });
         }
 
-        public async Task<Host> StartAsync()
+        public async ValueTask InitializeAsync()
         {
             Human = await Factory.CreateAuthenticatedClientAsync();
             using var scope = Factory.Services.CreateScope();
@@ -52,24 +54,28 @@ public class WorkItemLoopRequiredApiTests
                 Id = Guid.NewGuid(), Name = "test-provider", Type = "forgejo", Url = "https://example.com", CreatedAt = DateTime.UtcNow,
             };
             db.RemoteProviders.Add(provider);
-            db.Repositories.Add(new Repository
-            {
-                Id = RepositoryId, Name = "repo", CloneUrl = "https://example.com/repo.git", RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = _intake, CreatedAt = DateTime.UtcNow,
-            });
+            foreach (var (id, name, intake) in new[]
+                     {
+                         (RepositoryId, "repo", WorkItemStatus.Backlog),
+                         (QueueingRepositoryId, "queueing", WorkItemStatus.WorkQueue),
+                     })
+                db.Repositories.Add(new Repository
+                {
+                    Id = id, Name = name, CloneUrl = $"https://example.com/{name}.git", RemoteProviderId = provider.Id,
+                    DefaultIntakeStatus = intake, CreatedAt = DateTime.UtcNow,
+                });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Build" });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Docs" });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Old", IsArchived = true });
             await db.SaveChangesAsync(Ct);
-            return this;
         }
 
-        public Task<string> CreateAsync(params string[] tags) => CreateAsync(startInBacklog: null, tags);
+        public Task<string> CreateAsync(params string[] tags) => CreateInAsync(RepositoryId, startInBacklog: null, tags);
 
-        public async Task<string> CreateAsync(bool? startInBacklog, params string[] tags)
+        public async Task<string> CreateInAsync(Guid repositoryId, bool? startInBacklog, params string[] tags)
         {
             var created = await Human.PostAsJsonAsync("/api/v1/workitems",
-                new { title = "item", description = "", repositoryId = RepositoryId.ToString(), tags, startInBacklog }, Ct);
+                new { title = "item", description = "", repositoryId = repositoryId.ToString(), tags, startInBacklog }, Ct);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             return (await ReadJsonAsync(created)).GetProperty("id").GetString()!;
         }
@@ -97,7 +103,6 @@ public class WorkItemLoopRequiredApiTests
     [InlineData("Ready")]
     public async Task An_item_no_tag_of_which_names_a_live_loop_is_not_moved(string target)
     {
-        await using var host = await new Host().StartAsync();
         var id = await host.CreateAsync("frontend", "Old");
 
         await AssertNeedsLoopAsync(await host.MoveAsync(id, target));
@@ -110,7 +115,6 @@ public class WorkItemLoopRequiredApiTests
     [Fact]
     public async Task A_parked_item_without_a_loop_is_not_queued_and_stays_parked()
     {
-        await using var host = await new Host().StartAsync();
         var id = await host.CreateAsync();
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "HumanFeedback")).StatusCode);
 
@@ -126,18 +130,18 @@ public class WorkItemLoopRequiredApiTests
         resolver.SetupSequence(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
             .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()))
             .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>()));
-        await using var host = await new Host(resolver.Object).StartAsync();
-        var id = await host.CreateAsync("Build");
+        await using var own = new Host(resolver.Object);
+        await own.InitializeAsync();
+        var id = await own.CreateAsync("Build");
 
-        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await own.MoveAsync(id, "WorkQueue")).StatusCode);
 
-        Assert.Equal("Ready", await host.StatusOfAsync(id));
+        Assert.Equal("Ready", await own.StatusOfAsync(id));
     }
 
     [Fact]
     public async Task An_agent_queueing_an_item_without_a_loop_is_told_to_pick_one()
     {
-        await using var host = await new Host().StartAsync();
         var id = await host.CreateAsync();
         var grant = await ReadJsonAsync(await host.Human.PostAsJsonAsync("/api/v1/external-grants",
             new { name = "driver", lifetimeMinutes = 60, permissions = GrantPresets.Of("Control") }, Ct));
@@ -154,7 +158,6 @@ public class WorkItemLoopRequiredApiTests
     [InlineData("Build", "Docs")]
     public async Task An_item_naming_a_loop_is_queued_as_before(params string[] tags)
     {
-        await using var host = await new Host().StartAsync();
         var id = await host.CreateAsync(tags);
 
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
@@ -163,9 +166,7 @@ public class WorkItemLoopRequiredApiTests
     [Fact]
     public async Task A_create_that_asks_for_the_backlog_stays_there_in_a_queueing_repository_and_can_then_be_queued()
     {
-        await using var host = await new Host(intake: WorkItemStatus.WorkQueue).StartAsync();
-
-        var id = await host.CreateAsync(startInBacklog: true, "Build");
+        var id = await host.CreateInAsync(host.QueueingRepositoryId, startInBacklog: true, "Build");
 
         Assert.Equal("Backlog", await host.StatusOfAsync(id));
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
@@ -178,9 +179,7 @@ public class WorkItemLoopRequiredApiTests
     [InlineData("Backlog", "Old")]
     public async Task A_queueing_repository_queues_a_new_item_only_when_a_tag_names_a_loop(string status, string tag)
     {
-        await using var host = await new Host(intake: WorkItemStatus.WorkQueue).StartAsync();
-
-        var id = await host.CreateAsync(tag);
+        var id = await host.CreateInAsync(host.QueueingRepositoryId, startInBacklog: null, tag);
 
         Assert.Equal(status, await host.StatusOfAsync(id));
     }
@@ -188,7 +187,7 @@ public class WorkItemLoopRequiredApiTests
     [Fact]
     public async Task A_ready_item_that_lost_its_loop_can_be_edited_but_not_started()
     {
-        await using var host = await new Host().StartAsync();
+        host.Engine.Invocations.Clear();
         var id = await host.CreateAsync("Build");
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "Ready")).StatusCode);
         Assert.Equal(HttpStatusCode.OK,

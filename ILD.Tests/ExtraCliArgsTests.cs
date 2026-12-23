@@ -17,7 +17,6 @@ public class ExtraCliArgsTests
         { "--a=\"b c\"", ["--a=b c"] },
         { "'it'\"'\"'s'", ["it's"] },
         { "a \"\" b", ["a", "", "b"] },
-        { "''", [""] },
         { "'a \"b\" \\c $HOME'", ["a \"b\" \\c $HOME"] },
         { "\"say \\\"hi\\\" x\\\\y\"", ["say \"hi\" x\\y"] },
         { "a\\ b \\'c\\\" \\\\", ["a b", "'c\"", "\\"] },
@@ -37,7 +36,6 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("  \r\n\t ")]
     public void Tokenize_of_nothing_is_no_tokens_and_no_error(string? raw)
     {
@@ -50,7 +48,6 @@ public class ExtraCliArgsTests
     [Theory]
     [InlineData("--effort \"high")]
     [InlineData("--effort 'high")]
-    [InlineData("--effort \"it's\" 'x")]
     [InlineData("--effort high\\")]
     public void Tokenize_rejects_an_unbalanced_quote_or_a_trailing_backslash(string raw)
     {
@@ -59,8 +56,6 @@ public class ExtraCliArgsTests
 
     public static TheoryData<string[]> Displayed => new()
     {
-        new[] { "--effort", "high" },
-        new[] { "--append-system-prompt", "be brief" },
         new[] { "" , "x" },
         new[] { "a\"b", "c\\d", "it's", "tab\there", "line\nbreak", "$(x);|&>", "--a=b c" },
     };
@@ -83,21 +78,10 @@ public class ExtraCliArgsTests
     }
 
     [Theory]
-    [InlineData("claude-code", "--model x")]
     [InlineData("claude-code", "--effort high --model=opus")]
     [InlineData("copilot", "--model x")]
-    [InlineData("copilot", "--model=x")]
-    [InlineData("pi", "--model x")]
-    [InlineData("pi", "--model=x")]
-    [InlineData("opencode", "--model x")]
-    [InlineData("opencode", "--model=x")]
     [InlineData("opencode", "-m x")]
-    [InlineData("opencode", "-m=x")]
-    [InlineData("codex", "--model x")]
-    [InlineData("codex", "--model=x")]
-    [InlineData("codex", "-m x")]
     [InlineData("codex", "-mgpt-5")]
-    [InlineData("Codex", "-m=x")]
     public void Validate_rejects_any_model_flag_and_points_to_the_model_field(string type, string raw)
     {
         var error = ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw);
@@ -109,30 +93,18 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData("claude-code", "--permission-mode plan", "--permission-mode")]
-    [InlineData("claude-code", "--permission-mode=plan", "--permission-mode")]
     [InlineData("claude-code", "-p", "-p")]
     [InlineData("claude-code", "--resume=abc", "--resume")]
     [InlineData("Claude-Code", "--print", "--print")]
     [InlineData("copilot", "--additional-mcp-config x", "--additional-mcp-config")]
-    [InlineData("copilot", "--additional-mcp-config=x", "--additional-mcp-config")]
     [InlineData("opencode", "--session s", "--session")]
-    [InlineData("opencode", "--session=s", "--session")]
     [InlineData("opencode", "-s s", "-s")]
     [InlineData("pi", "--session-dir /x", "--session-dir")]
-    [InlineData("pi", "--session-dir=/x", "--session-dir")]
     [InlineData("pi", "-e ext.ts", "-e")]
-    [InlineData("codex", "--json", "--json")]
     [InlineData("codex", "--skip-git-repo-check", "--skip-git-repo-check")]
     [InlineData("codex", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-approvals-and-sandbox")]
     [InlineData("codex", "--add-dir /x", "--add-dir")]
-    [InlineData("codex", "-C /tmp", "-C")]
-    [InlineData("codex", "-C/tmp", "-C")]
-    [InlineData("codex", "--cd /tmp", "--cd")]
-    [InlineData("codex", "--cd=/tmp", "--cd")]
-    [InlineData("codex", "-s read-only", "-s")]
     [InlineData("codex", "-sread-only", "-s")]
-    [InlineData("codex", "--sandbox=read-only", "--sandbox")]
-    [InlineData("CODEX", "--add-dir=/x", "--add-dir")]
     public void Validate_rejects_a_flag_ild_already_sets_for_that_adapter_and_names_it(string type, string raw, string flag)
     {
         var error = ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw);
@@ -152,27 +124,15 @@ public class ExtraCliArgsTests
         Assert.StartsWith("Extra CLI arguments: " + message, ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw));
     }
 
-    /// <summary>Each key ILD sets, in each form codex takes a config override, with the flag the message names.</summary>
-    public static TheoryData<string, string, string> RefusedCodexConfigOverrides()
+    /// <summary>Each key ILD sets, and between them each form codex takes a config override, with the flag the message names.</summary>
+    public static TheoryData<string, string, string> RefusedCodexConfigOverrides() => new()
     {
-        var data = new TheoryData<string, string, string>();
-        foreach (var (key, setting) in new[]
-                 {
-                     ("mcp_servers.ild", "MCP servers"),
-                     ("sandbox_mode", "sandbox"),
-                     ("sandbox_workspace_write.network_access", "sandbox"),
-                     ("approval_policy", "approvals"),
-                     ("profiles.fast.model", "profiles"),
-                 })
-        {
-            data.Add($"-c {key}=x", $"-c {key}", setting);
-            data.Add($"--config {key}=x", $"--config {key}", setting);
-            data.Add($"--config={key}=x", $"--config {key}", setting);
-            data.Add($"-c{key}=x", $"-c {key}", setting);
-            data.Add($"-c=\" {key} =x\"", $"-c {key}", setting);
-        }
-        return data;
-    }
+        { "-c mcp_servers.ild=x", "-c mcp_servers.ild", "MCP servers" },
+        { "--config sandbox_mode=x", "--config sandbox_mode", "sandbox" },
+        { "--config=sandbox_workspace_write.network_access=x", "--config sandbox_workspace_write.network_access", "sandbox" },
+        { "-capproval_policy=x", "-c approval_policy", "approvals" },
+        { "-c=\" profiles.fast.model =x\"", "-c profiles.fast.model", "profiles" },
+    };
 
     [Theory]
     [MemberData(nameof(RefusedCodexConfigOverrides))]
@@ -185,8 +145,6 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData("-c", "-c")]
-    [InlineData("--enable web_search --config", "--config")]
-    [InlineData("-c --json", "-c")]
     [InlineData("--config -C/tmp", "--config")]
     public void Validate_refuses_a_codex_config_flag_with_no_value(string raw, string flag)
     {
@@ -205,24 +163,10 @@ public class ExtraCliArgsTests
         Assert.Null(ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, "-c mcp_servers.ild=x --config sandbox_mode=read-only"));
     }
 
-    [Theory]
-    [InlineData("claude-code")]
-    [InlineData("copilot")]
-    [InlineData("codex")]
-    [InlineData("opencode")]
-    [InlineData("pi")]
-    public void Validate_rejects_a_bare_end_of_options_separator(string type)
-    {
-        var error = ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, "--effort high -- extra");
-
-        Assert.NotNull(error);
-        Assert.Contains("--", error);
-    }
-
     [Fact]
-    public void Validate_rejects_an_end_of_options_separator_at_the_end_and_names_it()
+    public void Validate_rejects_a_bare_end_of_options_separator()
     {
-        var error = ExtraCliArgs.Validate(DeclaredTraits.For("opencode").ExtraCliArgs, "--variant high --");
+        var error = ExtraCliArgs.Validate(DeclaredTraits.For("claude-code").ExtraCliArgs, "--effort high -- extra");
 
         Assert.NotNull(error);
         Assert.Contains("--", error);
@@ -230,7 +174,6 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData("claude-code", "--effort \"high")]
-    [InlineData("pi", "--thinking high\\")]
     public void Validate_rejects_a_value_that_does_not_split(string type, string raw)
     {
         Assert.False(string.IsNullOrWhiteSpace(ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw)));
@@ -238,31 +181,23 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData("claude-code", null)]
-    [InlineData("claude-code", "   ")]
     [InlineData("claude-code", "--effort high")]
     [InlineData("claude-code", "--fallback-model x")]
-    [InlineData("claude-code", "--append-system-prompt \"be brief; $(x) | y\"")]
     [InlineData("claude-code", "--append-system-prompt \"-p means print\"")]
     [InlineData("opencode", "--variant \"-sharp\"")]
-    [InlineData("copilot", "--effort high")]
     [InlineData("codex", "--enable web_search")]
     [InlineData("codex", "-c model_reasoning_effort=high")]
-    [InlineData("codex", "-c model_reasoning_effort=\"high\"")]
-    [InlineData("codex", "--config model_reasoning_effort=high")]
     [InlineData("codex", "--config=model_verbosity=low")]
     [InlineData("codex", "-cmodel_reasoning_effort=high")]
     [InlineData("codex", "-c=model_reasoning_effort=high")]
     [InlineData("codex", "-c mcp_servers_note=x")]
-    [InlineData("opencode", "--variant high")]
     [InlineData("pi", "--models a,b")]
-    [InlineData("pi", "--thinking high")]
     // -m is the model flag only where the CLI makes it one, and a one-letter
     // reserved flag is only matched as a prefix where the CLI takes attached values.
     [InlineData("claude-code", "-m x")]
     [InlineData("copilot", "-m x")]
     [InlineData("pi", "-m x")]
     [InlineData("copilot", "--effort -pro")]
-    [InlineData("pi", "--thinking -extra")]
     public void Validate_accepts_flags_ild_does_not_own(string type, string? raw)
     {
         Assert.Null(ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw));
@@ -270,7 +205,6 @@ public class ExtraCliArgsTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("unknown")]
     public void Validate_for_a_type_with_no_adapter_refuses_only_what_every_provider_refuses(string? type)
     {

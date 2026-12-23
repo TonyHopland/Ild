@@ -138,6 +138,7 @@ describe("each attachment row answers for itself", () => {
     await click(button("Remove attachment first.png"));
 
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(remove).toHaveBeenCalledWith("wi-1", "att-1");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Remove attachment first.png" })).toBeNull(),
     );

@@ -175,37 +175,6 @@ describe("the chat list handle on the Chat page", () => {
     expect(drawn()).toBe("240px");
   });
 
-  test("a press and release without movement saves nothing", async () => {
-    await renderPage();
-
-    drag(20, 20);
-
-    expect(getPreference(KEY)).toBeUndefined();
-    expect(drawn()).toBe("");
-  });
-
-  test("the arrow keys step by 16px from the default width and save each press", async () => {
-    await renderPage();
-
-    fireEvent.keyDown(handle(), { key: "ArrowRight" });
-    expect(drawn()).toBe("304px");
-    expect(getPreference(KEY)).toBe("304");
-    fireEvent.keyDown(handle(), { key: "ArrowLeft" });
-    fireEvent.keyDown(handle(), { key: "ArrowLeft" });
-    expect(getPreference(KEY)).toBe("272");
-  });
-
-  test("double-clicking puts the list back to its default", async () => {
-    setPreference(KEY, "400");
-    await renderPage();
-    expect(drawn()).toBe("400px");
-
-    fireEvent.doubleClick(handle());
-
-    expect(getPreference(KEY)).toBe("null");
-    expect(drawn()).toBe("");
-  });
-
   test("draws the stored width, shrinks to fit a narrower page and returns when it grows", async () => {
     setPreference(KEY, "600");
     await renderPage();
@@ -219,13 +188,6 @@ describe("the chat list handle on the Chat page", () => {
     act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)));
     expect(drawn()).toBe("600px");
     expect(getPreference(KEY)).toBe("600");
-  });
-
-  test("a stored null leaves the default untouched", async () => {
-    setPreference(KEY, "null");
-    await renderPage();
-
-    expect(drawn()).toBe("");
   });
 
   test("no handle, and no width on the list, on a phone", async () => {

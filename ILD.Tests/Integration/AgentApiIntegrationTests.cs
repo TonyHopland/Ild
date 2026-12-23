@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -1242,18 +1243,18 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         // 51 dependencies — one over the 50-id cap — so the array is bounded while
         // blockedByCount still reports the true total.
         const int depCount = 51;
+        var server = factory.Services.GetRequiredService<IWorkItemServerClient>();
+        var options = await factory.Services.GetRequiredService<IWorkItemServerOptionsResolver>()
+            .ResolveForRepositoryAsync(repoId, TestContext.Current.CancellationToken);
+        async Task<string> SeedAsync(string title, IReadOnlyList<string>? dependencies = null)
+            => (await server.CreateAsync(options,
+                new RemoteCreateWorkItemRequest { Title = title, RepositoryId = repoId, Dependencies = dependencies },
+                TestActors.Human, TestContext.Current.CancellationToken)).Id;
+
         var depIds = new List<string>();
         for (var i = 0; i < depCount; i++)
-            depIds.Add(await CreateAsync(client, $"dep-{i}-{repoId:N}", null, repoId));
-
-        var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
-        {
-            title = $"hub {repoId:N}",
-            description = "",
-            repositoryId = repoId.ToString(),
-            dependencies = depIds,
-        }, cancellationToken: TestContext.Current.CancellationToken);
-        create.EnsureSuccessStatusCode();
+            depIds.Add(await SeedAsync($"dep-{i}-{repoId:N}"));
+        await SeedAsync($"hub {repoId:N}", depIds);
 
         var arr = JsonDocument.Parse(await (await client.GetAsync("/api/v1/agent/workitems", TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
         var hub = arr.EnumerateArray().Single(e => e.GetProperty("title").GetString() == $"hub {repoId:N}");

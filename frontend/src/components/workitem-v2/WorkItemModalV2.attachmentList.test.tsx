@@ -109,11 +109,17 @@ async function click(button: HTMLElement) {
 }
 
 describe("the overview's attachment list", () => {
-  test("lists every attachment the item carries, without a second fetch", async () => {
+  test("lists every attachment without a second fetch, and download saves under the attachment's own name", async () => {
     mockServices();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("[]", { status: 200 }));
+    const blob = new Blob(["PNGBYTES"], { type: "image/png" });
+    const download = vi
+      .spyOn(authServices.workItemService, "downloadAttachment")
+      .mockResolvedValue(blob);
+    const save = vi.spyOn(saveBlobModule, "saveBlob").mockImplementation(() => {});
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
     await renderDialog(
       makeWorkItem({
         attachments: [
@@ -137,25 +143,6 @@ describe("the overview's attachment list", () => {
       typeof input === "string" ? input : "",
     );
     expect(requested.filter((url) => url.includes("/attachments"))).toEqual([]);
-  });
-
-  test("says so when the item carries no attachment", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem({ attachments: [] }));
-
-    expect(overview().textContent).toMatch(/no attachments/i);
-    expect(screen.queryByRole("button", { name: /^Download / })).toBeNull();
-  });
-
-  test("download saves the bytes under the attachment's own name", async () => {
-    mockServices();
-    const blob = new Blob(["PNGBYTES"], { type: "image/png" });
-    const download = vi
-      .spyOn(authServices.workItemService, "downloadAttachment")
-      .mockResolvedValue(blob);
-    const save = vi.spyOn(saveBlobModule, "saveBlob").mockImplementation(() => {});
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    await renderDialog(makeWorkItem());
 
     await click(screen.getByRole("button", { name: "Download shot.png" }));
 
@@ -166,20 +153,12 @@ describe("the overview's attachment list", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  test("removing an attachment deletes it and the list stops showing it", async () => {
+  test("says so when the item carries no attachment", async () => {
     mockServices();
-    const remove = vi
-      .spyOn(authServices.workItemService, "deleteAttachment")
-      .mockResolvedValue(undefined);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(
-      makeWorkItem({ attachments: [] }),
-    );
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ attachments: [] }));
 
-    await click(screen.getByRole("button", { name: "Remove attachment shot.png" }));
-
-    expect(remove).toHaveBeenCalledWith("wi-1", "att-1");
-    await waitFor(() => expect(overview().textContent).not.toContain("shot.png"));
+    expect(overview().textContent).toMatch(/no attachments/i);
+    expect(screen.queryByRole("button", { name: /^Download / })).toBeNull();
   });
 });
 

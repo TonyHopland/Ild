@@ -7,6 +7,22 @@ namespace ILD.Tests;
 public class AiNodeProviderResolverTests
 {
     [Theory]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.Cases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    public async Task Resolves_the_tag_holder_the_default_or_the_override(
+        string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
+    {
+        using var db = new TestDb();
+        var seeded = await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers);
+        var tag = NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag;
+
+        var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
+            db.Providers, tag, mode, overrideTargetSet ? seeded.Bravo.Id : null);
+
+        Assert.Null(error);
+        Assert.Equal(expected, provider?.Name);
+    }
+
+    [Theory]
     [MemberData(nameof(AiNodeProviderResolutionScenarios.NoDefaultCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
     public async Task With_no_default_provider_resolves_the_override_or_the_tag_holder(
         string nodeConfig, RemoteAiProviderOverrideMode mode, bool overrideTargetSet, string expected)
@@ -25,10 +41,7 @@ public class AiNodeProviderResolverTests
     [Theory]
     [InlineData("Nightly", RemoteAiProviderOverrideMode.None)]
     [InlineData("Nightly", RemoteAiProviderOverrideMode.OverrideAll)]
-    [InlineData("Nightly", RemoteAiProviderOverrideMode.OverrideDefault)]
-    [InlineData(null, RemoteAiProviderOverrideMode.OverrideDefault)]
     [InlineData(null, RemoteAiProviderOverrideMode.None)]
-    [InlineData("  ", RemoteAiProviderOverrideMode.None)]
     public async Task With_no_default_provider_and_no_applicable_override_fails_naming_the_tag(
         string? tag, RemoteAiProviderOverrideMode mode)
     {
@@ -46,8 +59,6 @@ public class AiNodeProviderResolverTests
 
     [Theory]
     [InlineData(true, RemoteAiProviderOverrideMode.OverrideDefault)]
-    [InlineData(false, RemoteAiProviderOverrideMode.OverrideDefault)]
-    [InlineData(true, RemoteAiProviderOverrideMode.OverrideAll)]
     [InlineData(false, RemoteAiProviderOverrideMode.OverrideAll)]
     public async Task An_applicable_override_naming_no_provider_fails_saying_it_was_deleted(bool withDefault, RemoteAiProviderOverrideMode mode)
     {

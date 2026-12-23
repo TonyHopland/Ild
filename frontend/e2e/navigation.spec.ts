@@ -65,24 +65,19 @@ test.describe("navigation", () => {
     });
   }
 
-  for (const [from, to] of [
-    ["/repositories", ROUTES.REPOSITORIES],
-    ["/remote-providers", ROUTES.REPOSITORIES],
-    ["/ai-providers", ROUTES.AI_PROVIDERS],
-    ["/global-variables", ROUTES.GLOBAL_VARIABLES],
-    ["/work-item-server", "/settings/work-item-server"],
-  ]) {
-    test(`${from} redirects to ${to}`, async ({ page }) => {
-      await page.goto(from);
-      await expect(page).toHaveURL(to);
-      await expectPage(page, to);
-    });
+  test("the Settings sections outside the tabs and the Admin menu open", async ({ page }) => {
+    for (const path of [ROUTES.GLOBAL_VARIABLES, "/settings/work-item-server"]) {
+      await page.goto(path);
+      await expectPage(page, path);
+    }
+  });
 
-    test(`${from} keeps its query string`, async ({ page }) => {
-      await page.goto(`${from}?from=bookmark`);
-      await expect(page).toHaveURL(`${to}?from=bookmark`);
-    });
-  }
+  // Which old address goes where is in Settings.test.tsx; this is the built app following one.
+  test("an old address redirects and keeps its query string", async ({ page }) => {
+    await page.goto("/remote-providers?from=bookmark");
+    await expect(page).toHaveURL(`${ROUTES.REPOSITORIES}?from=bookmark`);
+    await expectPage(page, ROUTES.REPOSITORIES);
+  });
 });
 
 test("the setup checklist's Add an AI provider opens the new provider form", async ({

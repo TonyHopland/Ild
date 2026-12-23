@@ -215,12 +215,16 @@ describe("staging files on the work item form", () => {
 });
 
 describe("saving uploads the staged files", () => {
-  test("creating uploads each staged file on its own request against the new item", async () => {
+  test("creating uploads each staged file on its own request, keeping the form open until they are attempted", async () => {
     mockServices();
     const created = makeWorkItem({ id: "wi-new", title: "Fresh item" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
     vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(created);
-    const upload = vi.spyOn(authServices.workItemService, "uploadAttachment").mockResolvedValue([]);
+    const pending = deferred<never[]>();
+    const upload = vi
+      .spyOn(authServices.workItemService, "uploadAttachment")
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue([]);
     const onClose = vi.fn();
     await renderDialog(null, { onClose });
     await waitForLimits();
@@ -229,37 +233,18 @@ describe("saving uploads the staged files", () => {
     await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 20, "application/pdf"));
     await click(screen.getByRole("button", { name: "Save to backlog" }));
 
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(upload.mock.calls.map((c) => [c[0], (c[1] as File).name])).toEqual([
-      ["wi-new", "a.png"],
-      ["wi-new", "b.pdf"],
-    ]);
-  });
-
-  test("the create form stays open until the uploads have been attempted", async () => {
-    mockServices();
-    const created = makeWorkItem({ id: "wi-new" });
-    vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(created);
-    const pending = deferred<never[]>();
-    vi.spyOn(authServices.workItemService, "uploadAttachment").mockReturnValue(pending.promise);
-    const onClose = vi.fn();
-    await renderDialog(null, { onClose });
-    await waitForLimits();
-    await fillCreateForm();
-
-    await pick(fileOfSize("a.png", 10, "image/png"));
-    await click(screen.getByRole("button", { name: "Save to backlog" }));
-
     expect(onClose).not.toHaveBeenCalled();
-
     await act(async () => {
       pending.resolve([]);
       await Promise.resolve();
     });
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls.map((c) => [c[0], (c[1] as File).name])).toEqual([
+      ["wi-new", "a.png"],
+      ["wi-new", "b.pdf"],
+    ]);
   });
 
   test("saving an edit uploads the staged files against the item being edited", async () => {
@@ -284,38 +269,7 @@ describe("saving uploads the staged files", () => {
 });
 
 describe("a half-failed upload batch", () => {
-  test("reports the failure, keeps the form open and re-sends only what did not land", async () => {
-    mockServices();
-    const item = makeWorkItem();
-    vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(item);
-    let failFirstB = true;
-    const upload = vi
-      .spyOn(authServices.workItemService, "uploadAttachment")
-      .mockImplementation((_id: string, file: File) => {
-        if (file.name === "b.pdf" && failFirstB) {
-          failFirstB = false;
-          return Promise.reject({ status: 503, message: "WorkItemServer unreachable" });
-        }
-        return Promise.resolve([]);
-      });
-    await renderDialog(item);
-    await openEdit();
-    await waitForLimits();
-
-    await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 10, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Update" }));
-
-    await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
-    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
-
-    await click(screen.getByRole("button", { name: "Update" }));
-
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
-    expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["a.png", "b.pdf", "b.pdf"]);
-  });
-
-  test("publishes the item as reread, with the files that did land", async () => {
+  test("reports the failure, publishes what landed, keeps the form open and re-sends only the rest", async () => {
     mockServices();
     const item = makeWorkItem();
     const landed = { id: "att-1", fileName: "a.png", contentType: "image/png", sizeBytes: 10 };
@@ -324,12 +278,16 @@ describe("a half-failed upload batch", () => {
       ...item,
       attachments: [landed],
     });
-    vi.spyOn(authServices.workItemService, "uploadAttachment").mockImplementation(
-      (_id: string, file: File) =>
-        file.name === "b.pdf"
-          ? Promise.reject({ status: 503, message: "WorkItemServer unreachable" })
-          : Promise.resolve([landed]),
-    );
+    let failFirstB = true;
+    const upload = vi
+      .spyOn(authServices.workItemService, "uploadAttachment")
+      .mockImplementation((_id: string, file: File) => {
+        if (file.name === "b.pdf" && failFirstB) {
+          failFirstB = false;
+          return Promise.reject({ status: 503, message: "WorkItemServer unreachable" });
+        }
+        return Promise.resolve([landed]);
+      });
     const onSave = vi.fn();
     await renderDialog(item, { onSave });
     await openEdit();
@@ -339,7 +297,13 @@ describe("a half-failed upload batch", () => {
     await click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
     expect(onSave).toHaveBeenLastCalledWith({ ...item, attachments: [landed] });
+
+    await click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
+    expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["a.png", "b.pdf", "b.pdf"]);
   });
 
   test("a retry in create mode saves onto the item already created instead of a second one", async () => {
