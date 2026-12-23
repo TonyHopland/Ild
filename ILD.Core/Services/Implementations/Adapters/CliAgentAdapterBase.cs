@@ -101,6 +101,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         Description: "Optional. A JSON object mapping a server name to its definition: "
             + "{ \"name\": { \"command\": \"npx\" or [\"npx\", \"-y\", …], \"args\": [ … ], \"env\": { … } } } for a server the agent starts, "
             + "or { \"name\": { \"url\": \"https://…\", \"headers\": { … } } } for one reached over HTTP. "
+            + "Legacy SSE servers (\"type\": \"sse\") are not supported. "
             + "command may be a string or an array of argv tokens; args, env and headers are optional. "
             + "Put secrets in env or headers, not in the address, which can show in the process list. "
             + "An agent that replaces a command with an address also sets \"command\": null. "

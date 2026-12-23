@@ -6,7 +6,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// One custom MCP server attached to an AI provider through the per-provider
 /// "Custom MCP servers (JSON)" config field, normalized for the adapters, each of
 /// which formats it into its own native config shape. A server is either started
-/// by ILD's CLI (<see cref="Command"/> holds the executable plus any inline argv
+/// by the agent's CLI (<see cref="Command"/> holds the executable plus any inline argv
 /// tokens, <see cref="Args"/> is appended after it, <see cref="Env"/> becomes its
 /// environment) or reached over HTTP at <see cref="Url"/> with <see cref="Headers"/>,
 /// in which case <see cref="Command"/> is empty. <see cref="CustomMcpServers.Parse"/>

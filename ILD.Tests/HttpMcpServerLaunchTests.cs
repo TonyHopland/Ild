@@ -33,7 +33,7 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
     [InlineData("codex", $$$"""{url="{{{Url}}}",env_http_headers={"Authorization"="ILD_MCP_HEADER_0_0"}}""")]
     public async Task A_server_with_an_address_reaches_the_launch_and_its_header_values_stay_off_the_command_line(string type, string expected)
     {
-                var environment = new TestProcessEnvironment { { "HOME", _dir } };
+        var environment = new TestProcessEnvironment { { "HOME", _dir } };
         var (adapter, log) = Adapter(type, environment);
         var servers = $$"""{"docs":{"url":"{{Url}}","headers":{"Authorization":"{{Secret}}"} } }""";
         var provider = new AiProvider
@@ -64,6 +64,9 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
                 break;
             case "pi":
                 Assert.Contains($"""["docs",{expected}]""", config);
+                // The extension holds the header values, so it goes when the launch does.
+                var arguments = argv.Split('\0');
+                Assert.False(File.Exists(arguments[Array.IndexOf(arguments, "-e") + 1]));
                 break;
             case "opencode":
                 var content = env.Single(line => line.StartsWith("OPENCODE_CONFIG_CONTENT=", StringComparison.Ordinal)).Split('=', 2)[1];

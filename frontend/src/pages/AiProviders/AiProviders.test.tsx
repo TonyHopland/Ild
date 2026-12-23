@@ -961,37 +961,6 @@ describe("AI Providers page", () => {
     expect(textarea.value).toBe('{"chrome-devtools":{"command":["npx"]}}');
   });
 
-  test("edit modal shows no Custom MCP servers field for a pi provider", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Pi",
-        type: "pi",
-        baseUrl: "http://pi.local",
-        apiKey: "key",
-        model: "gpt-4",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    // The pi adapter advertises an empty schema, so no config fields render.
-    renderRouted(routingFetch({ providers, types: ["opencode", "pi"], schema: [], requests }));
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-    await waitFor(() => expect(screen.getByText("Edit Provider")).toBeTruthy());
-
-    // Let any config-schema fetch settle, then confirm the field is absent.
-    await waitFor(() => {
-      const schemaFetched = requests.some((r) => r.url.includes("config-schema"));
-      expect(schemaFetched).toBe(true);
-    });
-    expect(screen.queryByLabelText("Custom MCP servers (JSON)")).toBeFalsy();
-  });
-
   test("renders only the Custom MCP servers field, filtering out schema fields the save path can't persist", async () => {
     // The save path only round-trips customMcpServersJson, so any other schema
     // field the backend might advertise must not render (it would silently no-op).

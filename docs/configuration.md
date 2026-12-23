@@ -1340,14 +1340,19 @@ A server reached over HTTP (streamable HTTP) has an address instead of a command
 
 Each CLI takes such a server in its own format (checked against the versions named):
 
-| CLI type (version)         | What it is given                                        | Values it reads as more than text                          |
-| -------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
-| Claude Code (2.1.356)      | `type: "http"`, `url`, `headers`                        |                                                            |
-| OpenCode (2.6.7)           | `type: "remote"`, `url`, `headers`                      |                                                            |
-| Pi (1.11.0)                | `url`, `headers`                                        | none: ILD escapes the `$` and `!` Pi would resolve         |
-| GitHub Copilot (1.0.129)   | `type: "http"`, `url`, `headers`, `tools: ["*"]`        | `$NAME` in a header value is replaced by that variable     |
-| Codex (0.180.0)            | `url`, `env_http_headers` naming variables ILD sets     |                                                            |
-| Antigravity (1.6.3)        | `serverUrl`, `headers`                                  |                                                            |
+| CLI type (version)       | What it is given                                    | Replaced in a header value                                          |
+| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------- |
+| Claude Code (2.1.356)    | `type: "http"`, `url`, `headers`                    | `${NAME}` and `${NAME:-default}`, by that variable                  |
+| OpenCode (2.6.7)         | `type: "remote"`, `url`, `headers`                  | `{env:NAME}` by that variable, `{file:path}` by that file's content |
+| Pi (1.11.0)              | `url`, `headers`                                    | none: ILD escapes the `$` and `!` Pi would resolve                  |
+| GitHub Copilot (1.0.129) | `type: "http"`, `url`, `headers`, `tools: ["*"]`    | `$NAME`, `${NAME}` and `${NAME:-default}`, by that variable         |
+| Codex (0.180.0)          | `url`, `env_http_headers` naming variables ILD sets | none                                                                |
+| Antigravity (1.6.3)      | `serverUrl`, `headers`                              | none                                                                |
+
+Each CLI but Pi was sent `${NAME}`, `$NAME`, `{env:NAME}`, `{file:path}`, `!command`, `$(command)`
+and `${NAME:-default}`, and a form not listed for it arrived as written; Pi was sent `!`, `$NAME`
+and `${NAME}`, which arrived as written. A secret that contains a listed form is altered on the
+way, without a warning.
 
 Each adapter translates a command server into its own native shape (OpenCode's
 `{ "type": "local", "command": [...], "environment": {...} }`, Claude Code's
@@ -1374,15 +1379,17 @@ saved before Copilot had an ILD box stay without ILD until you tick it.
 only, and its **ILD** tool box works exactly like Copilot's. Codex hands an MCP
 server only a few variables of its own environment and would show a server's
 arguments in its process list, so ILD keeps both out of it: each custom server
-is started through a small ILD launcher that reads the server's command,
-arguments and `env` from a short-lived file the agent can read but not change,
-adds the egress proxy variables for the provider (so an `npx` server downloads
-through the proxy; the server's own `env` wins on a conflict), and then becomes
-the server. The built-in `ild` server reads its URL and token from such a file
-too; if it cannot start, the Codex run fails rather than going on without ILD's
-tools. Codex only accepts a server name made of letters, digits, `-` and `_`: a
-server named otherwise is skipped with a warning in the ILD log, and the run goes
-on without it.
+with a command is started through a small ILD launcher that reads the server's
+command, arguments and `env` from a short-lived file the agent can read but not
+change, adds the egress proxy variables for the provider (so an `npx` server
+downloads through the proxy; the server's own `env` wins on a conflict), and then
+becomes the server. A server with an address has no launcher and no file: Codex
+connects to it itself, header values go in Codex's environment, and the override
+holds only the address and the variable names. The built-in `ild` server reads its
+URL and token from a file like the launcher's; if it cannot start, the Codex run
+fails rather than going on without ILD's tools. Codex only accepts a server name
+made of letters, digits, `-` and `_`: a server named otherwise is skipped with a
+warning in the ILD log, and the run goes on without it.
 
 The **Pi** adapter reaches its servers through Pi's own MCP
 support: a generated, read-only extension registers them for the run, and their
