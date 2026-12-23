@@ -64,8 +64,9 @@ function leftPending(err: unknown): boolean {
 
 /**
  * Approve (when given), and Reject with an optional reason, for a request a human decides.
- * Reject asks to be confirmed the way the run feedback buttons do. The busy flags, the
- * errors are this component's own, as is the reason being typed unless the owner keeps it.
+ * Reject asks to be confirmed the way the run feedback buttons do. The busy flags and the
+ * errors are this component's own, as are the reason being typed and whether the box is open
+ * unless the owner keeps them.
  */
 export default function RequestDecision({
   pending,

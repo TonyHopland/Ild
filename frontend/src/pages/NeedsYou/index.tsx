@@ -54,11 +54,8 @@ export default function NeedsYou() {
   // A request that is decided or no longer waits is off the list, and its draft goes with it; a list that
   // could not be read says nothing about that.
   useEffect(() => {
-    if (!Array.isArray(entries)) return;
-    requestDrafts.keepOnly(
-      new Set(entries.flatMap((e) => (e.type === "request" ? [e.request.id] : []))),
-    );
-  }, [entries, requestDrafts]);
+    if (Array.isArray(entries)) requestDrafts.keepOnly(listed);
+  });
 
   useEffect(() => {
     let active = true;
