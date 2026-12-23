@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests;
 
-public sealed class KubernetesRunHostTests : IAsyncLifetime
+public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository baseRepository) : IAsyncLifetime, IClassFixture<KubernetesRunHostTests.BaseRepository>
 {
     private const string Instance = "main";
 
@@ -76,14 +76,29 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     private string MakeBaseRepositoryIn(string name, params (string Path, string Content)[] files)
     {
         var path = Path.Combine(_scratch, name);
-        Directory.CreateDirectory(path);
-        Git(path, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(path, "a.txt"), "a");
+        ChatRepositoryClonerLifecycleTests.CopyDirectory(baseRepository.Folder, path);
+        if (files.Length == 0) return path;
         foreach (var (file, content) in files) File.WriteAllText(Path.Combine(path, file), content);
         Git(path, "add", "-A");
-        Git(path, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "-m", "first");
-        Git(path, "remote", "add", "origin", "https://user:secret@forge.example/acme/app.git");
+        Git(path, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "--amend", "--no-edit");
         return path;
+    }
+
+    /// <summary>The repository with one commit that every test's base repository is a copy of.</summary>
+    public sealed class BaseRepository : IDisposable
+    {
+        public string Folder { get; } = Directory.CreateTempSubdirectory("ild-k8s-base-").FullName;
+
+        public BaseRepository()
+        {
+            Git(Folder, "init", "-q", "-b", "main", "--template=");
+            File.WriteAllText(Path.Combine(Folder, "a.txt"), "a");
+            Git(Folder, "add", "-A");
+            Git(Folder, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "-m", "first");
+            Git(Folder, "remote", "add", "origin", "https://user:secret@forge.example/acme/app.git");
+        }
+
+        public void Dispose() => Directory.Delete(Folder, recursive: true);
     }
 
     private static void Git(string cwd, params string[] args)
@@ -1023,7 +1038,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_policies_go_only_after_that()
     {
         var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(300) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
         var env = await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
         _api.Get<V1Pod>("pods", Name(_run))!.Metadata.DeletionTimestamp = DateTime.UtcNow;
         var violations = GuardPolicies();
@@ -1040,7 +1055,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async Task The_leftover_sweep_deletes_a_runs_policies_only_after_its_pod_is_gone()
     {
         var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(300) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
         var dead = Guid.NewGuid();
         SeedRun(dead, Instance);
         _api.Seed("networkpolicies", RunNames.OpenPolicy(Name(dead)), Instance, dead);
@@ -1901,7 +1916,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     {
         await EndRunPodAsync("Failed");
         _api.PodReadsBeforeReady = int.MaxValue;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(200) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepositoryIn("again"), "ild/wi-1-run", Repo), TestContext.Current.CancellationToken));

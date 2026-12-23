@@ -31,10 +31,17 @@ namespace ILD.Tests.Integration;
 /// remote itself instead of to ILD's base clone fails here as it would against
 /// a private forge.
 /// </summary>
-// A host per test: each test owns its git remote and the chat scratch root cloned into.
+// One host for the class: each test has its own remotes, chats and repositories, and finds the git recorder reset.
 [SupportedOSPlatform("linux")]
-public class ChatRepositoryCloneApiTests
+public class ChatRepositoryCloneApiTests : IClassFixture<ChatRepositoryCloneApiTests.Host>
 {
+    private readonly Host _host;
+
+    public ChatRepositoryCloneApiTests(Host host)
+    {
+        _host = host;
+        _host.Reset();
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -45,16 +52,15 @@ public class ChatRepositoryCloneApiTests
     [Fact]
     public async Task Two_repositories_land_in_separate_folders_on_their_default_branches_and_a_second_call_finds_each_again()
     {
-        await using var host = await Host.StartAsync();
-        var widgets = host.CreateRemote("widgets");
-        var gadgets = host.CreateRemote("gadgets");
-        var widgetsId = await host.SeedRepositoryAsync("widgets", widgets, defaultBranch: null);
-        var gadgetsId = await host.SeedRepositoryAsync("gadgets", gadgets, defaultBranch: "develop");
-        var scheduleId = await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
-        var (chat, scratch) = await host.SeedChatAsync(scheduleId);
+        var widgets = _host.CreateRemote("widgets");
+        var gadgets = _host.CreateRemote("gadgets");
+        var widgetsId = await _host.SeedRepositoryAsync("widgets", widgets, defaultBranch: null);
+        var gadgetsId = await _host.SeedRepositoryAsync("gadgets", gadgets, defaultBranch: "develop");
+        var scheduleId = await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
+        var (chat, scratch) = await _host.SeedChatAsync(scheduleId);
 
-        var first = await host.CloneAsync(chat, widgetsId);
-        var second = await host.CloneAsync(chat, gadgetsId);
+        var first = await _host.CloneAsync(chat, widgetsId);
+        var second = await _host.CloneAsync(chat, gadgetsId);
 
         first.AssertOk();
         Assert.Equal("Cloned", first.Outcome);
@@ -72,7 +78,7 @@ public class ChatRepositoryCloneApiTests
         var gadgetsFolder = AssertCheckout(scratch, second.Path, "develop", gadgets.Head("develop"));
         Assert.NotEqual(widgetsFolder, gadgetsFolder);
 
-        var again = await host.CloneAsync(chat, widgetsId);
+        var again = await _host.CloneAsync(chat, widgetsId);
 
         again.AssertOk();
         Assert.Equal("Updated", again.Outcome);
@@ -82,40 +88,39 @@ public class ChatRepositoryCloneApiTests
         Assert.Equal(first.Commit, again.PreviousCommit);
         Assert.False(again.Changed);
 
-        AssertNoCredentials(widgetsFolder, widgets, host.ApiKey);
-        AssertNoCredentials(gadgetsFolder, gadgets, host.ApiKey);
+        AssertNoCredentials(widgetsFolder, widgets, _host.ApiKey);
+        AssertNoCredentials(gadgetsFolder, gadgets, _host.ApiKey);
 
         // The credentialed half is ILD's own clone and fetch of the base clone runs
         // use, with the repository's provider credentials, and nothing more.
-        var widgetsBase = BaseRepoPath.Fallback(widgetsId, host.Configuration);
-        var gadgetsBase = BaseRepoPath.Fallback(gadgetsId, host.Configuration);
-        var clones = host.Git.Calls.Where(c => c.Method == nameof(IRepositoryManager.CloneAsync)).ToList();
+        var widgetsBase = BaseRepoPath.Fallback(widgetsId, _host.Configuration);
+        var gadgetsBase = BaseRepoPath.Fallback(gadgetsId, _host.Configuration);
+        var clones = _host.Git.Calls.Where(c => c.Method == nameof(IRepositoryManager.CloneAsync)).ToList();
         Assert.Equal(new[] { widgetsBase, gadgetsBase }.Order(StringComparer.Ordinal), clones.Select(c => c.Path).Order(StringComparer.Ordinal));
-        Assert.Contains(host.Git.Calls, c => c.Method == nameof(IRepositoryManager.FetchAsync) && c.Path == widgetsBase);
-        Assert.All(host.Git.Calls.Where(c => c.Method is nameof(IRepositoryManager.CloneAsync) or nameof(IRepositoryManager.FetchAsync)), c =>
+        Assert.Contains(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.FetchAsync) && c.Path == widgetsBase);
+        Assert.All(_host.Git.Calls.Where(c => c.Method is nameof(IRepositoryManager.CloneAsync) or nameof(IRepositoryManager.FetchAsync)), c =>
         {
-            Assert.Equal(host.ApiKey, c.Auth?.ApiKey);
+            Assert.Equal(_host.ApiKey, c.Auth?.ApiKey);
             Assert.Contains(c.Auth!.RemoteUrl, new[] { widgets.CloneUrl, gadgets.CloneUrl });
         });
         Assert.True(Directory.Exists(Path.Combine(widgetsBase, ".git")));
-        AssertOrchestratorNeverRanGitIn(host, scratch);
+        AssertOrchestratorNeverRanGitIn(_host, scratch);
     }
 
     [Fact]
     public async Task Folder_names_are_safe_on_disk_and_distinct_even_when_repository_names_clean_alike()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("shared");
+        var remote = _host.CreateRemote("shared");
         var names = new[] { "My Repo", "My/Repo", "../-.", new string('a', 300) };
         var ids = new List<Guid>();
         foreach (var name in names)
-            ids.Add(await host.SeedRepositoryAsync(name, remote, defaultBranch: null));
-        var (chat, scratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
+            ids.Add(await _host.SeedRepositoryAsync(name, remote, defaultBranch: null));
+        var (chat, scratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
 
         var paths = new List<string>();
         foreach (var id in ids)
         {
-            var result = await host.CloneAsync(chat, id);
+            var result = await _host.CloneAsync(chat, id);
             result.AssertOk();
             Assert.Equal("Cloned", result.Outcome);
             AssertCheckout(scratch, result.Path, "main", remote.Head("main"));
@@ -133,7 +138,7 @@ public class ChatRepositoryCloneApiTests
         Assert.Contains("Repo", Path.GetFileName(paths[1]), StringComparison.Ordinal);
         Assert.Equal($"repos/My-Repo-{ids[1]:N}", paths[1]);
 
-        var again = await host.CloneAsync(chat, ids[1]);
+        var again = await _host.CloneAsync(chat, ids[1]);
 
         again.AssertOk();
         Assert.Equal("Updated", again.Outcome);
@@ -144,18 +149,17 @@ public class ChatRepositoryCloneApiTests
     [Fact]
     public async Task An_update_follows_new_commits_and_branch_switches_without_handing_the_agent_credentials()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("widgets");
-        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
-        var (chat, scratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
-        var cloned = await host.CloneAsync(chat, repoId);
+        var remote = _host.CreateRemote("widgets");
+        var repoId = await _host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var (chat, scratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
+        var cloned = await _host.CloneAsync(chat, repoId);
         cloned.AssertOk();
         var folder = Path.Combine(scratch, cloned.Path!);
-        var dumps = host.InstallEnvironmentHooks(folder);
+        var dumps = _host.InstallEnvironmentHooks(folder);
 
         var oldMain = remote.Head("main");
         var newMain = remote.Commit("main", "CHANGES.md", "a second commit");
-        var updated = await host.CloneAsync(chat, repoId);
+        var updated = await _host.CloneAsync(chat, repoId);
 
         updated.AssertOk();
         Assert.Equal("Updated", updated.Outcome);
@@ -167,7 +171,7 @@ public class ChatRepositoryCloneApiTests
         AssertCheckout(scratch, updated.Path, "main", newMain);
         Assert.True(File.Exists(Path.Combine(folder, "CHANGES.md")));
 
-        var switched = await host.CloneAsync(chat, repoId, "feature");
+        var switched = await _host.CloneAsync(chat, repoId, "feature");
 
         switched.AssertOk();
         Assert.Equal("Updated", switched.Outcome);
@@ -179,7 +183,7 @@ public class ChatRepositoryCloneApiTests
         AssertCheckout(scratch, switched.Path, "feature", remote.Head("feature"));
         Assert.Equal("origin/feature", Git(folder, "rev-parse", "--abbrev-ref", "feature@{upstream}"));
 
-        var back = await host.CloneAsync(chat, repoId);
+        var back = await _host.CloneAsync(chat, repoId);
 
         back.AssertOk();
         Assert.Equal("main", back.Branch);
@@ -187,15 +191,15 @@ public class ChatRepositoryCloneApiTests
         Assert.True(back.Changed);
         AssertCheckout(scratch, back.Path, "main", newMain);
 
-        AssertNoCredentials(folder, remote, host.ApiKey);
+        AssertNoCredentials(folder, remote, _host.ApiKey);
         foreach (var dump in Directory.GetFiles(dumps))
         {
             var environment = File.ReadAllText(dump);
-            Assert.DoesNotContain(host.ApiKey, environment, StringComparison.Ordinal);
+            Assert.DoesNotContain(_host.ApiKey, environment, StringComparison.Ordinal);
             foreach (var name in new[] { "GIT_ASKPASS", "ILD_GIT_PASSWORD", "ILD_GIT_USERNAME" })
                 Assert.DoesNotMatch(new Regex($"(?m)^{name}="), environment);
         }
-        AssertOrchestratorNeverRanGitIn(host, scratch);
+        AssertOrchestratorNeverRanGitIn(_host, scratch);
     }
 
     public enum LocalWork
@@ -209,11 +213,10 @@ public class ChatRepositoryCloneApiTests
     [InlineData(LocalWork.UncommittedChangeInTheWayOfTheSwitch)]
     public async Task An_update_that_would_lose_local_work_is_refused_changes_nothing_and_succeeds_once_reverted(LocalWork work)
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("widgets");
-        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
-        var (chat, scratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
-        var cloned = await host.CloneAsync(chat, repoId);
+        var remote = _host.CreateRemote("widgets");
+        var repoId = await _host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var (chat, scratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
+        var cloned = await _host.CloneAsync(chat, repoId);
         cloned.AssertOk();
         var folder = Path.Combine(scratch, cloned.Path!);
 
@@ -234,14 +237,14 @@ public class ChatRepositoryCloneApiTests
         }
         var untouched = Snapshot(folder);
 
-        var refused = await host.CloneAsync(chat, repoId, branch);
+        var refused = await _host.CloneAsync(chat, repoId, branch);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.Status);
         Assert.Equal("UpdateRefused", refused.Outcome);
         Assert.Equal(untouched, Snapshot(folder));
 
         Git(folder, "checkout", "--", "README.md");
-        var retried = await host.CloneAsync(chat, repoId, branch);
+        var retried = await _host.CloneAsync(chat, repoId, branch);
 
         retried.AssertOk();
         Assert.Equal("Updated", retried.Outcome);
@@ -255,14 +258,13 @@ public class ChatRepositoryCloneApiTests
     [Fact]
     public async Task An_ordinary_chat_started_with_the_repositories_tool_clones_over_the_agent_api_and_one_without_is_refused()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("widgets");
-        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
-        var (enabled, scratch) = await host.SeedChatAsync(scheduleId: null, tools: "ild,repositories");
-        var (plain, _) = await host.SeedChatAsync(scheduleId: null);
+        var remote = _host.CreateRemote("widgets");
+        var repoId = await _host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var (enabled, scratch) = await _host.SeedChatAsync(scheduleId: null, tools: "ild,repositories");
+        var (plain, _) = await _host.SeedChatAsync(scheduleId: null);
 
-        var cloned = await host.CloneAsync(enabled, repoId);
-        var refused = await host.CloneAsync(plain, repoId);
+        var cloned = await _host.CloneAsync(enabled, repoId);
+        var refused = await _host.CloneAsync(plain, repoId);
 
         cloned.AssertOk();
         Assert.Equal("Cloned", cloned.Outcome);
@@ -274,64 +276,62 @@ public class ChatRepositoryCloneApiTests
     [Fact]
     public async Task The_allowlist_is_read_from_the_schedule_as_it_is_at_each_call()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("shared");
-        var listed = await host.SeedRepositoryAsync("listed", remote, defaultBranch: null);
-        var unlisted = await host.SeedRepositoryAsync("unlisted", remote, defaultBranch: null);
-        var scheduleId = await host.SeedScheduleAsync(ChatScheduleRepositoryScope.Selected, listed);
-        var (chat, _) = await host.SeedChatAsync(scheduleId);
+        var remote = _host.CreateRemote("shared");
+        var listed = await _host.SeedRepositoryAsync("listed", remote, defaultBranch: null);
+        var unlisted = await _host.SeedRepositoryAsync("unlisted", remote, defaultBranch: null);
+        var scheduleId = await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.Selected, listed);
+        var (chat, _) = await _host.SeedChatAsync(scheduleId);
 
-        (await host.CloneAsync(chat, listed)).AssertOk();
-        var refused = await host.CloneAsync(chat, unlisted);
+        (await _host.CloneAsync(chat, listed)).AssertOk();
+        var refused = await _host.CloneAsync(chat, unlisted);
         Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
         Assert.Equal("NotAllowed", refused.Outcome);
 
-        await host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.All);
-        var addedLater = await host.SeedRepositoryAsync("added later", remote, defaultBranch: null);
-        (await host.CloneAsync(chat, unlisted)).AssertOk();
-        (await host.CloneAsync(chat, addedLater)).AssertOk();
+        await _host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.All);
+        var addedLater = await _host.SeedRepositoryAsync("added later", remote, defaultBranch: null);
+        (await _host.CloneAsync(chat, unlisted)).AssertOk();
+        (await _host.CloneAsync(chat, addedLater)).AssertOk();
 
-        await host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.None);
-        var none = await host.CloneAsync(chat, listed);
+        await _host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.None);
+        var none = await _host.CloneAsync(chat, listed);
         Assert.Equal(HttpStatusCode.Forbidden, none.Status);
         Assert.Equal("NotAllowed", none.Outcome);
 
-        await host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.Selected, unlisted);
-        (await host.CloneAsync(chat, unlisted)).AssertOk();
-        Assert.Equal("NotAllowed", (await host.CloneAsync(chat, listed)).Outcome);
+        await _host.SetScopeAsync(scheduleId, ChatScheduleRepositoryScope.Selected, unlisted);
+        (await _host.CloneAsync(chat, unlisted)).AssertOk();
+        Assert.Equal("NotAllowed", (await _host.CloneAsync(chat, listed)).Outcome);
     }
 
     [Fact]
     public async Task Refusals_name_their_reason_and_write_nothing_to_the_chats_scratch_folder()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("widgets");
-        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
-        var otherId = await host.SeedRepositoryAsync("other", remote, defaultBranch: null);
-        var unreachableId = await host.SeedRepositoryAsync("unreachable", host.UnreachableRemote("unreachable"), defaultBranch: null);
-        var all = await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
-        var (scheduled, scheduledScratch) = await host.SeedChatAsync(all);
-        var (ordinary, ordinaryScratch) = await host.SeedChatAsync(scheduleId: null);
-        var doomed = await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
-        var (orphaned, orphanedScratch) = await host.SeedChatAsync(doomed);
-        await host.DeleteScheduleAsync(doomed);
-        var (scopeNone, scopeNoneScratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.None));
-        var (selected, selectedScratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.Selected, otherId));
+        var remote = _host.CreateRemote("widgets");
+        var repoId = await _host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var otherId = await _host.SeedRepositoryAsync("other", remote, defaultBranch: null);
+        var unreachableId = await _host.SeedRepositoryAsync("unreachable", _host.UnreachableRemote("unreachable"), defaultBranch: null);
+        var all = await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
+        var (scheduled, scheduledScratch) = await _host.SeedChatAsync(all);
+        var (ordinary, ordinaryScratch) = await _host.SeedChatAsync(scheduleId: null);
+        var doomed = await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All);
+        var (orphaned, orphanedScratch) = await _host.SeedChatAsync(doomed);
+        await _host.DeleteScheduleAsync(doomed);
+        var (scopeNone, scopeNoneScratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.None));
+        var (selected, selectedScratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.Selected, otherId));
 
         // Refused on who is asking, what may be cloned or the branch's name alone:
         // no git runs at all.
         var beforeGit = new (string Case, Func<Task<CloneResult>> Call, HttpStatusCode Status, string? Outcome, string? Scratch)[]
         {
-            ("no chat header", () => host.CloneAsync(chatHeader: null, repoId.ToString()), HttpStatusCode.BadRequest, null, null),
-            ("malformed chat header", () => host.CloneAsync(chatHeader: "not-a-chat", repoId.ToString()), HttpStatusCode.BadRequest, null, null),
-            ("unknown chat", () => host.CloneAsync(Guid.NewGuid(), repoId), HttpStatusCode.Forbidden, "UnknownChat", null),
-            ("ordinary chat", () => host.CloneAsync(ordinary, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", ordinaryScratch),
-            ("chat of a deleted schedule", () => host.CloneAsync(orphaned, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", orphanedScratch),
-            ("scope None", () => host.CloneAsync(scopeNone, repoId), HttpStatusCode.Forbidden, "NotAllowed", scopeNoneScratch),
-            ("not on the Selected list", () => host.CloneAsync(selected, repoId), HttpStatusCode.Forbidden, "NotAllowed", selectedScratch),
-            ("repository id that is no GUID", () => host.CloneAsync(scheduled.ToString(), "widgets"), HttpStatusCode.NotFound, "UnknownRepository", scheduledScratch),
-            ("unknown repository", () => host.CloneAsync(scheduled, Guid.NewGuid()), HttpStatusCode.NotFound, "UnknownRepository", scheduledScratch),
-            ("invalid branch name", () => host.CloneAsync(scheduled, repoId, "bad..branch"), HttpStatusCode.BadRequest, "InvalidBranch", scheduledScratch),
+            ("no chat header", () => _host.CloneAsync(chatHeader: null, repoId.ToString()), HttpStatusCode.BadRequest, null, null),
+            ("malformed chat header", () => _host.CloneAsync(chatHeader: "not-a-chat", repoId.ToString()), HttpStatusCode.BadRequest, null, null),
+            ("unknown chat", () => _host.CloneAsync(Guid.NewGuid(), repoId), HttpStatusCode.Forbidden, "UnknownChat", null),
+            ("ordinary chat", () => _host.CloneAsync(ordinary, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", ordinaryScratch),
+            ("chat of a deleted schedule", () => _host.CloneAsync(orphaned, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", orphanedScratch),
+            ("scope None", () => _host.CloneAsync(scopeNone, repoId), HttpStatusCode.Forbidden, "NotAllowed", scopeNoneScratch),
+            ("not on the Selected list", () => _host.CloneAsync(selected, repoId), HttpStatusCode.Forbidden, "NotAllowed", selectedScratch),
+            ("repository id that is no GUID", () => _host.CloneAsync(scheduled.ToString(), "widgets"), HttpStatusCode.NotFound, "UnknownRepository", scheduledScratch),
+            ("unknown repository", () => _host.CloneAsync(scheduled, Guid.NewGuid()), HttpStatusCode.NotFound, "UnknownRepository", scheduledScratch),
+            ("invalid branch name", () => _host.CloneAsync(scheduled, repoId, "bad..branch"), HttpStatusCode.BadRequest, "InvalidBranch", scheduledScratch),
         };
         foreach (var (name, call, status, outcome, scratch) in beforeGit)
         {
@@ -340,20 +340,20 @@ public class ChatRepositoryCloneApiTests
             if (outcome is not null) Assert.True(outcome == result.Outcome, $"{name}: {result.Raw}");
             Assert.False(string.IsNullOrWhiteSpace(result.Error), $"{name}: {result.Raw}");
             if (scratch is not null) Assert.Empty(Directory.EnumerateFileSystemEntries(scratch));
-            Assert.True(host.Git.Calls.IsEmpty, $"{name}: git ran ({string.Join(", ", host.Git.Calls.Select(c => c.Method))})");
+            Assert.True(_host.Git.Calls.IsEmpty, $"{name}: git ran ({string.Join(", ", _host.Git.Calls.Select(c => c.Method))})");
         }
 
-        var noSuchBranch = await host.CloneAsync(scheduled, repoId, "no-such-branch");
+        var noSuchBranch = await _host.CloneAsync(scheduled, repoId, "no-such-branch");
         Assert.Equal(HttpStatusCode.NotFound, noSuchBranch.Status);
         Assert.Equal("BranchNotFound", noSuchBranch.Outcome);
         Assert.Empty(Directory.EnumerateFileSystemEntries(scheduledScratch));
 
-        var fetchFailed = await host.CloneAsync(scheduled, unreachableId);
+        var fetchFailed = await _host.CloneAsync(scheduled, unreachableId);
         Assert.Equal(HttpStatusCode.BadGateway, fetchFailed.Status);
         Assert.Equal("FetchFailed", fetchFailed.Outcome);
         Assert.Contains("fetch", fetchFailed.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(Directory.EnumerateFileSystemEntries(scheduledScratch));
-        Assert.False(Directory.Exists(BaseRepoPath.Fallback(unreachableId, host.Configuration)),
+        Assert.False(Directory.Exists(BaseRepoPath.Fallback(unreachableId, _host.Configuration)),
             "a failed fresh base clone must leave no folder behind");
     }
 
@@ -362,17 +362,16 @@ public class ChatRepositoryCloneApiTests
     [Fact]
     public async Task Parallel_calls_for_one_chat_never_share_a_folder_or_overlap()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("shared");
-        var spaced = await host.SeedRepositoryAsync("My Repo", remote, defaultBranch: null);
-        var slashed = await host.SeedRepositoryAsync("My/Repo", host.CreateRemote("other"), defaultBranch: null);
-        var (chat, scratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
-        var gate = host.Git.Arm();
+        var remote = _host.CreateRemote("shared");
+        var spaced = await _host.SeedRepositoryAsync("My Repo", remote, defaultBranch: null);
+        var slashed = await _host.SeedRepositoryAsync("My/Repo", _host.CreateRemote("other"), defaultBranch: null);
+        var (chat, scratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
+        var gate = _host.Git.Arm();
 
-        var first = host.CloneAsync(chat, spaced);
+        var first = _host.CloneAsync(chat, spaced);
         await WaitUntilHeldAsync(gate, first);
-        var repeat = host.CloneAsync(chat, spaced);
-        var lookalike = host.CloneAsync(chat, slashed);
+        var repeat = _host.CloneAsync(chat, spaced);
+        var lookalike = _host.CloneAsync(chat, slashed);
         gate.Release();
         var results = await Task.WhenAll(first, repeat, lookalike);
 
@@ -384,35 +383,34 @@ public class ChatRepositoryCloneApiTests
         Assert.NotEqual(results[0].Path, results[2].Path);
         Assert.Equal(2, Directory.GetDirectories(Path.Combine(scratch, "repos")).Length);
         Assert.Equal(remote.CloneUrlWithoutUserInfo, Git(Path.Combine(scratch, results[0].Path!), "config", "--get", "remote.origin.url"));
-        var spacedBase = BaseRepoPath.Fallback(spaced, host.Configuration);
-        Assert.Single(host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync) && c.Path == spacedBase);
+        var spacedBase = BaseRepoPath.Fallback(spaced, _host.Configuration);
+        Assert.Single(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync) && c.Path == spacedBase);
         Assert.Equal(1, gate.MostAtOnceFor(spacedBase));
     }
 
     [Fact]
     public async Task A_cancelled_request_leaves_the_clone_it_started_to_finish_and_a_later_call_picks_it_up()
     {
-        await using var host = await Host.StartAsync();
-        var remote = host.CreateRemote("widgets");
-        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
-        var (chat, scratch) = await host.SeedChatAsync(await host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
-        var gate = host.Git.Arm();
+        var remote = _host.CreateRemote("widgets");
+        var repoId = await _host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var (chat, scratch) = await _host.SeedChatAsync(await _host.SeedScheduleAsync(ChatScheduleRepositoryScope.All));
+        var gate = _host.Git.Arm();
         using var agentGivesUp = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
-        var abandoned = host.CloneAsync(chat, repoId, branch: null, agentGivesUp.Token);
+        var abandoned = _host.CloneAsync(chat, repoId, branch: null, agentGivesUp.Token);
         await WaitUntilHeldAsync(gate, abandoned);
         agentGivesUp.Cancel();
         gate.Release();
         try { await abandoned; } catch (OperationCanceledException) { }
 
-        var later = await host.CloneAsync(chat, repoId);
+        var later = await _host.CloneAsync(chat, repoId);
 
         later.AssertOk();
         Assert.Equal("Updated", later.Outcome);
         Assert.False(later.Changed);
         AssertCheckout(scratch, later.Path, "main", remote.Head("main"));
-        Assert.Single(host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync));
-        Assert.True(Directory.Exists(Path.Combine(BaseRepoPath.Fallback(repoId, host.Configuration), ".git")));
+        Assert.Single(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync));
+        Assert.True(Directory.Exists(Path.Combine(BaseRepoPath.Fallback(repoId, _host.Configuration), ".git")));
     }
 
     private static async Task WaitUntilHeldAsync(BaseGitGate gate, Task<CloneResult> call)
@@ -498,7 +496,7 @@ public class ChatRepositoryCloneApiTests
     /// and <c>feature</c>, which ILD knows by an https clone URL that carries a
     /// username, as configured clone URLs may.
     /// </summary>
-    private sealed class Remote
+    public sealed class Remote
     {
         private readonly string _work;
 
@@ -506,15 +504,30 @@ public class ChatRepositoryCloneApiTests
         public string CloneUrl { get; }
         public string CloneUrlWithoutUserInfo { get; }
 
-        public Remote(string root, string name)
+        private Remote(string folder, string name)
         {
-            Bare = Path.Combine(root, "remotes", name + ".git");
-            _work = Path.Combine(root, "remotes", name + "-work");
+            Bare = Path.Combine(folder, name + ".git");
+            _work = Path.Combine(folder, name + "-work");
             CloneUrl = $"https://ild-bot@forge.example.test/team/{name}.git";
             CloneUrlWithoutUserInfo = $"https://forge.example.test/team/{name}.git";
+        }
+
+        /// <summary>A copy in <paramref name="folder"/> of the remote of this name, which is built in <paramref name="templates"/> the first time.</summary>
+        public static Remote Create(string templates, string folder, string name)
+        {
+            var template = Path.Combine(templates, name);
+            if (!Directory.Exists(template)) new Remote(template, name).Build(template, name);
+            var remote = new Remote(folder, name);
+            ChatRepositoryClonerLifecycleTests.CopyDirectory(template, folder);
+            Git(remote._work, "remote", "set-url", "origin", remote.Bare);
+            return remote;
+        }
+
+        private void Build(string folder, string name)
+        {
             Directory.CreateDirectory(Bare);
             Git(Bare, "init", "-q", "--bare", "-b", "main");
-            Git(root, "clone", "-q", Bare, _work);
+            Git(folder, "clone", "-q", Bare, _work);
             File.WriteAllText(Path.Combine(_work, "README.md"), $"{name} on main");
             Git(_work, "add", "README.md");
             Git(_work, "commit", "-q", "-m", "first");
@@ -541,7 +554,7 @@ public class ChatRepositoryCloneApiTests
 
     // -- Host ---------------------------------------------------------------------
 
-    private sealed record CloneResult(HttpStatusCode Status, string Raw, JsonElement? Body)
+    public sealed record CloneResult(HttpStatusCode Status, string Raw, JsonElement? Body)
     {
         private string? Text(string name)
             => Body is { ValueKind: JsonValueKind.Object } b && b.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
@@ -559,9 +572,10 @@ public class ChatRepositoryCloneApiTests
         public void AssertOk() => Assert.True(Status == HttpStatusCode.OK, $"{Status}: {Raw}");
     }
 
-    private sealed class Host : IAsyncDisposable
+    public sealed class Host : IAsyncLifetime
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-clone-tests", Guid.NewGuid().ToString("N"));
+        private string _test = null!;
         private Guid _providerId;
 
         public ApiFactory Factory { get; }
@@ -569,7 +583,7 @@ public class ChatRepositoryCloneApiTests
         public string ApiKey { get; } = "ild-clone-key-" + Guid.NewGuid().ToString("N");
         public IConfiguration Configuration => Factory.Services.GetRequiredService<IConfiguration>();
 
-        private Host()
+        public Host()
         {
             Directory.CreateDirectory(_root);
             Git = RecordingRepositoryManager.Around(new RepositoryManager(new ProcessRunner(), new LocalRunHost(new ProcessRunner()), null, Path.Combine(_root, "worktrees"), Path.Combine(_root, "mirrors")));
@@ -581,10 +595,9 @@ public class ChatRepositoryCloneApiTests
             });
         }
 
-        public static async Task<Host> StartAsync()
+        public async ValueTask InitializeAsync()
         {
-            var host = new Host();
-            using var scope = host.Factory.Services.CreateScope();
+            using var scope = Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var provider = new RemoteProvider
             {
@@ -592,18 +605,24 @@ public class ChatRepositoryCloneApiTests
                 Name = "forge",
                 Type = "forgejo",
                 Url = "https://forge.example.test",
-                ApiKey = host.ApiKey,
+                ApiKey = ApiKey,
                 CreatedAt = DateTime.UtcNow,
             };
             db.RemoteProviders.Add(provider);
             await db.SaveChangesAsync(Ct);
-            host._providerId = provider.Id;
-            return host;
+            _providerId = provider.Id;
+        }
+
+        /// <summary>Gives the next test a folder of its own for its remotes, and forgets what git the last one ran.</summary>
+        public void Reset()
+        {
+            _test = Path.Combine(_root, "tests", Guid.NewGuid().ToString("N"));
+            Git.Reset();
         }
 
         public Remote CreateRemote(string name)
         {
-            var remote = new Remote(_root, name);
+            var remote = NewRemote(name);
             Git.Urls[remote.CloneUrl] = remote.Bare;
             return remote;
         }
@@ -611,10 +630,13 @@ public class ChatRepositoryCloneApiTests
         /// <summary>A remote ILD cannot fetch from: its clone URL leads nowhere.</summary>
         public Remote UnreachableRemote(string name)
         {
-            var remote = new Remote(_root, name);
-            Git.Urls[remote.CloneUrl] = Path.Combine(_root, "nowhere", name + ".git");
+            var remote = NewRemote(name);
+            Git.Urls[remote.CloneUrl] = Path.Combine(_test, "nowhere", name + ".git");
             return remote;
         }
+
+        private Remote NewRemote(string name)
+            => Remote.Create(Path.Combine(_root, "templates"), Path.Combine(_test, "remotes"), name);
 
         public async Task<Guid> SeedRepositoryAsync(string name, Remote remote, string? defaultBranch)
         {
@@ -791,6 +813,13 @@ public class ChatRepositoryCloneApiTests
         }
 
         public BaseGitGate Arm() => _gate = new BaseGitGate();
+
+        public void Reset()
+        {
+            Calls.Clear();
+            Urls.Clear();
+            _gate = null;
+        }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
