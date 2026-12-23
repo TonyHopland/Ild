@@ -1467,6 +1467,72 @@
   color: #f87171;
 }
 
+.wiv2-agent-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1rem;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.wiv2-agent-picker > * {
+  flex-shrink: 0;
+}
+
+.wiv2-agent-picker fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #2d2d44;
+  border-radius: 0.375rem;
+}
+
+/* A long list scrolls by itself, so the session choice and Open stay in view. */
+.wiv2-agent-picker fieldset:first-of-type {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.wiv2-agent-picker legend {
+  padding: 0 0.25rem;
+  color: #a0a0b0;
+}
+
+.wiv2-agent-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.wiv2-agent-option:has(input:disabled) {
+  color: #80808f;
+}
+
+.wiv2-agent-cli {
+  margin-left: 0.25rem;
+  font-size: 0.75rem;
+  color: #80808f;
+}
+
+.wiv2-agent-unavailable {
+  display: block;
+  font-size: 0.75rem;
+}
+
+.wiv2-agent-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .wiv2-files {
   display: flex;
   height: 100%;

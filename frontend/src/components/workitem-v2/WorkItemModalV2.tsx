@@ -4,7 +4,9 @@ import { type ApiError, LoopRunStatus, WorkItem, WorkItemStatus } from "../../ty
 import { loopRunService, workItemService } from "../../services/auth";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import ConfirmModal from "../ConfirmModal";
+import AgentTerminal from "../AgentTerminal";
 import LoopRunTerminal from "../LoopRunTerminal";
+import OpenAgentPicker, { type AgentChoice } from "./OpenAgentPicker";
 import DialogFooter from "./DialogFooter";
 import { useWorkItemDetail } from "./useWorkItemDetail";
 import { PreviewPanel, MetaPanel, DescriptionPanel } from "./panels";
@@ -116,7 +118,8 @@ export default function WorkItemModalV2({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [showTerminal, setShowTerminal] = useState(false);
+  // What fills the Container tab: the launcher (null), a shell, the agent picker or an agent.
+  const [terminal, setTerminal] = useState<"shell" | "pick-agent" | AgentChoice | null>(null);
   // VS Code attaches to the run's container on the engine's machine; where runs have none, the button goes.
   const [editorUnavailable, setEditorUnavailable] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -219,7 +222,7 @@ export default function WorkItemModalV2({
     setActiveTab(openingTab(workItem, revealGlobalProposalId, requestedTab));
     // A terminal session belongs to the item it was opened on; switching items
     // must tear it down rather than leak the previous worktree's shell.
-    setShowTerminal(false);
+    setTerminal(null);
     setEditorUnavailable(false);
     // Only reset when switching to a different item — status changes on the
     // same item must not yank the user away from the tab they are reading.
@@ -350,7 +353,13 @@ export default function WorkItemModalV2({
       disabledReason: hasWorktree ? undefined : noWorktree,
     },
     ...(canUseContainer
-      ? [{ id: "container" as TabId, label: "Container", dot: showTerminal && "open" }]
+      ? [
+          {
+            id: "container" as TabId,
+            label: "Container",
+            dot: terminal !== null && terminal !== "pick-agent" && "open",
+          },
+        ]
       : []),
     { id: "history", label: "History" },
   ];
@@ -487,16 +496,30 @@ export default function WorkItemModalV2({
             active={activeTab === "container"}
           />
           <div className="wiv2-container-body">
-            {showTerminal ? (
+            {terminal === "shell" ? (
               <LoopRunTerminal
                 loopRunId={workItem.currentLoopRunId}
                 title={`#${workItem.id} — ${workItem.title}`}
                 embedded
-                onClose={() => setShowTerminal(false)}
+                onClose={() => setTerminal(null)}
+              />
+            ) : terminal === "pick-agent" ? (
+              <OpenAgentPicker
+                loopRunId={workItem.currentLoopRunId}
+                onOpen={setTerminal}
+                onCancel={() => setTerminal(null)}
+              />
+            ) : terminal ? (
+              <AgentTerminal
+                loopRunId={workItem.currentLoopRunId}
+                agentId={terminal.agent.id}
+                sessionId={terminal.sessionId}
+                title={`${terminal.agent.name} — #${workItem.id}`}
+                onClose={() => setTerminal(null)}
               />
             ) : (
               <div className="wiv2-terminal-empty">
-                <p>Open a shell in this worktree</p>
+                <p>Open a shell or an agent in this worktree</p>
                 <div className="wiv2-terminal-path">
                   <code title={workItem.worktreePath ?? undefined}>{workItem.worktreePath}</code>
                   <button
@@ -511,9 +534,16 @@ export default function WorkItemModalV2({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => setShowTerminal(true)}
+                  onClick={() => setTerminal("shell")}
                 >
                   Open Terminal
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setTerminal("pick-agent")}
+                >
+                  Open agent
                 </button>
                 {!editorUnavailable && (
                   <>

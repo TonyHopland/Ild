@@ -8,6 +8,7 @@ import {
   type ChatScheduleList,
   type ChatSession,
   type ChatSessionSummary,
+  type AgentTerminalOptions,
   type ContainerStats,
   type LoopRun,
   type LoopTemplate,
@@ -347,6 +348,11 @@ export class FakeServer {
       return chat;
     });
     this.post("/chat/*/messages", () => ({ turnId: "turn-1" }));
+  }
+
+  /** What Open agent offers on any run. */
+  answerAgentTerminalOptions(options: AgentTerminalOptions): void {
+    this.get("/loopruns/*/agent-terminal/options", () => options);
   }
 
   /** Answers `path`, where `*` stands for one segment. */

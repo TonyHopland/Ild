@@ -21,6 +21,11 @@ interface Props {
    * Used when the terminal lives inside a tab panel rather than on top of one.
    */
   embedded?: boolean;
+  /**
+   * Connect a tick after mounting, so a mount that is undone at once (React's
+   * StrictMode) never reaches the server. For a session only one may hold.
+   */
+  deferConnect?: boolean;
   onClose: () => void;
 }
 
@@ -31,6 +36,7 @@ export default function TerminalView({
   errorHint,
   ariaLabel,
   embedded = false,
+  deferConnect = false,
   onClose,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -72,41 +78,47 @@ export default function TerminalView({
     setStatus("connecting");
     setErrorText("");
     openedRef.current = false;
-    const ws = new WebSocket(buildWsUrl(term.cols, term.rows));
-    ws.binaryType = "arraybuffer";
-    wsRef.current = ws;
+    let socket: WebSocket | null = null;
+    const connect = () => {
+      const ws = new WebSocket(buildWsUrl(term.cols, term.rows));
+      socket = ws;
+      ws.binaryType = "arraybuffer";
+      wsRef.current = ws;
 
-    ws.onopen = () => {
-      openedRef.current = true;
-      setStatus("open");
-      // Clear any lingering message from a previous connection attempt so a
-      // successful (re)connect never leaves a stale error on screen.
-      setErrorText("");
-      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      ws.onopen = () => {
+        openedRef.current = true;
+        setStatus("open");
+        // Clear any lingering message from a previous connection attempt so a
+        // successful (re)connect never leaves a stale error on screen.
+        setErrorText("");
+        ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+      };
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          term.write(ev.data);
+        } else {
+          term.write(new Uint8Array(ev.data as ArrayBuffer));
+        }
+      };
+      ws.onerror = () => {
+        setStatus("error");
+        setErrorText((prev) => prev || errorHint || "Connection error.");
+      };
+      ws.onclose = (ev) => {
+        setStatus("closed");
+        const message = describeTerminalClose(ev.code, openedRef.current, errorHint, ev.reason);
+        // The server's own reason replaces whatever onerror guessed; otherwise keep any
+        // message onerror already set.
+        if (ev.reason?.trim() && message) setErrorText(message);
+        else if (message) setErrorText((prev) => prev || message);
+      };
     };
-    ws.onmessage = (ev) => {
-      if (typeof ev.data === "string") {
-        term.write(ev.data);
-      } else {
-        term.write(new Uint8Array(ev.data as ArrayBuffer));
-      }
-    };
-    ws.onerror = () => {
-      setStatus("error");
-      setErrorText((prev) => prev || errorHint || "Connection error.");
-    };
-    ws.onclose = (ev) => {
-      setStatus("closed");
-      const message = describeTerminalClose(ev.code, openedRef.current, errorHint, ev.reason);
-      // The server's own reason replaces whatever onerror guessed; otherwise keep any
-      // message onerror already set.
-      if (ev.reason?.trim() && message) setErrorText(message);
-      else if (message) setErrorText((prev) => prev || message);
-    };
+    const connectTimer = deferConnect ? setTimeout(connect) : null;
+    if (!deferConnect) connect();
 
     const dataDisposable = term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(new TextEncoder().encode(data));
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(new TextEncoder().encode(data));
       }
     });
 
@@ -116,8 +128,8 @@ export default function TerminalView({
       resizeTimer = setTimeout(() => {
         try {
           fit.fit();
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+          if (socket?.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
           }
         } catch {
           /* ignore fit errors when panel is unmounted */
@@ -134,8 +146,9 @@ export default function TerminalView({
       window.removeEventListener("resize", handleResize);
       ro.disconnect();
       dataDisposable.dispose();
+      if (connectTimer !== null) clearTimeout(connectTimer);
       try {
-        ws.close(1000, "client closed");
+        socket?.close(1000, "client closed");
       } catch {
         /* noop */
       }

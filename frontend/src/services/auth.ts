@@ -13,6 +13,7 @@ import {
   RunHostInfo,
   LoopTemplate,
   NodeOutput,
+  AgentTerminalOptions,
   ContainerStats,
   LoopRun,
   TurnVariableChange,
@@ -758,6 +759,11 @@ export const loopRunService = {
    */
   openInEditor: async (id: string): Promise<{ containerName: string; folder: string }> => {
     return api.post<{ containerName: string; folder: string }>(`/loopruns/${id}/editor`, {});
+  },
+
+  /** The agents that can be opened in a terminal of the run. Refused with 409 and the reason when no terminal opens on it. */
+  getAgentTerminalOptions: async (id: string): Promise<AgentTerminalOptions> => {
+    return api.get<AgentTerminalOptions>(`/loopruns/${id}/agent-terminal/options`);
   },
 
   /** What the run's container uses of its CPU, memory, network and disk right now. */

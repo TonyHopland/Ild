@@ -83,7 +83,10 @@ export function useRunAnswer(
         try {
           await submit(workItem.id, runId, input);
         } catch (error) {
-          if ((error as { status?: number })?.status !== 409) {
+          const { status, code } = (error ?? {}) as { status?: number; code?: string };
+          // An open agent terminal refuses the answer too, but the question stays
+          // open: the text is kept to be sent once the terminal is closed.
+          if (status !== 409 || code === "agent-terminal-open") {
             update({
               error: (error as { message?: string })?.message ?? "Failed to submit the answer.",
             });
