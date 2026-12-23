@@ -93,13 +93,22 @@ public sealed class AgentTerminalServiceTests : IDisposable
     [InlineData("the run is stopped")]
     [InlineData("the CLI does not start")]
     [InlineData("the provider is not signed in")]
+    [InlineData("the run is stopped during setup")]
     public async Task Every_way_out_revokes_the_token_releases_the_slot_and_lets_the_run_advance(string way)
     {
         if (way == "the CLI does not start")
             _host.AgentTerminals = _ => throw new IOException("no such file");
         if (way == "the provider is not signed in")
             _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ThrowsAsync(new AgentTerminalRefusedException("Sign in first."));
-        using var cts = new CancellationTokenSource(TestLimits.Test);
+        var settingUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (way == "the run is stopped during setup")
+            _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).Returns(async (AgentExecutionContext ctx) =>
+            {
+                settingUp.SetResult();
+                await Task.Delay(Timeout.Infinite, ctx.Cancel);
+                throw new InvalidOperationException("the setup was not cancelled");
+            });
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         var (server, client) = WebSocketPair.Create();
 
         var terminal = Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, cts.Token);
@@ -113,6 +122,11 @@ public sealed class AgentTerminalServiceTests : IDisposable
             else if (way == "the connection is lost") client.Abort();
             else await _holds.EndAsync(_run.Id, TestLimits.Test).WaitAsync(cts.Token);
         }
+        else if (way == "the run is stopped during setup")
+        {
+            await settingUp.Task.WaitAsync(cts.Token);
+            await _holds.EndAsync(_run.Id, TestLimits.Test).WaitAsync(cts.Token);
+        }
         await terminal.WaitAsync(cts.Token);
 
         var token = Assert.Single(await _db.Fresh().AgentTokens.ToListAsync(cts.Token));
@@ -121,7 +135,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
         Assert.True(_concurrency.HasCapacity(Slot));
         using var advancing = _holds.TryAdvance(_run.Id);
         Assert.NotNull(advancing);
-        Assert.Equal(way == "the provider is not signed in" ? 0 : 1, _released);
+        Assert.Equal(way is "the provider is not signed in" or "the run is stopped during setup" ? 0 : 1, _released);
     }
 
     [Fact]

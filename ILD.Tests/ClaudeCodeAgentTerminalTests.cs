@@ -16,10 +16,14 @@ namespace ILD.Tests;
 
 public sealed class ClaudeCodeAgentTerminalTests : IDisposable
 {
-    private const string Home = "/fake-home";
     private const string Worktree = "/fake-worktrees/run";
     private const string RealSecret = "REAL-SECRET-0123456789";
-    private const string Projects = Home + "/.claude/projects/-fake-worktrees-run/";
+
+    // A real folder: without a run home the adapter writes the CLI's settings on this machine.
+    private readonly string _home = Directory.CreateTempSubdirectory("ild-claude-home-").FullName;
+    private string Projects => _home + "/.claude/projects/-fake-worktrees-run/";
+    private string Config => _home + "/.claude.json";
+    private string Settings => _home + "/.claude/settings.json";
 
     private readonly TestDb _db = new();
     private readonly ModelGatewayRegistry _gateway = new();
@@ -48,10 +52,11 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
     {
         _services.Dispose();
         _db.Dispose();
+        Directory.Delete(_home, recursive: true);
     }
 
     private ClaudeCodeAdapter Adapter() => new(
-        _services.GetRequiredService<IServiceScopeFactory>(), environment: new TestProcessEnvironment { { "HOME", Home }, { "ILD_API_URL", "http://127.0.0.1:8080" } });
+        _services.GetRequiredService<IServiceScopeFactory>(), environment: new TestProcessEnvironment { { "HOME", _home }, { "ILD_API_URL", "http://127.0.0.1:8080" } });
 
     private AgentExecutionContext Context(string session, bool continued, string keyPrefix = "sk-ant-api03-") => new(
         new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "claude-code", BaseUrl = "", Model = "opus", ApiKey = keyPrefix + RealSecret },
@@ -63,7 +68,7 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
     [InlineData("sk-ant-oat01-", "CLAUDE_CODE_OAUTH_TOKEN")]
     public async Task The_launch_holds_a_placeholder_and_no_real_credential_and_skips_the_first_run_prompts(string keyPrefix, string variable)
     {
-        _host.WithFile(Home + "/.claude.json", """{"theme":"dark","projects":{"/other":{"hasTrustDialogAccepted":false}}}""");
+        File.WriteAllText(Config, """{"theme":"dark","projects":{"/other":{"hasTrustDialogAccepted":false}}}""");
 
         var agent = await Adapter().OpenInteractiveAsync(Context("s-new", continued: false, keyPrefix));
 
@@ -76,11 +81,11 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         var placeholder = agent.Command.Environment![variable]!;
         Assert.Equal(GatewayTokenState.Active, _gateway.Lookup(placeholder, out _));
         Assert.Equal("http://127.0.0.1:8080/gateway/anthropic", agent.Command.Environment["ANTHROPIC_BASE_URL"]);
-        var written = new[] { Home + "/.claude.json", Home + "/.claude/settings.json" }.Select(path => _host.ReadText(path)!)
+        var written = new[] { Config, Settings }.Select(File.ReadAllText)
             .Concat(agent.Command.Files.Select(File.ReadAllText));
         Assert.DoesNotContain(RealSecret, string.Join('\n', arguments.Concat(agent.Command.Environment.Values).Concat(written)));
 
-        var config = JsonDocument.Parse(_host.ReadText(Home + "/.claude.json")!).RootElement;
+        var config = JsonDocument.Parse(File.ReadAllText(Config)).RootElement;
         Assert.Equal("dark", config.GetProperty("theme").GetString());
         Assert.True(config.GetProperty("hasCompletedOnboarding").GetBoolean());
         Assert.True(config.GetProperty("projects").GetProperty(Worktree).GetProperty("hasTrustDialogAccepted").GetBoolean());
@@ -88,21 +93,48 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         // Only an API key is asked about.
         if (variable == "ANTHROPIC_API_KEY")
             Assert.Equal(placeholder[^20..], config.GetProperty("customApiKeyResponses").GetProperty("approved")[0].GetString());
-        Assert.Contains("skipDangerousModePermissionPrompt", _host.ReadText(Home + "/.claude/settings.json"));
+        Assert.Contains("skipDangerousModePermissionPrompt", File.ReadAllText(Settings));
 
         await agent.DisposeAsync();
         Assert.Equal(GatewayTokenState.Ended, _gateway.Lookup(placeholder, out _));
+        Assert.DoesNotContain(placeholder[^20..], File.ReadAllText(Config));
+    }
+
+    [Fact]
+    public async Task On_ILDs_own_machine_linked_settings_stay_links_and_are_only_written_when_they_change()
+    {
+        var kept = Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "claude")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(_home, ".claude"), kept);
+        File.WriteAllText(Path.Combine(kept, "settings.json"), """{"model":"mine"}""");
+        var config = Path.Combine(_home, "dotfiles", "claude.json");
+        File.WriteAllText(config, """{"theme":"dark"}""");
+        File.CreateSymbolicLink(Config, config);
+
+        await (await Adapter().OpenInteractiveAsync(Context("s", continued: false, "sk-ant-oat01-"))).DisposeAsync();
+
+        Assert.Equal(kept, new DirectoryInfo(Path.Combine(_home, ".claude")).LinkTarget);
+        Assert.Equal(config, new FileInfo(Config).LinkTarget);
+        Assert.Contains("\"theme\": \"dark\"", File.ReadAllText(config));
+        Assert.Contains("hasCompletedOnboarding", File.ReadAllText(config));
+        Assert.Contains("\"model\": \"mine\"", File.ReadAllText(Path.Combine(kept, "settings.json")));
+        Assert.Contains("skipDangerousModePermissionPrompt", File.ReadAllText(Path.Combine(kept, "settings.json")));
+
+        var written = File.GetLastWriteTimeUtc(config).AddDays(-1);
+        File.SetLastWriteTimeUtc(config, written);
+        await (await Adapter().OpenInteractiveAsync(Context("s2", continued: false, "sk-ant-oat01-"))).DisposeAsync();
+
+        Assert.Equal(written, File.GetLastWriteTimeUtc(config));
     }
 
     [Fact]
     public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone()
     {
-        _host.WithFile(Home + "/.claude.json", "{ broken");
+        File.WriteAllText(Config, "{ broken");
 
         var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: false)));
 
-        Assert.Contains(Home + "/.claude.json", refused.Message);
-        Assert.Equal("{ broken", _host.ReadText(Home + "/.claude.json"));
+        Assert.Contains(Config, refused.Message);
+        Assert.Equal("{ broken", File.ReadAllText(Config));
     }
 
     [Fact]

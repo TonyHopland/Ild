@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -96,6 +97,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         private string? _mcpConfigPath;
         private decimal? _sessionCostBefore = 0m;
         private StreamResult? _stdout;
+        private string? _approvedKey;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.ClaudeCode, adapter.EnvironmentVariables));
@@ -150,7 +152,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
             if (ctx.Interactive)
-                await adapter.SkipFirstRunPromptsAsync(worktreePath, environment.GetValueOrDefault("ANTHROPIC_API_KEY"), ctx.Cancel);
+            {
+                // Claude Code remembers an approved key by its last 20 characters.
+                if (environment.GetValueOrDefault("ANTHROPIC_API_KEY") is { Length: > 0 } key)
+                    _approvedKey = key[^Math.Min(20, key.Length)..];
+                await adapter.SkipFirstRunPromptsAsync(worktreePath, _approvedKey, ctx.Cancel);
+            }
             return new AgentLaunch(psi, environment);
         }
 
@@ -176,6 +183,13 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             {
                 adapter._logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
             }
+        }
+
+        // The placeholder is new for every launch, so its approval goes with the terminal rather than piling up.
+        public override async ValueTask DisposeAsync()
+        {
+            if (_approvedKey is { } key)
+                await adapter.ForgetApprovedKeyAsync(worktreePath, key);
         }
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
@@ -621,40 +635,105 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     /// Records, in the run's home or on ILD's own machine in ILD's (ADR-0055), what Claude Code's interactive UI would otherwise ask on a first start: onboarding, trust of the
     /// folder, the permission bypass and, for an API key (here the gateway's placeholder), whether to use it. Other keys are kept.
     /// </summary>
-    private async Task SkipFirstRunPromptsAsync(string worktreePath, string? apiKey, CancellationToken ct)
+    private async Task SkipFirstRunPromptsAsync(string worktreePath, string? approvedKey, CancellationToken ct)
     {
-        var home = RunHost.RunHomeFor(worktreePath) ?? EnvironmentVariables.Get("HOME");
-        if (string.IsNullOrEmpty(home)) return;
+        var (home, own) = CliHomeFor(worktreePath);
+        if (home is null) return;
 
-        await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), root =>
+        await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), own, root =>
         {
             root["hasCompletedOnboarding"] = true;
             ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
-            if (apiKey is not { Length: > 0 }) return;
-            // Claude Code remembers an approved key by its last 20 characters.
+            if (approvedKey is null) return;
             var responses = ObjectAt(root, "customApiKeyResponses");
             if (responses["approved"] is not JsonArray approved)
                 responses["approved"] = approved = [];
-            approved.Add((JsonNode)apiKey[^Math.Min(20, apiKey.Length)..]);
+            approved.Add((JsonNode)approvedKey);
         }, ct);
 
         await MergeJsonFileAsync(
-            Path.Combine(home, ".claude", "settings.json"), root => root["skipDangerousModePermissionPrompt"] = true, ct);
+            Path.Combine(home, ".claude", "settings.json"), own, root => root["skipDangerousModePermissionPrompt"] = true, ct);
     }
 
-    private async Task MergeJsonFileAsync(string path, Action<JsonObject> change, CancellationToken ct)
+    /// <summary>Takes back a placeholder's approval from ILD's own home; a run's home goes with its run. Never throws.</summary>
+    private async Task ForgetApprovedKeyAsync(string worktreePath, string approvedKey)
     {
-        var text = await RunHost.ReadTextFileAsync(path, ct);
-        var unread = text is null && await RunHost.FileExistsAsync(path, ct);
-        JsonObject? root = null;
-        try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject; }
-        catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON", path); }
-        // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
-        if (unread || root is null)
-            throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
-        change(root);
-        await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
-        await RunHost.WriteFileAsync(path, root.ToJsonString(), ct);
+        var (home, own) = CliHomeFor(worktreePath);
+        if (home is null || !own) return;
+        try
+        {
+            await MergeJsonFileAsync(Path.Combine(home, ".claude.json"), own, root =>
+            {
+                if (root["customApiKeyResponses"]?["approved"] is not JsonArray approved) return;
+                foreach (var entry in approved.Where(e => e?.ToString() == approvedKey).ToList())
+                    approved.Remove(entry);
+            }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not remove a placeholder's approval from the Claude Code settings: {Reason}", ex.Message);
+        }
+    }
+
+    /// <summary>The <c>HOME</c> the CLI runs with, and whether it is that of the user ILD runs as rather than a run's own.</summary>
+    private (string? Home, bool Own) CliHomeFor(string worktreePath)
+    {
+        if (RunHost.RunHomeFor(worktreePath) is { } runHome) return (runHome, false);
+        return (EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : null, true);
+    }
+
+    // One at a time, so two terminals opening or closing do not drop each other's change.
+    private static readonly SemaphoreSlim ConfigWrites = new(1, 1);
+
+    /// <summary>
+    /// A file of ILD's <paramref name="own"/> home is the user's, so links in it are kept and it is replaced whole
+    /// (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there no link is followed.
+    /// </summary>
+    private async Task MergeJsonFileAsync(string path, bool own, Action<JsonObject> change, CancellationToken ct)
+    {
+        await ConfigWrites.WaitAsync(ct);
+        try
+        {
+            string? text;
+            bool unread;
+            if (own)
+            {
+                unread = false;
+                try { text = await OwnUserFiles.ReadAsync(path, ct); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(ex, "{Path} cannot be read", path);
+                    (text, unread) = (null, true);
+                }
+            }
+            else
+            {
+                text = await RunHost.ReadTextFileAsync(path, ct);
+                unread = text is null && await RunHost.FileExistsAsync(path, ct);
+            }
+
+            JsonObject? root = null;
+            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject; }
+            catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON", path); }
+            // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
+            if (unread || root is null)
+                throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
+            var before = root.DeepClone();
+            change(root);
+            if (JsonNode.DeepEquals(before, root)) return;
+
+            if (own)
+            {
+                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct);
+                return;
+            }
+            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
+            await RunHost.WriteFileAsync(path, root.ToJsonString(), ct);
+        }
+        finally
+        {
+            ConfigWrites.Release();
+        }
     }
 
     private static JsonObject ObjectAt(JsonObject parent, string name)

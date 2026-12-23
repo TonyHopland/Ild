@@ -211,7 +211,7 @@ public sealed class AgentTerminalService(
                 new LoopRunContext(
                     run.Id, workItem.Id, workItem.Title, workItem.Description ?? string.Empty,
                     run.WorktreePath!, run.BranchName ?? string.Empty, new List<string>(), run.PreviousNodeOutput),
-                0, CancellationToken.None,
+                0, ct,
                 SessionId: session, IncomingSessionId: sessionId, ManageSession: true,
                 Environment: feeds.Environment,
                 AgentFiles: feeds.FilePath is null ? null : [feeds.FilePath],
