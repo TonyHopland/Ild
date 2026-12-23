@@ -40,10 +40,11 @@ instance. Understanding the trust boundaries matters when deploying it:
   authenticated admin) can run arbitrary commands there, and through ILD's egress proxy
   reach whatever its network limits allow. **Do not expose ILD to untrusted users, and do
   not import loop templates from untrusted sources.**
-- **Secrets at rest.** Provider API keys and webhook secrets are encrypted with
-  AES-256-GCM when `ILD_SECRET_KEY` is set; otherwise they are stored in plaintext. See
-  [docs/configuration.md](docs/configuration.md#secret-encryption-at-rest). Secret values
-  are masked (`***`) in API responses.
+- **Secrets at rest.** Provider API keys, webhook secrets and the MCP servers and OpenCode
+  config of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
+  set; otherwise they are stored in plaintext. See
+  [docs/configuration.md](docs/configuration.md#secret-encryption-at-rest). API keys and
+  webhook secrets are masked (`***`) in API responses.
 - **Network exposure.** The container runs as a non-root user. Bind it behind a trusted
   network boundary or reverse proxy; CORS defaults to localhost and is configurable via
   `ILD_ALLOWED_ORIGINS`. PostgreSQL is not published to the host by the compose stack.

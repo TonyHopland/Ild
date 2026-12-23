@@ -22,8 +22,9 @@ Investigated in the entities and migrations, not assumed.
 | --- | --- | --- |
 | `RemoteProviders` | `ApiKey`, `WebhookSecret` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiProviders` | `ApiKey` | `enc.v1` with `ILD_SECRET_KEY`, if set |
-| `AiProviders` | `Config` (JSON, adapter settings) | **plaintext** |
-| `AiAgents` | `CustomMcpServersJson`, `ExtraArgs`, `OpencodeConfigJson` | **plaintext** |
+| `AiProviders` | `Config` (JSON, adapter settings and MCP servers) | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiAgents` | `CustomMcpServersJson`, `OpencodeConfigJson` | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiAgents` | `ExtraArgs` | **plaintext** |
 | `Repositories` | `PreviewEnv` (a custom `.env`) | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `PackageFeeds` | `Pat` (#217) | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `Users` | `PasswordHash` | hashed: PBKDF2-SHA256, 100,000 iterations, salt per user |
@@ -142,9 +143,10 @@ The order is documented and shown in the UI, not enforced in code.
 
 ## Gaps accepted
 
-- Plaintext credentials with no `ILD_SECRET_KEY`, and `AiProviders.Config`, the `AiAgents` settings and
+- Plaintext credentials with no `ILD_SECRET_KEY`, and `AiAgents.ExtraArgs` and
   `AppSettings` always (the WorkItem Server API key among them), are in the backup in
-  plaintext inside the encrypted file.
+  plaintext inside the encrypted file. So is a value of an encrypted column that has not been
+  saved since it got its protection.
 - A backup made while runs are executing is not refused; it is consistent per database
   (one repeatable-read transaction) but a parked run's state can be ahead of or behind its work item.
 - Large backups pass through the browser's memory.

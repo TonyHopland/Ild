@@ -1411,7 +1411,8 @@ export type CredentialPath = "gateway" | "read-only-copy";
 
 /**
  * What a provider type's adapter declares about a model selector: `Required` is
- * part of its connection details and may not be blank, `Optional` means blank
+ * part of its connection details (it may be saved blank, but nothing launches
+ * without one), `Optional` means blank
  * falls back to whatever the CLI picks itself, and `Unsupported` means the
  * adapter's CLI takes no model and the field is not offered.
  */

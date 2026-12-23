@@ -16,8 +16,8 @@ public class AiProviderDto
 
     // Optional at the DTO level. Some provider types (e.g. claude-code, which
     // authenticates via the locally-installed CLI's stored credentials) don't
-    // need a base URL or model. The controller enforces them for the types
-    // that do require them.
+    // need a base URL or model. The controller enforces the base URL for the
+    // types that require it; a model may be left to Configure in CLI.
     [StringLength(512)]
     public string BaseUrl { get; set; } = string.Empty;
 
