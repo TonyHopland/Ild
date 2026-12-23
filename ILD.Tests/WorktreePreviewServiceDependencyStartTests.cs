@@ -60,6 +60,7 @@ public class WorktreePreviewServiceDependencyStartTests : IDisposable
                   {
                     "name": "api",
                     "port": "api",
+                    "suggestedPort": API_PORT,
                     "command": "PORT=${PORT} node -e \"const fs=require('fs');require('http').createServer((q,r)=>{r.end('ok')}).listen(process.env.PORT);setInterval(()=>{if(fs.existsSync(process.env.DIE_FILE))process.exit(3)},50)\"",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "env": { "DIE_FILE": "${WORKTREE}/die" }
@@ -67,6 +68,7 @@ public class WorktreePreviewServiceDependencyStartTests : IDisposable
                   {
                     "name": "web",
                     "port": "web",
+                    "suggestedPort": WEB_PORT,
                     "command": "PORT=${PORT} node -e \"require('http').createServer((q,r)=>{r.end('ok')}).listen(process.env.PORT)\"",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "env": { "API_URL": "http://127.0.0.1:${PORT:api}" }
@@ -77,6 +79,9 @@ public class WorktreePreviewServiceDependencyStartTests : IDisposable
           }
         }
         """;
+        config = config
+            .Replace("API_PORT", PreviewPortsCollection.SuggestedPort().ToString())
+            .Replace("WEB_PORT", PreviewPortsCollection.SuggestedPort().ToString());
         File.WriteAllText(Path.Combine(_worktree, "ild.config.json"), config);
     }
 
