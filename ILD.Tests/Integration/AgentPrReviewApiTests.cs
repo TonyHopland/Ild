@@ -16,9 +16,9 @@ namespace ILD.Tests.Integration;
 /// the surface uses — that header is what decides whether a read consumes the
 /// items it returned or merely shows them.
 /// </summary>
-public class AgentPrReviewApiTests
+public class AgentPrReviewApiTests(AgentPrReviewApiTests.Host host) : IClassFixture<AgentPrReviewApiTests.Host>
 {
-    private sealed class StubPrReviewService : IPrReviewService
+    public sealed class StubPrReviewService : IPrReviewService
     {
         public string? WorkItemId { get; private set; }
         public string? SinceCommit { get; private set; }
@@ -134,14 +134,27 @@ public class AgentPrReviewApiTests
         }
     }
 
-    private static ApiFactory FactoryWith(StubPrReviewService stub)
-        => new(configureServices: services => services.AddScoped<IPrReviewService>(_ => stub));
+    public sealed class Host : IAsyncDisposable
+    {
+        public Host() => Factory = new ApiFactory(configureServices: services => services.AddScoped<IPrReviewService>(_ => Stub));
+
+        public ApiFactory Factory { get; }
+        public StubPrReviewService Stub { get; set; } = new();
+
+        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+    }
+
+    private async Task<(ApiFactory Factory, HttpClient Client)> ServeAsync(StubPrReviewService stub)
+    {
+        host.Stub = stub;
+        return (host.Factory, await host.Factory.CreateAuthenticatedClientAsync());
+    }
 
     private static async Task<Guid> SeedRunOnAsync(ApiFactory factory, string workItemId)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "review-template" };
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"review-{Guid.NewGuid():N}" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
         var run = new LoopRun
         {
@@ -196,8 +209,7 @@ public class AgentPrReviewApiTests
     public async Task Reading_a_review_carries_the_callers_run_and_the_commit_it_asked_about()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -222,8 +234,7 @@ public class AgentPrReviewApiTests
     public async Task A_read_with_no_run_header_is_answered_without_a_caller_run()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.GetAsync($"/api/v1/agent/workitems/{workItemId}/pr-review", TestContext.Current.CancellationToken);
@@ -237,8 +248,7 @@ public class AgentPrReviewApiTests
     public async Task An_unknown_work_item_is_not_found_and_never_reaches_the_forge()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
 
         var response = await client.GetAsync($"/api/v1/agent/workitems/{Guid.NewGuid()}/pr-review", TestContext.Current.CancellationToken);
 
@@ -250,8 +260,7 @@ public class AgentPrReviewApiTests
     public async Task Replying_hands_the_thread_and_the_text_to_the_server_side()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -272,8 +281,7 @@ public class AgentPrReviewApiTests
     public async Task Publishing_a_report_hands_the_name_and_markdown_to_the_server_side_for_a_run()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -295,8 +303,7 @@ public class AgentPrReviewApiTests
     public async Task Only_a_run_may_publish_a_report()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -312,8 +319,7 @@ public class AgentPrReviewApiTests
     public async Task A_report_without_a_name_or_markdown_is_a_bad_request(string name, string markdown)
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -332,8 +338,7 @@ public class AgentPrReviewApiTests
     public async Task A_reply_with_nothing_to_reply_to_is_a_bad_request()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -348,8 +353,7 @@ public class AgentPrReviewApiTests
     {
         // Same shape as get_ci_log: the agent gets 200 and reads why.
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -364,8 +368,7 @@ public class AgentPrReviewApiTests
     public async Task There_is_no_route_here_that_approves_merges_or_dismisses()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         // "close" is deliberately absent: an agent may close one ITEM of a
@@ -385,8 +388,7 @@ public class AgentPrReviewApiTests
         // The PR node no longer writes the round's own account, so this is the
         // only way anything general reaches the pull request.
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -401,8 +403,7 @@ public class AgentPrReviewApiTests
     public async Task A_comment_with_nothing_to_say_is_refused_before_it_reaches_the_service()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -416,8 +417,7 @@ public class AgentPrReviewApiTests
     public async Task Closing_an_item_carries_the_id_and_whether_to_resolve_its_thread()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -433,8 +433,7 @@ public class AgentPrReviewApiTests
     public async Task Closing_nothing_in_particular_is_refused()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -456,8 +455,7 @@ public class AgentPrReviewApiTests
     {
         // The id withdraw_pr_write takes has to come from somewhere an agent can see.
         var stub = new StubPrReviewService { Queued = new RemotePrWriteResult(true, "5a03cb617874", "Queued.") };
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.PostAsJsonAsync(
@@ -479,8 +477,7 @@ public class AgentPrReviewApiTests
         // Ownership is what decides whether an answer replaces an earlier one,
         // and a chat agent has no run to own it by.
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var chat = Guid.NewGuid();
         using (var scope = factory.Services.CreateScope())
@@ -510,8 +507,7 @@ public class AgentPrReviewApiTests
     public async Task Withdrawing_hands_the_write_and_the_callers_run_to_the_server_side()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -534,8 +530,7 @@ public class AgentPrReviewApiTests
     public async Task A_chat_agent_withdrawing_is_known_by_its_chat_session()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var chat = factory.Services.SeedActingChat();
 
@@ -556,8 +551,7 @@ public class AgentPrReviewApiTests
         {
             Withdrawn = new RemotePrWriteResult(false, "da94a98a085d", "Another run queued this; a human can still drop it."),
         };
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.DeleteAsync(
@@ -584,8 +578,7 @@ public class AgentPrReviewApiTests
                 },
                 null),
         };
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
         var runId = await SeedRunOnAsync(factory, workItemId);
 
@@ -614,8 +607,7 @@ public class AgentPrReviewApiTests
         {
             Listed = new PrQueuedWritesView(Array.Empty<PrQueuedWrite>(), "This work item's current run has no pull request."),
         };
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var workItemId = await SeedWorkItemAsync(factory, client);
 
         var response = await client.GetAsync(
@@ -631,8 +623,7 @@ public class AgentPrReviewApiTests
     public async Task The_queue_of_an_unknown_work_item_is_not_found()
     {
         var stub = new StubPrReviewService();
-        await using var factory = FactoryWith(stub);
-        var client = await factory.CreateAuthenticatedClientAsync();
+        var (factory, client) = await ServeAsync(stub);
         var unknown = Guid.NewGuid();
 
         var listed = await client.GetAsync(
