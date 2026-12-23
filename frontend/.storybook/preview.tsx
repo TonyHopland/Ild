@@ -1,16 +1,19 @@
 import type { Decorator, Preview } from "@storybook/react-vite";
 import { MemoryRouter } from "react-router";
-import { spyOn } from "storybook/test";
+import { configure, spyOn } from "storybook/test";
 import { AuthContext } from "../src/hooks/useAuth";
 import { AppProviders } from "../src/AppProviders";
 import { chatService, workItemService } from "../src/services/auth";
 import { requestService } from "../src/services/requests";
 import type { AuthState } from "../src/types";
+import limits from "../test-limits.json";
 // The same order as main.tsx: tokens first, then what reads them.
 import "../src/tokens.css";
 import "../src/index.css";
 import "../src/components/shared.css";
 import "../src/App.css";
+
+configure({ asyncUtilTimeout: limits.waitTimeoutMs });
 
 const signedIn: AuthState = {
   user: { id: "u-1", username: "story-user", createdAt: "2026-01-01T00:00:00Z" },

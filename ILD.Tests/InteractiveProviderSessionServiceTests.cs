@@ -37,14 +37,14 @@ public class InteractiveProviderSessionServiceTests
             Config = "{\"binaryPath\":\"/bin/cat\"}",
         };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = service.RunAsync(server, provider, initialCols: 80, initialRows: 24, cancellationToken: cts.Token);
 
         // /bin/cat in a PTY echoes input back when line buffering is enabled.
         var input = Encoding.UTF8.GetBytes("hello\n");
         await client.SendAsync(input, WebSocketMessageType.Binary, endOfMessage: true, CancellationToken.None);
 
-        var output = await ReadUntilAsync(client, "hello", TimeSpan.FromSeconds(5));
+        var output = await ReadUntilAsync(client, "hello", TestLimits.Wait);
         Assert.Contains("hello", output);
 
         await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
@@ -69,7 +69,7 @@ public class InteractiveProviderSessionServiceTests
             Config = "{\"binaryPath\":\"/no/such/binary/here\"}",
         };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = service.RunAsync(server, provider, initialCols: 80, initialRows: 24, cancellationToken: cts.Token);
 
         // A bogus binaryPath no longer reaches the PTY: the pre-flight check
@@ -170,7 +170,7 @@ public class InteractiveProviderSessionServiceTests
             Config = System.Text.Json.JsonSerializer.Serialize(config),
         };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = service.RunAsync(server, provider, initialCols: 200, initialRows: 24, cancellationToken: cts.Token);
 
         var received = new MemoryStream();

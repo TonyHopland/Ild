@@ -163,8 +163,8 @@ public class RepositoryManagerMirrorRobustnessTests : IDisposable
         }
 
         // Off the test's thread: a pointer read that blocks must fail the test, not hang it.
-        Assert.False(await Task.Run(() => mgr.CommitAsync(wt, "refused")).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
-        Assert.False(await Task.Run(() => mgr.ValidateWorktreeHealthAsync(wt)).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.False(await Task.Run(() => mgr.CommitAsync(wt, "refused")).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
+        Assert.False(await Task.Run(() => mgr.ValidateWorktreeHealthAsync(wt)).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     private string PlantPrePush(string hooksDirectory, int exitCode)

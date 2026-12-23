@@ -23,8 +23,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatInactivitySweeperTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly TestDb _db = new();
     private readonly Mock<IChatNotifier> _notifier = new();
     private readonly ChatLoopScratchpad _loopScratchpad = new();
@@ -133,7 +131,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
     }
 
     private static Task SweepOnceAsync(ChatInactivitySweeper sweeper) =>
-        sweeper.SweepOnceAsync(CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        sweeper.SweepOnceAsync(CancellationToken.None).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData(null)]
@@ -394,7 +392,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
         var gateHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource();
         var holder = _runner.DeleteAsync(held, async () => { gateHeld.TrySetResult(); await releaseGate.Task; });
-        await gateHeld.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await gateHeld.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var sweeper = BuildSweeper();
 
         await SweepOnceAsync(sweeper);
@@ -489,7 +487,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Patience;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition never held");

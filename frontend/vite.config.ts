@@ -3,6 +3,13 @@ import react from "@vitejs/plugin-react";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import { chromeLaunchOptions } from "./chrome";
+import limits from "./test-limits.json" with { type: "json" };
+
+const testLimits = {
+  testTimeout: limits.testTimeoutMs,
+  hookTimeout: limits.testTimeoutMs,
+  expect: { poll: { timeout: limits.waitTimeoutMs } },
+};
 
 const env =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
@@ -64,6 +71,8 @@ export default defineConfig({
     },
   },
   test: {
+    ...testLimits,
+    teardownTimeout: limits.testTimeoutMs,
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
     exclude: ["**/node_modules/**", "dist/**"],
@@ -83,12 +92,15 @@ export default defineConfig({
       {
         plugins: [storybookTest({ configDir: ".storybook" })],
         test: {
+          ...testLimits,
           name: "storybook",
           browser: {
+            connectTimeout: limits.testTimeoutMs,
             enabled: true,
             headless: true,
             provider: playwright({
               launchOptions: chromeLaunchOptions,
+              actionTimeout: limits.waitTimeoutMs,
             }),
             instances: [{ browser: "chromium" }],
           },

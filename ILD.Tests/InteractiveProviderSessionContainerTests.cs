@@ -36,12 +36,12 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
                 "ILD_CONTAINER_SOCKET" => _api.SocketPath,
                 "ILD_CONTAINER_RUNNER_IMAGE" => "registry.example/ild-runner:1",
                 _ => null,
-            }) with { ReadyTimeout = TimeSpan.FromSeconds(10) },
+            }) with { ReadyTimeout = TestLimits.Wait },
             new ProcessRunner())
         {
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             // Long enough for the fake engine to answer on a machine busy with the whole suite; only a command it never ends waits it out.
-            ExitStatusTimeout = TimeSpan.FromSeconds(3),
+            ExitStatusTimeout = TestLimits.Wait,
             Agents = () => [],
         };
         return ValueTask.CompletedTask;
@@ -88,7 +88,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
     private async Task RunToCloseAsync(InteractiveProviderSessionService service, AiProvider provider)
     {
         var (server, client) = WebSocketPair.Create();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = service.RunAsync(server, provider, initialCols: 200, initialRows: 24, cancellationToken: cts.Token);
         var buffer = new byte[4096];
         WebSocketReceiveResult result;
@@ -122,7 +122,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         var provider = Claude();
         provider.Config = """{"binaryPath":"/opt/claude/bin/claude"}""";
         var (server, client) = WebSocketPair.Create();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = Service().RunAsync(server, provider, initialCols: 200, initialRows: 24, cancellationToken: cts.Token);
         var text = new StringBuilder();
         var buffer = new byte[4096];
@@ -193,7 +193,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         File.Delete(ManagedAgentInstall.PointerFile(DataRoot, ManagedAgentCatalog.ClaudeCode));
         var provider = Claude();
         var (server, client) = WebSocketPair.Create();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var runTask = Service().RunAsync(server, provider, 80, 24, cts.Token);
         var buffer = new byte[4096];
         var text = new StringBuilder();

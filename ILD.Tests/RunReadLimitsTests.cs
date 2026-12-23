@@ -181,7 +181,7 @@ public sealed class RunReadLimitsTests
 
         channel.Dispose();
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await waiting.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class RunReadLimitsTests
 
         Assert.Equal(16, await channel.ReadAsync(new byte[16], TestContext.Current.CancellationToken));
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await waiting.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     [Fact]

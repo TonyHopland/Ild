@@ -56,7 +56,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         "ILD_NETWORK_PROXY_PORT" => "3128",
         "GIT_AUTHOR_NAME" => "Ada",
         _ => null,
-    }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
+    }) with { ReadyTimeout = TestLimits.Wait };
 
     private static void AssertAdaIdentity(V1Container container)
         => Assert.Equal(
@@ -604,7 +604,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         };
 
         using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.Equal("partial", await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken));
@@ -1295,7 +1295,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         pty.ProcessExited += (_, _) => exited.TrySetResult();
         // The size goes over the socket ahead of the input, so it is there once the input has been answered.
         await pty.WriterStream.WriteAsync("x"u8.ToArray(), TestContext.Current.CancellationToken);
-        await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await exited.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var exec = _api.Execs.Last();
         Assert.True(exec.Tty);
@@ -1337,7 +1337,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.NotNull(_api.Get<V1NetworkPolicy>("networkpolicies", OpenPolicyName));
 
         end.SetResult();
-        await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await exited.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         using (await StartAsync(NetworkMode.Monitor)) { }
         Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", OpenPolicyName));
     }
@@ -1360,7 +1360,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
         pty.Dispose();
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!_api.Execs.Any(e => e.Command.Contains(ExecRunHost.EndTerminalScript) && e.Command[^1] == session) && DateTime.UtcNow < deadline)
             await Task.Delay(20, TestContext.Current.CancellationToken);
         end.SetResult();
@@ -2178,7 +2178,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         using var held = await ILD.Core.Services.Implementations.BaseRepoClone.LockAsync(Repo, ct);
         var create = _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "ild/wi-1-run", Repo), ct);
 
-        await Assert.ThrowsAsync<RunPodLostException>(() => create.WaitAsync(TimeSpan.FromSeconds(20), ct));
+        await Assert.ThrowsAsync<RunPodLostException>(() => create.WaitAsync(TestLimits.Wait, ct));
     }
 
     [Fact]
@@ -2354,7 +2354,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
             "ILD_RUN_CPU_LIMIT" => "0",
             "ILD_RUN_MEMORY_LIMIT" => "0",
             _ => null,
-        }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
+        }) with { ReadyTimeout = TestLimits.Wait };
         var host = NewHost(options);
 
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "b", Repo), TestContext.Current.CancellationToken);

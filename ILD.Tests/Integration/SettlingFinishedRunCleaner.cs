@@ -37,7 +37,7 @@ internal sealed class SettlingFinishedRunCleaner(IFinishedRunCleaner inner) : IF
     /// </summary>
     public static async Task WaitUntilSettledAsync(IServiceProvider services, Guid runId)
     {
-        await ((SettlingFinishedRunCleaner)services.GetRequiredService<IFinishedRunCleaner>()).Cleaned(runId).Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await ((LoopEngine)services.GetRequiredService<ILoopEngine>()).FlushPublishedChangesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await ((SettlingFinishedRunCleaner)services.GetRequiredService<IFinishedRunCleaner>()).Cleaned(runId).Task.WaitAsync(TestLimits.Wait);
+        await ((LoopEngine)services.GetRequiredService<ILoopEngine>()).FlushPublishedChangesAsync().WaitAsync(TestLimits.Wait);
     }
 }

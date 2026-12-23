@@ -40,7 +40,7 @@ public class ModelGatewayTests : IAsyncLifetime
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync("data: first\n\n");
             await context.Response.Body.FlushAsync();
-            await _releaseSecondChunk.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await _releaseSecondChunk.Task.WaitAsync(TestLimits.Wait);
             await context.Response.WriteAsync("data: second\n\n");
         });
         await _upstream.StartAsync(TestContext.Current.CancellationToken);
@@ -458,7 +458,7 @@ public class ModelGatewayTests : IAsyncLifetime
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken));
 
-        var first = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var first = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal("data: first", first);
         Assert.False(_releaseSecondChunk.Task.IsCompleted);
 

@@ -31,7 +31,7 @@ public sealed class ExecStatusFailureTests
         var ct = TestContext.Current.CancellationToken;
         using var process = new ExecRunProcess(new StubExec(StatusFailing(unreadable)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true));
 
-        await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
 
         Assert.Equal(ExecRunProcess.ConnectionLostExitCode, process.ExitCode);
         Assert.Equal("out", await process.StandardOutput.ReadToEndAsync(ct));
@@ -45,7 +45,7 @@ public sealed class ExecStatusFailureTests
         using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
             onExit: () => new TaskCompletionSource().Task);
 
-        await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
 
         Assert.Equal(0, process.ExitCode);
     }
@@ -58,7 +58,7 @@ public sealed class ExecStatusFailureTests
         using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
             onExit: () => new TaskCompletionSource().Task, release: () => released = true);
 
-        await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
 
         Assert.True(released);
     }
@@ -74,7 +74,7 @@ public sealed class ExecStatusFailureTests
 
         if (unreadable) release.SetException(new JsonException("not json")); else release.SetResult(null);
 
-        Assert.Equal(ExecRunProcess.ConnectionLostExitCode, await raised.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(ExecRunProcess.ConnectionLostExitCode, await raised.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
         Assert.Equal(ExecRunProcess.ConnectionLostExitCode, pty.ExitCode);
     }
 
@@ -112,11 +112,11 @@ public sealed class ExecStatusFailureTests
         var exec = new EndlessExec();
         var pty = new ExecPty(exec);
         pty.ProcessExited += (_, e) => raised.TrySetResult(e.ExitCode);
-        await exec.Backlogged.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await exec.Backlogged.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         pty.Dispose();
 
-        await raised.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await raised.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     [Fact]

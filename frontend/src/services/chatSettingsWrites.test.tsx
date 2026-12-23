@@ -8,6 +8,7 @@ import {
   writeChatSettings,
   type ChatSettingsIo,
 } from "./chatSettingsWrites";
+import limits from "../../test-limits.json";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -73,8 +74,9 @@ describe("follows and settings changes made while a write is under way", () => {
     void changeChatSettings("chat-1", { addWorkItemIds: ["2"] }, io);
     settle();
 
-    await vi.waitFor(() =>
-      expect(sent).toEqual([{ addWorkItemIds: ["1"] }, "follow", { addWorkItemIds: ["2"] }]),
+    await vi.waitFor(
+      () => expect(sent).toEqual([{ addWorkItemIds: ["1"] }, "follow", { addWorkItemIds: ["2"] }]),
+      { timeout: limits.waitTimeoutMs },
     );
   });
 

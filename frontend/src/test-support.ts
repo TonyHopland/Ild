@@ -46,14 +46,10 @@ const YieldMs = 10;
  * confirm has its own Escape-to-cancel listener.
  *
  * The budget is counted in PRESSES, not in wall-clock time, which is why this
- * does not use `waitFor`. Under `waitFor` the whole loop shares one 1s deadline,
- * and a suite this size does get stalled off the CPU for longer than that: one
- * stall is then enough to spend the entire budget, and the loop gives up having
- * pressed once or twice, however many presses the dialog was waiting for.
- * Measured on this machine — a single 2.5s stall leaves `waitFor` settling
- * after 2 presses and never reaching the 4 the swallow fixture needs, which is
- * the failure the gate hit. Counting presses has no deadline to spend, so a
- * stalled run is slow rather than red.
+ * does not use `waitFor`. Under `waitFor` the whole loop shares one deadline,
+ * and time a loaded machine spends stalled off the CPU counts against it,
+ * however few presses were made. Counting presses has no deadline to spend, so
+ * a stalled run is slow rather than red.
  */
 export async function pressEscapeUntil(settled: () => void): Promise<void> {
   for (let press = 1; press < MaxPresses; press++) {
@@ -75,6 +71,17 @@ export async function pressEscapeUntil(settled: () => void): Promise<void> {
   // never closes fails with the caller's own assertion rather than a timeout.
   fireEvent.keyDown(document, { key: "Escape" });
   settled();
+}
+
+/**
+ * Keeps the pages' 15 s polls from reading again, so only what a test does can:
+ * a wait for a re-read would otherwise be met by the poll.
+ */
+export function holdPolls(): void {
+  const realSetInterval = window.setInterval.bind(window);
+  vi.spyOn(window, "setInterval").mockImplementation((handler: TimerHandler, ms?: number) =>
+    realSetInterval(ms !== undefined && ms >= 15_000 ? () => {} : handler, ms),
+  );
 }
 
 /**

@@ -355,12 +355,12 @@ public class ManagedAgentServiceTests : IDisposable
         var taskB = serviceB.UpdateAsync(_agent.Key, TestContext.Current.CancellationToken);
 
         // A is inside its install (holding the shared lock).
-        await runnerA.InstallEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await runnerA.InstallEntered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         // B must not have started installing — it is parked on the lock.
         Assert.False(runnerB.InstallEntered.Task.IsCompleted);
 
         gateA.SetResult();
-        await Task.WhenAll(taskA, taskB).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.WhenAll(taskA, taskB).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.True(runnerB.InstallEntered.Task.IsCompleted);
         // Serialized, not interleaved: B installed after A, so the end state is

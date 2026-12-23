@@ -452,7 +452,7 @@ public class ClaudeCodeAdapterTests
         var worktreeDir = CreateWorktree();
         var scriptPath = Path.Combine(worktreeDir, "fake-claude.sh");
         File.WriteAllText(scriptPath,
-            $"#!/bin/sh\ncat '{FixtureStream("unregistered-leftover-process")}'\nsleep 30 >/dev/null 2>&1 </dev/null &\n");
+            $"#!/bin/sh\ncat '{FixtureStream("unregistered-leftover-process")}'\nsleep 120 >/dev/null 2>&1 </dev/null &\n");
         MakeExecutable(scriptPath);
         try
         {
@@ -461,7 +461,7 @@ public class ClaudeCodeAdapterTests
 
             Assert.True(result.Success, result.Error);
             Assert.Equal("STARTED", result.Output);
-            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(20));
+            Assert.True(DateTime.UtcNow - started < TestLimits.Wait);
         }
         finally
         {

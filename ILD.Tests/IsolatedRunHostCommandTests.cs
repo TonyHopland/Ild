@@ -57,7 +57,7 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + TestLimits.Wait;
         while (!condition() && DateTime.UtcNow < until) await Task.Delay(10, Ct);
     }
 
@@ -322,7 +322,7 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
         await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
             RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct)
-            .WaitAsync(TimeSpan.FromSeconds(10), Ct));
+            .WaitAsync(TestLimits.Wait, Ct));
     }
 
     [Fact]

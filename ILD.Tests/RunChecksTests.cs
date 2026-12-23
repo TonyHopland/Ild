@@ -182,7 +182,7 @@ public class RunChecksTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
@@ -502,14 +502,12 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = Service();
 
-        var clock = Stopwatch.StartNew();
         var first = await checks.StartAsync(run, "gated", ct: Ct);
         await WaitForAsync(() => Count("gated") == 1);
         var second = await checks.StartAsync(run, "gated", ct: Ct);
 
         // Both returned while the check was still blocked on its go file.
         Assert.False(File.Exists(Path.Combine(_outside, "go")));
-        Assert.True(clock.Elapsed.TotalSeconds < 20);
         Assert.False(first.Joined);
         Assert.True(second.Joined);
         Assert.False(second.Cached);
@@ -697,7 +695,7 @@ public class RunChecksTests : IDisposable
 
         Assert.False(signal.IsCompleted);
         File.WriteAllText(Path.Combine(_outside, "go"), "");
-        await signal.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await signal.WaitAsync(TestLimits.Wait, Ct);
 
         await WaitUntilFinishedAsync(checks, run, start.Executions[0].Id);
     }

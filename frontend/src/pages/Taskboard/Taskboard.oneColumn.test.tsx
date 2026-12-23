@@ -167,7 +167,6 @@ describe("a work item's card is in one column", () => {
 
   test.each(Array.from({ length: 60 }, (_, n) => n + 1))(
     "after a node fails, is resumed and fails again, whatever order the events and reads arrive in (seed %i)",
-    { timeout: 60_000 },
     async (seed) => {
       const random = mulberry32(seed);
       const pick = <T,>(xs: T[]): T => xs[Math.floor(random() * xs.length)];

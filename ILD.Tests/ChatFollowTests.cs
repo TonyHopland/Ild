@@ -761,7 +761,7 @@ public sealed class ChatFollowTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> done)
     {
-        var until = DateTime.UtcNow.AddSeconds(15);
+        var until = DateTime.UtcNow + TestLimits.Wait;
         while (!done() && DateTime.UtcNow < until)
             await Task.Delay(50, Ct);
         Assert.True(done(), "timed out waiting");
@@ -859,7 +859,7 @@ public sealed class ChatFollowTests : IDisposable
         Assert.NotNull(first);
         Assert.Null(second);
         release.SetResult();
-        Assert.False(await ended.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.False(await ended.Task.WaitAsync(TestLimits.Wait, Ct));
         Assert.Equal(["first"], executed);
         chat.Verify(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }

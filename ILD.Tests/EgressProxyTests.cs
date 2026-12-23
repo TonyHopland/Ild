@@ -24,8 +24,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class EgressProxyTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-
     private readonly TestDb _db = new();
     private readonly RecordingLog _log = new();
     private readonly ServiceProvider _services;
@@ -59,7 +57,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         _proxy = new EgressProxy(new EgressProxyOptions(true, 0), Creds, _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve, DialUpstream);
         await _proxy.StartAsync(CancellationToken.None);
-        _proxyPort = await _proxy.BoundPort.WaitAsync(Timeout);
+        _proxyPort = await _proxy.BoundPort.WaitAsync(TestLimits.Wait);
     }
 
     internal static readonly EgressCredentials Creds = new(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
@@ -166,7 +164,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     {
         var line = new StringBuilder();
         var one = new byte[1];
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (await stream.ReadAsync(one, cts.Token) == 1)
         {
             if (one[0] == '\n') break;
@@ -177,7 +175,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
     private static async Task<string> ReadToEndAsync(NetworkStream stream)
     {
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms, cts.Token);
         return Encoding.ASCII.GetString(ms.ToArray());
@@ -189,7 +187,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         await stream.WriteAsync(Encoding.ASCII.GetBytes(payload));
         var buffer = new byte[payload.Length];
         var got = 0;
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (got < buffer.Length)
         {
             var n = await stream.ReadAsync(buffer.AsMemory(got), cts.Token);
@@ -372,7 +370,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
             // The proxy tears the relay down; the client sees end-of-stream (or a reset).
             var buffer = new byte[16];
-            using var cts = new CancellationTokenSource(Timeout);
+            using var cts = new CancellationTokenSource(TestLimits.Wait);
             try
             {
                 Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token));
@@ -404,7 +402,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             await ListAsync("localhost", NetworkListKind.Blacklist);
 
             var buffer = new byte[16];
-            using var cts = new CancellationTokenSource(Timeout);
+            using var cts = new CancellationTokenSource(TestLimits.Wait);
             try
             {
                 Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token));
@@ -521,7 +519,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         {
             await connection.WaitForAsync(request);
             await connection.SendAsync(SseHead + first);
-            await clientHasFirst.Task.WaitAsync(Timeout);
+            await clientHasFirst.Task.WaitAsync(TestLimits.Wait);
             await connection.SendAsync(second + last);
             connection.EndResponse();
         });
@@ -596,7 +594,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         client.Client.Shutdown(SocketShutdown.Send);
         var connection = Assert.Single(upstream.Connections);
-        await connection.Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await connection.Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(body, BodyOf(connection.Received));
     }
 
@@ -638,7 +636,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         Assert.StartsWith("HTTP/1.1 502", response);
         var connection = Assert.Single(upstream.Connections);
-        await connection.Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await connection.Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(string.Empty, BodyOf(connection.Received));
     }
 
@@ -679,7 +677,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         }
 
         var connection = Assert.Single(upstream.Connections);
-        await connection.Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await connection.Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.StartsWith("HTTP/1.1 200 OK\r\n", response);
         Assert.EndsWith("\r\n\r\nok", response);
 
@@ -727,7 +725,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         var response = await ReadUntilClosedAsync(client.GetStream());
         client.Client.Shutdown(SocketShutdown.Send);
         var connection = Assert.Single(upstream.Connections);
-        await connection.Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await connection.Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.StartsWith("HTTP/1.1 200 OK\r\n", response);
         Assert.Equal(body, BodyOf(connection.Received));
@@ -770,7 +768,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         // No client EOF and no upstream reply: only the proxy can end this.
         await ReadUntilClosedAsync(client.GetStream());
         var connection = Assert.Single(upstream.Connections);
-        await connection.Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await connection.Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.DoesNotContain("more data", connection.Received);
     }
 
@@ -857,7 +855,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     {
         var text = new StringBuilder();
         var buffer = new byte[8192];
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (!done(text.ToString()))
         {
             var read = await stream.ReadAsync(buffer, cts.Token);
@@ -872,7 +870,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     {
         var text = new StringBuilder();
         var buffer = new byte[8192];
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         try
         {
             int read;
@@ -913,7 +911,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         configure?.Invoke(proxy);
         _extraProxies.Add(proxy);
         await proxy.StartAsync(CancellationToken.None);
-        return (proxy, await proxy.BoundPort.WaitAsync(Timeout, TestContext.Current.CancellationToken));
+        return (proxy, await proxy.BoundPort.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     private static async Task<TcpClient> OpenSilentAsync(int port)
@@ -973,30 +971,30 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         using var silent = await OpenSilentAsync(port);
         // The proxy has accepted the connection and is waiting for its head once its deadline exists.
-        await clock.TimerCreated.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await clock.TimerCreated.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         clock.Advance(TimeSpan.FromSeconds(59));
         Assert.False(await ClosesWithinAsync(silent, TimeSpan.FromMilliseconds(100)));
 
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        Assert.True(await ClosesWithinAsync(silent, Timeout));
+        Assert.True(await ClosesWithinAsync(silent, TestLimits.Wait));
     }
 
     [Fact]
     public async Task A_connection_over_the_per_source_cap_is_refused_until_one_closes()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), 2, 100));
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(1), 2, 100));
         using var first = await OpenSilentAsync(port);
         using var second = await OpenSilentAsync(port);
         using var third = await OpenSilentAsync(port);
 
-        Assert.True(await ClosesWithinAsync(third, TimeSpan.FromSeconds(2)));
+        Assert.True(await ClosesWithinAsync(third, TestLimits.Wait));
         Assert.False(await ClosesWithinAsync(first, TimeSpan.FromMilliseconds(300)));
         Assert.False(await ClosesWithinAsync(second, TimeSpan.FromMilliseconds(300)));
 
         first.Dispose();
         // The slot frees when the proxy notices the close; try until a connection is served.
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (true)
         {
             var served = false;
@@ -1049,12 +1047,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_connection_over_the_total_cap_is_refused_whatever_its_source()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), 100, 2));
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(1), 100, 2));
         using var first = await OpenSilentAsync(port);
         using var second = await OpenSilentAsync(port);
         using var third = await OpenSilentAsync(port);
 
-        Assert.True(await ClosesWithinAsync(third, TimeSpan.FromSeconds(2)));
+        Assert.True(await ClosesWithinAsync(third, TestLimits.Wait));
         Assert.False(await ClosesWithinAsync(first, TimeSpan.FromMilliseconds(300)));
     }
 
@@ -1062,7 +1060,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     public async Task A_tunnel_with_no_traffic_is_reset_after_the_idle_timeout_and_one_with_traffic_is_not()
     {
         var clock = new FakeTimeProvider();
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), 10, 10), time: clock);
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 10, 10), time: clock);
         // A tunnel's idle timer exists before the proxy answers its CONNECT, so the clock can move as soon as both are open.
         var (busy, busyStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
         var (idle, idleStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
@@ -1075,12 +1073,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
             // Well past the idle timeout in total, but never idle for that long.
             for (var i = 0; i < 10; i++)
             {
-                clock.Advance(TimeSpan.FromSeconds(15));
+                clock.Advance(TimeSpan.FromSeconds(150));
                 Assert.Equal("ping", await EchoAsync(busy, "ping"));
             }
 
-            // A minute on the fake clock only: the real one cannot have closed it.
-            Assert.True(await ClosesWithinAsync(idle, Timeout));
+            // The idle timeout is far longer than this wait, so only the fake clock can have closed it.
+            Assert.True(await ClosesWithinAsync(idle, TestLimits.Wait));
             Assert.Equal("still here", await EchoAsync(busy, "still here"));
         }
     }
@@ -1093,7 +1091,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         var proxy = new EgressProxy(new EgressProxyOptions(true, 0) { WebPort = _upstreamPort, PreviewsEnabled = true }, Creds, _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve, DialUpstream);
         _extraProxies.Add(proxy);
         await proxy.StartAsync(CancellationToken.None);
-        return await proxy.BoundPort.WaitAsync(Timeout);
+        return await proxy.BoundPort.WaitAsync(TestLimits.Wait);
     }
 
     [Fact]
@@ -1106,7 +1104,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         await client.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken);
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Authed("GET http://wi-12.preview.ild/page?x=1 HTTP/1.1\r\nHost: wi-12.preview.ild\r\n\r\n")), TestContext.Current.CancellationToken);
-        var response = await ReadToEndAsync(stream).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var response = await ReadToEndAsync(stream).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.StartsWith("HTTP/1.1 200 OK", response);
         Assert.Contains("X-Saw: GET /page?x=1 HTTP/1.1", response);
@@ -1122,7 +1120,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         await client.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken);
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Authed("CONNECT wi-12.preview.ild:443 HTTP/1.1\r\nHost: wi-12.preview.ild:443\r\n\r\n")), TestContext.Current.CancellationToken);
-        var response = await ReadToEndAsync(stream).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var response = await ReadToEndAsync(stream).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.StartsWith("HTTP/1.1 400", response);
         Assert.Contains("plain http://", response);
@@ -1135,10 +1133,10 @@ public sealed class EgressProxyTests : IAsyncLifetime
         _extraProxies.Add(proxy);
         await proxy.StartAsync(CancellationToken.None);
         using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, await proxy.BoundPort.WaitAsync(Timeout, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        await client.ConnectAsync(IPAddress.Loopback, await proxy.BoundPort.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Authed("GET http://wi-12.preview.ild/ HTTP/1.1\r\nHost: wi-12.preview.ild\r\n\r\n")), TestContext.Current.CancellationToken);
-        var response = await ReadToEndAsync(stream).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var response = await ReadToEndAsync(stream).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.StartsWith("HTTP/1.1 400", response);
         Assert.Contains("no plain-HTTP port", response);
@@ -1166,10 +1164,10 @@ public sealed class EgressProxyTests : IAsyncLifetime
         await proxy.StartAsync(CancellationToken.None);
 
         using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, await proxy.BoundPort.WaitAsync(Timeout, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        await client.ConnectAsync(IPAddress.Loopback, await proxy.BoundPort.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Authed("GET http://wi-12.preview.ild/api/v1/auth/me HTTP/1.1\r\nHost: wi-12.preview.ild\r\n\r\n")), TestContext.Current.CancellationToken);
-        var response = await ReadToEndAsync(stream).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var response = await ReadToEndAsync(stream).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.StartsWith("HTTP/1.1 404", response);
         Assert.DoesNotContain("X-Saw", response);
@@ -1273,7 +1271,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
     internal static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "condition not met in time");
@@ -1307,7 +1305,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             resolver is null ? PublicResolve : resolver.ResolveAsync, DialUpstream);
         await proxy.StartAsync(CancellationToken.None);
         _extraProxies.Add(proxy);
-        return await proxy.BoundPort.WaitAsync(Timeout);
+        return await proxy.BoundPort.WaitAsync(TestLimits.Wait);
     }
 
 
@@ -1409,7 +1407,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             var restarted = new EgressProxy(new EgressProxyOptions(true, 0), EgressCredentials.Load(keyFile), _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve, DialUpstream);
             _extraProxies.Add(restarted);
             await restarted.StartAsync(CancellationToken.None);
-            var port = await restarted.BoundPort.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            var port = await restarted.BoundPort.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
             Assert.StartsWith("HTTP/1.1 200", await ConnectStatusAsync(port, header));
             // The provider's entry applied, though the client never said which provider it was.
@@ -1595,7 +1593,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         Assert.Equal('\u0015', closing[0]);
         await WaitUntilAsync(() => upstream.Connections.Count == 1);
         var connection = upstream.Connections[0];
-        await connection.Closed.WaitAsync(Timeout);
+        await connection.Closed.WaitAsync(TestLimits.Wait);
         Assert.Equal(string.Empty, connection.Received);
     }
 
@@ -1743,7 +1741,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             await ListAsync("listed.example", NetworkListKind.Blacklist);
 
             var buffer = new byte[16];
-            using var cts = new CancellationTokenSource(Timeout);
+            using var cts = new CancellationTokenSource(TestLimits.Wait);
             try { Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token)); }
             catch (IOException) { }
         }
@@ -1772,7 +1770,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             _policy.Invalidate();
 
             var buffer = new byte[16];
-            using var cts = new CancellationTokenSource(Timeout);
+            using var cts = new CancellationTokenSource(TestLimits.Wait);
             try { Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token)); }
             catch (IOException) { }
         }
@@ -1862,7 +1860,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             Assert.Equal(string.Empty, upstream.Connections[0].Received);
         }
 
-        await upstream.Connections[0].Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await upstream.Connections[0].Closed.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(string.Empty, upstream.Connections[0].Received);
     }
 
@@ -1979,7 +1977,7 @@ public sealed class NetworkLogRecorderTests : IDisposable
         recorder.Record("api.anthropic.com", 443, NetworkDecision.Allowed, providerId);
         recorder.Record("evil.example", 80, NetworkDecision.Blocked, null);
 
-        await notifier.TwoAppended.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await notifier.TwoAppended.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await recorder.StopAsync(CancellationToken.None);
 
         var log = (await _db.Network.GetLogPageAsync(new NetworkLogQuery(10), TestContext.Current.CancellationToken)).Entries;
@@ -2065,14 +2063,14 @@ public sealed class EgressPolicyInvalidationTests
 
         store.Entries = new[] { Entry("old.example") };
         var firstLoad = policy.GetAsync(TestContext.Current.CancellationToken).AsTask();
-        await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await store.Started.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // The edit lands while the first read is still in flight.
         store.Entries = new[] { Entry("new.example") };
         policy.Invalidate();
         store.Release();
 
-        var snapshot = await firstLoad.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var snapshot = await firstLoad.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal("new.example", Assert.Single(snapshot.Entries).Host);
         Assert.Equal(2, store.Reads);

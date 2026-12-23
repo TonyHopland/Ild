@@ -28,8 +28,6 @@ namespace ILD.Tests.Integration;
 // A host per test: each test owns its SQLite file, commit gate and interleaving hook.
 public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly string _directory;
     private readonly CommitGate _gate = new();
     private readonly ApiFactory _factory;
@@ -118,14 +116,14 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
 
     private static async Task<T> Within<T>(Task<T> task, string what)
     {
-        if (await Task.WhenAny(task, Task.Delay(Patience, TestContext.Current.CancellationToken)) != task)
+        if (await Task.WhenAny(task, Task.Delay(TestLimits.Wait, TestContext.Current.CancellationToken)) != task)
             Assert.Fail(what);
         return await task;
     }
 
     private static async Task Within(Task task, string what)
     {
-        if (await Task.WhenAny(task, Task.Delay(Patience, TestContext.Current.CancellationToken)) != task)
+        if (await Task.WhenAny(task, Task.Delay(TestLimits.Wait, TestContext.Current.CancellationToken)) != task)
             Assert.Fail(what);
         await task;
     }

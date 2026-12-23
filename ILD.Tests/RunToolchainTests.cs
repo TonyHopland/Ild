@@ -202,7 +202,7 @@ public sealed class RunToolchainTests : IDisposable
     private RunToolPlan ResolveWithin10Seconds()
     {
         var resolve = Task.Run(() => RunToolDetector.Resolve(_repo), TestContext.Current.CancellationToken);
-        Assert.True(resolve.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "Resolve did not finish");
+        Assert.True(resolve.Wait(TestLimits.Wait, TestContext.Current.CancellationToken), "Resolve did not finish");
         return resolve.Result;
     }
 

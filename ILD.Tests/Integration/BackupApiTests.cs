@@ -571,7 +571,7 @@ public class BackupApiTests
         host.Wi.HoldImport = hold.Task;
 
         var restore = host.RestoreAsync("workitems", backup, Pass, "RESTORE");
-        await host.Wi.ImportEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await host.Wi.ImportEntered.Task.WaitAsync(TestLimits.Wait, Ct);
         using var during = await host.OrdinaryRequestAsync();
         hold.SetResult();
         using var finished = await restore;
@@ -718,7 +718,7 @@ public class BackupApiTests
     private static async Task OnePassAsync(Microsoft.Extensions.Hosting.BackgroundService service, SignalingTime time)
     {
         await service.StartAsync(Ct);
-        await time.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await time.Waiting.Task.WaitAsync(TestLimits.Wait, Ct);
         await service.StopAsync(CancellationToken.None);
     }
 
@@ -796,7 +796,7 @@ public class BackupApiTests
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         host.Wi.HoldImport = hold.Task;
         var restore = host.RestoreAsync("workitems", backup, Pass, "RESTORE");
-        await host.Wi.ImportEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await host.Wi.ImportEntered.Task.WaitAsync(TestLimits.Wait, Ct);
         host.Coordinator.Invocations.Clear();
         host.PrPoll.Invocations.Clear();
         host.Engine.Invocations.Clear();

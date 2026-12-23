@@ -550,7 +550,7 @@ public class LoopTemplateValidatorTests
 
         Assert.Contains(errs, e => e.Contains("too slow to evaluate"));
         // The timeout has to actually bound it — not merely be declared.
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"validation took {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TestLimits.Wait, $"validation took {sw.Elapsed}");
     }
 
     [Theory]

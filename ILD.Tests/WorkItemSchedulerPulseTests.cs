@@ -10,8 +10,6 @@ namespace ILD.Tests;
 
 public class WorkItemSchedulerPulseTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     /// <summary>
     /// Regression: after several timer-driven passes, a Pulse() must still wake
     /// the scheduler on its own. Earlier the loser of the timer/pulse race was
@@ -98,7 +96,7 @@ public class WorkItemSchedulerPulseTests
     }
 
     private static async Task PassAsync(SemaphoreSlim passes)
-        => Assert.True(await passes.WaitAsync(Patience), "the scheduler never ran the expected pass");
+        => Assert.True(await passes.WaitAsync(TestLimits.Wait), "the scheduler never ran the expected pass");
 
     /// <summary>
     /// A clock whose timers fire only when the test says so. The scheduler's wait is
@@ -122,7 +120,7 @@ public class WorkItemSchedulerPulseTests
         }
 
         public async Task TimerCreatedAsync()
-            => Assert.True(await _created.WaitAsync(Patience), "the scheduler never started waiting on a timer");
+            => Assert.True(await _created.WaitAsync(TestLimits.Wait), "the scheduler never started waiting on a timer");
 
         /// <summary>Fires every timer that is still pending.</summary>
         public void Fire()

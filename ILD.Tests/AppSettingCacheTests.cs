@@ -70,8 +70,8 @@ public class AppSettingCacheTests
             .AddInterceptors(interceptor)
             .Options);
 
-    private static async Task<T> Within<T>(Task<T> task) => await task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
-    private static async Task Within(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+    private static async Task<T> Within<T>(Task<T> task) => await task.WaitAsync(TestLimits.Wait, Ct);
+    private static async Task Within(Task task) => await task.WaitAsync(TestLimits.Wait, Ct);
 
     [Fact]
     public async Task A_setting_is_read_from_the_database_once_per_process_and_again_after_a_save()

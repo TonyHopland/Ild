@@ -56,7 +56,7 @@ public sealed class RunTerminationTests
         var reads = 0;
         using var process = new ExecRunProcess(new StubExec(status), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
             readTermination: (_, _) => { reads++; return Task.FromResult(reported); });
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         return (process.Termination, reads);
     }
 
@@ -137,7 +137,7 @@ public sealed class RunTerminationTests
         using var process = new ExecRunProcess(new StubExec(137), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
             readTermination: (_, _) => throw new InvalidOperationException("unreachable"));
 
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Null(process.Termination);
         Assert.Equal(137, process.ExitCode);

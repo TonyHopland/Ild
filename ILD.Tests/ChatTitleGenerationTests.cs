@@ -27,8 +27,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatTitleGenerationTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly TestDb _db = new();
     private readonly RecordingNotifier _notifier = new();
     private readonly RecordingLoggerProvider _logs = new();
@@ -213,7 +211,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
     }
 
     private async Task RunAsync(ChatTitleScheduler scheduler, Guid id, string? openWorkItemId = null)
-        => await scheduler.Schedule(id, openWorkItemId, replySequence: 1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        => await scheduler.Schedule(id, openWorkItemId, replySequence: 1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
     private void AssertUntouched(Guid id, string name = "Can you look at why the login page breaks?")
     {

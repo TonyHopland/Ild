@@ -68,6 +68,6 @@ public class ProcessRunnerStreamTests
             "yes", [], ct: TestContext.Current.CancellationToken,
             options: new ProcessRunOptions(StandardOutputTo: new RefusingSink()));
 
-        await Assert.ThrowsAsync<IOException>(() => run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<IOException>(() => run.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 }

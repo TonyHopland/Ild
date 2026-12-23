@@ -293,7 +293,7 @@ describe("groups on the canvas", () => {
   });
 });
 
-describe("finding a node", { timeout: 15000 }, () => {
+describe("finding a node", () => {
   test("Ctrl+F opens the find box; a label and a prompt text each find their node", async () => {
     await openLoop(false);
     expect(screen.queryByRole("search")).toBeNull();

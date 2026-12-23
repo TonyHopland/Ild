@@ -28,8 +28,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatTurnRunnerTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     /// <summary>
     /// One turn, scripted: it blocks until cancelled, then stays in finalization —
     /// where a real turn persists its interrupted reply — until the test lets go.
@@ -215,13 +213,13 @@ public sealed class ChatTurnRunnerTests
         var h = NewRunner((_, _, ct) => turn.RunAsync(ct));
         var chatId = Guid.NewGuid();
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await turn.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await turn.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var live = h.Runner.ActiveTurnId(chatId);
         Assert.NotNull(live);
 
         var stop = h.Runner.InterruptAsync(chatId);
-        await turn.Finalizing.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await turn.Finalizing.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // Cancelled, and still the chat's turn: the interrupted reply is not written
         // yet and no completion has been announced.
@@ -229,7 +227,7 @@ public sealed class ChatTurnRunnerTests
         Assert.Empty(h.Completed);
 
         turn.Release.TrySetResult();
-        await stop.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await stop.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // And quiet again only once it has reported itself finished.
         Assert.Null(h.Runner.ActiveTurnId(chatId));
@@ -261,12 +259,12 @@ public sealed class ChatTurnRunnerTests
         });
         var chatId = Guid.NewGuid();
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await first.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await first.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var firstTurn = h.Runner.ActiveTurnId(chatId);
 
         var stop = h.Runner.InterruptAsync(chatId);
-        await first.Finalizing.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await first.Finalizing.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var send = h.Runner.SubmitAsync(chatId, "two");
         // The gate is held by the stop, so the send cannot have run yet — and the
@@ -276,14 +274,14 @@ public sealed class ChatTurnRunnerTests
         Assert.Equal(firstTurn, h.Runner.ActiveTurnId(chatId));
 
         first.Release.TrySetResult();
-        await stop.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await send.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await secondRan.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await stop.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await send.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await secondRan.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.True(Volatile.Read(ref firstHadFinished), "the replacement ran before the stopped turn had finished");
         Assert.Equal(2, h.Started.Distinct().Count());
         Assert.Contains(h.Completed, c => c.TurnId == firstTurn && c.Interrupted);
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(2, h.Completed.Count);
         Assert.Empty(h.Log.Entries);
     }
@@ -296,11 +294,11 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
         var deleted = false;
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await turn.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await turn.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var stop = h.Runner.InterruptAsync(chatId);
-        await turn.Finalizing.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await turn.Finalizing.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var delete = h.Runner.DeleteAsync(chatId, () =>
         {
@@ -311,8 +309,8 @@ public sealed class ChatTurnRunnerTests
         Assert.False(deleted, "the chat should not be deleted under a turn that is still finalizing");
 
         turn.Release.TrySetResult();
-        await stop.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await delete.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await stop.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await delete.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.True(deleted);
         Assert.Single(h.Completed);
@@ -327,16 +325,16 @@ public sealed class ChatTurnRunnerTests
         var h = NewRunner((_, _, ct) => turn.RunAsync(ct));
         var chatId = Guid.NewGuid();
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await turn.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await turn.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var first = h.Runner.InterruptAsync(chatId);
-        await turn.Finalizing.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await turn.Finalizing.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var second = h.Runner.InterruptAsync(chatId);
 
         turn.Release.TrySetResult();
-        await first.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await second.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await first.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await second.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Single(h.Completed);
         Assert.Null(h.Runner.ActiveTurnId(chatId));
@@ -372,23 +370,23 @@ public sealed class ChatTurnRunnerTests
                 // Not awaited: the stop cancels before it waits for this very turn, so
                 // waiting for the token waits for the part that matters.
                 stopInTheGap = runner!.InterruptAsync(chatId);
-                tokens["stopped while closing"].WaitHandle.WaitOne(Patience);
+                tokens["stopped while closing"].WaitHandle.WaitOne(TestLimits.Wait);
             });
         runner = h.Runner;
 
         var closing = Guid.NewGuid();
         stopWhileClosing = closing;
-        await h.Runner.SubmitAsync(closing, "stopped while closing").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await stopInTheGap!.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(closing, "stopped while closing").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await stopInTheGap!.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.True(tokens["stopped while closing"].IsCancellationRequested, "the stop should have landed while the turn was still live");
         Assert.Null(h.Runner.ActiveTurnId(closing));
 
         stopWhileClosing = null;
         var retired = Guid.NewGuid();
-        await h.Runner.SubmitAsync(retired, "ended first").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.Runner.InterruptAsync(retired).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(retired, "ended first").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(retired).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Null(h.Runner.ActiveTurnId(retired));
 
         Assert.Equal(rounds, h.Completed.Count);
@@ -414,12 +412,12 @@ public sealed class ChatTurnRunnerTests
         runner = h.Runner;
         var chatId = Guid.NewGuid();
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await turn.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await turn.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var stop = h.Runner.InterruptAsync(chatId);
-        await turn.Finalizing.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await turn.Finalizing.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         turn.Release.TrySetResult();
-        await stop.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await stop.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Single(h.Completed);
         Assert.Null(reportedWhileCompleting);
@@ -468,11 +466,11 @@ public sealed class ChatTurnRunnerTests
                 if (Interlocked.Increment(ref starts) != 2) return;
                 Assert.NotEqual(firstTurnId, turnId);
                 firstMayFinish.TrySetResult();
-                await firstRetired.Task.WaitAsync(Patience);
+                await firstRetired.Task.WaitAsync(TestLimits.Wait);
             });
 
-        await h.Runner.SubmitAsync(chatId, "first").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await firstRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "first").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await firstRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         firstTurnId = Assert.IsType<Guid>(h.Runner.ActiveTurnId(chatId));
 
         string? violation = null;
@@ -490,10 +488,10 @@ public sealed class ChatTurnRunnerTests
             }
         }, TestContext.Current.CancellationToken);
 
-        await h.Runner.SubmitAsync(chatId, "second").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await second.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "second").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await second.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Volatile.Write(ref reading, false);
-        await reader.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await reader.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.True(violation is null, violation);
 
         // Exactly the branch this test exists for, so it cannot quietly stop covering
@@ -514,7 +512,7 @@ public sealed class ChatTurnRunnerTests
         Assert.Equal(new[] { false }, h.Completed.Select(c => c.Interrupted));
 
         second.Release.TrySetResult();
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Null(h.Runner.ActiveTurnId(chatId));
         Assert.Equal(new[] { firstTurnId, secondTurnId }, h.Completed.Select(c => c.TurnId));
         Assert.Empty(h.Log.Entries);
@@ -556,15 +554,15 @@ public sealed class ChatTurnRunnerTests
         runner = h.Runner;
         completed = h.Completed;
 
-        await h.Runner.SubmitAsync(chatId, "first").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await first.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "first").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await first.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         firstTurnId = Assert.IsType<Guid>(h.Runner.ActiveTurnId(chatId));
 
         // The outgoing turn stays in finalization for a moment after it is cancelled,
         // as a real one does while it persists its interrupted reply.
         first.Release.TrySetResult();
-        await h.Runner.SubmitAsync(chatId, "second").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await second.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "second").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await second.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var secondTurnId = Assert.IsType<Guid>(h.Runner.ActiveTurnId(chatId));
 
         Assert.NotEqual(firstTurnId, secondTurnId);
@@ -580,7 +578,7 @@ public sealed class ChatTurnRunnerTests
         Assert.Equal(new[] { firstTurnId, secondTurnId }, h.Started);
 
         second.Release.TrySetResult();
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Null(h.Runner.ActiveTurnId(chatId));
         Assert.Empty(h.Log.Entries);
     }
@@ -596,16 +594,16 @@ public sealed class ChatTurnRunnerTests
         var second = new BlockingTurn();
         var h = NewRunner((_, message, ct) => (message == "first" ? first : second).RunAsync(ct));
 
-        var firstTurn = await h.Runner.SubmitAsync(chatId, "first").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await first.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var firstTurn = await h.Runner.SubmitAsync(chatId, "first").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await first.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(firstTurn, h.Runner.ActiveTurnId(chatId));
         Assert.Equal(new[] { firstTurn }, h.Started);
 
         // The interrupting send answers with the replacement, not with the turn it
         // displaced, and that is the turn the chat then has.
         first.Release.TrySetResult();
-        var secondTurn = await h.Runner.SubmitAsync(chatId, "second").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await second.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var secondTurn = await h.Runner.SubmitAsync(chatId, "second").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await second.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(firstTurn, secondTurn);
         Assert.Equal(secondTurn, h.Runner.ActiveTurnId(chatId));
@@ -613,7 +611,7 @@ public sealed class ChatTurnRunnerTests
         Assert.Equal(new[] { firstTurn }, h.Completed.Select(c => c.TurnId));
 
         second.Release.TrySetResult();
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Null(h.Runner.ActiveTurnId(chatId));
         Assert.Equal(new[] { firstTurn, secondTurn }, h.Completed.Select(c => c.TurnId));
         Assert.Empty(h.Log.Entries);
@@ -643,8 +641,8 @@ public sealed class ChatTurnRunnerTests
         Assert.False(turn.Running.Task.IsCompleted);
 
         failStart = false;
-        await h.Runner.SubmitAsync(chatId, "two").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await turn.Running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "two").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await turn.Running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var live = Assert.IsType<Guid>(h.Runner.ActiveTurnId(chatId));
 
         // Into a busy chat: the turn it would have replaced is neither cancelled nor
@@ -655,7 +653,7 @@ public sealed class ChatTurnRunnerTests
         Assert.False(turn.Finalizing.Task.IsCompleted);
 
         turn.Release.TrySetResult();
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Null(h.Runner.ActiveTurnId(chatId));
         Assert.Equal(0, h.Runner.ActiveTurnCount);
         Assert.Equal(0, h.Runner.GateCount);
@@ -673,7 +671,7 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "hello");
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var started = Assert.Single(h.Started);
         var (completedId, interrupted) = Assert.Single(h.Completed);
@@ -698,9 +696,9 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "long one");
-        await running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var started = Assert.Single(h.Started);
         var completed = Assert.Single(h.Completed);
@@ -716,7 +714,7 @@ public sealed class ChatTurnRunnerTests
         var h = NewRunner((_, _, _) => throw new InvalidOperationException("boom"));
 
         await h.Runner.SubmitAsync(Guid.NewGuid(), "hello");
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var started = Assert.Single(h.Started);
         var completed = Assert.Single(h.Completed);
@@ -740,7 +738,7 @@ public sealed class ChatTurnRunnerTests
             new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared));
 
         await h.Runner.SubmitAsync(Guid.NewGuid(), "hello");
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // The service had nothing to say about a chat that is not there — which is
         // exactly why the turn's own completion cannot be left to it.
@@ -765,12 +763,12 @@ public sealed class ChatTurnRunnerTests
         Assert.Null(h.Runner.ActiveTurnId(chatId));
 
         await h.Runner.SubmitAsync(chatId, "go");
-        await running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal(Assert.Single(h.Started), h.Runner.ActiveTurnId(chatId));
 
         release.SetResult();
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         // A turn retires before it announces that it finished, so by then the chat
         // already reads as idle.
         Assert.Null(h.Runner.ActiveTurnId(chatId));
@@ -795,14 +793,14 @@ public sealed class ChatTurnRunnerTests
 
         for (var i = 0; i < sends; i++)
         {
-            await h.Runner.SubmitAsync(chatId, $"message {i}").WaitAsync(Patience, TestContext.Current.CancellationToken);
-            Assert.True(await running.WaitAsync(Patience, TestContext.Current.CancellationToken), $"turn {i} never started");
+            await h.Runner.SubmitAsync(chatId, $"message {i}").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+            Assert.True(await running.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), $"turn {i} never started");
             Assert.NotNull(h.Runner.ActiveTurnId(chatId));
         }
 
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
-        await h.CompletedAtLeast(sends).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(sends).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(sends, h.Completed.Count);
         Assert.Equal(sends, h.Started.Count);
         Assert.Equal(sends, h.Started.Distinct().Count());
@@ -842,17 +840,17 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "one");
-        await firstRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var send = h.Runner.SubmitAsync(chatId, "two");
-        await firstCancelled.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstCancelled.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.False(send.IsCompleted, "the send finished while the turn it interrupted was still finalizing");
         Assert.False(secondStarted.Task.IsCompleted, "the replacement started while the turn it interrupted was still finalizing");
 
         releaseFirst.SetResult();
-        await send.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await send.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.True(secondSawTheFirstEnd, "the replacement turn started before the one it interrupted had finished");
         Assert.Equal(2, h.Started.Distinct().Count());
     }
@@ -884,7 +882,7 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "one");
-        await firstRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var firstTurn = h.Runner.ActiveTurnId(chatId);
         Assert.NotNull(firstTurn);
 
@@ -892,14 +890,14 @@ public sealed class ChatTurnRunnerTests
         // above and starts its replacement.
         var interruptingSend = h.Runner.SubmitAsync(chatId, "two");
 
-        await firstCancelled.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstCancelled.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         // The window the bug lives in: the outgoing turn is cancelled and still
         // finalizing, and the client is about to be told it ended.
         Assert.NotNull(h.Runner.ActiveTurnId(chatId));
 
         releaseFirst.SetResult();
-        await interruptingSend.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await secondRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await interruptingSend.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await secondRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var secondTurn = h.Runner.ActiveTurnId(chatId);
         Assert.NotNull(secondTurn);
@@ -913,7 +911,7 @@ public sealed class ChatTurnRunnerTests
         Assert.True(completed.Interrupted);
 
         releaseSecond.SetResult();
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(secondTurn, h.Completed.ElementAt(1).TurnId);
         Assert.False(h.Completed.ElementAt(1).Interrupted);
     }
@@ -925,11 +923,11 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "quick one");
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // Stopping an idle chat is a no-op; a second completion here would clear the
         // indicator of whichever turn is running by the time it lands.
-        await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Single(h.Started);
         Assert.Single(h.Completed);
@@ -962,13 +960,13 @@ public sealed class ChatTurnRunnerTests
                 // for the token is waiting for the part that matters without waiting on
                 // ourselves.
                 stop = runner!.InterruptAsync(chatId);
-                turnToken.WaitHandle.WaitOne(Patience);
+                turnToken.WaitHandle.WaitOne(TestLimits.Wait);
             });
         runner = h.Runner;
 
-        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await (stop ?? Task.CompletedTask).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "one").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await (stop ?? Task.CompletedTask).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.False(persistedInterrupted, "the reply was persisted before the stop, so it is not interrupted");
         Assert.True(turnToken.IsCancellationRequested, "the stop should have landed while the turn was ending");
@@ -1000,8 +998,8 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         var turnId = await h.Runner.SubmitAsync(chatId, "go");
-        await running.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.ActivityAtLeast(1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await running.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.ActivityAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // A history read on this hint already sees the chat busy with this turn.
         var atStart = Assert.Single(h.Activity);
@@ -1010,10 +1008,10 @@ public sealed class ChatTurnRunnerTests
         Assert.Equal(turnId, atStart.ActiveTurnAtHint);
 
         if (end == TurnEnd.Stopped)
-            await h.Runner.InterruptAsync(chatId).WaitAsync(Patience, TestContext.Current.CancellationToken);
+            await h.Runner.InterruptAsync(chatId).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         else
             release.SetResult();
-        await h.ActivityAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.ActivityAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // And on this one, idle again.
         var hints = h.Activity.ToList();
@@ -1037,11 +1035,11 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         await h.Runner.SubmitAsync(chatId, "one");
-        await firstRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         // The send that replaces a turn waits for it to finish to the end, so once it
         // returns the first turn has done everything it was ever going to do.
-        await h.Runner.SubmitAsync(chatId, "two").WaitAsync(Patience, TestContext.Current.CancellationToken);
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.Runner.SubmitAsync(chatId, "two").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Empty(h.Activity);
         Assert.Equal(2, h.Started.Count);
@@ -1069,14 +1067,14 @@ public sealed class ChatTurnRunnerTests
         var chatId = Guid.NewGuid();
 
         var first = await h.Runner.SubmitAsync(chatId, "one");
-        await firstRunning.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
-        var second = await h.Runner.SubmitAsync(chatId, "two").WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await firstRunning.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        var second = await h.Runner.SubmitAsync(chatId, "two").WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(first, second);
         Assert.Equal(second, h.Runner.ActiveTurnId(chatId));
 
         releaseSecond.SetResult();
-        await h.CompletedAtLeast(2).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await h.CompletedAtLeast(2).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Equal([first, second], h.Started);
         Assert.Equal([first, second], h.Completed.Select(c => c.TurnId));

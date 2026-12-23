@@ -20,8 +20,6 @@ namespace ILD.Tests;
 public sealed class EgressPrivateDestinationTests : IAsyncLifetime
 {
     private const string Reason = "protected: Private and cluster-internal addresses";
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-
     private readonly TestDb _db = new();
     private readonly ServiceProvider _services;
     private readonly Dictionary<string, IPAddress> _dns = new()
@@ -75,7 +73,7 @@ public sealed class EgressPrivateDestinationTests : IAsyncLifetime
         var options = new EgressProxyOptions(true, 0) { WebPort = ((IPEndPoint)_upstream!.LocalEndpoint).Port };
         _proxy = new EgressProxy(options, EgressProxyTests.Creds, _policy, new Log(_reasons), NullLogger<EgressProxy>.Instance, ResolveAsync, DialAsync);
         await _proxy.StartAsync(CancellationToken.None);
-        _proxyPort = await _proxy.BoundPort.WaitAsync(Timeout);
+        _proxyPort = await _proxy.BoundPort.WaitAsync(TestLimits.Wait);
     }
 
     private Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct)
@@ -148,7 +146,7 @@ public sealed class EgressPrivateDestinationTests : IAsyncLifetime
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(EgressProxyTests.Authed(request)));
         var buffer = new byte[4096];
-        var read = await stream.ReadAsync(buffer).AsTask().WaitAsync(Timeout);
+        var read = await stream.ReadAsync(buffer).AsTask().WaitAsync(TestLimits.Wait);
         return Encoding.ASCII.GetString(buffer, 0, read);
     }
 

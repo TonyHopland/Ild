@@ -104,7 +104,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
     {
         try
         {
-            await _logged.Of(provider).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await _logged.Of(provider).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         }
         catch (TimeoutException)
         {

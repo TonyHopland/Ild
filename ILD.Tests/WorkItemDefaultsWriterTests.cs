@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Remote;
 using Microsoft.Extensions.Logging;
@@ -92,7 +93,7 @@ public sealed class WorkItemDefaultsWriterTests
         await writer.StartAsync(Ct);
 
         writer.Enqueue(Opts, Actor, Items(0, 2));
-        for (var i = 0; i < 100 && server.Invocations.Count == 0; i++) await Task.Delay(50, Ct);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && server.Invocations.Count == 0;) await Task.Delay(50, Ct);
         await Task.Delay(100, Ct);
 
         Assert.False(writer.ExecuteTask!.IsCompleted);
@@ -100,7 +101,7 @@ public sealed class WorkItemDefaultsWriterTests
 
         clock.Now += WorkItemDefaultsWriter.Backoff + TimeSpan.FromSeconds(1);
         writer.Enqueue(Opts, Actor, Items(0, 2));
-        for (var i = 0; i < 100 && server.Invocations.Count < 2; i++) await Task.Delay(50, Ct);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && server.Invocations.Count < 2;) await Task.Delay(50, Ct);
 
         Assert.Equal(2, server.Invocations.Count);
         await writer.StopAsync(Ct);

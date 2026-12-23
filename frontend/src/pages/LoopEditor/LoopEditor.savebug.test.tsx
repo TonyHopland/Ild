@@ -46,79 +46,71 @@ describe("Loop Editor save existing template (regression)", () => {
   test.each([
     ["without __pos", false],
     ["with __pos config (round-trip)", true],
-  ])(
-    "saving an existing template %s completes and does not hang",
-    async (_, withPos) => {
-      const stored = withPos
-        ? {
-            ...sampleTemplate,
-            nodes: sampleTemplate.nodes.map((n, i) => ({
-              ...n,
-              config: { __pos: { x: 100 + i * 50, y: 80 } },
-            })),
-          }
-        : sampleTemplate;
-      const fetchCalls: Array<{ url: string; method: string }> = [];
+  ])("saving an existing template %s completes and does not hang", async (_, withPos) => {
+    const stored = withPos
+      ? {
+          ...sampleTemplate,
+          nodes: sampleTemplate.nodes.map((n, i) => ({
+            ...n,
+            config: { __pos: { x: 100 + i * 50, y: 80 } },
+          })),
+        }
+      : sampleTemplate;
+    const fetchCalls: Array<{ url: string; method: string }> = [];
 
-      const trackingFetch = vi.fn(async (url: string, init?: RequestInit) => {
-        const method = (init?.method as string) ?? "GET";
-        const urlStr = String(url);
-        fetchCalls.push({ url: urlStr, method });
-        const ok = (body: unknown) => ({
-          ok: true,
-          status: 200,
-          text: () => Promise.resolve(JSON.stringify(body)),
-        });
-
-        if (method === "GET" && urlStr.includes("/looptemplates") && !urlStr.includes("versions"))
-          return ok([stored]);
-        if (method === "POST" && urlStr.includes("/looptemplates/validate"))
-          return ok({ valid: true, errors: [] });
-        if (method === "PUT" && urlStr.includes("/looptemplates/")) return ok({ id: stored.id });
-        if (method === "GET" && urlStr.includes("/aiproviders")) return ok([]);
-        return { ok: false, status: 500, text: () => Promise.resolve("") };
+    const trackingFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method as string) ?? "GET";
+      const urlStr = String(url);
+      fetchCalls.push({ url: urlStr, method });
+      const ok = (body: unknown) => ({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(JSON.stringify(body)),
       });
 
-      vi.stubGlobal("fetch", trackingFetch);
+      if (method === "GET" && urlStr.includes("/looptemplates") && !urlStr.includes("versions"))
+        return ok([stored]);
+      if (method === "POST" && urlStr.includes("/looptemplates/validate"))
+        return ok({ valid: true, errors: [] });
+      if (method === "PUT" && urlStr.includes("/looptemplates/")) return ok({ id: stored.id });
+      if (method === "GET" && urlStr.includes("/aiproviders")) return ok([]);
+      return { ok: false, status: 500, text: () => Promise.resolve("") };
+    });
 
-      const authValue = {
-        user: { id: "1", username: "test", createdAt: "" },
-        token: "test-token",
-        isAuthenticated: true,
-        isLoading: false,
-        login: vi.fn(),
-        logout: vi.fn(),
-      };
+    vi.stubGlobal("fetch", trackingFetch);
 
-      render(
-        <MemoryRouter initialEntries={["/loop-editor"]}>
-          <AuthContext.Provider value={authValue}>
-            <Routes>
-              <Route path="/loop-editor" element={<LoopEditor />} />
-              <Route path="/loop-editor/:templateId" element={<LoopEditor />} />
-            </Routes>
-          </AuthContext.Provider>
-        </MemoryRouter>,
-        { wrapper: WorkItemHubProvider },
-      );
+    const authValue = {
+      user: { id: "1", username: "test", createdAt: "" },
+      token: "test-token",
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    };
 
-      await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
-      fireEvent.click(screen.getByText("Dev Loop"));
-      await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
+    render(
+      <MemoryRouter initialEntries={["/loop-editor"]}>
+        <AuthContext.Provider value={authValue}>
+          <Routes>
+            <Route path="/loop-editor" element={<LoopEditor />} />
+            <Route path="/loop-editor/:templateId" element={<LoopEditor />} />
+          </Routes>
+        </AuthContext.Provider>
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
 
-      fireEvent.click(screen.getByText("Save"));
-      fireEvent.click(await screen.findByText("Save changes"));
-      await waitFor(() => expect(fetchCalls.some((c) => c.method === "PUT")).toBe(true), {
-        timeout: 5000,
-      });
-      await waitFor(() => expect(screen.getByText("Saved!")).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
+    fireEvent.click(screen.getByText("Dev Loop"));
+    await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
 
-      fireEvent.click(screen.getByText("Save"));
-      fireEvent.click(await screen.findByText("Save changes"));
-      await waitFor(() => expect(fetchCalls.filter((c) => c.method === "PUT").length).toBe(2), {
-        timeout: 5000,
-      });
-    },
-    15000,
-  );
+    fireEvent.click(screen.getByText("Save"));
+    fireEvent.click(await screen.findByText("Save changes"));
+    await waitFor(() => expect(fetchCalls.some((c) => c.method === "PUT")).toBe(true));
+    await waitFor(() => expect(screen.getByText("Saved!")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("Save"));
+    fireEvent.click(await screen.findByText("Save changes"));
+    await waitFor(() => expect(fetchCalls.filter((c) => c.method === "PUT").length).toBe(2));
+  });
 });

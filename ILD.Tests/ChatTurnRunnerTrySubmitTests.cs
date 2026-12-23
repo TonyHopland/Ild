@@ -15,8 +15,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatTurnRunnerTrySubmitTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private sealed class Harness
     {
         public readonly ConcurrentQueue<string> Events = new();
@@ -64,7 +62,7 @@ public sealed class ChatTurnRunnerTrySubmitTests
             async (id, interrupted) => { await Task.CompletedTask; ended.TrySetResult((id, interrupted)); });
 
         Assert.NotNull(turnId);
-        var (endedId, interrupted) = await ended.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var (endedId, interrupted) = await ended.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(turnId, started);
         Assert.Equal(turnId, endedId);
         Assert.Equal(turnId, h.TurnIds["scheduled"]);
@@ -90,7 +88,7 @@ public sealed class ChatTurnRunnerTrySubmitTests
 
         await h.Runner.InterruptAsync(chatId);
 
-        var (endedId, interrupted) = await ended.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        var (endedId, interrupted) = await ended.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(turnId, endedId);
         Assert.True(interrupted);
     }
@@ -133,11 +131,11 @@ public sealed class ChatTurnRunnerTrySubmitTests
         };
 
         var send = h.Runner.SubmitAsync(chatId, "user turn");
-        await sendHoldsGate.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await sendHoldsGate.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var turnId = await h.Runner.TrySubmitIfIdleAsync(chatId, "scheduled",
             async _ => await Task.CompletedTask, async (_, _) => await Task.CompletedTask)
-            .WaitAsync(Patience, TestContext.Current.CancellationToken);
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.Null(turnId);
         Assert.False(send.IsCompleted, "the send finished before the firing was answered, so this proves nothing");
@@ -159,7 +157,7 @@ public sealed class ChatTurnRunnerTrySubmitTests
         var deleteHoldsGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseDelete = new TaskCompletionSource();
         var delete = h.Runner.DeleteAsync(deleting, async () => { deleteHoldsGate.TrySetResult(); await releaseDelete.Task; });
-        await deleteHoldsGate.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await deleteHoldsGate.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         // Asked twice: a refused try must give back nothing it did not take, or the
         // second one would find the gate open under the delete still holding it.
@@ -167,7 +165,7 @@ public sealed class ChatTurnRunnerTrySubmitTests
         {
             Assert.Null(await h.Runner.TrySubmitIfIdleAsync(deleting, "scheduled",
                     async _ => await Task.CompletedTask, async (_, _) => await Task.CompletedTask)
-                .WaitAsync(Patience, TestContext.Current.CancellationToken));
+                .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
         }
         Assert.False(delete.IsCompleted);
         releaseDelete.SetResult();
@@ -185,7 +183,7 @@ public sealed class ChatTurnRunnerTrySubmitTests
 
         Assert.Null(await h.Runner.TrySubmitIfIdleAsync(stopping, "scheduled",
                 async _ => await Task.CompletedTask, async (_, _) => await Task.CompletedTask)
-            .WaitAsync(Patience, TestContext.Current.CancellationToken));
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
         Assert.False(stop.IsCompleted, "the stop finished before the firing was answered, so this proves nothing");
         windDown.SetResult();
         await stop;
@@ -210,14 +208,14 @@ public sealed class ChatTurnRunnerTrySubmitTests
         var next = await h.Runner.TrySubmitIfIdleAsync(chatId, "next firing",
             async _ => await Task.CompletedTask, async (_, _) => { await Task.CompletedTask; ended.TrySetResult(); });
         Assert.NotNull(next);
-        await ended.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await ended.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(0, h.Runner.ActiveTurnCount);
         Assert.Equal(0, h.Runner.GateCount);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Patience;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition never held");

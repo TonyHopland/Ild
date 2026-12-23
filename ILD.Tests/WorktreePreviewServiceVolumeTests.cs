@@ -688,7 +688,7 @@ public class WorktreePreviewServiceVolumeTests : IDisposable
     private static async Task WaitForExitAsync(WorktreePreviewService service, string worktree)
     {
         // The service is "exit 0": its exit is immediate, and the state says when it is seen.
-        for (var attempt = 0; attempt < 100; attempt++)
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait;)
         {
             if ((await service.GetStatusAsync(worktree, Ct)).State == "failed") return;
             await Task.Delay(50, Ct);

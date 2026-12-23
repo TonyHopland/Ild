@@ -52,7 +52,7 @@ public sealed class PreviewProxyIntegrationTests : IAsyncLifetime
         // hostname that deliberately does not resolve anywhere.
         _client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
-            Timeout = TimeSpan.FromSeconds(30),
+            Timeout = TestLimits.Wait,
         };
     }
 
@@ -242,13 +242,13 @@ public sealed class PreviewProxyIntegrationTests : IAsyncLifetime
 
         // The backend is still parked on its gate. If anything buffered the
         // response, this read would block until the request completed.
-        var first = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var first = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal("data: first", first);
 
         _backend.ReleaseStream();
 
-        Assert.Equal("", await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.Equal("data: second", await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal("", await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
+        Assert.Equal("data: second", await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     [Fact]

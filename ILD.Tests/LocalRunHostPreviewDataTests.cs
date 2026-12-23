@@ -148,7 +148,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
         archive.Position = 0;
         var store = new PreviewDataStore(PreviewVolumes.Root(Configuration));
 
-        Assert.True(await store.ReplaceAsync(_repository, archive, Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.True(await store.ReplaceAsync(_repository, archive, Ct).WaitAsync(TestLimits.Wait, Ct));
 
         Assert.Equal("new", File.ReadAllText(Path.Combine(StoredFolder, "seed")));
     }

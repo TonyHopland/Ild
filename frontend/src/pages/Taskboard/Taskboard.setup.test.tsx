@@ -4,7 +4,7 @@ import { MemoryRouter, Routes, Route } from "react-router";
 import Taskboard from "./index";
 import { foldedColumnKey } from "../../hooks/useFoldedColumns";
 import { seedPreferences } from "../../utils/userPreferences";
-import { mockTaskboardServer, signalRHub } from "../../test-support";
+import { holdPolls, mockTaskboardServer, signalRHub } from "../../test-support";
 import { WorkItemStatus } from "../../types";
 import * as authServices from "../../services/auth";
 import type { SetupStatus } from "../../services/auth";
@@ -21,6 +21,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  holdPolls();
   signalRHub.reset();
   localStorage.clear();
   seedPreferences({ [foldedColumnKey(WorkItemStatus.Done)]: "false" });

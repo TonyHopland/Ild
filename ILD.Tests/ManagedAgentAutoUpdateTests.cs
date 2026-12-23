@@ -218,12 +218,12 @@ public class ManagedAgentAutoUpdateTests : IDisposable
         var runner = new Runner { InstallGate = gate };
         var service = Create(runner, new Registry());
         var pending = service.AutoUpdateAsync(_agent.Key, "1.6.0", TestContext.Current.CancellationToken);
-        await runner.InstallEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await runner.InstallEntered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         using (_usage.Acquire(_agent.Key))
         {
             gate.SetResult();
-            Assert.Equal("Installed", (await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ToString());
+            Assert.Equal("Installed", (await pending.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken)).ToString());
             Assert.NotNull(ManagedAgentInstall.CurrentBinaryPath(_dataRoot, _agent));
         }
     }

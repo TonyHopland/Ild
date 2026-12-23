@@ -105,10 +105,10 @@ public sealed class ExecRunHostForwardsRealShellTests : IDisposable
     private static async Task<string> ConnectAsync(string address, int port, string targetHost, CancellationToken ct)
     {
         using var client = new TcpClient();
-        for (var attempt = 0; ; attempt++)
+        for (var waited = Stopwatch.StartNew(); ;)
         {
             try { await client.ConnectAsync(IPAddress.Parse(address), port, ct); break; }
-            catch (SocketException) when (attempt < 100) { await Task.Delay(50, ct); }
+            catch (SocketException) when (waited.Elapsed < TestLimits.Wait) { await Task.Delay(50, ct); }
         }
         // A self-signed certificate is its own root; the host name is what is under test, so only a mismatch fails.
         using var tls = new SslStream(client.GetStream(), false, (_, _, _, errors) => (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0);

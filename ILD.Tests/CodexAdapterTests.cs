@@ -408,7 +408,7 @@ public sealed class CodexAdapterTests : IDisposable
         try
         {
             using var process = Process.GetProcessById(pid);
-            Assert.True(process.WaitForExit(TimeSpan.FromSeconds(30)), "codex is still running");
+            Assert.True(process.WaitForExit(TestLimits.Wait), "codex is still running");
         }
         catch (ArgumentException)
         {

@@ -229,7 +229,7 @@ public class CheckNodeExecutorTests
         fixture.Summaries["lint"] = new CheckSummary(1, 1, []);
         fixture.Finished.SetResult();
 
-        var fail = Failed(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var fail = Failed(await running.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
 
         Assert.Equal("Check 'unit' has no command.", fail.Reason);
         Assert.Contains("- lint: passed", fail.Output);
@@ -307,7 +307,7 @@ public class CheckNodeExecutorTests
         Assert.False(running.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1));
 
-        Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Succeeded(await running.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public class CheckNodeExecutorTests
         fixture.Summaries["unit"] = new CheckSummary(1, 1, []);
         fixture.Finished.SetResult();
 
-        Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Succeeded(await running.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -356,7 +356,7 @@ public class CheckNodeExecutorTests
         holder.State = CheckExecutionState.Passed;
         fixture.Finished.SetResult();
 
-        Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Succeeded(await running.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -678,7 +678,7 @@ public class CheckNodeExecutorTests
         var signal = approve ? NodeSignal.Success("carry on") : NodeSignal.Reject(NodeSignal.RejectedByUser, "carry on");
         await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, signal, "carry on", null, null);
         if (approve)
-            await reached.Entered.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            await reached.Entered.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         else
             await h.WaitUntilIdleAsync();
 

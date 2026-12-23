@@ -79,7 +79,6 @@ afterEach(() => {
 });
 
 describe("ChatBubble edit proposals", () => {
-  // The first test also pays for the cold render of the whole bubble, which outgrows 5 s under parallel load.
   test("the chat that made a proposal shows it in its transcript with a working Approve", async () => {
     serveRequests([proposal()]);
     requestService.approve.mockResolvedValue({} as AiRequest);
@@ -99,7 +98,7 @@ describe("ChatBubble edit proposals", () => {
     fireEvent.click(within(transcript).getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(requestService.approve).toHaveBeenCalledWith("p-1"));
-  }, 15_000);
+  });
 
   test("each card sits after the reply of the turn that made it, and a decision does not move it", async () => {
     const pendingA = card("p-a", "Title A", 1, "2026-09-26T10:00:00Z");
@@ -164,7 +163,7 @@ describe("ChatBubble edit proposals", () => {
       ).toBeNull(),
     );
     expect(documentOrder(expected)).toEqual(expected);
-  }, 15_000);
+  });
 
   test("a card made by the turn in flight follows its reply as it streams and once it lands", async () => {
     serveRequests([

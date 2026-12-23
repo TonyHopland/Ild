@@ -71,7 +71,7 @@ public sealed class WorktreePreviewServiceRunHostTests
         await service.StartAsync(Worktree, cancellationToken: ct);
 
         var stop = service.StopAsync(Worktree, ct);
-        var finished = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(10), ct));
+        var finished = await Task.WhenAny(stop, Task.Delay(TestLimits.Wait, ct));
         Assert.Same(stop, finished);
         var stopped = await stop;
 
