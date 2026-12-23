@@ -226,6 +226,7 @@ describe("closing while the dialog is in the middle of something", () => {
     await renderDialog({ onClose });
     await dialogReady();
 
+    fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
       await Promise.resolve();
@@ -318,6 +319,7 @@ describe("an answer waiting to be retried", () => {
     });
     await waitFor(() => expect(feedback().textContent).toContain("Input is not valid."));
 
+    fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
       await Promise.resolve();
@@ -326,6 +328,7 @@ describe("an answer waiting to be retried", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await Promise.resolve();
     });
+    fireEvent.click(screen.getByRole("tab", { name: /Action/ }));
 
     await waitFor(() => expect(feedback()).toBeTruthy());
     expect((feedback().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Looks good");

@@ -672,6 +672,13 @@
   flex-shrink: 0;
 }
 
+.wiv2-overview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 /* The description reads as prose, not as a field that looks editable. */
 .wiv2-description.markdown-container {
   max-height: none;

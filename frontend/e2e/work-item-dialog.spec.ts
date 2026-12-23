@@ -31,13 +31,24 @@ test.describe("work item dialog, Overview", () => {
     expect(text.width).toBeGreaterThan(container.width * 0.95);
   });
 
-  test("Edit sits in the footer with the other actions", { tag: "@phone" }, async ({ page }) => {
-    const footer = page.locator(".wiv2-footer");
-    const edit = footer.getByRole("button", { name: "Edit" });
-    await expect(edit).toBeVisible();
-    await expectInside(edit, footer);
-    await expectInside(footer, page.getByRole("dialog", { name: "Work item details" }));
-  });
+  test(
+    "Edit belongs to the Overview and the footer stays put",
+    { tag: "@phone" },
+    async ({ page }) => {
+      const dialog = page.getByRole("dialog", { name: "Work item details" });
+      const edit = dialog.getByRole("button", { name: "Edit" });
+      const move = dialog
+        .locator(".wiv2-footer")
+        .getByRole("button", { name: "Move to Work queue" });
+      await expectInside(edit, dialog.getByRole("tabpanel", { name: "Overview" }));
+      const before = await box(move);
+
+      await dialog.getByRole("tab", { name: "History" }).click();
+
+      await expect(edit).toBeHidden();
+      expect(await box(move)).toEqual(before);
+    },
+  );
 
   test("Edit keeps each column where the Overview has it", async ({ page }) => {
     const dialog = page.getByRole("dialog", { name: "Work item details" });
@@ -294,6 +305,7 @@ test("an agent opens in the run's terminal from the Container tab", async ({ ser
       },
     ],
     preselectedAgentId: "agent-1",
+    unavailableReason: null,
   });
   const opened: URL[] = [];
   await page.routeWebSocket(/\/agent-terminal\?/, (socket) => {

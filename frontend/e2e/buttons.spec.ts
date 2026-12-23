@@ -47,6 +47,7 @@ test.describe("button contrast", () => {
       await expect(content).toBeVisible();
       await expectReadableButtons(dialog);
     }
+    await dialog.getByRole("tab", { name: /^Overview/ }).click();
     await dialog.getByRole("button", { name: "Edit" }).click();
     await expect(dialog.getByRole("button", { name: "Update" })).toBeVisible();
     await expectReadableButtons(dialog);
