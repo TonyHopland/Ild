@@ -355,8 +355,8 @@ export class FakeServer {
     this.get("/loopruns/*/agent-terminal/options", () => options);
   }
 
-  /** Answers `path`, where `*` stands for one segment. */
-  private on(method: string, path: string, answer: Answer): void {
+  /** Answers `path`, where `*` stands for one segment; for a route only one test needs. */
+  on(method: string, path: string, answer: Answer): void {
     const pattern = new RegExp(`^${path.split("*").join("([^/]+)")}$`);
     this.answers.push([method, pattern, answer]);
   }

@@ -26,6 +26,10 @@ interface Props {
    * StrictMode) never reaches the server. For a session only one may hold.
    */
   deferConnect?: boolean;
+  /** Said under the header, about what to do in this terminal. */
+  note?: string;
+  /** The server ended the session cleanly, such as when its program exited. */
+  onEnded?: () => void;
   onClose: () => void;
 }
 
@@ -37,6 +41,8 @@ export default function TerminalView({
   ariaLabel,
   embedded = false,
   deferConnect = false,
+  note,
+  onEnded,
   onClose,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -105,6 +111,8 @@ export default function TerminalView({
         setErrorText((prev) => prev || errorHint || "Connection error.");
       };
       ws.onclose = (ev) => {
+        // A socket this component closed itself has no one left to tell.
+        if (ev.code === 1000 && termRef.current === term) onEnded?.();
         setStatus("closed");
         const message = describeTerminalClose(ev.code, openedRef.current, errorHint, ev.reason);
         // The server's own reason replaces whatever onerror guessed; otherwise keep any
@@ -186,6 +194,7 @@ export default function TerminalView({
           Close
         </button>
       </div>
+      {note && <p className="pt-note">{note}</p>}
       <div className="pt-body" ref={containerRef} />
       {errorText && <div className="pt-error">{errorText}</div>}
     </>
@@ -226,6 +235,14 @@ export default function TerminalView({
           font-size: 0.85rem;
         }
         .pt-name { font-weight: 600; }
+        .pt-note {
+          margin: 0;
+          padding: 0.375rem 0.75rem;
+          font-size: 0.75rem;
+          line-height: 1.4;
+          color: #a0a0b0;
+          border-bottom: 1px solid #2d2d44;
+        }
         .pt-status {
           font-size: 0.7rem;
           padding: 0.125rem 0.375rem;

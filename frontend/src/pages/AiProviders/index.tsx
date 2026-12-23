@@ -7,13 +7,19 @@ import type {
   ApiError,
   CredentialPath,
 } from "../../types";
-import { agentAdapterService, aiAgentService, aiProviderService } from "../../services/auth";
+import {
+  agentAdapterService,
+  aiAgentService,
+  aiProviderService,
+  type CliConfigureTarget,
+} from "../../services/auth";
 import ProviderTerminal from "../../components/ProviderTerminal";
 import "../../components/providerCards.css";
 import InstalledAgentsMenu from "./InstalledAgentsMenu";
 import ProviderForm from "./ProviderForm";
 import AgentForm from "./AgentForm";
 import MoveAgentModal from "./MoveAgentModal";
+import ConfigureInCli from "./ConfigureInCli";
 import ConfirmModal from "../../components/ConfirmModal";
 import { adapterFor, isAntigravity } from "./adapters";
 
@@ -49,6 +55,9 @@ export default function AiProviders() {
     agents: AiAgent[];
   } | null>(null);
   const [terminalProvider, setTerminalProvider] = useState<AiProvider | null>(null);
+  const [configuring, setConfiguring] = useState<(CliConfigureTarget & { name: string }) | null>(
+    null,
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ agent: AiAgent; targets: AiProvider[] } | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -234,6 +243,15 @@ export default function AiProviders() {
                     Open terminal
                   </button>
                   <button
+                    className="btn btn-secondary btn-small"
+                    onClick={() =>
+                      setConfiguring({ kind: "provider", id: provider.id, name: provider.name })
+                    }
+                    title="Pick a model and add MCP servers in the provider’s own CLI"
+                  >
+                    Configure in CLI
+                  </button>
+                  <button
                     className="btn btn-danger btn-small"
                     disabled={providerBlocked !== null}
                     aria-describedby={providerBlocked ? providerWhy : undefined}
@@ -368,6 +386,15 @@ export default function AiProviders() {
                             </button>
                             <button
                               className="btn btn-secondary btn-small"
+                              onClick={() =>
+                                setConfiguring({ kind: "agent", id: agent.id, name: agent.name })
+                              }
+                              title="Change this agent’s own settings in its CLI"
+                            >
+                              Configure in CLI
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
                               disabled={!!moveBlocked}
                               aria-describedby={moveBlocked}
                               onClick={() =>
@@ -447,6 +474,19 @@ export default function AiProviders() {
           providerId={terminalProvider.id}
           providerName={terminalProvider.name}
           onClose={() => setTerminalProvider(null)}
+        />
+      )}
+
+      {configuring && (
+        <ConfigureInCli
+          key={`${configuring.kind}-${configuring.id}`}
+          target={configuring}
+          name={configuring.name}
+          onClose={() => setConfiguring(null)}
+          onSaved={async () => {
+            await loadData();
+            setConfiguring(null);
+          }}
         />
       )}
 

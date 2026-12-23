@@ -2243,3 +2243,29 @@ export interface AgentTerminalOptions {
   /** Why no terminal opens on the run; null when one does. */
   unavailableReason: string | null;
 }
+
+export interface CliServerChange {
+  name: string;
+  change: "added" | "changed" | "removed";
+  command: string | null;
+  args: string[];
+  url: string | null;
+  /** The names of its environment variables; the server does not send their values. */
+  env: string[];
+  headers: string[];
+}
+
+/** What a CLI changed, for the operator to save or discard. */
+export interface CliReview {
+  id: string;
+  /** Why nothing can be saved, such as a file that could not be read. */
+  error: string | null;
+  model: { from: string; to: string } | null;
+  servers: CliServerChange[];
+  /** OpenCode config; a null value means the entry is removed. */
+  config: { path: string; value: string | null }[];
+  /** What the CLI wrote that ILD has no field for. */
+  notKept: string[];
+  warnings: string[];
+  hasChanges: boolean;
+}

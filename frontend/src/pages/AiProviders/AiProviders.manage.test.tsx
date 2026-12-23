@@ -78,7 +78,7 @@ describe("AI Providers: moving and deleting", () => {
         within(screen.getByRole("group", { name: row }))
           .getAllByRole("button")
           .map((b) => b.textContent),
-      ).toEqual(["Set as default", "Edit", "Move", "Delete"]);
+      ).toEqual(["Set as default", "Edit", "Configure in CLI", "Move", "Delete"]);
     expect(reasonFor(button("Opus", "Delete"))).toBe("Delete: choose another default first.");
     expect(reasonFor(button("Sonnet", "Move"))).toBe(
       "Move: there is no other Claude Code provider.",

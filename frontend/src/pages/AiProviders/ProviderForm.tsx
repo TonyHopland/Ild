@@ -221,11 +221,12 @@ export default function ProviderForm({
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder="An alias like opus or sonnet, or a full model id"
-            required={modelSupport === "Required"}
           />
-          {modelSupport === "Optional" && (
-            <small>Leave blank to use the CLI&rsquo;s own default model.</small>
-          )}
+          <small>
+            {modelSupport === "Optional"
+              ? "Leave blank to use the CLI’s own default model."
+              : "Can be left blank and picked with Configure in CLI. Until then its agents cannot run."}
+          </small>
           <FieldError message={errorAt("model")} />
         </div>
       )}
