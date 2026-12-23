@@ -21,7 +21,9 @@ interface Props {
 function SessionLabel({ session }: { session: AgentTerminalSession }) {
   return (
     <span>
-      {session.kind === "run" ? "Continue the run's session" : "Continue a terminal session"}
+      {session.kind === "run"
+        ? `Continue ${session.name ?? "the run's session"}`
+        : "Continue a terminal session"}
       {session.updatedAt && (
         <>
           {" "}

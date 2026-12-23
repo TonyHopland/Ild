@@ -3,13 +3,19 @@ import { expect, fn, spyOn, userEvent, within } from "storybook/test";
 import { loopRunService } from "../../services/auth";
 import type { AgentTerminalOptions } from "../../types";
 import OpenAgentPicker from "./OpenAgentPicker";
+import "./workitem-v2.css";
 
 const claude = {
   id: "agent-1",
   name: "Claude",
   cli: "Claude Code",
   unavailableReason: null,
-  sessions: [{ id: "session-1", kind: "run" as const, updatedAt: "2026-01-01T12:00:00Z" }],
+  sessions: ["planner", "developer", "reviewer"].map((name) => ({
+    id: `session-${name}`,
+    kind: "run" as const,
+    updatedAt: "2026-01-01T12:00:00Z",
+    name,
+  })),
 };
 
 const codex = {
@@ -35,7 +41,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A new session or the run's own, for the agent that last ran. */
+/** A new session or one of the run's, for the agent that last ran. */
 export const Choices: Story = {
   beforeEach: answering({
     agents: [claude, codex],
@@ -44,9 +50,12 @@ export const Choices: Story = {
   }),
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("radio", { name: /Continue the run's session/ }));
+    await userEvent.click(await canvas.findByRole("radio", { name: /Continue developer/ }));
     await userEvent.click(canvas.getByRole("button", { name: "Open" }));
-    await expect(args.onOpen).toHaveBeenCalledWith({ agent: claude, sessionId: "session-1" });
+    await expect(args.onOpen).toHaveBeenCalledWith({
+      agent: claude,
+      sessionId: "session-developer",
+    });
   },
 };
 
