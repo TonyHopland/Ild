@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
@@ -99,33 +100,6 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         }
     }
 
-    // Below the ephemeral range, which the kernel hands to every other test's
-    // listeners and outgoing connections: a port probed free there can be taken
-    // before the forwarder binds it, which is what an ephemeral probe allowed.
-    private const int FirstForwardPort = 20000;
-    private const int ForwardPortCount = 10000;
-    private static int _nextForwardPort = Random.Shared.Next(ForwardPortCount);
-
-    /// <summary>A loopback port nothing is using, never handed out twice in this process.</summary>
-    private static int FreePort()
-    {
-        while (true)
-        {
-            var port = FirstForwardPort + (int)((uint)Interlocked.Increment(ref _nextForwardPort) % ForwardPortCount);
-            var probe = new TcpListener(IPAddress.Loopback, port);
-            try
-            {
-                probe.Start();
-            }
-            catch (SocketException)
-            {
-                continue;
-            }
-            probe.Stop();
-            return port;
-        }
-    }
-
     private async Task SetModeAsync(NetworkMode mode)
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.NetworkMode, EgressRules.ModeName(mode));
@@ -150,7 +124,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
             Name = name,
             Host = host,
             Port = _upstreamPort,
-            LocalPort = localPort ?? FreePort(),
+            LocalPort = localPort ?? PreviewPorts.FindFreePort(),
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
         await _forwarder!.ReconcileAsync(default);
@@ -357,7 +331,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         var oldPort = forward.LocalPort;
         using (var first = await DialAsync(oldPort))
             Assert.Equal("on the old port", await EchoAsync(first, "on the old port"));
-        var newPort = FreePort();
+        var newPort = PreviewPorts.FindFreePort();
 
         await _db.NetworkForwards.UpdateForwardAsync(forward.Id, forward.Name, forward.Host, forward.Port, newPort, TestContext.Current.CancellationToken);
         await _forwarder.ReconcileAsync(TestContext.Current.CancellationToken);
@@ -447,7 +421,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_port_withdrawn_and_declared_again_still_answers_when_it_says_it_is_listening()
     {
-        var localPort = FreePort();
+        var localPort = PreviewPorts.FindFreePort();
 
         var first = await DeclareAsync(name: "first", localPort: localPort);
         using (var client = await DialAsync(localPort))

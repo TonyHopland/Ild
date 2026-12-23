@@ -270,6 +270,8 @@ export class FakeServer {
     );
     this.get("/managedagents", () => []);
     this.get("/requests", () => this.requests);
+    this.post("/requests/*/approve", ({ params: [id] }) => ({ id, state: "approved" }));
+    this.post("/requests/*/reject", ({ params: [id] }) => ({ id, state: "rejected" }));
     this.post("/workitems/*/human-feedback/input", () => null);
     this.post("/workitems/*/human-feedback/reject", () => null);
     this.get("/global-variables", () => []);

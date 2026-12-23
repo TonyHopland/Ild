@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { RequestDrafts } from "../../components/requestDrafts";
 import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import { WorkItemStatus, type WorkItem } from "../../types";
 
@@ -57,6 +58,7 @@ const detailOf = (shown: WorkItem) => (
       repository={null}
       repositories={{} as never}
       drafts={new AnswerDrafts()}
+      requestDrafts={new RequestDrafts()}
       onRequestSettled={vi.fn()}
       onBack={vi.fn()}
     />

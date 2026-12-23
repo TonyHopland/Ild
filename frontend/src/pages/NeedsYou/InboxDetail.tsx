@@ -4,6 +4,7 @@ import { ClippedText } from "../../components/ClippedText";
 import MarkdownRenderer from "../../components/MarkdownRenderer";
 import RequestCard from "../../components/RequestCard";
 import type { RepositoryLookup } from "../../components/RequestContent";
+import type { RequestDrafts } from "../../components/requestDrafts";
 import type { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import { askedMessageOf, FeedbackBanner } from "../../components/workitem-v2/panels";
 import { useRunView } from "../../components/workitem-v2/useRunView";
@@ -176,11 +177,13 @@ function RequestDetail({
   entry,
   repository,
   repositories,
+  drafts,
   onSettled,
 }: {
   entry: Extract<NeedsYouEntry, { type: "request" }>;
   repository: string | null;
   repositories: RepositoryLookup;
+  drafts: RequestDrafts;
   onSettled: RequestSettled;
 }) {
   const { request } = entry;
@@ -197,6 +200,7 @@ function RequestDetail({
       <RequestCard
         request={request}
         repositories={repositories}
+        drafts={drafts}
         onSettled={(...outcome) => onSettled(request, ...outcome)}
       />
     </>
@@ -246,6 +250,7 @@ export default function InboxDetail({
   repository,
   repositories,
   drafts,
+  requestDrafts,
   refresh,
   onRequestSettled,
   onBack,
@@ -258,6 +263,7 @@ export default function InboxDetail({
   repository: string | null;
   repositories: RepositoryLookup;
   drafts: AnswerDrafts;
+  requestDrafts: RequestDrafts;
   /** Reads the list again; resolves to false when it could not be read. */
   refresh: () => Promise<boolean>;
   onRequestSettled: RequestSettled;
@@ -293,6 +299,7 @@ export default function InboxDetail({
             entry={entry}
             repository={repository}
             repositories={repositories}
+            drafts={requestDrafts}
             onSettled={onRequestSettled}
           />
         )}

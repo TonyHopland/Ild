@@ -1,6 +1,5 @@
 using ILD.Core.Services.RunHosts.Local;
 using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -39,15 +38,6 @@ public sealed class WorktreePreviewServicePackageFeedLifetimeTests : IDisposable
         }
     }
 
-    private static int FindFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     // The exit is reported on its own thread, a moment after the process is gone.
     private static async Task<bool> EventuallyAsync(Func<bool> condition)
     {
@@ -80,7 +70,7 @@ public sealed class WorktreePreviewServicePackageFeedLifetimeTests : IDisposable
                             {
                                 name = "web",
                                 port = "web",
-                                suggestedPort = FindFreePort(),
+                                suggestedPort = PreviewPorts.FindFreePort(),
                                 // A restore that fails: the service records its npm user
                                 // config, marks itself done and exits without serving.
                                 command = "printf '%s' \"$NPM_CONFIG_USERCONFIG\" > web.path; touch web.marker; exit 3",

@@ -65,6 +65,8 @@ public sealed class ExecRunHostEgressRelayRealShellTests : IDisposable
         var relay = new Uri(ProxyAfterRelay(upstream));
 
         Assert.Equal("127.0.0.1", relay.Host);
+        // Below the ports a preview chooses on the same loopback.
+        Assert.InRange(relay.Port, 10_000, 19_999);
         Assert.Equal(string.Empty, relay.UserInfo);
         Assert.Equal("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok", await RequestAsync(relay.Port, "GET http://site.example/ HTTP/1.1\r\nHost: site.example\r\n\r\n", ct));
         Assert.Equal(

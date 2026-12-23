@@ -1,6 +1,4 @@
 using ILD.Core.Services.RunHosts.Local;
-using System.Net;
-using System.Net.Sockets;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using Microsoft.Extensions.Configuration;
@@ -58,7 +56,7 @@ public class WorktreePreviewServicePublicUrlTests : IDisposable
               ,{
                     "name": "{{secondPublicServiceName}}",
                     "port": "second",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "public": true
@@ -74,7 +72,7 @@ public class WorktreePreviewServicePublicUrlTests : IDisposable
                   {
                     "name": "app",
                     "port": "frontend",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     {{publicUrlLine}}
@@ -171,15 +169,6 @@ public class WorktreePreviewServicePublicUrlTests : IDisposable
             new WorktreePreviewStartOptions(WorkItemId: "7"), TestContext.Current.CancellationToken);
 
         Assert.Equal("http://wi-7.ild.example:8080", response.Services.Single(s => s.Name == "app").PublicUrl);
-    }
-
-    private static int FindFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     [Fact]

@@ -61,7 +61,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// The relay adds the launch's proxy credential to each request, so a client that sends none (a browser, a JVM) is still the launch's
     /// to the proxy. One relay per credential, kept for the next launch that holds the same one, so it carries nothing of a launch. The credential reaches the relay in its
     /// environment, set by the shell itself: never in a command line. Without socat or bash the variables stay as they are, naming the
-    /// proxy with the credential.
+    /// proxy with the credential. The relay's port, its retries included, stays in 10000-19999: previews choose theirs from 20000-29999
+    /// on the same loopback.
     /// </summary>
     internal const string EgressRelayScript = $$"""
         case "${HTTP_PROXY:-}" in "http://{{ILD.Core.Services.Implementations.Network.EgressCredentials.User}}:"*@*)
@@ -76,7 +77,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         exec 3<>"/dev/tcp/${ILD_RELAY_UPSTREAM%:*}/${ILD_RELAY_UPSTREAM##*:}" || exit 0
         printf "%s\nProxy-Authorization: Basic %s\r\n" "$line" "$ILD_RELAY_AUTH" >&3
         exec socat STDIO FD:3' > "$relay_dir/relay.sh"
-                    relay_port=$(( 20000 + relay_key % 10000 )); relay_try=0; relay_up=
+                    relay_port=$(( 10000 + relay_key % 9900 )); relay_try=0; relay_up=
                     while [ -z "$relay_up" ] && [ "$relay_try" -lt 20 ]; do
                         if ! bash -c "exec 3<>/dev/tcp/127.0.0.1/$relay_port" 2>/dev/null; then
                             (

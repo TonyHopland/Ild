@@ -204,6 +204,78 @@ test.describe("needs you", () => {
     await expect(field).toHaveValue("");
   });
 
+  /** A pull request and a variable change, both waiting to be decided. */
+  function twoRequests(server: FakeServer) {
+    const request = (id: string, kind: string, payload: object, minutesAgo: number) => ({
+      id,
+      kind,
+      state: "pending",
+      requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+      workItemId: null,
+      workItemTitle: null,
+      repositoryId: null,
+      payload,
+      details: null,
+      createdAt: AGO(minutesAgo),
+    });
+    server.requests = [
+      request("pr", "openPr", { branch: "b", target: "main", title: "Title", body: "Body" }, 5),
+      request("gv", "globalVariable", { name: "STYLE", value: "x" }, 30),
+    ];
+  }
+
+  test("an edit to a request survives switching rows, and approving sends it", async ({
+    server,
+    page,
+  }) => {
+    twoRequests(server);
+    await page.goto("/needs-you?item=request:pr");
+    const card = page.getByTestId("request-card");
+    await card.getByRole("button", { name: "Edit" }).click();
+    await card.getByLabel("Title").fill("A better title");
+    await page.locator('[data-entry-id="request:gv"]').click();
+    await expect(card).toHaveAttribute("data-request-kind", "globalVariable");
+    await page.locator('[data-entry-id="request:pr"]').click();
+    await expect(card.getByLabel("Title")).toHaveValue("A better title");
+
+    await card.getByRole("button", { name: "Approve" }).click();
+    await expect
+      .poll(() => server.writes)
+      .toEqual([
+        {
+          call: "POST /requests/pr/approve",
+          body: { title: "A better title", description: "Body" },
+        },
+      ]);
+  });
+
+  test("a reason for rejecting survives switching rows, without taking the keys", async ({
+    server,
+    page,
+  }) => {
+    twoRequests(server);
+    await page.goto("/needs-you?item=request:pr");
+    const card = page.getByTestId("request-card");
+    const reason = card.getByRole("textbox", { name: /Rejection reason/ });
+    await card.getByRole("button", { name: "Reject" }).click();
+    await expect(reason).toBeFocused();
+    await reason.fill("Not yet");
+    await page.locator('[data-entry-id="request:gv"]').click();
+    await expect(reason).toHaveCount(0);
+    await page.locator('[data-entry-id="request:pr"]').click();
+    await expect(reason).toHaveValue("Not yet");
+    await expect(reason).not.toBeFocused();
+    await page.keyboard.press("j");
+    await expect(card).toHaveAttribute("data-request-kind", "globalVariable");
+    await page.keyboard.press("k");
+    await expect(reason).toHaveValue("Not yet");
+
+    await card.getByRole("dialog").getByRole("button", { name: "Reject" }).click();
+    await expect
+      .poll(() => server.writes)
+      .toEqual([{ call: "POST /requests/pr/reject", body: { reason: "Not yet" } }]);
+  });
+
   test("a second press while the answered item is still listed sends nothing", async ({
     server,
     page,

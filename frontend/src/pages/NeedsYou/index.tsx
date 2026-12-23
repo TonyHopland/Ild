@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
+import { RequestDrafts } from "../../components/requestDrafts";
 import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import {
   RenderedPromptCacheContext,
@@ -41,6 +42,7 @@ export default function NeedsYou() {
   const [prompts] = useState<RenderedPromptCache>(() => new Map());
   const [drafts] = useState(() => new AnswerDrafts());
   const undelivered = useSyncExternalStore(drafts.subscribe, drafts.movedOn);
+  const [requestDrafts] = useState(() => new RequestDrafts());
   const [params, setParams] = useSearchParams();
   const requested = params.get("item");
   const listed = new Set(
@@ -48,6 +50,12 @@ export default function NeedsYou() {
       e.type === "request" ? [e.request.id] : [],
     ),
   );
+
+  // A request that is decided or no longer waits is off the list, and its draft goes with it; a list that
+  // could not be read says nothing about that.
+  useEffect(() => {
+    if (Array.isArray(entries)) requestDrafts.keepOnly(listed);
+  });
 
   useEffect(() => {
     let active = true;
@@ -265,6 +273,7 @@ export default function NeedsYou() {
             repository={selected && repositoryNameOf(selected)}
             repositories={repositoryLookup}
             drafts={drafts}
+            requestDrafts={requestDrafts}
             refresh={refresh}
             onRequestSettled={onRequestSettled}
             onBack={() => select(null)}

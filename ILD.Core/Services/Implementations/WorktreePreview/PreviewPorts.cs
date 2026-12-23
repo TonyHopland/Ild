@@ -6,6 +6,12 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>Chooses the ports a preview's services listen on. <paramref name="isPortAvailable"/> is how a port is probed: binding it on loopback unless a test supplies its own.</summary>
 internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
 {
+    // Below the ports the system hands out on its own (32768 and up on Linux, 49152 and up elsewhere) and below
+    // Kubernetes' node ports (30000-32767).
+    private const int FirstChosenPort = 20_000;
+    private const int ChosenPortCount = 10_000;
+    private const int ChosenPortTries = 100;
+
     private readonly Func<int, bool> _isPortAvailable = isPortAvailable ?? IsPortAvailable;
 
     /// <summary>
@@ -68,7 +74,7 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
         var suggested = service.SuggestedPort;
         return suggested is > 0 && !reserved.Contains(suggested.Value) && _isPortAvailable(suggested.Value)
             ? suggested.Value
-            : FindFreePort(reserved);
+            : FindFreePort(reserved, _isPortAvailable);
     }
 
     private static bool IsPortAvailable(int port)
@@ -86,7 +92,25 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
         }
     }
 
-    private static int FindFreePort(ISet<int>? reservedPorts = null)
+    /// <summary>
+    /// A free port to bind later, not one of <paramref name="reservedPorts"/>. It is taken from below the range
+    /// the system hands out on its own: a port from that range, released now, can be given to any other socket
+    /// before the service binds it. Only when a number of tries find none free does the system choose.
+    /// </summary>
+    internal static int FindFreePort(ISet<int>? reservedPorts = null, Func<int, bool>? isPortAvailable = null)
+    {
+        var available = isPortAvailable ?? IsPortAvailable;
+        for (var attempt = 0; attempt < ChosenPortTries; attempt++)
+        {
+            var port = Random.Shared.Next(FirstChosenPort, FirstChosenPort + ChosenPortCount);
+            if (reservedPorts?.Contains(port) != true && available(port))
+                return port;
+        }
+
+        return FindSystemPort(reservedPorts);
+    }
+
+    private static int FindSystemPort(ISet<int>? reservedPorts)
     {
         while (true)
         {
