@@ -91,7 +91,7 @@ describe("the Needs you page", () => {
     expect(screen.getByRole("heading", { name: /Waiting for you/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Agent requests/ })).toBeTruthy();
     // The first row is selected, and its request is answered in the detail.
-    expect(screen.getAllByTestId("request-card")).toHaveLength(1);
+    expect(await screen.findAllByTestId("request-card")).toHaveLength(1);
     expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe("openPr");
   });
 
@@ -102,7 +102,7 @@ describe("the Needs you page", () => {
       document
         .querySelector('[data-testid="inbox-row"][aria-current="true"]')
         ?.getAttribute("data-entry-id");
-    expect(selected()).toBe("request:pr");
+    await waitFor(() => expect(selected()).toBe("request:pr"));
 
     fireEvent.keyDown(window, { key: "j" });
     expect(selected()).toBe("parked:wi-3");
@@ -391,6 +391,54 @@ describe("answering in the inbox", () => {
     const current = document.querySelector('[data-testid="inbox-row"][aria-current="true"]');
     expect(current?.getAttribute("data-entry-id")).toBe("request:c");
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:c"));
+  });
+});
+
+describe("the item that opens by itself", () => {
+  test("stays open and is the one answered when another arrives that sorts first", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    const merge = (id: string, createdAt: string) =>
+      makeRequest({
+        id,
+        kind: "merge",
+        workItemId: `wi-${id}`,
+        repositoryId: "repo-1",
+        createdAt,
+        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+      });
+    let pending = [merge("a", "2026-10-01T11:00:00Z")];
+    const approved: string[] = [];
+    stubFetch((call) => {
+      if (call.path.endsWith("/approve")) {
+        approved.push(call.path);
+        return reply(200, { ...merge("a", "2026-10-01T11:00:00Z"), state: "approved" });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, pending)
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter initialEntries={["/needs-you"]}>
+        <NeedsYou />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:a"));
+
+    pending = [merge("new", "2026-10-01T12:00:00Z"), ...pending];
+    await hub.emit("RequestCreated", {});
+
+    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(2));
+    const rows = screen.getAllByTestId("inbox-row");
+    expect(rows[0].getAttribute("data-entry-id")).toBe("request:new");
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("search").textContent).toBe("?item=request:a");
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approved).toEqual(["/api/v1/requests/a/approve"]));
   });
 });
 

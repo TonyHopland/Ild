@@ -104,7 +104,8 @@ test.describe("needs you", () => {
       await expect(page.getByTestId("inbox-row")).toBeVisible();
       const one = await layout(page);
       server.items = [];
-      await page.reload();
+      // Not a reload: the address now names the item that is gone.
+      await page.goto("/needs-you");
       await expect(page.getByTestId("inbox-row")).toHaveCount(0);
       expect(await layout(page)).toEqual(one);
     },
@@ -131,6 +132,54 @@ test.describe("needs you", () => {
       await expect(answers).toHaveCount(3);
       // The detail scrolls, so only the width has to hold them.
       await expectOnScreen(page, answers, { scrolled: true });
+    },
+  );
+
+  test("the item that opened by itself stays open, and is answered, when another arrives", async ({
+    server,
+    page,
+  }) => {
+    ask(server, item("92"));
+    await page.goto("/taskboard");
+    await page.getByRole("link", { name: /Needs you/ }).click();
+    const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
+    await expect(approve).toBeVisible();
+    await expect(page).toHaveURL(/item=parked(:|%3A)92/);
+
+    ask(server, item("92"), item("93", { statusReasonAt: AGO(1) }));
+    server.push("work-item", "WorkItemStateChanged", { workItemId: "93" });
+    const rows = page.getByTestId("inbox-row");
+    await expect(rows.first()).toHaveAttribute("data-entry-id", "parked:93");
+    await expect(page.getByRole("region", { name: /Proposal 92/ })).toBeVisible();
+    await page.keyboard.press((await approve.locator("kbd").textContent())!);
+    await expect.poll(() => server.writes.map((w) => w.call)).toHaveLength(1);
+    expect(server.writes[0].call).toContain("/workitems/92/");
+
+    // The automatic choice replaced the address, so Back leaves the page.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/taskboard$/);
+  });
+
+  test(
+    "on a phone the page opens on the list, also when another item arrives",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      ask(server, item("92"));
+      await page.goto("/needs-you");
+      const rows = page.getByTestId("inbox-row");
+      const detail = page.locator(".needs-you-detail");
+      await expect(rows).toHaveCount(1);
+      await expect(detail).toBeHidden();
+
+      ask(server, item("92"), item("93", { statusReasonAt: AGO(1) }));
+      server.push("work-item", "WorkItemStateChanged", { workItemId: "93" });
+      await expect(rows).toHaveCount(2);
+      await expect(detail).toBeHidden();
+      expect(page.url()).not.toContain("item=");
+
+      await rows.first().click();
+      await expect(detail.getByRole("button", { name: "Approve" })).toBeVisible();
     },
   );
 

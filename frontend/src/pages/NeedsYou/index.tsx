@@ -5,6 +5,7 @@ import {
   RenderedPromptCacheContext,
   type RenderedPromptCache,
 } from "../../hooks/useRenderedPrompt";
+import { useIsMobile } from "../../hooks/useIsMobile";
 import { useNeedsYou, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
@@ -21,8 +22,9 @@ const ALL = "";
 /**
  * Everything waiting for a person, newest first, as an inbox: the list on the left, the selected
  * entry in full on the right, where it is answered. J and K move through the list, and the selection
- * is in the address (`?item=`). Every pending request is shown as its card, and
- * every run parked for them. A repository narrows the list to what concerns it; a request that
+ * is in the address (`?item=`): with none there the first entry is put in it once, so a later arrival
+ * does not take its place, except on a phone, which opens on the list. Every pending request is shown
+ * as its card, and every run parked for them. A repository narrows the list to what concerns it; a request that
  * concerns no work item (a global variable or loop template change a chat or grant asked for) shows under All only.
  */
 export default function NeedsYou() {
@@ -89,12 +91,13 @@ export default function NeedsYou() {
       )
     : undefined;
   const staleId = unseen && !standIn && Array.isArray(entries) ? requested : null;
-  const selected = staleId
-    ? null
-    : (standIn ??
-      ordered.find((e) => e.id === requested) ??
-      ordered[requested === null ? 0 : Math.min(lastIndex.current, ordered.length - 1)] ??
-      null);
+  const selected =
+    staleId || requested === null
+      ? null
+      : (standIn ??
+        ordered.find((e) => e.id === requested) ??
+        ordered[Math.min(lastIndex.current, ordered.length - 1)] ??
+        null);
   useEffect(() => {
     for (const entry of all) seen.current.add(entry.id);
   });
@@ -107,6 +110,12 @@ export default function NeedsYou() {
   useEffect(() => {
     if (gone) setParams(selected ? { item: selected.id } : {}, { replace: true });
   }, [gone, selected?.id, setParams]);
+  // Nothing can be answered until the address names it, so an answer goes to the item that was shown.
+  const isMobile = useIsMobile();
+  const pinId = requested === null && !isMobile ? ordered[0]?.id : undefined;
+  useEffect(() => {
+    if (pinId) setParams({ item: pinId }, { replace: true });
+  }, [pinId, setParams]);
 
   const waitingRuns = Array.isArray(entries)
     ? entries.flatMap((e) => (e.type === "parked" ? [e.item.currentLoopRunId] : [])).join("\n")
@@ -157,7 +166,7 @@ export default function NeedsYou() {
           : "Nothing needs you right now";
   // A link's item is not yet known to wait or not while the list loads.
   const unselectedNote =
-    entries === "failed"
+    entries === "failed" || pinId
       ? null
       : entries === null && requested !== null
         ? "Loading..."
