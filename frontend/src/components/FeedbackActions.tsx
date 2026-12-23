@@ -220,6 +220,7 @@ export default function FeedbackActions({
     ...(actionList.includes("OnFailure") && shownDefault !== "OnFailure" ? ["OnFailure"] : []),
   ];
 
+  const answersRef = useRef<HTMLDivElement>(null);
   const pressRef = useRef<(index: number) => void>(() => {});
   pressRef.current = (index) => {
     const name = order[index];
@@ -230,7 +231,7 @@ export default function FeedbackActions({
   useEffect(() => {
     if (!shortcuts) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!isShortcutEvent(e) || !/^[1-9]$/.test(e.key)) return;
+      if (!isShortcutEvent(e, answersRef.current) || !/^[1-9]$/.test(e.key)) return;
       e.preventDefault();
       pressRef.current(Number(e.key) - 1);
     };
@@ -352,7 +353,7 @@ export default function FeedbackActions({
           </div>
         </div>
       ) : (
-        <div className="feedback-actions">
+        <div ref={answersRef} className="feedback-actions">
           {order.map(button)}
           {answersPending && order.length === 0 && (
             <span

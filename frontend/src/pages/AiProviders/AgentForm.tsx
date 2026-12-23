@@ -239,7 +239,13 @@ export default function AgentForm({
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
-      <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="modal-content"
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={agent ? "Edit Agent" : "New Agent"}
+      >
         <div className="modal-header">
           <h2>{agent ? "Edit Agent" : "New Agent"}</h2>
           <button className="btn-close" onClick={onClose}>

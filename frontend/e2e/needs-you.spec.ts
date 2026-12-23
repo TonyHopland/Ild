@@ -334,6 +334,29 @@ test.describe("needs you", () => {
     },
   );
 
+  test("number keys and J stay in the chat once its text is clicked", async ({ server, page }) => {
+    ask(server, item("92"), item("93", { statusReasonAt: AGO(30) }));
+    await page.goto("/needs-you?item=parked:92");
+    const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
+    await expect(approve).toBeVisible();
+    const key = (await approve.locator("kbd").textContent())!;
+    await page.getByRole("button", { name: "Open chat" }).click();
+    const chat = page.getByRole("dialog", { name: "AI chat" });
+    await chat.locator(".chat-panel-title").click();
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveCSS("outline-style", "none");
+
+    await page.keyboard.press(key);
+    await page.keyboard.press("j");
+    await expect(page).toHaveURL(/item=parked(:|%3A)92/);
+    expect(server.writes).toEqual([]);
+
+    await page.locator(".needs-you .page-title").click();
+    await page.keyboard.press(key);
+    await expect.poll(() => server.writes.map((w) => w.call)).toHaveLength(1);
+    expect(server.writes[0].call).toContain("/workitems/92/");
+  });
+
   test("the rejection reason has the app's field style", async ({ server, page }) => {
     server.requests = [
       {

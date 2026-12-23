@@ -130,11 +130,12 @@ export default function NeedsYou() {
 
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
 
+  const inboxRef = useRef<HTMLDivElement>(null);
   const orderedIds = ordered.map((e) => e.id).join("\n");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((key !== "j" && key !== "k") || !isShortcutEvent(e)) return;
+      if ((key !== "j" && key !== "k") || !isShortcutEvent(e, inboxRef.current)) return;
       const ids = orderedIds.split("\n");
       const at = selected ? ids.indexOf(selected.id) : -1;
       const next = ids[Math.min(ids.length - 1, Math.max(0, at + (key === "j" ? 1 : -1)))];
@@ -245,7 +246,11 @@ export default function NeedsYou() {
         </p>
       )}
       <RenderedPromptCacheContext value={prompts}>
-        <div className="needs-you-inbox" data-detail={requested === null ? "closed" : "open"}>
+        <div
+          ref={inboxRef}
+          className="needs-you-inbox"
+          data-detail={requested === null ? "closed" : "open"}
+        >
           <InboxList
             sections={sections}
             emptyNote={emptyNote}
