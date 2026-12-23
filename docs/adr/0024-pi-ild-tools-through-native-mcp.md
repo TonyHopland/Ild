@@ -4,9 +4,13 @@ Before Pi 1.0, Pi had no MCP client, so ILD shipped one: a generated `ild.ts` ex
 
 The file still carries the ILD API token, so it is written, owned and removed exactly as before (ADR-0014): orchestrator-owned, agent-readable, not agent-writable, deleted by run reclaim, chat delete and the startup sweep. The `ild-pi-ext` handling in the image, the entrypoint, `RunReclaimer` and `AgentIsolation` therefore stays.
 
-## Env values are escaped
+## Custom servers
 
-Pi resolves every registered MCP env value as config: `$NAME` and `${NAME}` expand, and a value starting with `!` is run as a shell command. The bridge passed values literally, so the extension writes each one escaped — every `$` becomes `$$`, and a value that then starts with `!` gets a `$` in front — which Pi reads back as the original text. This escaping is part of the contract with Pi: dropping it would let a token containing `$` change, or one starting with `!` run as a command. Command and args are not resolved (only a leading `~/` expands), so they are written as they are.
+The same extension registers the provider's custom MCP servers, started (`command`) or reached over HTTP (`url`, `headers`). `ild` is registered first and each custom server in its own `try`/`catch`: Pi throws on a name it does not take or that clashes, which would otherwise take ILD's tools with it. They are `exposure: "direct"` too, and `--tools` names each as `mcp__<name>__*` (`-` written as `_`), since it hides what it does not name. A file holding custom servers holds their secrets and is removed when the launch ends, as the other CLIs' configs are; one with only `ild` lives as described above.
+
+## Env and header values are escaped
+
+Pi resolves every registered MCP env and header value as config: `$NAME` and `${NAME}` expand, and a value starting with `!` is run as a shell command. The bridge passed values literally, so the extension writes each env value, and each header value, escaped — every `$` becomes `$$`, and a value that then starts with `!` gets a `$` in front — which Pi reads back as the original text. This escaping is part of the contract with Pi: dropping it would let a token containing `$` change, or one starting with `!` run as a command. Command and args are not resolved (only a leading `~/` expands), so they are written as they are.
 
 ## Accepted trade-offs
 

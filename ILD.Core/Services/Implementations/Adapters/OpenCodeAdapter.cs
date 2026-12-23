@@ -865,12 +865,21 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     /// <summary>
     /// Format a normalized <see cref="CustomMcpServer"/> as an opencode
     /// <c>mcp.&lt;name&gt;</c> entry:
-    /// <c>{ "type": "local", "command": [argv…], "environment": {…} }</c>.
+    /// <c>{ "type": "local", "command": [argv…], "environment": {…} }</c>, or
+    /// <c>{ "type": "remote", "url": …, "headers": {…} }</c> for a server with an address.
     /// opencode's <c>command</c> is the full argv array, so the server's command
-    /// tokens and args are concatenated. <c>environment</c> is omitted when empty.
+    /// tokens and args are concatenated. <c>environment</c>/<c>headers</c> are omitted when empty.
     /// </summary>
     public static Dictionary<string, object?> BuildCustomMcpEntry(CustomMcpServer server)
     {
+        if (server.Url is not null)
+        {
+            var remote = new Dictionary<string, object?> { ["type"] = "remote", ["url"] = server.Url };
+            if (server.Headers.Count > 0)
+                remote["headers"] = server.Headers.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
+            return remote;
+        }
+
         var command = new List<string>(server.Command);
         command.AddRange(server.Args);
 

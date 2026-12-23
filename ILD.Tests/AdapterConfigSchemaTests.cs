@@ -40,8 +40,8 @@ public class AdapterConfigSchemaTests
     [InlineData("codex", new[] { "customMcpServersJson", "extraArgs" })]
     [InlineData("agy", new[] { "customMcpServersJson", "extraArgs" })]
     [InlineData("opencode", new[] { "customMcpServersJson", "opencodeConfigJson", "extraArgs" })]
-    [InlineData("pi", new[] { "extraArgs" })]
-    public void Every_agent_adapter_offers_extra_cli_arguments_and_only_the_mcp_capable_ones_custom_mcp_servers(
+    [InlineData("pi", new[] { "customMcpServersJson", "extraArgs" })]
+    public void Every_agent_adapter_offers_custom_mcp_servers_and_extra_cli_arguments(
         string type, string[] expectedNames)
     {
         CliAgentAdapterBase adapter = type switch

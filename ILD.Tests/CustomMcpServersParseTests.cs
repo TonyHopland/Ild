@@ -78,6 +78,28 @@ public class CustomMcpServersParseTests
         Assert.Equal("good", server.Name);
     }
 
+    [Fact]
+    public void Parse_reads_an_http_address_and_headers_unless_the_server_has_a_command()
+    {
+        const string json = """
+        {
+          "http": { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer t", "X-Broken": "a\nb" } },
+          "both": { "command": "run", "url": "https://mcp.example.com/mcp", "headers": { "A": "b" } },
+          "relative": { "url": "/mcp" },
+          "other-scheme": { "url": "ftp://mcp.example.com" },
+          "sse": { "type": "sse", "url": "https://mcp.example.com/sse" }
+        }
+        """;
+
+        var servers = CustomMcpServers.Parse(json);
+
+        Assert.Equal(["http", "both"], servers.Select(server => server.Name));
+        Assert.Equal("https://mcp.example.com/mcp", servers[0].Url);
+        Assert.Equal(["Authorization"], servers[0].Headers.Keys);
+        Assert.Null(servers[1].Url);
+        Assert.Empty(servers[1].Headers);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("   ")]

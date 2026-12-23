@@ -472,8 +472,19 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         if (selected.Ild && ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
             servers["ild"] = ild;
         foreach (var server in selected.Custom)
-            servers[server.Name] = CustomMcpServers.BuildCustomMcpEntry(server);
+            servers[server.Name] = server.Url is null
+                ? CustomMcpServers.BuildCustomMcpEntry(server)
+                : BuildHttpMcpEntry(server);
         return servers;
+    }
+
+    // agy names a server's address serverUrl, and takes no type.
+    private static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
+    {
+        var entry = new Dictionary<string, object?> { ["serverUrl"] = server.Url };
+        if (server.Headers.Count > 0)
+            entry["headers"] = server.Headers;
+        return entry;
     }
 
     /// <summary>

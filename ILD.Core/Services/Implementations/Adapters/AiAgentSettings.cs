@@ -200,7 +200,7 @@ public static class AiAgentSettings
         {
             if (!merged.ContainsKey(name) || string.Equals(name, "ild", StringComparison.OrdinalIgnoreCase)) continue;
             if (CustomMcpServers.Parse(new JsonObject { [name] = merged[name]?.DeepClone() }.ToJsonString()).Count == 0)
-                return $"Custom MCP servers: '{name}' would have no command.";
+                return $"Custom MCP servers: '{name}' would have no command or address.";
         }
         return null;
     }

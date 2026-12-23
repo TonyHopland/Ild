@@ -88,11 +88,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
     /// <summary>
     /// The generic "Custom MCP servers (JSON)" field shared by every MCP-capable
-    /// adapter (opencode, claude-code, copilot, codex). Each such adapter surfaces it from
-    /// its own <see cref="ConfigSchema"/> so the value is persisted into
-    /// <c>AiProvider.Config</c> and injected alongside the built-in <c>ild</c>
-    /// server. Pi reaches only the built-in <c>ild</c> server, registered with its
-    /// own MCP client by a generated extension, so it does not expose the field.
+    /// adapter. Each such adapter surfaces it from its own <see cref="ConfigSchema"/>
+    /// so the value is persisted into <c>AiProvider.Config</c> and injected alongside
+    /// the built-in <c>ild</c> server.
     /// </summary>
     protected static readonly ConfigFieldDescriptor CustomMcpServersField = new(
         Name: "customMcpServersJson",
@@ -101,8 +99,11 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         Required: false,
         DefaultValue: null,
         Description: "Optional. A JSON object mapping a server name to its definition: "
-            + "{ \"name\": { \"command\": \"npx\" or [\"npx\", \"-y\", …], \"args\": [ … ], \"env\": { … } } }. "
-            + "command may be a string or an array of argv tokens; args and env are optional. "
+            + "{ \"name\": { \"command\": \"npx\" or [\"npx\", \"-y\", …], \"args\": [ … ], \"env\": { … } } } for a server the agent starts, "
+            + "or { \"name\": { \"url\": \"https://…\", \"headers\": { … } } } for one reached over HTTP. "
+            + "command may be a string or an array of argv tokens; args, env and headers are optional. "
+            + "Put secrets in env or headers, not in the address, which can show in the process list. "
+            + "An agent that replaces a command with an address also sets \"command\": null. "
             + "These MCP servers are attached to the agent for every repository this provider runs in. "
             + "Example: {\"chrome-devtools\": {\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\", \"chrome-devtools-mcp@latest\",\n    \"--headless\", \"--isolated\",\n    \"--chrome-arg=--no-sandbox\",\n    \"--chrome-arg=--disable-setuid-sandbox\"\n  ]\n}}. "
             + "Invalid JSON is ignored and never fails a run. The reserved name \"ild\" is ignored.");
