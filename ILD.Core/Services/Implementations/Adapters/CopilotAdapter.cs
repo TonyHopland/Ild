@@ -248,7 +248,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["--allow-all-tools", "--allow-all", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p",
-         "--resume", "--session-id"];
+         "--resume", "-r", "--session-id"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {

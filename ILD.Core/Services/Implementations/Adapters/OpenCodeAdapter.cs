@@ -351,18 +351,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
         // Session export/import must run as the same agent user as the run
         // itself, or it would look for the session under the wrong home.
-        try
-        {
-            var (exitCode, stdout, stderr) = await RunCliCommandAsync(psi, ctx, agentFiles);
-            // A terminal says why it cannot open, rather than that there is no session.
-            if (ctx.Interactive && exitCode == 127)
-                throw NotStarted(binaryPath, stderr.Trim());
-            return new OpencodeCommandResult(exitCode, stdout, stderr);
-        }
-        catch (Exception ex) when (ctx.Interactive && ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
-        {
-            throw NotStarted(binaryPath, ex.Message);
-        }
+        // A terminal says why it cannot open, rather than that there is no session.
+        var (exitCode, stdout, stderr) = await RunCliCommandAsync(
+            psi, ctx, agentFiles, ctx.Interactive ? ex => NotStarted(binaryPath, ex.Message) : null);
+        if (ctx.Interactive && exitCode == 127)
+            throw NotStarted(binaryPath, stderr.Trim());
+        return new OpencodeCommandResult(exitCode, stdout, stderr);
     }
 
     private AgentTerminalRefusedException NotStarted(string binaryPath, string details)

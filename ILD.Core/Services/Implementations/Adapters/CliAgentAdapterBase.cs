@@ -598,13 +598,25 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
     /// <summary>
     /// Runs a command of the CLI's beside its turn, to its end. One that is cancelled, or whose output cannot be read, is killed:
-    /// disposing the process would leave it running.
+    /// disposing the process would leave it running. <paramref name="cannotStart"/> says what to throw when the command does not
+    /// start; a run with no room for a file of it throws <see cref="RunFileDoesNotFitException"/> either way.
     /// </summary>
     protected async Task<(int ExitCode, string Stdout, string Stderr)> RunCliCommandAsync(
-        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyList<string>? agentFiles = null)
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyList<string>? agentFiles = null, Func<Exception, Exception>? cannotStart = null)
     {
-        using var process = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
-            ?? throw new InvalidOperationException("Process.Start returned null");
+        IRunProcess started;
+        try
+        {
+            started = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
+                ?? throw new InvalidOperationException("Process.Start returned null");
+        }
+        catch (Exception ex) when (cannotStart is not null
+            && ex is InvalidOperationException or System.ComponentModel.Win32Exception or (IOException and not RunFileDoesNotFitException))
+        {
+            throw cannotStart(ex);
+        }
+
+        using var process = started;
         try
         {
             var stdout = process.StandardOutput.ReadToEndAsync(ctx.Cancel);

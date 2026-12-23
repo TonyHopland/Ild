@@ -40,6 +40,7 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     private readonly Dictionary<string, (string Directory, long Updated)> _openCodeSessions = new();
     private bool _codexHangs;
     private bool _openCodeMissing;
+    private bool _openCodeFull;
     private readonly ServiceProvider _services;
     private readonly LoopRun _run;
 
@@ -87,6 +88,8 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         if (args is ["session", "export", _, var id])
             return _openCodeMissing ? FakeCommandScript.Exits(127)
                 : _openCodeSessions.ContainsKey(id) ? FakeCommandScript.Prints("{\"messages\":[]}") : FakeCommandScript.Exits(1);
+        if (args is ["session", "import", ..] && _openCodeFull)
+            throw new RunFileDoesNotFitException("No space left on device");
         return FakeCommandScript.Exits(0);
     }
 
@@ -332,19 +335,22 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         Assert.DoesNotContain(agent.Command.Start.ArgumentList, a => a.StartsWith("notice.model_migrations", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Continuing_an_OpenCode_session_without_the_CLI_says_how_to_install_it()
+    [Theory]
+    [InlineData(true, "install or update OpenCode")]
+    [InlineData(false, "could not be restored")]
+    public async Task Continuing_an_OpenCode_session_that_cannot_open_says_why(bool missing, string why)
     {
         var id = NewId("opencode");
         await new AdapterSessionSnapshotStore(_db.Context).ReplaceAsync(
             new SessionSnapshotKey(_run.Id, null, Adapter("opencode").Name, id), SessionSnapshotFormats.OpenCodeJson,
             new MemoryStream("{}"u8.ToArray()), TestContext.Current.CancellationToken);
-        _openCodeMissing = true;
+        _openCodeMissing = missing;
+        _openCodeFull = !missing;
 
         var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(
             () => Adapter("opencode").OpenInteractiveAsync(Context(id, continued: true, "opencode")));
 
-        Assert.Contains("install or update OpenCode", refused.Message);
+        Assert.Contains(why, refused.Message);
     }
 
     [Fact]

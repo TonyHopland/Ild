@@ -97,6 +97,7 @@ public class ExtraCliArgsTests
     [InlineData("claude-code", "--resume=abc", "--resume")]
     [InlineData("Claude-Code", "--print", "--print")]
     [InlineData("copilot", "--additional-mcp-config x", "--additional-mcp-config")]
+    [InlineData("copilot", "-r abc", "-r")]
     [InlineData("opencode", "--session s", "--session")]
     [InlineData("opencode", "-s s", "-s")]
     [InlineData("pi", "--session-dir /x", "--session-dir")]
