@@ -53,6 +53,7 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
         public AdapterModelSupport ModelSupport => inner.ModelSupport;
         public AgentAdapterTraits Traits => inner.Traits;
         public CredentialPath? CredentialPathFor(AiProvider provider) => inner.CredentialPathFor(provider);
+        public Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct) => inner.NotSignedInMessageAsync(provider, ct);
 
         public async Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context)
         {

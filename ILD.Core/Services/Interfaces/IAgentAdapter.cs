@@ -18,6 +18,9 @@ public interface IAgentAdapter
     /// </summary>
     CredentialPath? CredentialPathFor(AiProvider provider) => null;
 
+    /// <summary>Why <paramref name="provider"/> cannot launch for want of a sign-in, or null when it can.</summary>
+    Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct) => Task.FromResult<string?>(null);
+
     Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context);
 
     /// <summary>

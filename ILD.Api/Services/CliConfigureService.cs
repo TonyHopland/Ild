@@ -90,8 +90,7 @@ public sealed class CliConfigureService(
         if (argsError is not null)
             throw new AgentTerminalRefusedException($"Extra CLI arguments: {argsError} Fix them on the AI Providers page.");
 
-        var adapter = registry.ResolveForProvider(provider)() as CliAgentAdapterBase
-            ?? throw new AgentTerminalRefusedException("This provider type has no CLI to configure.");
+        var adapter = registry.ResolveForProvider(provider)();
         var path = adapter.CredentialPathFor(provider);
         var logins = await StoredLoginsAsync(provider, path, aborted);
         if (path == CredentialPath.ReadOnlyCopy && logins.Count == 0 && ModelCredentialSource.UpstreamKey(provider) is null)
