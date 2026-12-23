@@ -360,6 +360,7 @@ export default function Taskboard() {
 
   const handleCreated = (created: WorkItem) => {
     showReadBack(created, { countAsNew: true });
+    if (setupStatus?.showChecklist !== false) void refreshSetup();
   };
 
   const openCreateModal = () => {
