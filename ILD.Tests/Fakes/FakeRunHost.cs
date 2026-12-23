@@ -190,6 +190,12 @@ internal sealed class FakeRunHost : IRunHost
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? bytes.Length : null);
     }
 
+    // Every write makes a new array, so which one a file holds changes whenever it is written.
+    public Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bytes) : null);
+    }
+
     public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
         byte[] bytes;

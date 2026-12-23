@@ -38,6 +38,8 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     private readonly FakeRunHost _host = new FakeRunHost().WithDirectory(Worktree);
     // What the fake OpenCode holds: each session's folder and last update.
     private readonly Dictionary<string, (string Directory, long Updated)> _openCodeSessions = new();
+    private bool _codexHangs;
+    private bool _openCodeMissing;
     private readonly ServiceProvider _services;
     private readonly LoopRun _run;
 
@@ -78,12 +80,13 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     {
         var args = command.Start.ArgumentList.ToList();
         if (args is ["debug", "models", ..])
-            return FakeCommandScript.Prints("""{"models":[{"slug":"old","upgrade":{"model":"new"}},{"slug":"new","upgrade":null}]}""");
+            return _codexHangs ? FakeCommandScript.Hangs() : FakeCommandScript.Prints("""{"models":[{"slug":"old","upgrade":{"model":"new"}},{"slug":"new","upgrade":null}]}""");
         if (args is ["session", "list", ..])
             return FakeCommandScript.Prints(JsonSerializer.Serialize(
                 _openCodeSessions.Select(s => new { id = s.Key, directory = s.Value.Directory, updated = s.Value.Updated })));
         if (args is ["session", "export", _, var id])
-            return _openCodeSessions.ContainsKey(id) ? FakeCommandScript.Prints("{\"messages\":[]}") : FakeCommandScript.Exits(1);
+            return _openCodeMissing ? FakeCommandScript.Exits(127)
+                : _openCodeSessions.ContainsKey(id) ? FakeCommandScript.Prints("{\"messages\":[]}") : FakeCommandScript.Exits(1);
         return FakeCommandScript.Exits(0);
     }
 
@@ -155,14 +158,22 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData("claude-code", "--permission-mode bypassPermissions", "--print --output-format")]
-    [InlineData("codex", "--dangerously-bypass-approvals-and-sandbox --no-daemon notice.model_migrations={\"old\"=\"new\"}", "exec --json --add-dir -")]
-    [InlineData("copilot", "--allow-all --no-auto-update", "-p --no-color")]
-    [InlineData("opencode", "--standalone --auto", "run --model --format")]
-    [InlineData("pi", "--no-approve --session-id", "--mode")]
-    [InlineData("agy", "--dangerously-skip-permissions --no-server --settings", "-p --output-format --disable-slash-commands")]
-    public async Task The_launch_opens_the_terminal_UI_with_ILDs_tools_a_placeholder_and_no_real_credential(string type, string has, string lacks)
+    [InlineData("claude-code", "--permission-mode bypassPermissions", "--print --output-format", "--session-id {id}|--model opus")]
+    [InlineData("codex", "--dangerously-bypass-approvals-and-sandbox --no-daemon notice.model_migrations={\"old\"=\"new\"}", "exec --json --add-dir -", "-m opus")]
+    [InlineData("copilot", "--allow-all --no-auto-update", "-p --no-color", "--session-id={id}|--model opus")]
+    [InlineData("opencode", "--standalone --auto", "run --model --format", "--auto")]
+    [InlineData("pi", "--no-approve --session-id", "--mode", "--session-id {id}|--model opus")]
+    [InlineData("agy", "--dangerously-skip-permissions --no-server --settings", "-p --output-format --disable-slash-commands", "--model opus")]
+    public async Task The_launch_opens_the_terminal_UI_with_ILDs_tools_a_placeholder_and_no_real_credential(string type, string has, string lacks, string picks)
     {
+        // A run with a home of its own, as in a container: ILD's home holds the logins, which the launch must not carry over.
+        _host.RunHome = $"/fake-homes/{_run.Id:N}";
+        Plant(".claude/.credentials.json", """{"claudeAiOauth":{"accessToken":"SECRET"}}""".Replace("SECRET", RealSecret));
+        Plant(".codex/auth.json", """{"tokens":{"access_token":"SECRET","refresh_token":"SECRET"}}""".Replace("SECRET", RealSecret));
+        Plant(".copilot/config.json", """{"lastLoggedInUser":{"host":"h","login":"l"},"authTokens":{"h:l":{"token":"SECRET"}}}""".Replace("SECRET", RealSecret));
+        // As a step before this one leaves it.
+        var leftLogin = $"{_host.RunHome}/.codex/auth.json";
+        _host.WithFile(leftLogin, "{}");
         var session = NewId(type);
 
         var agent = await Adapter(type).OpenInteractiveAsync(Context(session, continued: false, type));
@@ -170,20 +181,31 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         var arguments = agent.Command.Start.ArgumentList.ToList();
         Assert.All(has.Split(' '), flag => Assert.Contains(flag, arguments));
         Assert.All(lacks.Split(' '), flag => Assert.DoesNotContain(flag, arguments));
+        Assert.All(picks.Replace("{id}", session).Split('|'), pick => Assert.Contains(pick, string.Join(' ', arguments)));
         Assert.False(agent.Command.Start.RedirectStandardInput);
         Assert.False(agent.Command.Start.RedirectStandardOutput);
         var written = _host.Contents()
-            .Concat(agent.Command.Files.Where(File.Exists).Select(File.ReadAllText))
-            .Concat(Directory.EnumerateFiles(_home, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+            .Concat(_host.WrittenStreams.Select(w => Encoding.UTF8.GetString(w.Content)))
+            .Concat(agent.Command.Files.Where(File.Exists).Select(File.ReadAllText));
         var given = string.Join('\n', arguments.Concat(agent.Command.Environment!.Values).Concat(written));
         Assert.DoesNotContain(RealSecret, given);
         // The ILD tools' server is told which run it serves.
         Assert.Contains("ILD_LOOP_RUN_ID", given);
-        var placeholder = System.Text.RegularExpressions.Regex.Matches(given, "(ildgw|gho)_[A-Za-z0-9_-]+").Select(m => m.Value).First();
+        // The terminal UI of Codex would use a login an earlier step left.
+        Assert.Equal(type != "codex", await _host.FileExistsAsync(leftLogin, TestContext.Current.CancellationToken));
+        var placeholder = System.Text.RegularExpressions.Regex.Matches(given, "(gho_)?ildgw_[A-Za-z0-9_-]+").Select(m => m.Value).First();
+        Assert.Equal(GatewayTokenState.Active, _gateway.Lookup(placeholder, out _));
 
         await agent.DisposeAsync();
 
-        Assert.NotEqual(GatewayTokenState.Active, _gateway.Lookup(placeholder.Replace("gho_", "ildgw_"), out _));
+        Assert.Equal(GatewayTokenState.Ended, _gateway.Lookup(placeholder, out _));
+    }
+
+    private void Plant(string file, string content)
+    {
+        var path = Path.Combine(_home, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
     }
 
     [Theory]
@@ -197,7 +219,7 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     {
         var id = NewId(type);
 
-        Assert.False(await Adapter(type).HasSessionAsync(_run.Id, Worktree, id, TestContext.Current.CancellationToken));
+        Assert.False(await Adapter(type).HasSessionAsync(Context("s", continued: false, type).Provider, _run.Id, Worktree, id, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter(type).OpenInteractiveAsync(Context(id, continued: true, type)));
     }
 
@@ -215,12 +237,15 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         WriteSession(type, untouched, Worktree);
         var adapter = Adapter(type);
         // Also one no step got to save, as a halted one's.
-        Assert.True(await adapter.HasSessionAsync(_run.Id, Worktree, loop, TestContext.Current.CancellationToken));
+        Assert.True(await adapter.HasSessionAsync(Context("s", continued: false, type).Provider, _run.Id, Worktree, loop, TestContext.Current.CancellationToken));
 
         await using var agent = await adapter.OpenInteractiveAsync(Context(loop, continued: true, type));
 
         var launched = string.Join(' ', agent.Command.Start.ArgumentList);
         Assert.Contains(resume.Replace("{id}", loop).Replace("{path}", PiSessionFile(loop)), launched);
+        Assert.False(await adapter.HasSessionAsync(Context("s", continued: false, type).Provider, _run.Id, Worktree, "../" + loop, TestContext.Current.CancellationToken));
+        // Claude Code's subagents write below the session that started them, and are no sessions of their own.
+        if (type == "claude-code") _host.WithFile($"{_home}/.claude/projects/-fake-worktrees-run/{loop}/subagents/agent-1.jsonl", "{}\n");
         WriteSession(type, loop, Worktree, turns: 2);
         WriteSession(type, started, Worktree);
         // Pi's sessions are in a folder of the run's own, so it has none of another worktree's to leave alone.
@@ -229,7 +254,97 @@ public sealed class AgentTerminalLaunchTests : IDisposable
 
         var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
         Assert.Equal(new[] { loop, started }.Order(), saved.Select(s => s.SessionId).Order());
-        Assert.True(await adapter.HasSessionAsync(_run.Id, Worktree, started, TestContext.Current.CancellationToken));
+        Assert.True(await adapter.HasSessionAsync(Context("s", continued: false, type).Provider, _run.Id, Worktree, started, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_Copilot_session_is_restored_from_the_store()
+    {
+        var id = NewId("copilot");
+        await new AdapterSessionSnapshotStore(_db.Context).ReplaceAsync(
+            new SessionSnapshotKey(_run.Id, null, Adapter("copilot").Name, id), SessionSnapshotFormats.CopilotJsonl,
+            new MemoryStream("{\"restored\":true}\n"u8.ToArray()), TestContext.Current.CancellationToken);
+
+        await using var agent = await Adapter("copilot").OpenInteractiveAsync(Context(id, continued: true, "copilot"));
+
+        Assert.Equal("{\"restored\":true}\n", _host.ReadText($"{_home}/.copilot/session-state/{id}/events.jsonl"));
+    }
+
+    [Fact]
+    public async Task An_Antigravity_conversation_is_saved_when_written_though_no_longer_and_not_while_its_log_holds_turns()
+    {
+        var (grown, logged) = (NewId("agy"), NewId("agy"));
+        WriteSession("agy", grown, Worktree);
+        WriteSession("agy", logged, Worktree);
+        // Read a few bytes at a time, so the worktree's name lies across pieces.
+        var adapter = new AgyAdapter(_services.GetRequiredService<IServiceScopeFactory>(), environment: Environment()) { SessionPieceBytes = 7 };
+        await using var agent = await adapter.OpenInteractiveAsync(Context(NewId("agy"), continued: false, "agy"));
+
+        WriteSession("agy", grown, Worktree);
+        WriteSession("agy", logged, Worktree);
+        _host.WithFile(AgyAdapter.ConversationPath(_home, logged) + "-wal", "turns");
+        await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
+
+        var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
+        Assert.Equal([grown], saved.Select(s => s.SessionId));
+    }
+
+    [Fact]
+    public async Task A_session_that_cannot_be_saved_leaves_the_others_to_save()
+    {
+        var turn = new FailingSaveTurn();
+
+        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(null, TestContext.Current.CancellationToken));
+
+        Assert.Equal(["a", "b"], turn.Tried);
+    }
+
+    private sealed class FailingSaveTurn : CliAgentTurn
+    {
+        public List<string> Tried { get; } = [];
+        public override string BinaryPath => "cli";
+        public override Task<AgentLaunch> LaunchAsync() => throw new NotSupportedException();
+        public override Task ReadStdoutAsync(StreamReader stdout) => throw new NotSupportedException();
+        public override StreamResult ParseStream() => throw new NotSupportedException();
+
+        protected override Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<string, long?>>(new Dictionary<string, long?> { ["a"] = 1, ["b"] = 1 });
+
+        protected override Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        {
+            Tried.Add(sessionId);
+            throw new IOException("too large");
+        }
+    }
+
+    [Fact]
+    public async Task A_Codex_model_list_that_hangs_is_killed_and_does_not_keep_the_terminal_from_opening()
+    {
+        _codexHangs = true;
+        var adapter = new CodexAdapter(_services.GetRequiredService<IServiceScopeFactory>(), environment: Environment())
+        {
+            ModelListTimeout = TimeSpan.FromMilliseconds(100),
+        };
+
+        await using var agent = await adapter.OpenInteractiveAsync(Context(NewId("codex"), continued: false, "codex"));
+
+        Assert.True(Assert.Single(_host.StartedProcesses).HasExited);
+        Assert.DoesNotContain(agent.Command.Start.ArgumentList, a => a.StartsWith("notice.model_migrations", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Continuing_an_OpenCode_session_without_the_CLI_says_how_to_install_it()
+    {
+        var id = NewId("opencode");
+        await new AdapterSessionSnapshotStore(_db.Context).ReplaceAsync(
+            new SessionSnapshotKey(_run.Id, null, Adapter("opencode").Name, id), SessionSnapshotFormats.OpenCodeJson,
+            new MemoryStream("{}"u8.ToArray()), TestContext.Current.CancellationToken);
+        _openCodeMissing = true;
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(
+            () => Adapter("opencode").OpenInteractiveAsync(Context(id, continued: true, "opencode")));
+
+        Assert.Contains("install or update OpenCode", refused.Message);
     }
 
     [Fact]

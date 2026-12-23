@@ -195,6 +195,13 @@ public sealed class AgentWritableFilesTests : IDisposable
         Assert.Null(await AgentWritableFiles.GetFileLengthAsync(Path.Combine(_dir, "missing.jsonl"), ct));
         Assert.Equal("3456", Encoding.UTF8.GetString(read.ToArray()));
         await Assert.ThrowsAsync<IOException>(() => AgentWritableFiles.ReadFileRangeAsync(link, 0, 10, range => range.CopyToAsync(Stream.Null, ct), ct));
+
+        // Written again at the same length, as a database can be.
+        File.SetLastWriteTimeUtc(file, DateTime.UnixEpoch.AddSeconds(1));
+        Assert.Equal(1_000_000_000, await AgentWritableFiles.GetFileModifiedAsync(file, ct));
+        File.WriteAllText(file, "9876543210");
+        Assert.True(await AgentWritableFiles.GetFileModifiedAsync(file, ct) > 1_000_000_000);
+        Assert.Null(await AgentWritableFiles.GetFileModifiedAsync(link, ct));
     }
 
     [Fact]

@@ -60,8 +60,8 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
             return await inner.ExecuteAsync(context);
         }
 
-        public Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
-            => inner.HasSessionAsync(runId, worktreePath, sessionId, ct);
+        public Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+            => inner.HasSessionAsync(provider, runId, worktreePath, sessionId, ct);
 
         public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext context)
         {

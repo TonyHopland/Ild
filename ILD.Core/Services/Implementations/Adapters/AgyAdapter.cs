@@ -31,7 +31,8 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// <c>~/.gemini/config/mcp_config.json</c> of the home the run's CLIs have, the one place it reads them that is
 /// not the repository: the file is written before the launch and put back as it was after. The CLI has no flag for a
 /// file of its own. Where that home is shared (ILD running agents on its own machine), turns that write it wait for one another, so
-/// the file one puts back is never another's; a run in a home of its own does not wait.
+/// the file one puts back is never another's; a run in a home of its own does not wait. An agent terminal is open for long and a
+/// person may add servers meanwhile, so it takes out only its own entries, and is refused rather than made to wait.
 /// </summary>
 public sealed class AgyAdapter : CliAgentAdapterBase
 {
@@ -80,9 +81,9 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => Guid.TryParseExact(sessionId, "D", out _)
-            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
                 || await RunHost.FileExistsAsync(ConversationPath(HomeFor(this, worktreePath), sessionId), ct));
 
     private sealed class Turn(AgyAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
@@ -95,7 +96,6 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         private string? _mcpConfigPath;
         private string? _mcpConfigBefore;
         private StreamResult? _stdout;
-        private IReadOnlyDictionary<string, object?> _terminalServers = new Dictionary<string, object?>();
         private Dictionary<string, JsonNode?>? _serversReplaced;
         private bool _hadConfig;
 
@@ -150,7 +150,6 @@ public sealed class AgyAdapter : CliAgentAdapterBase
                     named[name] = JsonSerializer.SerializeToNode(entry);
                 }
             }, ctx.Cancel);
-            _terminalServers = servers;
             _serversReplaced = replaced;
         }
 
@@ -161,9 +160,9 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             await adapter.MergeCliSettingsAsync(_home, McpConfigFile, own, root =>
             {
                 var named = ObjectAt(root, "mcpServers");
-                foreach (var name in _terminalServers.Keys)
+                foreach (var (name, before) in _serversReplaced!)
                 {
-                    if (_serversReplaced![name] is { } before) named[name] = before;
+                    if (before is not null) named[name] = before.DeepClone();
                     else named.Remove(name);
                 }
                 empty = named.Count == 0 && root.Count == 1;
@@ -192,8 +191,9 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         {
             var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
             foreach (var id in await adapter.RunHost.ListDirectoriesAsync(Path.Combine(_home, ".gemini", "antigravity-cli", "brain"), ct))
-                if (IsSessionId(id) && await adapter.RunHost.GetFileLengthAsync(ConversationPath(_home, id), ct) is { } length)
-                    stamps[id] = length;
+                // A database can gain a turn without growing, so it is told by when it was written.
+                if (IsSessionId(id) && await adapter.RunHost.GetFileModifiedAsync(ConversationPath(_home, id), ct) is { } modified)
+                    stamps[id] = modified;
             return stamps;
         }
 
@@ -284,14 +284,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     /// Whether the conversation at <paramref name="path"/> names one of <paramref name="worktree"/> as its workspace: its file holds
     /// that as a <c>file://</c> URI led by its length, so a folder whose name only starts the same does not count.
     /// </summary>
-    private async Task<bool> IsOfWorktreeAsync(string path, IReadOnlyList<string> worktree, CancellationToken ct)
-    {
-        if (await RunHost.GetFileLengthAsync(path, ct) is not { } length) return false;
-        using var content = new MemoryStream();
-        await RunHost.ReadFileRangeAsync(path, 0, length, stream => stream.CopyToAsync(content, ct), ct);
-        var bytes = content.GetBuffer().AsMemory(0, (int)content.Length);
-        return worktree.Any(name => bytes.Span.IndexOf(LengthPrefixed("file://" + name)) >= 0);
-    }
+    private Task<bool> IsOfWorktreeAsync(string path, IReadOnlyList<string> worktree, CancellationToken ct)
+        => SessionFileReader.ContainsAsync(RunHost, path, worktree.Select(name => LengthPrefixed("file://" + name)).ToList(), SessionPieceBytes, ct);
 
     /// <summary><paramref name="value"/> as protocol buffers hold a string: its length as a varint, then its bytes.</summary>
     internal static byte[] LengthPrefixed(string value)
@@ -306,10 +300,10 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         return [.. prefixed];
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["-p", "--print", "--prompt", "--dangerously-skip-permissions", "--output-format", "--input-format", "--conversation", "--resume", "-r",
-         "--continue", "-c", "--add-dir", "--disable-slash-commands", "--settings", "--sandbox", "--mode", "--remote-agent", "--remote-control"];
+         "--continue", "-c", "--add-dir", "--disable-slash-commands", "--settings", "--sandbox", "--mode", "--remote-agent", "--remote-control", "--no-server"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {

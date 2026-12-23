@@ -67,9 +67,15 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// </summary>
     public async Task SaveInteractiveSessionsAsync(string? openedOn, CancellationToken ct)
     {
+        List<Exception>? failures = null;
         foreach (var (sessionId, stamp) in await SessionStampsAsync(ct))
-            if (sessionId == openedOn || !_sessionsBefore.TryGetValue(sessionId, out var before) || before != stamp)
-                await SaveInteractiveSessionAsync(sessionId, ct);
+        {
+            if (sessionId != openedOn && _sessionsBefore.TryGetValue(sessionId, out var before) && before == stamp) continue;
+            // One that cannot be saved leaves the others to save.
+            try { await SaveInteractiveSessionAsync(sessionId, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { (failures ??= []).Add(ex); }
+        }
+        if (failures is not null) throw new AggregateException(failures);
     }
 
     /// <summary>The CLI's sessions, each with a number that changes when it gains something, such as its length.</summary>

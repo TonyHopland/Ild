@@ -114,6 +114,23 @@ public static class AgentWritableFiles
         return length;
     }
 
+    /// <summary>When the regular file at <paramref name="path"/> was last written, in nanoseconds since 1970; null when there is none. A link is never followed.</summary>
+    public static async Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+    {
+        // The second form is BSD's stat, as on macOS.
+        var result = await RunAsync("""[ -f "$1" ] && [ ! -L "$1" ] || exit 3; stat -c %.9Y -- "$1" 2>/dev/null || stat -f %Fm -- "$1" """, [path], stdin: null, ct);
+        if (result.ExitCode == 3) return null;
+        return result.ExitCode == 0 && ParseModified(result.Stdout) is { } modified
+            ? modified
+            : throw new IOException($"'{path}': {result.Stderr.Trim()} (exit {result.ExitCode})");
+    }
+
+    /// <summary>What <c>stat</c> prints as seconds with nine decimals, in nanoseconds: the decimal mark is the locale's.</summary>
+    internal static long? ParseModified(string seconds)
+        => long.TryParse(string.Concat(seconds.Where(char.IsAsciiDigit)), NumberStyles.None, CultureInfo.InvariantCulture, out var nanoseconds)
+            ? nanoseconds
+            : null;
+
     /// <summary>
     /// Hand <paramref name="consume"/> a stream of exactly <paramref name="count"/> bytes of the
     /// regular file at <paramref name="path"/>, starting at <paramref name="offset"/>. A link is

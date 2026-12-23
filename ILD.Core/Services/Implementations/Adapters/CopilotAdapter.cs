@@ -131,9 +131,9 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => Guid.TryParse(sessionId, out _)
-            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
                 || (SessionsDirectory(worktreePath) is { } sessions && await RunHost.FileExistsAsync(SessionFile(sessions, sessionId), ct)));
 
     private string? SessionsDirectory(string worktreePath)
@@ -245,9 +245,10 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         }
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--allow-all-tools", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p"];
+        ["--allow-all-tools", "--allow-all", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p",
+         "--resume", "--session-id"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
@@ -301,15 +302,15 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             WorkingDirectory = worktreePath,
         };
 
-        // Auto-approve tool use (mandatory for headless `-p` runs so the CLI
-        // never blocks on an interactive confirmation prompt) and drop ANSI
-        // colour so the captured stdout is the model's plain text.
         if (interactive)
         {
             psi.ArgumentList.Add("--allow-all");
         }
         else
         {
+            // Auto-approve tool use (mandatory for headless `-p` runs so the CLI
+            // never blocks on an interactive confirmation prompt) and drop ANSI
+            // colour so the captured stdout is the model's plain text.
             psi.ArgumentList.Add("--allow-all-tools");
             psi.ArgumentList.Add("--no-color");
         }

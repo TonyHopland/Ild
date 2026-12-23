@@ -1708,6 +1708,15 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         return length;
     }
 
+    public async Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+    {
+        var result = await RunScriptAsync(OwnerFor(path), "[ -f \"$1\" ] || exit 3; stat -c %.9Y -- \"$1\"", [path], ct);
+        if (result.ExitCode == 3) return null;
+        return result.Success && AgentWritableFiles.ParseModified(result.StdOut) is { } modified
+            ? modified
+            : throw new IOException($"could not read when {path} in the run's {Noun} was written: {result.StdErr.Trim()} (exit {result.ExitCode})");
+    }
+
     private async Task<Stream?> ReadRangeAsync(string path, long offset, long count, CancellationToken ct = default)
     {
         // The range is held in memory, so one longer than a file may be is refused before the command runs.

@@ -20,8 +20,11 @@ public interface IAgentAdapter
 
     Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context);
 
-    /// <summary>Whether the run has a session <paramref name="sessionId"/> of this CLI that an agent terminal can continue.</summary>
-    Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct) => Task.FromResult(false);
+    /// <summary>
+    /// Whether the run has a session <paramref name="sessionId"/> of this CLI that an agent terminal can continue.
+    /// <paramref name="provider"/> is the one whose CLI is asked, where asking it is what it takes.
+    /// </summary>
+    Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct) => Task.FromResult(false);
 
     /// <summary>
     /// Makes the CLI ready to be opened in a terminal of the run, on session <see cref="AgentExecutionContext.SessionId"/>:

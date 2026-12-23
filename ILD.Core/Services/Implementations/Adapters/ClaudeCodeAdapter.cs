@@ -50,9 +50,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => IsSessionFileName(sessionId)
-            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
                 || (SessionFilePath(worktreePath, sessionId) is { } path && await RunHost.FileExistsAsync(path, ct)));
 
     private static bool IsSessionFileName(string sessionId)

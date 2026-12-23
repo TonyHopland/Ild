@@ -63,6 +63,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         _logger = logger ?? NullLogger<CodexAdapter>.Instance;
     }
 
+    /// <summary>How long a terminal's open waits for codex to list its models.</summary>
+    internal TimeSpan ModelListTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public override string Name => "Codex";
     public override string[] SupportedProviderTypes => ["codex"];
 
@@ -157,10 +160,10 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
     {
         if (!IsSessionId(sessionId)) return false;
-        if (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)) return true;
+        if (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)) return true;
         var home = RunHost.RunHomeFor(worktreePath) is { } runHome ? Path.Combine(runHome, ".codex") : RunCodexHome(runId);
         return await TryFindRolloutAsync(Path.Combine(home, "sessions"), sessionId, ct) is not null;
     }
@@ -280,14 +283,15 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 };
                 foreach (var argument in (string[])["debug", "models", "--bundled"])
                     psi.ArgumentList.Add(argument);
-                using var process = await adapter.StartAgentProcessAsync(psi, ctx);
-                var stdout = process.StandardOutput.ReadToEndAsync(ctx.Cancel);
-                var stderr = process.StandardError.ReadToEndAsync(ctx.Cancel);
-                await process.WaitForExitAsync(ctx.Cancel);
-                await stderr;
-                return ParseModelMigrations(await stdout);
+                // The open holds the run meanwhile, so a codex that hangs is not waited for long.
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancel);
+                limit.CancelAfter(adapter.ModelListTimeout);
+                var (exitCode, stdout, stderr) = await adapter.RunCliCommandAsync(psi, ctx with { Cancel = limit.Token });
+                if (exitCode != 0)
+                    throw new InvalidOperationException($"codex debug models ended with exit code {exitCode}: {stderr.Trim()}");
+                return ParseModelMigrations(stdout);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ctx.Cancel.IsCancellationRequested)
             {
                 adapter._logger.LogWarning(ex, "Could not list codex's models, so it may ask to move to a newer one: {Reason}", ex.Message);
                 return [];
@@ -316,20 +320,15 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         }
     }
 
+    /// <summary>The moves to a newer model that codex's catalog names. Throws for output that is no catalog.</summary>
     internal static IReadOnlyList<(string From, string To)> ParseModelMigrations(string catalog)
     {
         var migrations = new List<(string, string)>();
-        try
-        {
-            using var doc = JsonDocument.Parse(catalog);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array)
-                foreach (var model in models.EnumerateArray())
-                    if (model.ValueKind == JsonValueKind.Object && GetString(model, "slug") is { } from
-                        && model.TryGetProperty("upgrade", out var upgrade) && GetString(upgrade, "model") is { } to)
-                        migrations.Add((from, to));
-        }
-        catch (JsonException) { }
+        using var doc = JsonDocument.Parse(catalog);
+        foreach (var model in doc.RootElement.GetProperty("models").EnumerateArray())
+            if (model.ValueKind == JsonValueKind.Object && GetString(model, "slug") is { } from
+                && model.TryGetProperty("upgrade", out var upgrade) && GetString(upgrade, "model") is { } to)
+                migrations.Add((from, to));
         return migrations;
     }
 
@@ -352,7 +351,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     }
 
     /// <summary>
-    /// The flags <see cref="BuildRunProcessStartInfo"/> sets, and those that would
+    /// The flags a launch sets, headless or in a terminal, and those that would
     /// undo what it sets, which a provider's extra CLI arguments may not carry:
     /// <c>--cd</c> moves codex out of the worktree, and <c>--sandbox</c> contradicts
     /// the sandbox bypass. <c>-c</c>/<c>--config</c> is allowed, e.g.
@@ -360,7 +359,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     /// itself (see <see cref="TypeTraits"/>).
     /// </summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--add-dir",
+        ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--add-dir", "--no-daemon",
          "-C", "--cd", "-s", "--sandbox"];
 
     /// <summary>Why each <see cref="ReservedCliFlags"/> entry that ILD does not set itself is refused.</summary>

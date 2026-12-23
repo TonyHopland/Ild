@@ -12,6 +12,7 @@ When a run goes off track, an answer or a resume note were the only ways to stee
 
 - On ILD's own machine an open Antigravity terminal makes other Antigravity steps wait, as its MCP settings are one file, and a second Antigravity terminal is refused. Closing takes out only ILD's entries, so what a person added meanwhile stays.
 - Antigravity's conversation is saved only once its write-ahead log is folded in, which closing normally does, so an ILD or container that stops unexpectedly can lose the turns of the open terminal.
+- An ILD that stops unexpectedly with an Antigravity terminal open also leaves ILD's entries in the MCP file. The next terminal takes a leftover `ild` as ILD's; the provider's custom servers left there count as the user's from then on.
 - The Codex terminal takes the gateway placeholder from an environment variable rather than a placeholder login, with which its UI asks for account details the gateway does not serve; it removes the login an earlier step left in the run's Codex home.
 - A terminal that outlives an ILD that stopped unexpectedly keeps running: nothing looks for it at startup. In a container or pod it is killed when a halted node of the run is resumed or retried, or with the run's environment; answering a parked run does not. On ILD's own machine the CLI is hung up as its PTY closes, and what it started in sessions of its own stays. Its agent token is revoked at startup.
 - The session is saved while the terminal is open and as it closes, so a lost connection costs at most the turn in progress.

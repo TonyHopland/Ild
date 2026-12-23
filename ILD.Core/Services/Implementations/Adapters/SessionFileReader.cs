@@ -38,6 +38,28 @@ internal static class SessionFileReader
         yield return Decode(parts).TrimStart('\uFEFF');
     }
 
+    /// <summary>Whether the file holds any of <paramref name="needles"/>; false when there is no file.</summary>
+    public static async Task<bool> ContainsAsync(
+        IRunFiles files, string path, IReadOnlyList<byte[]> needles, int pieceBytes, CancellationToken ct = default)
+    {
+        if (await files.GetFileLengthAsync(path, ct) is not { } length) return false;
+
+        // The end of each piece is searched again with the next, so one across the two is found.
+        var overlap = needles.Max(needle => needle.Length) - 1;
+        var buffer = new byte[overlap + pieceBytes];
+        var kept = 0;
+        for (long position = 0; position < length; position += pieceBytes)
+        {
+            var read = (int)Math.Min(pieceBytes, length - position);
+            await ReadPieceAsync(files, path, position, buffer.AsMemory(kept, read), ct);
+            var held = kept + read;
+            if (needles.Any(needle => buffer.AsSpan(0, held).IndexOf(needle) >= 0)) return true;
+            kept = Math.Min(overlap, held);
+            buffer.AsSpan(held - kept, kept).CopyTo(buffer);
+        }
+        return false;
+    }
+
     /// <summary>The <paramref name="count"/> bytes of the file from <paramref name="offset"/> as one stream, read a piece at a time.</summary>
     public static Stream OpenRange(IRunFiles files, string path, long offset, long count, int pieceBytes)
         => new RangeStream(files, path, offset, count, pieceBytes);

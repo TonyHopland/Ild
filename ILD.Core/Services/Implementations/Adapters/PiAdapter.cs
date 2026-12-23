@@ -62,9 +62,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => sessionId.Length > 0
-            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
                 || await FindSessionFileAsync(SessionDirectory(runId, RunHost.RunHomeFor(worktreePath)), sessionId, ct) is not null);
 
     // A run in its own pod or container cannot see ILD's scratch directory: pi's files go to the run's home there.
@@ -169,9 +169,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParsePi(_stdout!.RawStdout));
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session"];
+        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session", "--session-id"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {

@@ -185,7 +185,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     /// <inheritdoc />
-    public virtual async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public virtual async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
     {
         if (ScopeFactory is null) return false;
         await using var scope = ScopeFactory.CreateAsyncScope();
@@ -595,6 +595,29 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         => new OutputCappedRunProcess(
             await RunHost.StartCommandAsync(CommandFor(psi, ctx, environment, agentFiles, readOnce), ctx.Cancel),
             AgentOutputLimit);
+
+    /// <summary>
+    /// Runs a command of the CLI's beside its turn, to its end. One that is cancelled, or whose output cannot be read, is killed:
+    /// disposing the process would leave it running.
+    /// </summary>
+    protected async Task<(int ExitCode, string Stdout, string Stderr)> RunCliCommandAsync(
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyList<string>? agentFiles = null)
+    {
+        using var process = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
+            ?? throw new InvalidOperationException("Process.Start returned null");
+        try
+        {
+            var stdout = process.StandardOutput.ReadToEndAsync(ctx.Cancel);
+            var stderr = process.StandardError.ReadToEndAsync(ctx.Cancel);
+            await process.WaitForExitAsync(ctx.Cancel);
+            return (process.ExitCode, await stdout, await stderr);
+        }
+        catch
+        {
+            KillProcessTree(process);
+            throw;
+        }
+    }
 
     private RunCommand CommandFor(
         ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment, IEnumerable<string?>? agentFiles, bool readOnce = false)

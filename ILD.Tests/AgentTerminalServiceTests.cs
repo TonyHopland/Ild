@@ -183,7 +183,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
         foreach (var (cli, session) in new[] { ("claude", "loop"), ("claude", "terminal"), ("codex", "another-clis") })
             await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, cli, session), "jsonl", new MemoryStream([1]), TestContext.Current.CancellationToken);
         _adapter.Setup(a => a.Name).Returns("claude");
-        _adapter.Setup(a => a.HasSessionAsync(_run.Id, "/w", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _adapter.Setup(a => a.HasSessionAsync(It.IsAny<AiProvider>(), _run.Id, "/w", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _registry.Setup(r => r.ResolveForProvider(It.Is<AiProvider>(p => p.Type == "pi"))).Throws(new InvalidOperationException("No adapter."));
 
         var options = await Service().GetOptionsAsync(_run, TestContext.Current.CancellationToken);

@@ -67,12 +67,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         => new Turn(this, ctx, worktreePath, gateway);
 
     // opencode keeps its sessions itself, so one a halted step did not get to save is asked for.
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
     {
-        if (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)) return true;
+        if (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)) return true;
         if (!sessionId.StartsWith("ses_", StringComparison.Ordinal)) return false;
         var ctx = new AgentExecutionContext(
-            new AiProvider { Type = SupportedProviderTypes[0] }, string.Empty,
+            provider, string.Empty,
             new LoopRunContext(runId, string.Empty, string.Empty, string.Empty, worktreePath, string.Empty, [], null), 0, ct);
         try
         {
@@ -85,6 +85,9 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
     }
 
+    // opencode lists only the newest 100 unless told otherwise.
+    private const string EverySession = "1000000";
+
     /// <summary>
     /// The sessions opencode has of the worktree, each with when it was last updated. It lists those of the whole repository,
     /// which every run of it shares on ILD's own machine.
@@ -92,7 +95,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     private async Task<IReadOnlyDictionary<string, long?>> ListSessionsAsync(string binaryPath, AgentExecutionContext ctx)
     {
         var worktreePath = ctx.RunContext.WorktreePath;
-        var result = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "list", Standalone, "--format", "json"]);
+        var result = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "list", Standalone, "--format", "json", "--max-count", EverySession]);
         var sessions = new Dictionary<string, long?>(StringComparer.Ordinal);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"opencode could not list its sessions: {BuildCommandFailure(result)}");
@@ -348,36 +351,22 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
         // Session export/import must run as the same agent user as the run
         // itself, or it would look for the session under the wrong home.
-        using var process = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
-            ?? throw new InvalidOperationException("Process.Start returned null");
-
-        var stdoutTask = ReadAllFromStreamAsync(process.StandardOutput, ctx.Cancel);
-        var stderrTask = ReadAllFromStreamAsync(process.StandardError, ctx.Cancel);
-
-        await process.WaitForExitAsync(ctx.Cancel);
-
-        return new OpencodeCommandResult(
-            process.ExitCode,
-            await stdoutTask,
-            await stderrTask);
-    }
-
-    private static async Task<string> ReadAllFromStreamAsync(StreamReader reader, CancellationToken cancellationToken)
-    {
-        var buffer = new char[8192];
-        var builder = new StringBuilder();
-
-        while (true)
+        try
         {
-            var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-            if (read == 0)
-                break;
-
-            builder.Append(buffer, 0, read);
+            var (exitCode, stdout, stderr) = await RunCliCommandAsync(psi, ctx, agentFiles);
+            // A terminal says why it cannot open, rather than that there is no session.
+            if (ctx.Interactive && exitCode == 127)
+                throw NotStarted(binaryPath, stderr.Trim());
+            return new OpencodeCommandResult(exitCode, stdout, stderr);
         }
-
-        return builder.ToString();
+        catch (Exception ex) when (ctx.Interactive && ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            throw NotStarted(binaryPath, ex.Message);
+        }
     }
+
+    private AgentTerminalRefusedException NotStarted(string binaryPath, string details)
+        => new($"Cannot start '{binaryPath}': {StartHelp} Details: {details}");
 
     private static string BuildCommandFailure(OpencodeCommandResult result)
     {
@@ -415,8 +404,8 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     /// <summary>Keeps opencode off its shared background server, which would ignore the per-run config in <c>OPENCODE_CONFIG_CONTENT</c>; passed to <c>run</c> and every <c>session</c> command.</summary>
     private const string Standalone = "--standalone";
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
-    internal static readonly string[] ReservedCliFlags = ["--standalone", "--format", "--session", "-s"];
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
+    internal static readonly string[] ReservedCliFlags = ["--standalone", "--auto", "--format", "--session", "-s"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
