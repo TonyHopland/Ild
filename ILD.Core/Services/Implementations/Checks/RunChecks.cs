@@ -24,13 +24,13 @@ public sealed class RunChecks : IRunChecks
     /// <summary>How often a running check is killed because the tree moved under it before it is reported as never holding still.</summary>
     internal const int MaxTreeMoves = 20;
 
-    /// <summary>How often the tree of a running check is hashed again, so a check whose tree moved (a commit, an edit) is killed rather than run to the end for a result that cannot count.</summary>
+    /// <summary>How often the tree of a running check is read again, so a check whose tree moved (a commit, an edit) is killed rather than run to the end for a result that cannot count.</summary>
     internal static readonly TimeSpan DefaultTreeWatch = TimeSpan.FromSeconds(10);
 
     // Hashes the worktree as it is, uncommitted changes included, without touching its index or branch: a copy of
     // the index outside the worktree takes `git add -A`. With a base ref ($2) it hashes that commit's tree instead,
-    // from a temporary index seeded by `git read-tree`. Without paths that is the tree; with paths, the entries
-    // (mode, object, path) under them, which are hashed by the caller.
+    // from a temporary index seeded by `git read-tree`. The first line is the tree. Without paths that is the hash;
+    // with paths, the entries (mode, object, path) under them follow, which are hashed by the caller.
     private const string TreeHashScript = """
         cd -- "$1" || exit 1
         base=$2
@@ -45,8 +45,23 @@ public sealed class RunChecks : IRunChecks
           export GIT_INDEX_FILE="$d/index"
           git add -A || exit 1
         fi
-        if [ "$#" -eq 0 ]; then git write-tree; else git ls-files -s -- "$@"; fi
+        git write-tree || exit 1
+        [ "$#" -eq 0 ] || git ls-files -s -- "$@"
         """;
+
+    // One line per entry that differs between two trees ($2, $3), under the paths after them.
+    private const string TreeChangesScript = """
+        cd -- "$1" || exit 1
+        from=$2
+        to=$3
+        shift 3
+        git -c core.quotePath=false diff-tree -r --raw --no-renames --no-abbrev --ignore-submodules=none "$from" "$to" -- "$@"
+        """;
+
+    private const int MaxNamedFiles = 10;
+
+    // Stands for a list of changes over the output limit; no raw diff line looks like it.
+    private const string TooManyToList = "too many to list";
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<RunChecks> _log;
@@ -73,8 +88,11 @@ public sealed class RunChecks : IRunChecks
     /// <param name="Stop">Cancels the repeats of one request; null for the attempt a request joins.</param>
     private sealed record Flight(CheckExecution Row, Task<CheckExecution> Task, CancellationTokenSource? Stop = null);
 
-    /// <summary>A check's process running at <paramref name="Tree"/>; cancelling <paramref name="Moved"/> kills it because the tree is no longer that one.</summary>
-    private sealed record Running(string Tree, CancellationTokenSource Moved);
+    /// <summary>The worktree as read once: the hash results are stored under, and the git tree of all of it, to tell what changed between two readings.</summary>
+    private sealed record TreeReading(string Hash, string Tree);
+
+    /// <summary>A check's process running at <paramref name="Start"/>; cancelling <paramref name="Moved"/> kills it because the tree is no longer that one.</summary>
+    private sealed record Running(TreeReading Start, CancellationTokenSource Moved);
 
     /// <summary>The tree a repeat was queued at is not the worktree's any more, so the repeat would not be one.</summary>
     private sealed class TreeMovedException() : OperationCanceledException("The worktree moved to another tree.");
@@ -102,7 +120,7 @@ public sealed class RunChecks : IRunChecks
     private async Task<Begun> BeginAsync(Guid runId, string check, int repeat, bool rerun, CancellationToken ct)
     {
         var setup = await PrepareAsync(runId, check, ct);
-        var treeHash = await HashTreeAsync(setup, null, ct);
+        var treeHash = (await ReadTreeAsync(setup, null, ct)).Hash;
         var key = new Key(runId, setup.Check, treeHash, setup.DefinitionHash);
         // Taken before anything is queued: a run stopped from here on cancels what is queued, instead of a new token reviving it.
         CancellationToken runToken;
@@ -168,12 +186,12 @@ public sealed class RunChecks : IRunChecks
         => (await LoadChecksAsync(runId, ct)).Checks.Keys.ToList();
 
     public async Task<string> CurrentTreeHashAsync(Guid runId, string check, CancellationToken ct = default)
-        => await HashTreeAsync(await PrepareAsync(runId, check, ct), null, ct);
+        => (await ReadTreeAsync(await PrepareAsync(runId, check, ct), null, ct)).Hash;
 
     public async Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default)
     {
         var setup = await PrepareAsync(runId, check, ct);
-        return await HashTreeAsync(setup, await BaseRefAsync(setup), ct);
+        return (await ReadTreeAsync(setup, await BaseRefAsync(setup), ct)).Hash;
     }
 
     // Prints the config file as the base branch holds it. Exits 3 when the worktree does not know the base, 4 when the base has no such file.
@@ -281,7 +299,7 @@ public sealed class RunChecks : IRunChecks
         var setup = await PrepareAsync(runId, check, ct);
         Running? running;
         lock (_gate) _running.TryGetValue((runId, setup.Check), out running);
-        if (running is null || await HashTreeAsync(setup, null, ct) == running.Tree)
+        if (running is null || (await ReadTreeAsync(setup, null, ct)).Hash == running.Start.Hash)
             return false;
         await MoveAsync(running);
         return true;
@@ -457,23 +475,66 @@ public sealed class RunChecks : IRunChecks
     private static string DefinitionHashOf(CheckConfig config)
         => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(config)));
 
-    private async Task<string> HashTreeAsync(Setup setup, string? baseRef, CancellationToken ct)
+    private async Task<TreeReading> ReadTreeAsync(Setup setup, string? baseRef, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
-        return await HashTreeAsync(scope.ServiceProvider.GetRunCommands(), setup, ct, baseRef);
+        return await ReadTreeAsync(scope.ServiceProvider.GetRunCommands(), setup, ct, baseRef);
     }
 
-    private static async Task<string> HashTreeAsync(IRunCommands commands, Setup setup, CancellationToken ct, string? baseRef = null)
+    private static async Task<TreeReading> ReadTreeAsync(IRunCommands commands, Setup setup, CancellationToken ct, string? baseRef = null)
     {
-        List<string> arguments = ["-c", TreeHashScript, "sh", Path.GetFullPath(setup.Worktree), baseRef ?? string.Empty];
-        var paths = setup.Config.Paths is { Count: > 0 } configured ? configured : null;
-        if (paths is not null)
-            arguments.AddRange(paths.Select(p => $":(glob){p}"));
+        var output = await RunTreeScriptAsync(commands, setup, TreeHashScript, [baseRef ?? string.Empty], ct);
+        var end = output.IndexOf('\n');
+        var tree = output[..end].Trim();
+        return new TreeReading(
+            setup.Config.Paths is { Count: > 0 } ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(output[(end + 1)..]))) : tree,
+            tree);
+    }
 
-        var result = await ReachRunAsync(() => commands.RunToolAsync(setup.Worktree, "/bin/sh", arguments, null, ct));
+    /// <summary>The entries under the check's paths that differ between the two readings, as raw diff lines: mode, object and path.</summary>
+    private static async Task<string[]> ChangesAsync(IRunCommands commands, Setup setup, TreeReading from, TreeReading to, CancellationToken ct)
+        => (await RunTreeScriptAsync(commands, setup, TreeChangesScript, [from.Tree, to.Tree], ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Runs a script in the worktree with <paramref name="arguments"/> after it and then the check's paths as pathspecs.</summary>
+    private static async Task<string> RunTreeScriptAsync(
+        IRunCommands commands, Setup setup, string script, IEnumerable<string> arguments, CancellationToken ct)
+    {
+        List<string> all = ["-c", script, "sh", Path.GetFullPath(setup.Worktree), .. arguments, .. (setup.Config.Paths ?? []).Select(p => $":(glob){p}")];
+        var result = await ReachRunAsync(() => commands.RunToolAsync(setup.Worktree, "/bin/sh", all, null, ct));
         if (!result.Success)
             throw new CheckUnavailableException($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
-        return paths is null ? result.StdOut.Trim() : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.StdOut)));
+        return result.StdOut;
+    }
+
+    /// <summary>Counts, into <paramref name="changed"/>, the files that differ between two readings, to name them if the check is given up on. False when they could not be listed.</summary>
+    private async Task<bool> CountChangesAsync(
+        IRunCommands commands, Setup setup, TreeReading from, TreeReading to, Dictionary<string, int> changed, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var line in await ChangesAsync(commands, setup, from, to, ct))
+            {
+                var path = line[(line.IndexOf('\t') + 1)..];
+                changed[path] = changed.GetValueOrDefault(path) + 1;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is CheckUnavailableException or ReadLimitExceededException)
+        {
+            _log.LogDebug(ex, "Could not list what changed in run {RunId} while check {Check} ran", setup.RunId, setup.Check);
+            return false;
+        }
+    }
+
+    private static string NeverHeldStill(Setup setup, int runs, Dictionary<string, int> changed, bool unlisted)
+    {
+        var message = $"Check '{setup.Check}' was not reported: the worktree kept changing while it ran ({runs} runs).";
+        if (changed.Count == 0)
+            return unlisted ? $"{message} The files that changed could not be listed. If the check writes them itself, add them to .gitignore." : message;
+        var named = string.Join(", ", changed.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Take(MaxNamedFiles).Select(c => c.Key));
+        var more = changed.Count > MaxNamedFiles ? $", and {changed.Count - MaxNamedFiles} more" : string.Empty;
+        var partly = unlisted ? " Some changes could not be listed." : string.Empty;
+        return $"{message}{partly} If the check writes these files itself, add them to .gitignore: {named}{more}.";
     }
 
     /// <summary>
@@ -522,7 +583,6 @@ public sealed class RunChecks : IRunChecks
             using var scope = _scopes.CreateScope();
             var sp = scope.ServiceProvider;
             var store = sp.GetRequiredService<ICheckExecutionStore>();
-            string treeHash;
 
             // Two copies of a suite never run in one worktree at once.
             SemaphoreSlim? gate;
@@ -535,12 +595,16 @@ public sealed class RunChecks : IRunChecks
             try
             {
                 var commands = sp.GetRunCommands();
-                string? next = null;
+                TreeReading? next = null;
                 var moves = 0;
+                var runs = 0;
+                var changed = new Dictionary<string, int>(StringComparer.Ordinal);
+                var unlisted = false;
                 for (var tries = 1; tries <= MaxTreeTries; tries++)
                 {
                     // What was waited for may have changed the tree, so it is hashed again.
-                    treeHash = next ?? await HashTreeAsync(commands, setup, token);
+                    var start = next ?? await ReadTreeAsync(commands, setup, token);
+                    var treeHash = start.Hash;
                     if (pinnedTree is not null && treeHash != pinnedTree)
                         throw new TreeMovedException();
                     if (!rerun && await store.FindFinishedAsync(setup.RunId, setup.Check, treeHash, setup.DefinitionHash, token) is { } earlier)
@@ -553,12 +617,14 @@ public sealed class RunChecks : IRunChecks
 
                     row = await store.StartAsync(row!.Id, treeHash, token);
                     var cleared = await ClearReportAsync(sp, setup, token);
-                    var (exitCode, movedTo) = await RunWatchedAsync(sp, setup, row, treeHash, token);
+                    runs++;
+                    var (exitCode, movedTo) = await RunWatchedAsync(sp, setup, row, start, token);
                     if (movedTo is not null)
                     {
                         // Killed because the tree moved: a repeat is cancelled, an attempt someone waits on runs again at the new tree.
                         if (pinnedTree is not null)
                             throw new TreeMovedException();
+                        unlisted |= !await CountChangesAsync(commands, setup, start, movedTo, changed, token);
                         if (++moves > MaxTreeMoves)
                             break;
                         _log.LogInformation("The tree of run {RunId} moved while check {Check} ran; killed it to run it again", setup.RunId, setup.Check);
@@ -566,8 +632,8 @@ public sealed class RunChecks : IRunChecks
                         tries--;
                         continue;
                     }
-                    var after = await HashTreeAsync(commands, setup, token);
-                    if (after == treeHash)
+                    var after = await ReadTreeAsync(commands, setup, token);
+                    if (after.Hash == treeHash)
                     {
                         var (results, reportError) = await ReadReportAsync(sp, setup, cleared, token);
                         var finished = await store.FinishAsync(
@@ -582,10 +648,10 @@ public sealed class RunChecks : IRunChecks
                     _log.LogInformation("The tree of run {RunId} changed while check {Check} ran; running it again", setup.RunId, setup.Check);
                     if (pinnedTree is not null)
                         throw new TreeMovedException();
+                    unlisted |= !await CountChangesAsync(commands, setup, start, after, changed, token);
                     next = after;
                 }
-                throw new CheckUnavailableException(
-                    $"Check '{setup.Check}' was not reported: the worktree kept changing while it ran ({MaxTreeTries} tries).");
+                throw new CheckUnavailableException(NeverHeldStill(setup, runs, changed, unlisted));
             }
             finally
             {
@@ -614,13 +680,14 @@ public sealed class RunChecks : IRunChecks
     }
 
     /// <summary>
-    /// Runs the check's process at <paramref name="treeHash"/> while hashing the tree again every <see cref="_treeWatch"/>, and kills
-    /// it when the tree has moved (or <see cref="CancelStaleAsync"/> found so). Returns the exit code, or the tree it moved to.
+    /// Runs the check's process at <paramref name="start"/> while reading the tree again every <see cref="_treeWatch"/>, and kills
+    /// it when a change holds for two readings (see <see cref="WatchTreeAsync"/>) or <see cref="CancelStaleAsync"/> found any.
+    /// Returns the exit code, or the tree it moved to.
     /// </summary>
-    private async Task<(int ExitCode, string? MovedTo)> RunWatchedAsync(IServiceProvider sp, Setup setup, CheckExecution row, string treeHash, CancellationToken token)
+    private async Task<(int ExitCode, TreeReading? MovedTo)> RunWatchedAsync(IServiceProvider sp, Setup setup, CheckExecution row, TreeReading start, CancellationToken token)
     {
         using var moved = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var running = new Running(treeHash, moved);
+        var running = new Running(start, moved);
         lock (_gate) _running[(setup.RunId, setup.Check)] = running;
         using var stopWatch = new CancellationTokenSource();
         var watch = WatchTreeAsync(setup, running, stopWatch.Token);
@@ -630,7 +697,7 @@ public sealed class RunChecks : IRunChecks
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && moved.IsCancellationRequested)
         {
-            return (-1, await HashTreeAsync(setup, null, token));
+            return (-1, await ReadTreeAsync(setup, null, token));
         }
         finally
         {
@@ -644,22 +711,36 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
+    /// <summary>
+    /// Moves <paramref name="running"/> once two readings in a row hold the same change from its start, so a file written
+    /// anew each time, or gone by the next reading, does not restart the check and does not hide an edit that stays. A file
+    /// that two readings in a row happen to see with the same content does restart it, even if it went in between. Changes
+    /// too many to list in two readings in a row count as the same one.
+    /// </summary>
     private async Task WatchTreeAsync(Setup setup, Running running, CancellationToken ct)
     {
         if (_treeWatch == Timeout.InfiniteTimeSpan)
             return;
         try
         {
+            var previous = new HashSet<string>(StringComparer.Ordinal);
             while (true)
             {
                 await Task.Delay(_treeWatch, ct);
                 try
                 {
-                    if (await HashTreeAsync(setup, null, ct) != running.Tree)
+                    using var scope = _scopes.CreateScope();
+                    var commands = scope.ServiceProvider.GetRunCommands();
+                    var now = await ReadTreeAsync(commands, setup, ct);
+                    string[] changes;
+                    try { changes = now.Hash == running.Start.Hash ? [] : await ChangesAsync(commands, setup, running.Start, now, ct); }
+                    catch (ReadLimitExceededException) { changes = [TooManyToList]; }
+                    if (previous.Overlaps(changes))
                     {
                         await MoveAsync(running);
                         return;
                     }
+                    previous = new HashSet<string>(changes, StringComparer.Ordinal);
                 }
                 catch (CheckUnavailableException ex)
                 {
