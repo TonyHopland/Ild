@@ -372,6 +372,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
         services.AddScoped<AiAgentUses>();
         services.AddSingleton<InteractiveShellSessionService>();
+        services.AddSingleton<AgentTerminalHolds>();
+        services.AddSingleton<AgentTerminalService>();
         services.AddScoped<ISchedulerSettingsService, SchedulerSettingsService>();
         services.AddSingleton<WorkItemScheduler>();
         services.AddSingleton<IWorkItemScheduler>(sp => sp.GetRequiredService<WorkItemScheduler>());

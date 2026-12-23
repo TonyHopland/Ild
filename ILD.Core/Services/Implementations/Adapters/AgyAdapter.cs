@@ -277,7 +277,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         {
             using var reader = new StreamReader(content, Encoding.UTF8);
             text = await reader.ReadToEndAsync(ct);
-        });
+        }, ct);
         return text;
     }
 

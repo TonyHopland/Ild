@@ -144,6 +144,12 @@ internal sealed class FakeRunHost : IRunHost
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => throw new NotSupportedException("the fake run host has no terminal");
 
+    /// <summary>The terminal an agent terminal gets; the fake has none until a test sets this.</summary>
+    public Func<RunCommand, AgentTerminal>? AgentTerminals { get; set; }
+
+    public Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+        => AgentTerminals is { } open ? Task.FromResult(open(command)) : throw new NotSupportedException("the fake run host has no terminal");
+
     public Task<RunHostResult> PushBundleAsync(string targetPath, string originUrl, Stream bundle, CancellationToken ct = default)
     {
         lock (_gate) _directories.Add(targetPath);
@@ -178,7 +184,7 @@ internal sealed class FakeRunHost : IRunHost
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? bytes.Length : null);
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
         byte[] bytes;
         lock (_gate) bytes = _files.TryGetValue(path, out var found) ? found : throw new FileNotFoundException(path);
@@ -187,6 +193,8 @@ internal sealed class FakeRunHost : IRunHost
 
     /// <summary>Every stream written to a file, kept after the file is deleted.</summary>
     public List<(string Path, byte[] Content)> WrittenStreams { get; } = [];
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
     {
@@ -331,7 +339,10 @@ internal sealed class FakeRunHost : IRunHost
     public Task<Uri> PreviewTargetAsync(string workingDirectory, int port, CancellationToken ct = default)
         => Task.FromResult(new Uri($"http://fake-run-host:{port}"));
 
-    public string? RunHomeFor(string workingDirectory) => null;
+    /// <summary>The run's own <c>HOME</c>, for a host that gives it one, as a container does.</summary>
+    public string? RunHome { get; set; }
+
+    public string? RunHomeFor(string workingDirectory) => RunHome;
 
     public Task<bool> IsRunCloneAsync(string path, CancellationToken ct = default)
         => Task.FromResult(TrustsClones || ILD.Core.Services.RunHosts.Local.LocalWorktrees.TrustedRepositoryRoot(path) is not null);

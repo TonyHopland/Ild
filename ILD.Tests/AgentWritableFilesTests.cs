@@ -188,13 +188,13 @@ public sealed class AgentWritableFilesTests : IDisposable
         File.CreateSymbolicLink(link, file);
         var read = new MemoryStream();
 
-        await AgentWritableFiles.ReadFileRangeAsync(file, 3, 4, range => range.CopyToAsync(read, ct));
+        await AgentWritableFiles.ReadFileRangeAsync(file, 3, 4, range => range.CopyToAsync(read, ct), ct);
 
         Assert.Equal(10, await AgentWritableFiles.GetFileLengthAsync(file, ct));
         Assert.Null(await AgentWritableFiles.GetFileLengthAsync(link, ct));
         Assert.Null(await AgentWritableFiles.GetFileLengthAsync(Path.Combine(_dir, "missing.jsonl"), ct));
         Assert.Equal("3456", Encoding.UTF8.GetString(read.ToArray()));
-        await Assert.ThrowsAsync<IOException>(() => AgentWritableFiles.ReadFileRangeAsync(link, 0, 10, range => range.CopyToAsync(Stream.Null, ct)));
+        await Assert.ThrowsAsync<IOException>(() => AgentWritableFiles.ReadFileRangeAsync(link, 0, 10, range => range.CopyToAsync(Stream.Null, ct), ct));
     }
 
     [Fact]

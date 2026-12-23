@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using System.Security.Cryptography;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -76,6 +77,7 @@ public sealed class BackupService(
     ILoopEngine engine,
     IWorktreePreviewService previews,
     IChatTurnRunner chats,
+    AgentTerminalHolds terminals,
     ILogger<BackupService> log,
     IDatabaseArchive? core = null)
 {
@@ -218,6 +220,9 @@ public sealed class BackupService(
             throw new BackupException(BackupFailure.Conflict, "A worktree preview is running. Stop it and restore again.");
         if (chats.AnyTurnActive)
             throw new BackupException(BackupFailure.Conflict, "A chat is answering. Wait for it, or stop it, and restore again.");
+        // It saves its sessions and revokes its token in the data a restore replaces.
+        if (terminals.AnyOpen)
+            throw new BackupException(BackupFailure.Conflict, "An agent terminal is open. Close it and restore again.");
     }
 
     private static async Task<Stream> OpenAsync(Stream upload, string passphrase, string database, CancellationToken ct)

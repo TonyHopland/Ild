@@ -2045,6 +2045,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 return decided.Outcome switch
                 {
                     RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected => Ok(),
+                    RequestDecisionOutcome.StillPending when decided.Code is { } code => Conflict(new { error = decided.Error, code }),
                     RequestDecisionOutcome.StillPending => StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = decided.Error }),
                     _ => Conflict(new { error = decided.Error ?? "The request is no longer waiting for an answer." }),
                 };

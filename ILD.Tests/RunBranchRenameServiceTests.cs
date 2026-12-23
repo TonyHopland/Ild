@@ -397,7 +397,7 @@ public class RunBranchRenameServiceTests : IDisposable
         repo.Setup(r => r.LocalBranchExistsAsync("/repos/x", New)).ReturnsAsync(true);
         repo.Setup(r => r.DeleteLocalBranchAsync("/repos/x", New)).ReturnsAsync(true);
         renamed.WorktreePath = worktree;
-        var reclaimer = new RunReclaimer(repo.Object, new Mock<IProviderStore>().Object, new ILD.Core.Services.RunHosts.Local.LocalRunHost(repositories: repo.Object), null, null);
+        var reclaimer = new RunReclaimer(repo.Object, new Mock<IProviderStore>().Object, new ILD.Core.Services.RunHosts.Local.LocalRunHost(repositories: repo.Object), new AgentTerminalHolds());
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(renamed));
 

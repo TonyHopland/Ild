@@ -130,7 +130,7 @@ try
     builder.Services.AddSingleton(new ILD.Api.Configuration.StartupLogLevel(initialLogLevel));
     builder.Services.AddSingleton(logBuffer);
 
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(o => o.Filters.Add<ILD.Api.Controllers.AgentTerminalOpenFilter>())
         .AddJsonOptions(o =>
         {
             o.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;

@@ -57,7 +57,7 @@ public sealed class RunReadLimitsTests
         var host = NewHost(exec, 100 * 1024);
 
         await Assert.ThrowsAsync<ReadLimitExceededException>(
-            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024 + 1, _ => Task.CompletedTask));
+            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024 + 1, _ => Task.CompletedTask, TestContext.Current.CancellationToken));
 
         Assert.Empty(host.Commands);
         Assert.Equal(0, exec.Produced);
@@ -70,7 +70,7 @@ public sealed class RunReadLimitsTests
         var host = NewHost(exec, 100 * 1024);
 
         await Assert.ThrowsAsync<ReadLimitExceededException>(
-            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024, _ => Task.CompletedTask));
+            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024, _ => Task.CompletedTask, TestContext.Current.CancellationToken));
 
         Assert.InRange(exec.Produced, 100 * 1024, 100 * 1024 + 2 * Chunk);
     }

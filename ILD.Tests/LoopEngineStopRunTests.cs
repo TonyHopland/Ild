@@ -142,6 +142,7 @@ public class LoopEngineStopRunTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var services = new ServiceCollection();
+        services.AddSingleton(new AgentTerminalHolds());
         // One context per scope, as the API host registers it — this is what
         // makes an entity tracked in one scope stale in the next.
         services.AddScoped(_ => db.Fresh());

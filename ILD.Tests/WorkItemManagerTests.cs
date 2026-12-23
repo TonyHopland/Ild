@@ -66,7 +66,7 @@ public class WorkItemManagerTests
     private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupWithEngine(out Mock<ILoopEngine> engine)
         => SetupCore(out engine);
 
-    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null)
+    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null, AgentTerminalHolds? terminals = null)
     {
         var db = new TestDb(server);
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
@@ -87,6 +87,7 @@ public class WorkItemManagerTests
             RemoteProvider = remoteProvider?.Object,
             RunPreparations = runPreparations,
             RequestEvents = requestEvents?.Invoke(db),
+            TerminalHolds = terminals,
         }.Build(), db, repo.Id, repoMgr, eventLog);
     }
 
@@ -1796,6 +1797,60 @@ public class WorkItemManagerTests
     }
 
     // ---- MergePullRequestAsync -------------------------------------------
+
+    [Fact]
+    public async Task An_open_agent_terminal_refuses_a_merge_before_anything_reaches_the_forge()
+    {
+        var remote = new Mock<IRemoteProvider>(MockBehavior.Strict);
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine, remote, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        using var terminal = holds.TryOpen(runId);
+
+        await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
+
+        remote.VerifyNoOtherCalls();
+        engine.VerifyNoOtherCalls();
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).PrSnapshot);
+    }
+
+    [Fact]
+    public async Task Ending_a_failed_run_by_hand_ends_its_agent_terminal()
+    {
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, _) = SetupCore(out var _, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", status: LoopRunStatus.Failed);
+        var terminal = holds.TryOpen(runId)!;
+        terminal.Ending.Register(terminal.Dispose);
+
+        Assert.True(await mgr.CleanupToDoneAsync(TestActors.Human, id));
+
+        Assert.False(holds.IsOpen(runId));
+    }
+
+    [Fact]
+    public async Task Ending_an_active_run_by_hand_leaves_its_agent_terminal_for_the_engine_to_end()
+    {
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        using var terminal = holds.TryOpen(runId)!;
+        // Ended before the run is Cancelled, the terminal's release would let held progress advance it.
+        bool? endedEarly = null;
+        engine.Setup(e => e.StopRunAsync(runId, It.IsAny<string>(), It.IsAny<Guid?>()))
+            .Callback(() => endedEarly = terminal.Ending.IsCancellationRequested)
+            .ReturnsAsync(id);
+
+        Assert.True(await mgr.CleanupToDoneAsync(TestActors.Human, id));
+
+        Assert.False(endedEarly);
+    }
 
     [Fact]
     public async Task MergePullRequest_merges_deletes_branch_and_fires_on_merged()

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Executors;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 
@@ -44,4 +45,9 @@ public static class AiNodeProviderResolver
 
         return (agent, null);
     }
+
+    /// <summary>As <see cref="ResolveAsync"/>, for an AI node by its stored config.</summary>
+    public static async Task<AiAgent?> AgentOfNodeAsync(
+        IProviderStore store, string? nodeConfig, RemoteAiProviderOverrideMode overrideMode, Guid? overrideId)
+        => (await ResolveAsync(store, NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag, overrideMode, overrideId)).Agent;
 }

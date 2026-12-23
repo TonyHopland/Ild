@@ -26,6 +26,7 @@ internal static class RunTimeline
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton(db.Context);
         services.AddSingleton(db.LoopRuns);
         services.AddSingleton(db.EventLogs);

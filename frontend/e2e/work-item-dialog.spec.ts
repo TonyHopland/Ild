@@ -274,3 +274,42 @@ test("a card dropped on the Work queue without a loop goes back and says why", a
   await expect(page.getByText("Pick a loop first.")).toBeVisible();
   await expect(card).toBeVisible();
 });
+
+test("an agent opens in the run's terminal from the Container tab", async ({ server, page }) => {
+  server.items = [workItem({ status: WorkItemStatus.HumanFeedback, worktreePath: "/work/tree" })];
+  server.runs = [
+    runOf({
+      status: LoopRunStatus.WaitingHuman,
+      nodes: visits(["start", LoopRunNodeStatus.Succeeded]),
+    }),
+  ];
+  server.answerAgentTerminalOptions({
+    agents: [
+      {
+        id: "agent-1",
+        name: "Claude",
+        cli: "Claude Code",
+        unavailableReason: null,
+        sessions: [],
+      },
+    ],
+    preselectedAgentId: "agent-1",
+  });
+  const opened: URL[] = [];
+  await page.routeWebSocket(/\/agent-terminal\?/, (socket) => {
+    opened.push(new URL(socket.url()));
+    socket.send("agent ready");
+  });
+  await page.goto("/taskboard/wi-1");
+  await page.getByRole("tab", { name: "Container" }).click();
+  await page.getByRole("button", { name: "Open agent" }).click();
+
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+
+  const terminal = page.getByRole("group", { name: /Agent terminal for Claude/ });
+  await expect(terminal).toContainText("agent ready");
+  await expectInside(terminal, page.getByRole("tabpanel", { name: "Container" }));
+  expect((await box(terminal)).height).toBeGreaterThan(200);
+  // One socket per open: a second would be refused while the first holds the run.
+  expect(opened.map((url) => url.searchParams.get("agentId"))).toEqual(["agent-1"]);
+});

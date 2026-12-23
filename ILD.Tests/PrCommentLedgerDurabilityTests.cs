@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
@@ -188,7 +189,7 @@ public class PrCommentLedgerDurabilityTests
 
         var service = new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
         await service.PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
@@ -215,7 +216,7 @@ public class PrCommentLedgerDurabilityTests
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance).PollOnceAsync(TestContext.Current.CancellationToken);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         var reread = await RereadAsync(db, seeded.Run.Id);

@@ -182,6 +182,68 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         }
     }
 
+    /// <inheritdoc />
+    public virtual string? InteractiveUnavailableReason => $"ILD can't open {Traits.DisplayName} in a terminal yet.";
+
+    /// <inheritdoc />
+    public virtual async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    {
+        if (ScopeFactory is null) return false;
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IAdapterSessionSnapshotStore>();
+        return await store.GetMetadataAsync(SessionSnapshotKey.ForRun(runId, Name, sessionId), ct) is not null;
+    }
+
+    /// <summary>
+    /// The launch of <see cref="ExecuteAsync"/> up to the process, for a terminal: the same sign-in check, gateway, check shim
+    /// and turn, with <see cref="AgentExecutionContext.Interactive"/> telling the turn to start the CLI's own terminal UI.
+    /// </summary>
+    public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext ctx)
+    {
+        ctx = ctx with { Interactive = true };
+        if (InteractiveUnavailableReason is { } unavailable)
+            throw new AgentTerminalRefusedException(unavailable);
+        if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
+            throw new AgentTerminalRefusedException(notSignedIn);
+
+        var gateway = new Lazy<ModelGatewayLease?>(() => OpenGateway(ctx));
+        CliAgentTurn? turn = null;
+        async ValueTask ReleaseAsync()
+        {
+            if (gateway.IsValueCreated) gateway.Value?.Dispose();
+            if (turn is null) return;
+            await turn.DisposeAsync();
+            turn.Files.DeleteOwn();
+        }
+
+        try
+        {
+            var worktreePath = ctx.RunContext.WorktreePath;
+            var shim = await AgentCheckShim.PrepareAsync(ScopeFactory, ctx, RunFacingEnvironmentFor(ctx), Logger);
+            if (shim is not null)
+                ctx = shim.Apply(ctx);
+            turn = CreateTurn(ctx, worktreePath, gateway);
+            await turn.PrepareAsync();
+            if (ctx.IncomingSessionId is { } resumed)
+            {
+                if (!await turn.RestoreSessionAsync(resumed))
+                    throw new AgentTerminalRefusedException("The session to continue could not be restored. Open a new one.");
+                turn.ResumeSessionId = resumed;
+            }
+            await turn.PrepareInteractiveAsync();
+            var launch = await turn.LaunchAsync();
+            var started = turn;
+            return new InteractiveAgent(
+                CommandFor(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared),
+                StartHelp, ct => started.SaveInteractiveSessionsAsync(ct), ReleaseAsync);
+        }
+        catch
+        {
+            await ReleaseAsync();
+            throw;
+        }
+    }
+
     private async Task<NodeExecutionResult> RunAsync(CliAgentTurn turn, AgentExecutionContext ctx)
     {
         await turn.PrepareAsync();
@@ -421,18 +483,20 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     protected async Task<IRunProcess> StartAgentProcessAsync(
         ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment = null, IEnumerable<string?>? agentFiles = null, bool readOnce = false)
         => new OutputCappedRunProcess(
-            await RunHost.StartCommandAsync(
-                RunCommand.Agent(
-                    psi, OwnerOf(ctx), ctx.Provider.Id, ctx.NetworkMode, WithExecutionEnvironment(environment, ctx),
-                    (ctx.AgentFiles ?? []).Concat(agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList()) with
-                {
-                    RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx),
-                    FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
-                    FilesExecutable = ctx.AgentExecutables ?? [],
-                    OwnerIsChat = ctx.ChatSessionId is not null,
-                },
-                ctx.Cancel),
+            await RunHost.StartCommandAsync(CommandFor(psi, ctx, environment, agentFiles, readOnce), ctx.Cancel),
             AgentOutputLimit);
+
+    private RunCommand CommandFor(
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment, IEnumerable<string?>? agentFiles, bool readOnce = false)
+        => RunCommand.Agent(
+            psi, OwnerOf(ctx), ctx.Provider.Id, ctx.NetworkMode, WithExecutionEnvironment(environment, ctx),
+            (ctx.AgentFiles ?? []).Concat(agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList()) with
+        {
+            RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx),
+            FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
+            FilesExecutable = ctx.AgentExecutables ?? [],
+            OwnerIsChat = ctx.ChatSessionId is not null,
+        };
 
     /// <summary>The most one launch's CLI may write to either of its output streams before it is killed.</summary>
     internal long AgentOutputLimit { get; init; } = RunReadLimits.FromEnvironment().MaxAgentOutputBytes;
@@ -577,7 +641,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     {
         var length = Math.Min(end, SessionSnapshotFormats.TailWindow);
         using var tail = new MemoryStream((int)length);
-        await RunHost.ReadFileRangeAsync(path, end - length, length, content => content.CopyToAsync(tail, ct));
+        await RunHost.ReadFileRangeAsync(path, end - length, length, content => content.CopyToAsync(tail, ct), ct);
         return SessionSnapshotFormats.TailHash(tail.GetBuffer().AsSpan(0, (int)tail.Length));
     }
 
@@ -597,10 +661,27 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
         await using var content = await store.OpenReadAsync(key, 0, ctx.Cancel);
         if (content is null) return false;
-        await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
-        await RunHost.WriteFileAsync(path, content, ctx.Cancel);
+        if (ctx.Interactive && IsInOwnHome(ctx.RunContext.WorktreePath, path))
+        {
+            // The run host's helper is for folders an agent controls: it would remove a link of the user's that is in the way.
+            try { OwnUserFiles.MakeRoomFor(path); }
+            catch (IOException ex)
+            {
+                throw new AgentTerminalRefusedException($"The session cannot be restored to {path} without replacing what is there, so ILD leaves it as it is: {ex.Message}");
+            }
+        }
+        else
+        {
+            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
+        }
+        await RunHost.ReplaceFileAsync(path, content, ctx.Cancel);
         return true;
     }
+
+    private bool IsInOwnHome(string worktreePath, string path)
+        => RunHost.RunHomeFor(worktreePath) is null
+            && EnvironmentVariables.Get("HOME") is { Length: > 0 } home
+            && path.StartsWith(home.TrimEnd('/') + "/", StringComparison.Ordinal);
 
     /// <summary>The lines of the session file at <paramref name="path"/>, last first; none when there is no regular file there.</summary>
     protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct)

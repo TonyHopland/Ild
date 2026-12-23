@@ -2216,3 +2216,25 @@ export interface RunBranchRenameResult {
   pending: boolean;
   note: string | null;
 }
+
+/** A session of the run an agent can continue: the loop's own, or one only an agent terminal used. */
+export interface AgentTerminalSession {
+  id: string;
+  kind: "run" | "terminal";
+  updatedAt: string | null;
+}
+
+export interface AgentTerminalAgent {
+  id: string;
+  name: string;
+  cli: string;
+  /** Why its CLI cannot be opened in a terminal; null when it can. */
+  unavailableReason: string | null;
+  sessions: AgentTerminalSession[];
+}
+
+/** What Open agent offers on a run. */
+export interface AgentTerminalOptions {
+  agents: AgentTerminalAgent[];
+  preselectedAgentId: string | null;
+}

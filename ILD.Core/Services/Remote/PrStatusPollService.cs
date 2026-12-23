@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
@@ -48,12 +49,15 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IRequestEvents? _requestEvents;
     private readonly ProviderAutoMergeCancels _cancels;
 
+    private readonly AgentTerminalHolds _holds;
+
     public PrStatusPollService(
         ILoopRunStore runs,
         IRemoteProvider remote,
         ILoopEngine engine,
         IRunNotifier notifier,
         ILogger<PrStatusPollService> log,
+        AgentTerminalHolds holds,
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
         IWorkItemNotifier? boardNotifier = null,
@@ -61,6 +65,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IRequestEvents? requestEvents = null,
         ProviderAutoMergeCancels? cancels = null)
     {
+        _holds = holds;
         _runs = runs;
         _remote = remote;
         _engine = engine;
@@ -106,6 +111,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
     private async Task PollRunAsync(LoopRun run, CancellationToken ct)
     {
+        // Left as it is until the agent terminal closes: with nothing stored, what happened meanwhile is still new then.
+        if (_holds.IsHeld(run.Id))
+            return;
+
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
         var prNumber = RemotePrUrl.ExtractPrNumber(run.PrUrl);
         if (repoUrl is null || prNumber is null)
@@ -173,6 +182,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (announce)
             announced = ChecksMarker(snapshot.HeadSha!, standing!);
         var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
+        // Claimed before the baseline moves, so no terminal opens between recording a state and acting on it.
+        using var advancing = _holds.TryAdvance(run.Id);
+        if (advancing is null)
+            return;
         if (!await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, storedStates))
             return;
         // Later code in this pass reads these; the store has already written them.

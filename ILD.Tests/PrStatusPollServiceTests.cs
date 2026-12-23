@@ -87,7 +87,7 @@ public class PrStatusPollServiceTests
 
         public PrStatusPollService Build() => new(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), WorkItems.Object, EventLog.Object, Board.Object);
 
         public void Dispose() => Db.Dispose();
     }
@@ -111,7 +111,7 @@ public class PrStatusPollServiceTests
         var events = new RequestEvents(requests, h.Board.Object);
 
         await new PrStatusPollService(
-            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance,
+            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(),
             h.WorkItems.Object, h.EventLog.Object, h.Board.Object, requestEvents: events).PollOnceAsync(TestContext.Current.CancellationToken);
 
         var after = (await requests.GetAsync(created.Request!.Id, TestContext.Current.CancellationToken))!;
@@ -136,11 +136,33 @@ public class PrStatusPollServiceTests
         }, TestContext.Current.CancellationToken);
 
         await new PrStatusPollService(
-            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance,
+            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(),
             h.WorkItems.Object, h.EventLog.Object, h.Board.Object, requestEvents: new RequestEvents(requests, h.Board.Object)).PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(RequestStates.Pending, (await requests.GetAsync(comment.Request!.Id, TestContext.Current.CancellationToken))!.State);
         Assert.Equal(RequestStates.Stale, (await requests.GetAsync(merge.Request!.Id, TestContext.Current.CancellationToken))!.State);
+    }
+
+    [Fact]
+    public async Task A_state_that_turns_up_while_the_agent_terminal_is_open_fires_once_it_closes()
+    {
+        using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Failed), baseline: null);
+        h.Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
+            .ReturnsAsync(new[] { CustomEdge(h.RunNode.LoopNodeId, LoopOutputs.OnCiFailed) });
+        var holds = new AgentTerminalHolds();
+        PrStatusPollService Poller() => new(
+            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance, holds: holds);
+        var terminal = holds.TryOpen(h.Run.Id)!;
+
+        await Poller().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
+
+        terminal.Dispose();
+        await Poller().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -502,7 +524,7 @@ public class PrStatusPollServiceTests
         var logger = new Mock<Microsoft.Extensions.Logging.ILogger<PrStatusPollService>>();
         h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ThrowsAsync(new NullReferenceException("a bug"));
 
-        await new PrStatusPollService(h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, logger.Object,
+        await new PrStatusPollService(h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, logger.Object, new AgentTerminalHolds(),
             h.WorkItems.Object, h.EventLog.Object, h.Board.Object).PollOnceAsync(TestContext.Current.CancellationToken);
 
         VerifyMergeCalls(h, Times.Never());

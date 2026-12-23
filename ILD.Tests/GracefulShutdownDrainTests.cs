@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using System.Runtime.CompilerServices;
 using ILD.Api.Configuration;
 using ILD.Api.Services;
@@ -265,7 +266,7 @@ public class GracefulShutdownDrainTests
         var lifetime = new NoopLifetime();
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, new ShutdownOptions(), lifetime,
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -286,7 +287,7 @@ public class GracefulShutdownDrainTests
         var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromSeconds(7) };
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, options, new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -307,9 +308,27 @@ public class GracefulShutdownDrainTests
             .ThrowsAsync(new InvalidOperationException("drain blew up"));
         var service = new GracefulRunDrainService(
             engine.Object, new ShutdownState(), new ShutdownOptions(), new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_terminal_that_never_closes_is_waited_for_no_longer_than_the_drain_budget()
+    {
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.DrainForShutdownAsync(It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        var holds = new AgentTerminalHolds();
+        using var terminal = holds.TryOpen(Guid.NewGuid());
+        var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromMilliseconds(50) };
+        var service = new GracefulRunDrainService(
+            engine.Object, new ShutdownState(), options, new NoopLifetime(),
+            NullLogger<GracefulRunDrainService>.Instance, holds);
+
+        // Well short of the terminal's own limit, which is what would be waited out otherwise.
+        await service.StopAsync(CancellationToken.None).WaitAsync(AgentTerminalHolds.EndLimit / 2, TestContext.Current.CancellationToken);
+
+        Assert.True(terminal!.Ending.IsCancellationRequested);
     }
 
     [Theory]

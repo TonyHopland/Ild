@@ -53,6 +53,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IRunChecks _runChecks;
     private readonly ILoopTemplateResolver _loopResolver;
     private readonly ILoopTemplateStore _templates;
+    private readonly AgentTerminalHolds _terminals;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -82,11 +83,13 @@ public class WorkItemManager : IWorkItemManager
         WorkItemPermissionCutoff carryOverCutoff,
         ILoopTemplateResolver loopResolver,
         ILoopTemplateStore templates,
+        AgentTerminalHolds terminals,
         // Optional: diagnostics only, no rule depends on it.
         ILogger<WorkItemManager>? logger = null)
     {
         _loopResolver = loopResolver;
         _templates = templates;
+        _terminals = terminals;
         _defaultsWriter = defaultsWriter;
         _carryOverCutoff = carryOverCutoff;
         _issueLinks = issueLinks;
@@ -156,7 +159,12 @@ public class WorkItemManager : IWorkItemManager
     private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
+        {
+            // A run that already ended, a Failed one above all, may still have a terminal open. An active run's is
+            // ended by StopRunAsync, once the run is Cancelled and nothing waiting for the terminal can advance it.
+            await _terminals.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
             return;
+        }
 
         try { await _engine.StopRunAsync(run.Id, reason, actorChatSessionId); } catch { /* best effort */ }
         // StopRunAsync persisted through its own scope; refresh our tracked
@@ -1876,6 +1884,9 @@ public class WorkItemManager : IWorkItemManager
             return new MergePullRequestResult(false, $"Could not derive a PR number from '{wi.PrUrl}'.", false, null);
 
         var runId = wi.CurrentLoopRunId.Value;
+        // Held from before anything reaches the forge until the edge has fired: a merge made while the run cannot
+        // go on would leave it parked for good.
+        using var advancing = _terminals.AdvanceOrRefuse(runId);
         // Every merge, the operator's and a grant's, goes through the one gate on a fresh read of the pull request,
         // and names the commit that was read. A grant must also find the run parked on its pull request node.
         if (requireParked)
@@ -2067,6 +2078,7 @@ public class WorkItemManager : IWorkItemManager
         try { await DeliverHumanFeedbackAsync(workItemId, runId, answer, answeredBy: mergedBy); }
         catch (RunClosedException) { }
         catch (HumanFeedbackRefusedException) { }
+        catch (RunBeingRemovedException) { }
         return output;
     }
 

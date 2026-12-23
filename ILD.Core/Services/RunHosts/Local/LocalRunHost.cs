@@ -210,6 +210,156 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => PtyProvider.SpawnAsync(options, ct);
 
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var psi = Launch(command, _credentials);
+        // The PTY library sets these over ILD's own environment, and takes an empty value as unsetting one.
+        var environment = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToDictionary(name => name, _ => "", StringComparer.Ordinal);
+        foreach (var (name, value) in psi.Environment)
+            environment[name] = value ?? "";
+        environment["TERM"] = "xterm-256color";
+        var mark = Guid.NewGuid().ToString("N");
+        environment[AgentTerminalMark.Variable] = mark;
+        RequireExecutable(psi);
+
+        var pty = await PtyProvider.SpawnAsync(
+            new PtyOptions
+            {
+                Name = $"ild-agent-{command.OwnerId:N}",
+                Cols = cols,
+                Rows = rows,
+                Cwd = psi.WorkingDirectory,
+                App = psi.FileName,
+                CommandLine = psi.ArgumentList.ToArray(),
+                Environment = environment,
+            },
+            ct);
+        var cli = pty.Pid;
+        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark, Directory.Exists("/proc"))));
+    }
+
+    // The PTY does not say that a command is missing: its child only exits, with a code of no particular meaning.
+    private static void RequireExecutable(ProcessStartInfo psi)
+    {
+        var file = psi.FileName;
+        var folders = file.Contains('/') || file.Contains(Path.DirectorySeparatorChar)
+            ? [psi.WorkingDirectory]
+            : (psi.Environment.TryGetValue("PATH", out var path) ? path ?? "" : "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        // Windows finds a command by one of these endings.
+        string[] endings = OperatingSystem.IsWindows()
+            ? ["", .. (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';')]
+            : [""];
+        var found = folders.SelectMany(folder => endings.Select(ending => Path.Combine(folder, file + ending))).Any(candidate =>
+            File.Exists(candidate) && (OperatingSystem.IsWindows()
+                || (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0));
+        if (!found)
+            throw new IOException($"The command '{file}' was not found.");
+    }
+
+    // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
+    // the mark either way, a child in a session of its own included. Without /proc, as on macOS, there is no mark to read and
+    // only the CLI's own tree is ended, if the CLI does not exit by itself. Throws when something could not be ended.
+    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc, Action<int>? killTree = null)
+    {
+        killTree ??= KillProcessTree;
+        try { pty.Kill(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
+
+        // The CLI has this long to exit cleanly: it writes the last of its session as it does.
+        // Kept across passes: what cannot be ended may be a process whose mark ILD cannot read, as one of another user is,
+        // so a later pass that finds nothing says nothing about it.
+        var failures = new Dictionary<int, string>();
+        if (!hasProc)
+        {
+            if (!HasExited(pty))
+                TryKill(cli, killTree, failures);
+        }
+        else
+        {
+            var waited = Stopwatch.StartNew();
+            while (IsRunning(cli) && waited.Elapsed < KillGrace)
+                Thread.Sleep(20);
+
+            // Again until none is found, as one may start another while being looked for.
+            for (var pass = 0; ; pass++)
+            {
+                var left = Marked(mark);
+                if (left.Count == 0) break;
+                if (pass == 3)
+                {
+                    foreach (var id in left)
+                        failures.TryAdd(id, "still running");
+                    break;
+                }
+                foreach (var id in left)
+                    TryKill(id, killTree, failures);
+            }
+        }
+
+        if (failures.Count > 0)
+            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"))}");
+    }
+
+    private static bool HasExited(IPtyConnection pty)
+    {
+        try { return pty.WaitForExit((int)KillGrace.TotalMilliseconds); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
+    }
+
+    private static void KillProcessTree(int id)
+    {
+        using var process = Process.GetProcessById(id);
+        process.Kill(entireProcessTree: true);
+    }
+
+    // One that cannot be ended, as a child running as another user cannot, does not keep the others from being ended.
+    private static void TryKill(int id, Action<int> killTree, Dictionary<int, string> failures)
+    {
+        try
+        {
+            killTree(id);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // Already gone.
+        }
+        catch (Exception ex) when (ex is AggregateException or System.ComponentModel.Win32Exception)
+        {
+            failures[id] = ex.Message;
+        }
+    }
+
+    // A zombie has ended and only waits to be collected.
+    private static bool IsRunning(int id)
+    {
+        try { return !File.ReadAllText($"/proc/{id}/stat").Contains(") Z ", StringComparison.Ordinal); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static List<int> Marked(string mark)
+    {
+        var found = new List<int>();
+        if (!Directory.Exists("/proc")) return found;
+        var entry = $"\0{AgentTerminalMark.Variable}={mark}\0";
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), out var id)) continue;
+            try
+            {
+                if (("\0" + File.ReadAllText(Path.Combine(directory, "environ"))).Contains(entry, StringComparison.Ordinal))
+                    found.Add(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Gone, or another user's.
+            }
+        }
+        return found;
+    }
+
     public AgentIsolation.AgentCommand RouteTerminalCommand(string fileName, IReadOnlyList<string> arguments, Guid? providerId, ILD.Data.Enums.NetworkMode mode)
         => AgentIsolation.TerminalCommand(fileName, arguments, _credentials, providerId, mode);
 
@@ -307,8 +457,11 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
         => AgentWritableFiles.GetFileLengthAsync(path, ct);
 
-    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
-        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume);
+    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume, ct);
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+        => AgentWritableFiles.WriteFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
         => AgentWritableFiles.WriteFileAsync(path, content, ct);

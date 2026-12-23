@@ -113,7 +113,17 @@ public interface IRunTerminals
     /// command of the run launched under <paramref name="mode"/> does; on ILD's own machine the caller routes the command itself.
     /// </summary>
     Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, NetworkMode mode, CancellationToken ct = default);
+
+    /// <summary>
+    /// Open <paramref name="command"/>, a command of a run, in a terminal of that run: with the files, environment and network
+    /// <see cref="IRunCommands.StartCommandAsync"/> would give it. In a run's container or pod <see cref="IRunCommands.KillAllAsync"/>
+    /// ends it too; on ILD's own machine only <see cref="AgentTerminal.EndAsync"/> does, as it goes with ILD's process.
+    /// </summary>
+    Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default);
 }
+
+/// <summary>A command running in a terminal. <see cref="EndAsync"/> ends its processes and waits for them to be gone.</summary>
+public sealed record AgentTerminal(IPtyConnection Pty, Func<Task> EndAsync);
 
 /// <summary>Moving a repository in and out of a run as a git bundle, and whether a directory is a clone the host trusts.</summary>
 public interface IRunBundles
@@ -150,7 +160,13 @@ public interface IRunFiles
     Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default);
 
     /// <summary>Stream <paramref name="count"/> bytes of the file from <paramref name="offset"/> to <paramref name="consume"/>, for a file too big to read whole.</summary>
-    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume);
+    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="WriteFileAsync(string, Stream, CancellationToken)"/> for a file that must never be left part-written, such as a
+    /// session: it takes the old one's place only once all of <paramref name="content"/> has arrived.
+    /// </summary>
+    Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default);
 
     /// <summary>Write <paramref name="content"/> to the file, replacing it, owned by whoever runs the agent.</summary>
     Task WriteFileAsync(string path, Stream content, CancellationToken ct = default);

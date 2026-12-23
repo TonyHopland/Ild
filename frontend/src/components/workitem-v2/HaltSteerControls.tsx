@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ROUTES } from "../../utils/constants";
 import { FEEDBACK_REASON } from "../../utils/labels";
 import FailedNodeActions from "./FailedNodeActions";
+import { failureMessage } from "./RunDetailSections";
 import {
   HaltReason,
   LoopRun,
@@ -173,7 +174,8 @@ export default function HaltSteerControls({
       await onResumeSteer(steerNote);
       setSteerNote("");
     } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to resume run.");
+      // The API's refusals are plain objects rather than Errors.
+      setErrorText(failureMessage(error, "Failed to resume run."));
     } finally {
       setResuming(false);
     }

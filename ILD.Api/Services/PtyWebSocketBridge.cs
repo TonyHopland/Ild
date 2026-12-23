@@ -36,6 +36,7 @@ public static class PtyWebSocketBridge
     /// <param name="spawn">Starts the child; <paramref name="host"/>'s terminal when null.</param>
     /// <param name="host">Where the terminal opens; the local run host when null.</param>
     /// <param name="networkMode">The network mode <paramref name="host"/>'s terminal is opened under.</param>
+    /// <param name="exitHint">What to add to the exit code line, for a code that has something to say.</param>
     public static async Task RunAsync(
         WebSocket socket,
         PtyOptions options,
@@ -46,7 +47,8 @@ public static class PtyWebSocketBridge
         Func<PtyOptions, CancellationToken, Task<IPtyConnection>>? spawn = null,
         Action<ReadOnlySpan<byte>>? onOutput = null,
         IRunTerminals? host = null,
-        ILD.Data.Enums.NetworkMode networkMode = ILD.Data.Enums.NetworkMode.Monitor)
+        ILD.Data.Enums.NetworkMode networkMode = ILD.Data.Enums.NetworkMode.Monitor,
+        Func<int, string?>? exitHint = null)
     {
         var clock = timeProvider ?? TimeProvider.System;
         IPtyConnection? pty = null;
@@ -130,8 +132,13 @@ public static class PtyWebSocketBridge
                 }
 
                 if (reportExit && childExited.IsCompleted && exitCode is { } code)
+                {
+                    var said = exitHint?.Invoke(code) is { } hint
+                        ? $"The CLI exited with code {code}. {hint}"
+                        : $"The CLI exited with code {code}.";
                     await SendExclusivelyAsync(
-                        sendLock, () => SendNoticeAsync(socket, $"The CLI exited with code {code}.", cancellationToken), cancellationToken);
+                        sendLock, () => SendNoticeAsync(socket, said, cancellationToken), cancellationToken);
+                }
             }
 
             // Send the close frame BEFORE killing the child or tearing anything

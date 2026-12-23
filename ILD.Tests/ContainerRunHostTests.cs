@@ -977,6 +977,103 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_agent_terminals_CLI_carries_its_mark_and_an_end_that_leaves_processes_running_is_reported()
+    {
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(e.Command.Contains(ExecRunHost.EndTerminalScript) ? 1 : 0);
+        };
+
+        var terminal = await _host.OpenAgentTerminalAsync(
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, null), 80, 24, TestContext.Current.CancellationToken);
+
+        var launch = _api.Execs.Single(e => e.Tty);
+        var session = launch.Command[launch.Command.ToList().IndexOf("claude") - 1];
+        Assert.Contains($"{AgentTerminalMark.Variable}={session}", launch.Env);
+        await Assert.ThrowsAsync<IOException>(terminal.EndAsync);
+        terminal.Pty.Dispose();
+    }
+
+    [Fact]
+    public async Task A_terminal_whose_open_is_cancelled_as_it_starts_is_still_ended()
+    {
+        await CreateRunAsync();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var answered = new TaskCompletionSource();
+        _api.BeforeRequest = async request =>
+        {
+            if (!request.EndsWith("/start", StringComparison.Ordinal) || _api.Execs.LastOrDefault()?.Tty != true) return;
+            await cancel.CancelAsync();
+            await answered.Task;
+        };
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _host.OpenTerminalAsync(Terminal(), NetworkMode.Monitor, cancel.Token));
+        }
+        finally { answered.SetResult(); }
+
+        Assert.Contains(_api.Execs, e => e.Command.Contains(ExecRunHost.EndTerminalScript));
+    }
+
+    /// <summary>Gives a few bytes and is then cancelled, as a restore is whose terminal is closed part-way.</summary>
+    private sealed class CancelledPartWay(CancellationTokenSource cancel) : MemoryStream
+    {
+        private bool _given;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_given)
+            {
+                _given = true;
+                "half"u8.CopyTo(buffer.Span);
+                return 4;
+            }
+            await cancel.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task A_file_replacement_cancelled_part_way_leaves_the_file_as_it_was()
+    {
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(0);
+        };
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var session = $"{RunPaths.HomeDirectory(_run)}/session.jsonl";
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _host.ReplaceFileAsync(session, new CancelledPartWay(cancel), cancel.Token));
+
+        Assert.DoesNotContain(_api.Execs, e => e.Command.Contains(ExecRunHost.MoveIntoPlaceScript));
+        Assert.Contains(_api.Execs, e => e.Command.Any(c => c.StartsWith("rm -f", StringComparison.Ordinal)) && e.Command[^1].StartsWith($"{session}.ild-write-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Reading_a_file_from_a_container_that_does_not_answer_can_be_cancelled()
+    {
+        await CreateRunAsync();
+        var silent = new TaskCompletionSource();
+        _api.OnExec = _ => silent.Task;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(100));
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => _host.ReadFileRangeAsync($"{RunPaths.HomeDirectory(_run)}/session.jsonl", 0, 10, _ => Task.CompletedTask, cancel.Token)
+                    .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
+        }
+        finally { silent.SetResult(); }
+    }
+
+    [Fact]
     public async Task A_terminals_environment_travels_in_the_exec_create_env_field()
     {
         await CreateRunAsync();
@@ -1250,7 +1347,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             await e.ExitAsync(0);
         };
         var repositories = new Mock<IRepositoryManager>();
-        var reclaimer = new RunReclaimer(repositories.Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host));
+        var reclaimer = new RunReclaimer(repositories.Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host), new AgentTerminalHolds());
         var run = new ILD.Data.Entities.LoopRun { Id = _run, WorkItemId = "wi-1", WorktreePath = WorkingDirectory, RepositoryId = Repo };
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(run));
@@ -1271,7 +1368,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             if (IsPack(e)) await e.WriteStdoutAsync(TarOf(("data/seed", "changed in the run")));
             await e.ExitAsync(0);
         };
-        var reclaimer = new RunReclaimer(new Mock<IRepositoryManager>().Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host));
+        var reclaimer = new RunReclaimer(new Mock<IRepositoryManager>().Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host), new AgentTerminalHolds());
         var run = new ILD.Data.Entities.LoopRun { Id = _run, WorkItemId = "wi-1", WorktreePath = WorkingDirectory, RepositoryId = Repo };
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(run));

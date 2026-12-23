@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -115,7 +116,7 @@ public class PrStatusPollServiceOnCommentTests
 
         public PrStatusPollService Build() => new(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
 
         public NodeSignal? Fired { get; private set; }
 

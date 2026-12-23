@@ -373,6 +373,7 @@ public class LoopEngineStartRunTests
             new NodeOutcome.NodeStarting("start"), new NodeOutcome.Terminal("done")));
 
         var services = new ServiceCollection();
+        services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton(db.Context);
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton<ILoopTemplateStore>(db.LoopTemplates);

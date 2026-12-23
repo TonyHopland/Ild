@@ -78,6 +78,7 @@ public class LoopEngineStartRunEventsTests
             var registry = new ScriptedExecutorRegistry();
             registry.Register(new AlwaysTerminal(NodeType.Start));
             var services = new ServiceCollection();
+        services.AddSingleton(new AgentTerminalHolds());
             services.AddSingleton(Db.Context);
             services.AddSingleton(Db.LoopRuns);
             services.AddSingleton(Db.LoopTemplates);

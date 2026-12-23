@@ -33,16 +33,37 @@ internal static class LocalWorktrees
     {
         var hops = 0;
         var resolved = Path.GetPathRoot(path) ?? string.Empty;
-        foreach (var segment in path[resolved.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var ahead = new Stack<string>();
+        Queue(path[resolved.Length..]);
+        while (ahead.TryPop(out var segment))
         {
-            resolved = Path.Combine(resolved, segment);
-            for (var target = LinkTargetOf(resolved); target != null; target = LinkTargetOf(resolved))
+            if (segment == ".") continue;
+            // From where the links before it really led, as the kernel counts it.
+            if (segment == "..")
             {
-                if (++hops > MaxLinkHops) return null;
-                resolved = Path.GetFullPath(target, Path.GetDirectoryName(resolved) ?? resolved);
+                resolved = Path.GetDirectoryName(resolved) ?? resolved;
+                continue;
             }
+
+            var next = Path.Combine(resolved, segment);
+            if (LinkTargetOf(next) is not { } target)
+            {
+                resolved = next;
+                continue;
+            }
+            if (++hops > MaxLinkHops) return null;
+            // A target's own folders may be links too, so its segments are resolved in turn.
+            var root = Path.GetPathRoot(target) ?? string.Empty;
+            if (root.Length > 0) resolved = root;
+            Queue(target[root.Length..]);
         }
         return resolved;
+
+        void Queue(string segments)
+        {
+            var split = segments.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+            for (var i = split.Length - 1; i >= 0; i--) ahead.Push(split[i]);
+        }
     }
 
     /// <summary>What <paramref name="path"/> points at, or null if it is not a link.</summary>

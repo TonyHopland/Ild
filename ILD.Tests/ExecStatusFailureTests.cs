@@ -120,6 +120,20 @@ public sealed class ExecStatusFailureTests
     }
 
     [Fact]
+    public async Task Ending_a_terminal_whose_exec_goes_on_closes_the_exec()
+    {
+        var exec = new EndlessExec();
+        var pty = new ExecPty(exec, end: () => Task.CompletedTask) { CloseAfter = TimeSpan.FromMilliseconds(10) };
+        var raised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pty.ProcessExited += (_, _) => raised.TrySetResult();
+        _ = pty.ReaderStream.CopyToAsync(Stream.Null, TestContext.Current.CancellationToken);
+
+        await pty.EndAsync().WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+
+        await raised.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task A_status_that_is_not_json_reads_as_no_status()
     {
         using var error = new MemoryStream("not json"u8.ToArray());

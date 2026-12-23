@@ -99,6 +99,26 @@ describe("a kept reply", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  test("keeps a reply refused for an open agent terminal, to be sent once it is closed", async () => {
+    const send = vi
+      .spyOn(workItemService, "humanFeedbackInput")
+      .mockRejectedValueOnce({ status: 409, code: "agent-terminal-open", message: "Close it" })
+      .mockResolvedValue();
+    const open = view(new AnswerDrafts());
+    act(() => open.result.current.setReplyInput("run", "text"));
+
+    await act(() => open.result.current.handleApprove("run"));
+    expect(open.result.current.replyFor("run")).toMatchObject({
+      input: "text",
+      error: "Close it",
+      loading: false,
+    });
+
+    await act(() => open.result.current.handleApprove("run"));
+    expect(send).toHaveBeenLastCalledWith("1", "run", "text", undefined);
+    expect(open.result.current.replyFor("run")).toMatchObject({ input: "" });
+  });
+
   test("is handed to the page when the run has moved on", async () => {
     const drafts = new AnswerDrafts();
     const { refuse } = sendAndLeave(drafts);

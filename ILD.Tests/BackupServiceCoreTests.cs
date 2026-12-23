@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using System.Buffers.Binary;
 using System.Text.Json;
 using ILD.Core.Services.Backup;
@@ -69,6 +70,8 @@ public sealed class BackupServiceCoreTests : IDisposable
         }
     }
 
+    private readonly AgentTerminalHolds _terminals = new();
+
     private BackupService Service()
     {
         var engine = new Mock<ILoopEngine>();
@@ -83,7 +86,7 @@ public sealed class BackupServiceCoreTests : IDisposable
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseCatalog>.Instance);
         return new BackupService(
             client, resolver, _directory, _maintenance,
-            new BackupOperationLock(), catalog, engine.Object, Mock.Of<IWorktreePreviewService>(), Mock.Of<IChatTurnRunner>(),
+            new BackupOperationLock(), catalog, engine.Object, Mock.Of<IWorktreePreviewService>(), Mock.Of<IChatTurnRunner>(), _terminals,
             NullLogger<BackupService>.Instance, _archive);
     }
 
@@ -132,6 +135,18 @@ public sealed class BackupServiceCoreTests : IDisposable
         Assert.Equal(0, _archive.Imports);
         Assert.Null(_directory.PreRestoreInfo("core"));
         Assert.False(_maintenance.IsActive);
+    }
+
+    [Fact]
+    public async Task A_restore_is_refused_while_an_agent_terminal_is_open()
+    {
+        var backup = await BackupAsync(null);
+        using var terminal = _terminals.TryOpen(Guid.NewGuid());
+
+        var refused = await Assert.ThrowsAsync<BackupException>(() => RestoreAsync(backup, null));
+
+        Assert.Equal(BackupFailure.Conflict, refused.Failure);
+        Assert.Equal(0, _archive.Imports);
     }
 
     [Fact]

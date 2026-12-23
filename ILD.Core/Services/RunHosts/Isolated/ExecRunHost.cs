@@ -1,3 +1,4 @@
+using System.Globalization;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using System.Collections.Concurrent;
@@ -114,32 +115,53 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         rm -f -- "$1" && cat > "$1" && chmod 0600 -- "$1"
         """;
 
-    private const string TerminalWrapper = $$"""
+    internal const string TerminalWrapper = $$"""
         cd -- "$1" || { [ -z "$2" ] || rm -f -- "$2"; exit 126; }
         envfile=$2; pathprefix=$3; session=$4; shift 4
         {{EnvironmentPrologue}}
         {{EgressRelayScript}}
         if [ "$(ps -o sid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ] && mkdir -p -- "{{RunPaths.ProcessDirectory}}/${session%/*}" 2>/dev/null; then
             f={{RunPaths.ProcessDirectory}}/$session; echo $$ > "$f"
+            if [ -e "$f.end" ]; then rm -f -- "$f" "$f.end"; exit 0; fi
             "$@"; rc=$?; rm -f -- "$f"; exit $rc
         fi
+        [ ! -e "{{RunPaths.ProcessDirectory}}/$session.end" ] || exit 0
         exec "$@"
         """;
 
     /// <summary>
     /// Ends the terminal whose session the wrapper recorded under <c>$1</c>: the shell and everything it started. Closing the
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
+    /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
+    /// What an agent's CLI started in sessions of its own is found by <see cref="AgentTerminalMark"/>, which a shell's has not.
+    /// Those are looked for again until none is left, as one may start another meanwhile; exits 1 when some outlast that.
     /// </summary>
     internal const string EndTerminalScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
-        [ -f "$f" ] || exit 0
-        sid=$(cat -- "$f"); rm -f -- "$f"
-        case "$sid" in ''|*[!0-9]*) exit 0 ;; esac
-        pkill -HUP -s "$sid" 2>/dev/null
-        i=0
-        while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
-        pkill -KILL -s "$sid" 2>/dev/null
-        exit 0
+        mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"
+        sid=
+        if [ -f "$f" ]; then sid=$(cat -- "$f"); rm -f -- "$f" "$f.end"; fi
+        case "$sid" in *[!0-9]*) sid= ;; esac
+        if [ -n "$sid" ]; then
+            pkill -HUP -s "$sid" 2>/dev/null
+            i=0
+            while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
+            pkill -KILL -s "$sid" 2>/dev/null
+        fi
+        pass=0
+        while [ "$pass" -lt 50 ]; do
+            left=
+            for e in /proc/[0-9]*/environ; do
+                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
+                p=${e%/environ}
+                kill -s KILL "${p#/proc/}" 2>/dev/null
+                left="$left ${p#/proc/}"
+            done
+            [ -n "$left" ] || exit 0
+            sleep 0.1; pass=$((pass+1))
+        done
+        echo "processes still running:$left" >&2
+        exit 1
         """;
 
     private const string KillCommandScript = $$"""
@@ -188,6 +210,21 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
             cat > "$1"
         fi
+        """;
+
+    // $1 the file, $2 a new file beside it: given the old one's mode by copying it first, then filled from stdin.
+    internal const string WriteBesideScript = """
+        mkdir -p -- "$(dirname -- "$1")" || exit
+        [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
+        [ ! -f "$1" ] || cp -p -- "$1" "$2" || exit
+        cat > "$2"
+        """;
+
+    // $1 the file, $2 what was written beside it, $3 the bytes it must hold.
+    internal const string MoveIntoPlaceScript = """
+        [ "$(wc -c < "$2")" -eq "$3" ] || { echo "$1 did not arrive whole" >&2; exit 5; }
+        [ ! -L "$1" ] && [ ! -d "$1" ] || { echo "$1 is not a file" >&2; exit 4; }
+        mv -f -- "$2" "$1"
         """;
 
     /// <summary>
@@ -1455,7 +1492,6 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
-        var ptyHoldsRoute = false;
         RouteHold? hold = null;
         if (mode == ILD.Data.Enums.NetworkMode.Off)
             hold = await Routes.OpenForProcessAsync(owner, ct);
@@ -1471,43 +1507,117 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var variables = ThroughIld(merged.Variables, hostOwned.Keys);
             await SyncForwardsAsync(owner, ct);
 
-            // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
-            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-{Guid.NewGuid():N}", variables, ct);
-            var session = $"terminals/{Guid.NewGuid():N}";
-            var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", options.Cwd, envFile, merged.PathPrefix, session, options.App };
-            command.AddRange(options.CommandLine ?? []);
-
-            var exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
-            var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
-            ptyHoldsRoute = true;
-            try
-            {
-                pty.Resize(options.Cols, options.Rows);
-            }
-            catch
-            {
-                pty.Dispose();
-                throw;
-            }
-            return pty;
+            return await OpenPtyAsync(
+                owner, options.Cwd, $"terminals/{Guid.NewGuid():N}", variables, merged.PathPrefix, options.App, options.CommandLine ?? [], hold, options.Cols, options.Rows, ct);
         }
         catch
         {
-            if (!ptyHoldsRoute) hold?.Dispose();
+            hold?.Dispose();
             throw;
         }
     }
 
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var holder = await RunHolders.ForCommandAsync(command, HostsChats, routed: false, Kind.ToString().ToLowerInvariant(), HeldOwnerAsync, ct);
+        if (holder.IsOwnDisk) throw new InvalidOperationException($"a terminal for a {Noun} needs the run it belongs to");
+        var owner = holder.ToExecOwner();
+
+        // The route as StartCommandAsync takes it, held until the terminal ends.
+        RouteHold? hold = null;
+        if (command.NetworkMode == ILD.Data.Enums.NetworkMode.Off)
+            hold = await Routes.OpenForProcessAsync(owner, ct);
+        else
+            await Routes.CloseIfUnusedAsync(owner, ct);
+        try
+        {
+            var psi = command.Start;
+            await SyncForwardsAsync(owner, ct);
+            var fileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
+            var merged = await EnvironmentForAsync(command, owner, ct);
+            var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
+            environment.TryAdd("TERM", "xterm-256color");
+            try
+            {
+                // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
+                // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
+                var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+                environment[AgentTerminalMark.Variable] = session;
+                var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
+                return new AgentTerminal(pty, async () =>
+                {
+                    try { await pty.EndAsync(); }
+                    finally { await RemoveStagedAsync(owner, readOnce); }
+                });
+            }
+            catch
+            {
+                await RemoveStagedAsync(owner, readOnce);
+                throw;
+            }
+        }
+        catch
+        {
+            hold?.Dispose();
+            throw;
+        }
+    }
+
+    // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
+    // The route hold is the pty's once it is made.
+    private async Task<ExecPty> OpenPtyAsync(
+        ExecOwner owner, string directory, string session, IReadOnlyDictionary<string, string> variables, string pathPrefix,
+        string fileName, IReadOnlyList<string> arguments, RouteHold? hold, int cols, int rows, CancellationToken ct)
+    {
+        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-env-{Guid.NewGuid():N}", variables, ct);
+        var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", directory, envFile, pathPrefix, session, fileName };
+        command.AddRange(arguments);
+
+        IExecStream exec;
+        try
+        {
+            exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
+        }
+        catch
+        {
+            // The engine may have started it before the open was cancelled or lost.
+            await TryEndTerminalAsync(owner, session, variables.ContainsKey(AgentTerminalMark.Variable) ? LogLevel.Warning : LogLevel.Debug);
+            throw;
+        }
+        // What outlives an agent's terminal holds its token and may still write in the worktree, so its caller is told.
+        Func<Task> end = variables.ContainsKey(AgentTerminalMark.Variable)
+            ? () => EndTerminalAsync(owner, session)
+            : () => TryEndTerminalAsync(owner, session, LogLevel.Debug);
+        var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, end);
+        try
+        {
+            pty.Resize(cols, rows);
+        }
+        catch
+        {
+            pty.Dispose();
+            throw;
+        }
+        return pty;
+    }
+
     private async Task EndTerminalAsync(ExecOwner owner, string session)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var result = await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+        if (!result.Success)
+            throw new IOException($"the terminal's processes in the run's {Noun} could not all be ended (exit {result.ExitCode}): {result.StdErr.Trim()}");
+    }
+
+    private async Task TryEndTerminalAsync(ExecOwner owner, string session, LogLevel level)
     {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+            await EndTerminalAsync(owner, session);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Logger?.LogDebug(ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
+            Logger?.Log(level, ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
         }
     }
 
@@ -1611,10 +1721,35 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         return content;
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
-        await using var range = await ReadRangeAsync(path, offset, count) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
+        await using var range = await ReadRangeAsync(path, offset, count, ct) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
         await consume(range);
+    }
+
+    public async Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+    {
+        var owner = OwnerFor(path);
+        var temporary = $"{path}.ild-write-{Guid.NewGuid():N}";
+        var counted = new CountingStream(content);
+        try
+        {
+            var result = await ExecAsync(owner, IldScript("/bin/sh", WriteBesideScript, path, temporary), counted, null, ct);
+            if (result.Success)
+            {
+                // The command ends alike when its input was cut off, so what arrived is checked against what was sent.
+                if (!counted.Ended) throw new IOException($"could not write {path} in the run's {Noun}: its content was not all sent");
+                result = await ExecAsync(owner, IldScript("/bin/sh", MoveIntoPlaceScript, path, temporary, counted.Count.ToString(CultureInfo.InvariantCulture)), null, null, ct);
+            }
+            if (!result.Success) throw WriteFailed(path, result.StdErr);
+        }
+        catch
+        {
+            using var limit = new CancellationTokenSource(CleanupLimit);
+            try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [temporary], limit.Token); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A part-written file could not be removed from the run's {Noun}", Noun); }
+            throw;
+        }
     }
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
@@ -1638,9 +1773,42 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             owner,
             IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : "rw"),
             content, null, ct);
-        if (result.Success) return;
-        var message = $"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}";
-        throw RunFileDoesNotFitException.Matches(result.StdErr) ? new RunFileDoesNotFitException(message) : new IOException(message);
+        if (!result.Success) throw WriteFailed(path, result.StdErr);
+    }
+
+    private IOException WriteFailed(string path, string error)
+    {
+        var message = $"could not write {path} in the run's {Noun}: {error.Trim()}";
+        return RunFileDoesNotFitException.Matches(error) ? new RunFileDoesNotFitException(message) : new IOException(message);
+    }
+
+    /// <summary>A stream read on to its end, counting what it gave.</summary>
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        public long Count { get; private set; }
+        public bool Ended { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            Count += read;
+            Ended |= read == 0 && !buffer.IsEmpty;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Count; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     public async Task CreateDirectoryAsync(string path, CancellationToken ct = default)

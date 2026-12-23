@@ -705,7 +705,7 @@ public class WorkItemsController : ControllerBase
             : await _requests.RejectAsync(pending.Id, input, user, ct);
         return decision.Outcome is RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected
             ? Ok()
-            : Conflict(new { error = decision.Error ?? "The request is no longer waiting for an answer." });
+            : Conflict(new { error = decision.Error ?? "The request is no longer waiting for an answer.", code = decision.Code });
     }
 
     /// <summary>

@@ -348,11 +348,6 @@ export function useWorkItemDetail(
     return runAction(() => loopRunService.halt(runId), "halt run");
   };
 
-  const handleResumeSteer = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.resumeSteer(runId, note), "resume run");
-  };
-
   const handleCleanupDone = () =>
     runAction((id) => workItemService.cleanupToDone(id), "cleanup to done");
 
@@ -410,6 +405,11 @@ export function useWorkItemDetail(
   const handleResumeFailed = (runId: string | null, note?: string) => {
     if (!runId) return Promise.resolve();
     return settleRunAction(loopRunService.resumeFailedNode(runId, note));
+  };
+
+  const handleResumeSteer = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.resumeSteer(runId, note));
   };
 
   const handleLinkPr = async (prUrl: string) =>
