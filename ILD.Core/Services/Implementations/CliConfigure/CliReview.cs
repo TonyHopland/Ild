@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.Adapters;
@@ -8,75 +10,116 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Implementations.CliConfigure;
 
 /// <summary>The settings a CLI was opened with, as ILD held them then.</summary>
-/// <param name="Model">The model a launch used.</param>
-public sealed record SettingsAtOpen(string Model, string? Servers, string? Config)
+public sealed record SettingsAtOpen(JsonObject Settings)
 {
     /// <param name="provider">The provider, or an agent merged over its provider.</param>
-    public static SettingsAtOpen Of(AiProvider provider)
-    {
-        var config = AiProviderConfig.Parse(provider.Config);
-        return new(AiAgentSettings.EffectiveModel(new AiAgent(), provider), config.CustomMcpServersJson, config.OpencodeConfigJson);
-    }
+    public static SettingsAtOpen Of(AiProvider provider) => new(CliSettingsJson.Parse(provider.Settings));
 
     /// <summary>The settings <paramref name="changes"/> would write that no longer hold what they did when the CLI opened.</summary>
     public IReadOnlyList<string> ChangedSince(SettingsAtOpen now, CliChanges changes)
     {
         var moved = new List<string>();
-        if (changes.Model is not null && now.Model != Model) moved.Add("the model");
-        var servers = changes.Added.Count + changes.Changed.Count + changes.Removed.Count > 0;
-        if (servers && !Same(now.Servers, Servers)) moved.Add("the MCP servers");
-        if ((changes.ConfigPatch is not null || servers && Config?.Contains("\"mcp\"", StringComparison.Ordinal) == true) && !Same(now.Config, Config))
-            moved.Add("the OpenCode config");
+        Compare(changes.Patch, Settings, now.Settings, "");
         return moved;
-    }
 
-    private static bool Same(string? a, string? b) => AiAgentSettings.Diff(a, b) is null && AiAgentSettings.Diff(b, a) is null;
+        void Compare(JsonObject patch, JsonObject? then, JsonObject? today, string prefix)
+        {
+            foreach (var (key, value) in patch)
+            {
+                var (before, after) = (then?[key], today?[key]);
+                if (value is JsonObject nested && before is JsonObject a && after is JsonObject b)
+                    Compare(nested, a, b, $"{prefix}{key}.");
+                else if (!JsonNode.DeepEquals(before, after))
+                    moved.Add(prefix + key);
+            }
+        }
+    }
 }
 
 /// <summary>What one CLI terminal changed, held until the user saves or discards it.</summary>
 /// <param name="Changes">Null when the files could not be read, and <paramref name="Error"/> says why.</param>
 /// <param name="Warnings">What the user should know before saving.</param>
-/// <param name="InheritedModel">For an agent, the model it runs on with none of its own; null for a provider.</param>
 public sealed record CliReview(
     Guid Id,
     CliChanges? Changes,
     SettingsAtOpen Opened,
     IReadOnlyList<string> Warnings,
-    string? Error = null,
-    string? InheritedModel = null)
+    string? Error = null)
 {
     public const string Masked = "••••";
 
     private static readonly Regex Secret = new("key|token|secret|passw|auth|credential|cookie|bearer|header|env", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     /// <summary>The review as a client may see it: values that may be secret are masked.</summary>
     public CliReviewView View()
     {
-        if (Changes is null) return new(Id, Error, null, [], [], [], Warnings);
-        var servers = Changes.Added.Select(s => Server(s.Key, "added", s.Value))
-            .Concat(Changes.Changed.Select(s => Server(s.Key, "changed", s.Value)))
-            .Concat(Changes.Removed.Select(s => Server(s.Key, "removed", s.Value)))
-            .OrderBy(s => s.Name, StringComparer.Ordinal)
+        if (Changes is null) return new(Id, Error, [], [], Warnings);
+        var serversPath = CliSettingsJson.ServersPath(Changes.ProviderType);
+        var changes = new List<CliSettingChange>();
+        Compare([], Changes.Before, Changes.After);
+        var notKept = Changes.NotKept
+            .Select(n => new CliNotKeptView(n.Name, n.Reason, n.Value is null ? null : Shown([n.Name], n.Value)))
             .ToList();
-        // An agent saved without a model runs on its provider's, so that is what clearing it in the CLI comes to.
-        var to = Changes.Model is { Length: 0 } && !string.IsNullOrEmpty(InheritedModel) ? InheritedModel : Changes.Model;
-        var model = to is null || to == Opened.Model ? null : new CliModelChange(Opened.Model, to);
-        IReadOnlyList<string> notKept = Changes.Model is { Length: 0 } && to == Opened.Model
-            ? [.. Changes.NotKept, "clearing the model: an agent without one of its own runs on its provider's"]
-            : Changes.NotKept;
-        return new(Id, null, model, servers, ConfigChanges(Changes.ConfigPatch, "").ToList(), notKept, Warnings);
+        return new(Id, null, changes, notKept, Warnings);
+
+        void Compare(string[] path, JsonObject before, JsonObject after)
+        {
+            foreach (var key in before.Select(p => p.Key).Union(after.Select(p => p.Key)).Order(StringComparer.Ordinal))
+            {
+                string[] at = [.. path, key];
+                var (wasThere, isThere) = (before.TryGetPropertyValue(key, out var old), after.TryGetPropertyValue(key, out var now));
+                if (wasThere && isThere && JsonNode.DeepEquals(old, now)) continue;
+                // Down to each server, so adding the first one lists it rather than the whole map.
+                var holdsServers = serversPath.Take(at.Length).SequenceEqual(at) && (old is JsonObject || now is JsonObject);
+                if (holdsServers || old is JsonObject && now is JsonObject)
+                {
+                    Compare(at, old as JsonObject ?? [], now as JsonObject ?? []);
+                    continue;
+                }
+                changes.Add(new(
+                    string.Join('.', at),
+                    !wasThere ? "added" : !isThere ? "removed" : "changed",
+                    wasThere ? Shown(Judged(at), old) : null,
+                    isThere ? Shown(Judged(at), now) : null));
+            }
+        }
+
+        // A server's name says nothing about its values: "auth-server" has a command like any other.
+        string[] Judged(string[] path)
+            => path.Length > serversPath.Length && path[..serversPath.Length].SequenceEqual(serversPath)
+                ? [.. path[..serversPath.Length], .. path[(serversPath.Length + 1)..]]
+                : path;
     }
 
-    private static CliServerChange Server(string name, string change, JsonObject entry)
+    private static string Shown(string[] path, JsonNode? value)
     {
-        var args = (entry["args"] as JsonArray)?.Select(a => a?.ToString() ?? "").ToList() ?? [];
-        return new CliServerChange(
-            name, change,
-            entry["command"]?.ToString(),
-            MaskArguments(args),
-            entry["url"] is { } url ? MaskUrl(url.ToString()) : null,
-            (entry["env"] as JsonObject)?.Select(p => p.Key).ToList() ?? [],
-            (entry["headers"] as JsonObject)?.Select(p => p.Key).ToList() ?? []);
+        var masked = Mask(path, value);
+        return masked is JsonValue text && text.TryGetValue<string>(out var plain)
+            ? plain
+            : masked?.ToJsonString(Indented) ?? "null";
+    }
+
+    private static JsonNode? Mask(string[] path, JsonNode? node)
+    {
+        if (node is JsonObject obj)
+            return new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, Mask([.. path, p.Key], p.Value))));
+        var secret = Secret.IsMatch(string.Join('.', path));
+        if (node is JsonArray array)
+        {
+            if (array.All(item => item is JsonValue v && v.TryGetValue<string>(out _)))
+            {
+                var strings = array.Select(item => item!.GetValue<string>()).ToList();
+                return new JsonArray((secret ? strings.Select(_ => Masked) : MaskArguments(strings)).Select(s => (JsonNode)s).ToArray());
+            }
+            return new JsonArray(array.Select(item => Mask(path, item)).ToArray());
+        }
+        if (node is null) return null;
+        if (secret) return Masked;
+        if (node is not JsonValue value || !value.TryGetValue<string>(out var text)) return node.DeepClone();
+        if (text.Contains("://", StringComparison.Ordinal) && !text.Contains(' ')) return MaskUrl(text);
+        return text.Contains(' ') && Secret.IsMatch(text) ? Masked : text;
     }
 
     // The value after a flag that names a secret, or the part after = of an argument that names one.
@@ -114,26 +157,17 @@ public sealed record CliReview(
         return $"{parsed.Scheme}://{user}{parsed.Authority}{parsed.AbsolutePath}{query}";
     }
 
-    private static IEnumerable<CliConfigChange> ConfigChanges(JsonObject? patch, string prefix)
-    {
-        foreach (var (key, value) in patch ?? [])
-        {
-            var path = prefix + key;
-            if (value is JsonObject nested && nested.Count > 0)
-                foreach (var change in ConfigChanges(nested, path + "."))
-                    yield return change;
-            else
-                yield return new(path, value is null ? null : Secret.IsMatch(path) || value is JsonObject or JsonArray && Secret.IsMatch(value.ToJsonString()) ? Masked : value.ToJsonString());
-        }
-    }
-
     /// <summary>A line for each added or changed server whose command a run would not find.</summary>
     /// <param name="commands">The full paths of the executables a run has.</param>
     public static IEnumerable<string> CommandWarnings(CliChanges changes, IReadOnlySet<string> commands)
     {
-        foreach (var (name, entry) in changes.Added.Concat(changes.Changed).OrderBy(s => s.Key, StringComparer.Ordinal))
+        var before = CliSettingsJson.Servers(changes.ProviderType, changes.Before);
+        foreach (var (name, entry) in CliSettingsJson.Servers(changes.ProviderType, changes.After).OrderBy(s => s.Key, StringComparer.Ordinal))
         {
-            if (entry["command"]?.ToString() is not { } command || command == "npx") continue;
+            if (JsonNode.DeepEquals(before[name], entry)) continue;
+            var named = entry?["command"];
+            var command = CliSettingsJson.Text(named is JsonArray { Count: > 0 } argv ? argv[0] : named);
+            if (command is null || command == "npx") continue;
             var found = command.Contains('/') ? commands.Contains(command) : commands.Any(path => Path.GetFileName(path) == command);
             if (!found)
                 yield return $"Runs may not have '{command}', the command of MCP server '{name}': they use another container, so what was installed here is not there.";
@@ -141,93 +175,57 @@ public sealed record CliReview(
     }
 }
 
-/// <summary>Writes a review's changes into ILD's own fields.</summary>
+/// <summary>Writes a review's changes into the stored settings.</summary>
 public static class CliSave
 {
     /// <summary>
-    /// The stored MCP or OpenCode value that is not a JSON object. A CLI would be opened without it, and saving over it
-    /// would lose what the user wrote.
+    /// The stored setting that could not be converted. A CLI would be opened without it, and saving over it would lose
+    /// what the user wrote.
     /// </summary>
     public static SettingProblem? Unreadable(AiProvider provider, AiAgent? agent = null)
     {
-        var defaults = AiProviderConfig.Parse(provider.Config);
-        (string Field, string Name, string? Value, string Owner)[] settings =
-        [
-            (AiAgentSettings.McpServersKey, "Custom MCP servers", defaults.CustomMcpServersJson, provider.Name),
-            (AiAgentSettings.OpencodeConfigKey, "Custom OpenCode config", defaults.OpencodeConfigJson, provider.Name),
-            (AiAgentSettings.McpServersKey, "Custom MCP servers", agent?.CustomMcpServersJson, agent?.Name ?? ""),
-            (AiAgentSettings.OpencodeConfigKey, "Custom OpenCode config", agent?.OpencodeConfigJson, agent?.Name ?? ""),
-        ];
-        foreach (var (field, name, value, owner) in settings)
-            if (!string.IsNullOrWhiteSpace(value) && AiAgentSettings.ParseObject(value) is null)
-                return new(field, $"{name} of '{owner}' cannot be read as a JSON object. Fix it first.");
-        return null;
+        var owner = provider.Unconverted is not null ? provider.Name : agent?.Unconverted is not null ? agent.Name : null;
+        return owner is null
+            ? null
+            : new(AiAgentSettings.SettingsKey, $"A setting of '{owner}' could not be converted when ILD was updated. Edit it, add what you need to its settings and save first.");
     }
-
-    /// <summary>A picked model longer than a normal save takes, which would block editing what it was saved to.</summary>
-    public static SettingProblem? ModelTooLong(CliChanges changes)
-        => changes.Model is { Length: > AiAgent.MaxModelLength }
-            ? new("model", $"The picked model's name is longer than the {AiAgent.MaxModelLength} characters ILD stores, so it cannot be saved.")
-            : null;
 
     public static void ToProvider(CliChanges changes, AiProvider provider)
     {
-        var current = AiProviderConfig.Parse(provider.Config);
-        if (changes.Model is { } model)
-        {
-            provider.Model = model;
-            // Pi takes a model from the config blob over the provider's.
-            if (current.Model is not null) provider.Config = AiProviderConfig.WithField(provider.Config, "model", string.Empty);
-        }
-        if (ChangesServers(changes))
-            provider.Config = AiProviderConfig.WithField(provider.Config, "customMcpServersJson", changes.ApplyServers(current.CustomMcpServersJson));
-        if (ChangesConfig(changes, current.OpencodeConfigJson))
-            provider.Config = AiProviderConfig.WithField(provider.Config, "opencodeConfigJson", changes.ApplyConfig(current.OpencodeConfigJson));
+        var settings = CliSettingsJson.Parse(provider.Settings);
+        AiAgentSettings.MergePatch(settings, changes.Patch);
+        provider.Settings = CliSettingsJson.Serialize(settings);
     }
 
     /// <summary>
     /// Stores on <paramref name="agent"/> only what differs from its provider, which is not changed: a value equal to the
     /// provider's stays inherited.
     /// </summary>
-    public static void ToAgent(CliChanges changes, AiAgent agent, ExtraCliArgsRules rules)
+    public static void ToAgent(CliChanges changes, AiAgent agent)
     {
         var provider = agent.AiProvider!;
-        var defaults = AiProviderConfig.Parse(provider.Config);
-        var running = AiProviderConfig.Parse(AiAgentSettings.Merge(agent, rules).Config);
-        if (changes.Model is { } model)
-            agent.Model = model == AiAgentSettings.EffectiveModel(new AiAgent(), provider) ? null : AiAgentSettings.Own(model);
-        if (ChangesServers(changes))
-            agent.CustomMcpServersJson = AiAgentSettings.Diff(defaults.CustomMcpServersJson, changes.ApplyServers(running.CustomMcpServersJson));
-        if (ChangesConfig(changes, running.OpencodeConfigJson))
-            agent.OpencodeConfigJson = AiAgentSettings.Diff(defaults.OpencodeConfigJson, changes.ApplyConfig(running.OpencodeConfigJson));
+        var wanted = AiAgentSettings.MergedSettings(provider, agent);
+        AiAgentSettings.MergePatch(wanted, changes.Patch);
+        agent.Settings = AiAgentSettings.Diff(provider.Settings, wanted.ToJsonString());
     }
-
-    private static bool ChangesServers(CliChanges changes) => changes.Added.Count + changes.Changed.Count + changes.Removed.Count > 0;
-
-    private static bool ChangesConfig(CliChanges changes, string? config)
-        => changes.ConfigPatch is not null || ChangesServers(changes) && config?.Contains("\"mcp\"", StringComparison.Ordinal) == true;
 }
 
-public sealed record CliModelChange(string From, string To);
+/// <param name="Path">The setting's keys, joined by dots.</param>
+/// <param name="Change"><c>added</c>, <c>changed</c> or <c>removed</c>.</param>
+/// <param name="Old">What it held, masked when it may be secret; null for an added one.</param>
+/// <param name="New">What it holds now, masked likewise; null for a removed one.</param>
+public sealed record CliSettingChange(string Path, string Change, string? Old, string? New);
 
-/// <param name="Env">The names of the environment variables; their values are not shown.</param>
-/// <param name="Headers">The names of the headers; their values are not shown.</param>
-public sealed record CliServerChange(
-    string Name, string Change, string? Command, IReadOnlyList<string> Args, string? Url, IReadOnlyList<string> Env, IReadOnlyList<string> Headers);
-
-/// <param name="Value">The new value as JSON, masked when it may be secret; null when the entry is removed.</param>
-public sealed record CliConfigChange(string Path, string? Value);
+public sealed record CliNotKeptView(string Name, string Reason, string? Value);
 
 public sealed record CliReviewView(
     Guid Id,
     string? Error,
-    CliModelChange? Model,
-    IReadOnlyList<CliServerChange> Servers,
-    IReadOnlyList<CliConfigChange> Config,
-    IReadOnlyList<string> NotKept,
+    IReadOnlyList<CliSettingChange> Changes,
+    IReadOnlyList<CliNotKeptView> NotKept,
     IReadOnlyList<string> Warnings)
 {
-    public bool HasChanges => Model is not null || Servers.Count > 0 || Config.Count > 0;
+    public bool HasChanges => Changes.Count > 0;
 }
 
 /// <summary>What a CLI's settings are saved to. A provider's first agent has the provider's id, so the kind is part of it.</summary>

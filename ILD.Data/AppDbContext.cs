@@ -154,14 +154,18 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<AiProvider>(e =>
         {
             e.Property(a => a.ApiKey).HasConversion(converter).HasMaxLength(2048);
-            // Holds MCP servers, whose environment and headers can be secrets.
+            // Settings holds MCP servers, whose environment and headers can be secrets; Config an API key.
             e.Property(a => a.Config).HasConversion(converter);
+            e.Property(a => a.Settings).HasConversion(converter);
+            e.Property(a => a.Unconverted).HasConversion(converter);
         });
 
         modelBuilder.Entity<AiAgent>(e =>
         {
-            e.Property(a => a.CustomMcpServersJson).HasConversion(converter);
-            e.Property(a => a.OpencodeConfigJson).HasConversion(converter);
+            e.Property(a => a.Settings).HasConversion(converter);
+            e.Property(a => a.Unconverted).HasConversion(converter);
+            e.Property(a => a.LegacyMcpServersJson).HasConversion(converter);
+            e.Property(a => a.LegacyOpencodeConfigJson).HasConversion(converter);
         });
 
         modelBuilder.Entity<Repository>(e =>

@@ -62,21 +62,26 @@ public class AiProvidersController : ControllerBase
     }
 
     private static string? ApplyManagedConfigFields(string? configJson, AiProviderDto request)
-        => AiProviderConfig.WithField(
-            AiProviderConfig.WithField(
-                AiProviderConfig.WithField(configJson, "customMcpServersJson", request.CustomMcpServersJson),
-                "extraArgs", request.ExtraArgs),
-            "opencodeConfigJson", request.OpencodeConfigJson);
+        => AiProviderConfig.WithField(configJson, "extraArgs", request.ExtraArgs);
+
+    /// <summary>What is wrong with the settings of <paramref name="provider"/> as they would be stored.</summary>
+    private static SettingProblem? SettingsProblem(string type, string? settings)
+    {
+        if (settings is null) return null;
+        if (CliSettingsJson.TryParse(settings) is not { } parsed)
+            return new(AiAgentSettings.SettingsKey, "Settings must be a JSON object.");
+        return AiAgentSettings.CliProblem(type, parsed) is { } problem ? new(AiAgentSettings.SettingsKey, problem) : null;
+    }
 
     /// <summary>
-    /// Why saving <paramref name="config"/> for <paramref name="type"/> would break one of the
+    /// Why saving <paramref name="changed"/> would break one of the
     /// provider's agents, naming it; null when it breaks none.
     /// </summary>
-    private async Task<SettingProblem?> BrokenAgentAsync(Guid providerId, string type, string? config)
+    private async Task<SettingProblem?> BrokenAgentAsync(AiProvider changed)
     {
-        var rules = _adapterRegistry.GetTraits(type).ExtraCliArgs;
-        foreach (var agent in await _providerStore.GetAiAgentsOfProviderAsync(providerId))
-            if (AiAgentSettings.Problem(config, agent, rules) is { } problem)
+        var rules = _adapterRegistry.GetTraits(changed.Type).ExtraCliArgs;
+        foreach (var agent in await _providerStore.GetAiAgentsOfProviderAsync(changed.Id))
+            if (AiAgentSettings.Problem(changed, agent, rules) is { } problem)
                 return new(problem.Field, $"Agent '{agent.Name}' would break. {problem.Message}");
         return null;
     }
@@ -92,20 +97,17 @@ public class AiProvidersController : ControllerBase
             name = p.Name,
             type = p.Type,
             baseUrl = p.BaseUrl,
-            model = p.Model,
+            model = AiAgentSettings.EffectiveModel(new AiAgent(), p),
             parallelism = p.Parallelism,
             inUse = _leases.IsProviderInUse(p.Id),
             apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
             hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
             hasConfig = !string.IsNullOrEmpty(p.Config),
+            settings = p.Settings,
+            settingsProblem = p.Unconverted,
             // The config blob is never returned whole — it can embed a secret (e.g.
-            // a Pi provider's apiKey, read by PiAdapter). Surface only the non-secret,
-            // user-editable Custom MCP servers and Extra CLI arguments values so the AI
-            // Providers form can seed and round-trip them without leaking the rest of
-            // the blob.
-            customMcpServersJson = AiProviderConfig.Parse(p.Config).CustomMcpServersJson,
+            // a Pi provider's apiKey, read by PiAdapter).
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
-            opencodeConfigJson = AiProviderConfig.Parse(p.Config).OpencodeConfigJson,
             // How a run reaches its model credential, from the adapter; absent when it does not say.
             credentialPath = _adapterRegistry.GetCredentialPath(p) switch
             {
@@ -158,12 +160,14 @@ public class AiProvidersController : ControllerBase
             Name = request.Name,
             Type = request.Type,
             BaseUrl = request.BaseUrl,
-            Model = request.Model,
+            Settings = CliSettingsJson.Stored(request.Type, request.Settings),
             ApiKey = string.IsNullOrEmpty(request.ApiKey) ? null : request.ApiKey,
             Parallelism = request.Parallelism,
             Config = config,
             CreatedAt = DateTime.UtcNow,
         };
+        if (SettingsProblem(p.Type, p.Settings) is { } settingsProblem)
+            return Refused(settingsProblem);
         // The first agent takes the provider's id, as the ones made from older providers did (ADR-0054).
         var agent = new AiAgent
         {
@@ -238,16 +242,12 @@ public class AiProvidersController : ControllerBase
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(p));
         if (refusal is not null) return refusal;
 
-        if (CliSave.ModelTooLong(changes!) is { } tooLong)
-            return Refused(tooLong);
-
         // Checked on a copy before the tracked provider is changed.
-        var changed = new AiProvider { Type = p.Type, Model = p.Model, Config = p.Config };
+        var changed = Copy(p);
         CliSave.ToProvider(changes!, changed);
-        if (await BrokenAgentAsync(p.Id, p.Type, changed.Config) is { } broken)
+        if ((SettingsProblem(changed.Type, changed.Settings) ?? await BrokenAgentAsync(changed)) is { } broken)
             return Refused(broken);
-        p.Model = changed.Model;
-        p.Config = changed.Config;
+        p.Settings = changed.Settings;
         p.UpdatedAt = DateTime.UtcNow;
         await _providerStore.UpdateAiProviderAsync(p);
         reviews.Remove(target, reviewId);
@@ -271,12 +271,24 @@ public class AiProvidersController : ControllerBase
         var config = ApplyManagedConfigFields(request.Config ?? p.Config, request);
         if (ExtraCliArgs.Validate(_adapterRegistry.GetTraits(request.Type).ExtraCliArgs, AiProviderConfig.Parse(config).ExtraArgs) is { } extraArgsError)
             return Refused(new("extraArgs", extraArgsError));
-        if (await BrokenAgentAsync(p.Id, request.Type, config) is { } broken)
+        var changed = Copy(p);
+        changed.Name = request.Name;
+        changed.Type = request.Type;
+        changed.BaseUrl = request.BaseUrl;
+        changed.Config = config;
+        if (request.Settings is not null)
+            changed.Settings = CliSettingsJson.Stored(request.Type, request.Settings);
+        var renamed = await RenameOpenCodeProviderAsync(p, changed);
+        if ((SettingsProblem(changed.Type, changed.Settings) ?? await BrokenAgentAsync(changed)) is { } broken)
             return Refused(broken);
+        foreach (var (agent, settings) in renamed)
+            agent.Settings = settings;
         p.Name = request.Name;
         p.Type = request.Type;
         p.BaseUrl = request.BaseUrl;
-        p.Model = request.Model;
+        p.Settings = changed.Settings;
+        // Saving the settings is what answers a value the update could not convert.
+        if (request.Settings is not null) p.Unconverted = null;
         if (!string.IsNullOrEmpty(request.ApiKey)) p.ApiKey = request.ApiKey;
         p.Parallelism = request.Parallelism;
         p.Config = config;
@@ -285,6 +297,24 @@ public class AiProvidersController : ControllerBase
         // If the type was changed to a managed agent, make sure it is installed.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
         return Ok(ToResponse(p));
+    }
+
+    private static AiProvider Copy(AiProvider p)
+        => new() { Id = p.Id, Name = p.Name, Type = p.Type, BaseUrl = p.BaseUrl, Config = p.Config, Settings = p.Settings };
+
+    // OpenCode names a model by an id made from the provider's name, so a rename rewrites what refers to the old one.
+    private async Task<IReadOnlyList<(AiAgent Agent, string? Settings)>> RenameOpenCodeProviderAsync(AiProvider stored, AiProvider changed)
+    {
+        if (!string.Equals(changed.Type, "opencode", StringComparison.OrdinalIgnoreCase) || !string.Equals(stored.Type, changed.Type, StringComparison.OrdinalIgnoreCase))
+            return [];
+        var (from, to) = (CliSettingsJson.ModelProvider(stored)!, CliSettingsJson.ModelProvider(changed)!);
+        if (from == to) return [];
+        string? Renamed(string? settings)
+            => CliSettingsJson.TryParse(settings) is { } parsed
+                ? CliSettingsJson.Serialize(CliSettingsJson.RenameOpenCodeProvider(parsed, from, to))
+                : settings;
+        changed.Settings = Renamed(changed.Settings);
+        return (await _providerStore.GetAiAgentsOfProviderAsync(stored.Id)).Select(agent => (agent, Renamed(agent.Settings))).ToList();
     }
 
     /// <summary>

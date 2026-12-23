@@ -48,13 +48,13 @@ public sealed class AiAgentsControllerTests : IDisposable
     private static string Error<T>(IActionResult result) where T : ObjectResult
         => Body(Assert.IsType<T>(result)).GetProperty("error").GetString()!;
 
-    private static AiProviderDto ProviderDto(string name = "Claude", string? extraArgs = null, string? servers = null, string type = "claude-code") => new()
+    private static AiProviderDto ProviderDto(string name = "Claude", string? extraArgs = null, string? settings = null, string type = "claude-code") => new()
     {
         Name = name,
         Type = type,
         IsDefault = true,
         ExtraArgs = extraArgs,
-        CustomMcpServersJson = servers,
+        Settings = settings,
     };
 
     private async Task<Guid> CreateProviderAsync(AiProviderDto? dto = null)
@@ -88,21 +88,21 @@ public sealed class AiAgentsControllerTests : IDisposable
         var bare = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Bare" });
         var full = await CreateAgentAsync(new()
         {
-            AiProviderId = provider, Name = "Sonnet", Model = "sonnet", Parallelism = 2, ExtraArgs = "--effort low",
-            CustomMcpServersJson = """{"a":{"command":"a"}}""", OpencodeConfigJson = "{}", Tags = ["Fast"],
+            AiProviderId = provider, Name = "Sonnet", Parallelism = 2, ExtraArgs = "--effort low",
+            Settings = """{"model":"sonnet","hooks":{}}""", Tags = ["Fast"],
         });
 
         var read = Body(await Agents().GetById(bare));
-        Assert.Equal(JsonValueKind.Null, read.GetProperty("model").ValueKind);
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("settings").ValueKind);
         Assert.Equal(JsonValueKind.Null, read.GetProperty("parallelism").ValueKind);
         var stored = (await StoredAsync()).Single(a => a.Id == full);
-        Assert.Equal(("sonnet", 2, "--effort low", "Fast"), (stored.Model, stored.Parallelism, stored.ExtraArgs, Assert.Single(stored.Tags).Name));
+        Assert.Equal(("""{"model":"sonnet","hooks":{}}""", 2, "--effort low", "Fast"), (stored.Settings, stored.Parallelism, stored.ExtraArgs, Assert.Single(stored.Tags).Name));
         Assert.Equal(3, Body(await Agents().GetAll()).GetArrayLength());
 
         // A blank value on update takes the agent's own value away.
-        Assert.IsType<OkObjectResult>(await Agents().Update(full, new() { Name = "Sonnet", Model = " ", Parallelism = 0 }));
+        Assert.IsType<OkObjectResult>(await Agents().Update(full, new() { Name = "Sonnet", Settings = " ", Parallelism = 0 }));
         stored = (await StoredAsync()).Single(a => a.Id == full);
-        Assert.Equal((null, null, null, "Fast"), (stored.Model, stored.Parallelism, stored.ExtraArgs, Assert.Single(stored.Tags).Name));
+        Assert.Equal((null, null, null, "Fast"), (stored.Settings, stored.Parallelism, stored.ExtraArgs, Assert.Single(stored.Tags).Name));
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class AiAgentsControllerTests : IDisposable
     public async Task Every_agent_is_read_with_what_its_providers_type_declares_about_tools_and_its_display_name()
     {
         foreach (var (name, type) in new[] { ("Gh", "copilot"), ("Cx", "codex"), ("Pi", "pi"), ("Other", "OpenAI") })
-            await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = name, Type = type, BaseUrl = "https://x", Model = "m" });
+            await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = name, Type = type, BaseUrl = "https://x" });
 
         var listed = Body(await Agents().GetAll()).EnumerateArray().ToDictionary(a => a.GetProperty("name").GetString()!);
 
@@ -181,11 +181,11 @@ public sealed class AiAgentsControllerTests : IDisposable
         var agent = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Agent" });
 
         Assert.Contains("--model", Error<BadRequestObjectResult>(await Agents().Create(new() { AiProviderId = provider, Name = "a", ExtraArgs = "--model x" })));
-        Assert.Contains("no command", Error<BadRequestObjectResult>(await Agents().Update(agent, new() { Name = "Agent", CustomMcpServersJson = """{"x":{}}""" })));
+        Assert.Contains("no command", Error<BadRequestObjectResult>(await Agents().Update(agent, new() { Name = "Agent", Settings = """{"mcpServers":{"x":{}}}""" })));
         Assert.Contains("aiProviderId", Error<BadRequestObjectResult>(await Agents().Create(new() { Name = "a" })));
         Assert.Contains("moved", Error<BadRequestObjectResult>(await Agents().Update(agent, new() { Name = "Agent", AiProviderId = other })));
         Assert.Equal(3, (await StoredAsync()).Count);
-        Assert.Null((await StoredAsync()).Single(a => a.Id == agent).CustomMcpServersJson);
+        Assert.Null((await StoredAsync()).Single(a => a.Id == agent).Settings);
     }
 
     [Fact]
@@ -272,10 +272,8 @@ public sealed class AiAgentsControllerTests : IDisposable
     [Fact]
     public async Task An_agent_is_read_with_its_providers_name_type_and_the_model_it_ends_up_with()
     {
-        var dto = ProviderDto();
-        dto.Model = "opus";
-        var provider = await CreateProviderAsync(dto);
-        var own = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Own", Model = "sonnet" });
+        var provider = await CreateProviderAsync(ProviderDto(settings: """{"model":"opus"}"""));
+        var own = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Own", Settings = """{"model":"sonnet"}""" });
 
         var agents = Body(await Agents().GetAll()).EnumerateArray().ToDictionary(a => a.GetProperty("id").GetGuid());
 
@@ -285,50 +283,29 @@ public sealed class AiAgentsControllerTests : IDisposable
     }
 
     [Fact]
-    public void Pis_model_in_the_config_wins_over_the_providers_but_not_over_the_agents()
-    {
-        var provider = new AiProvider { Type = "pi", Model = "base", Config = """{"model":"from-config"}""" };
-
-        Assert.Equal("from-config", AiAgentSettings.EffectiveModel(new(), provider));
-        Assert.Equal("own", AiAgentSettings.EffectiveModel(new() { Model = "own" }, provider));
-        Assert.Equal("base", AiAgentSettings.EffectiveModel(new(), new AiProvider { Type = "claude-code", Model = "base", Config = provider.Config }));
-    }
-
-    [Fact]
     public async Task A_preview_shows_what_a_launch_would_get_and_saves_nothing()
     {
-        var dto = ProviderDto(extraArgs: "--effort high", servers: """{"docs":{"command":"docs"}}""");
-        dto.Model = "opus";
-        var provider = await CreateProviderAsync(dto);
-        var own = new AiAgentPreviewDto
-        {
-            AiProviderId = provider, ExtraArgs = "--effort low", CustomMcpServersJson = """{"web":{"command":"web"}}""",
-        };
-        var expected = AiProviderConfig.Parse(AiAgentSettings.Merge(new AiAgent
-        {
-            AiProvider = await _db.Fresh().AiProviders.SingleAsync(Ct),
-            ExtraArgs = own.ExtraArgs,
-            CustomMcpServersJson = own.CustomMcpServersJson,
-        }, DeclaredTraits.For("claude-code").ExtraCliArgs).Config);
+        var provider = await CreateProviderAsync(ProviderDto(extraArgs: "--effort high", settings: """{"model":"opus","mcpServers":{"docs":{"command":"docs"}}}"""));
 
-        var preview = Body(await Agents().Preview(own));
+        var preview = Body(await Agents().Preview(new()
+        {
+            AiProviderId = provider, ExtraArgs = "--effort low", Settings = """{"mcpServers":{"web":{"command":"web"}}}""",
+        }));
 
         Assert.Equal("opus", preview.GetProperty("model").GetString());
-        Assert.Equal(expected.ExtraArgs, preview.GetProperty("extraArgs").GetString());
-        Assert.Equal(expected.CustomMcpServersJson, preview.GetProperty("customMcpServersJson").GetString());
-        Assert.Contains("docs", expected.CustomMcpServersJson);
-        Assert.Contains("web", expected.CustomMcpServersJson);
+        Assert.Equal("--effort low", preview.GetProperty("extraArgs").GetString());
+        Assert.Equal("""{"model":"opus","mcpServers":{"docs":{"command":"docs"},"web":{"command":"web"}}}""", preview.GetProperty("settings").GetString());
         Assert.Empty(preview.GetProperty("problems").EnumerateArray());
-        Assert.Null(Assert.Single(await StoredAsync()).ExtraArgs);
+        Assert.Null(Assert.Single(await StoredAsync()).Settings);
     }
 
     [Fact]
     public async Task Refusals_name_the_setting_they_are_about_and_a_preview_names_every_one()
     {
         var provider = await CreateProviderAsync();
-        const string servers = """{"x":{}}""";
+        const string servers = """{"mcpServers":{"x":{}}}""";
 
-        var preview = Body(await Agents().Preview(new() { AiProviderId = provider, CustomMcpServersJson = servers, ExtraArgs = "--model x" }));
+        var preview = Body(await Agents().Preview(new() { AiProviderId = provider, Settings = servers, ExtraArgs = "--model x" }));
         var saved = Body(Assert.IsType<BadRequestObjectResult>(
             await Agents().Create(new() { AiProviderId = provider, Name = "a", ExtraArgs = "--model x" })));
         var tags = Body(Assert.IsType<BadRequestObjectResult>(
@@ -336,7 +313,7 @@ public sealed class AiAgentsControllerTests : IDisposable
         var broken = ProviderDto(extraArgs: "--print");
         var providerSaved = Body(Assert.IsType<BadRequestObjectResult>(await Providers().Update(provider.ToString(), broken)));
 
-        Assert.Equal(["customMcpServersJson", "extraArgs"],
+        Assert.Equal(["settings", "extraArgs"],
             preview.GetProperty("problems").EnumerateArray().Select(p => p.GetProperty("field").GetString()));
         Assert.Equal("extraArgs", saved.GetProperty("field").GetString());
         Assert.Equal("tags", tags.GetProperty("field").GetString());
@@ -344,23 +321,22 @@ public sealed class AiAgentsControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{"other":{"command":"o"}}""", "no command")]
-    [InlineData("not json", "not a JSON object")]
+    [InlineData("""{"mcpServers":{"other":{"command":"o"}}}""", "no command")]
     public async Task A_provider_save_that_would_break_an_agent_is_refused_and_names_it(string servers, string expected)
     {
-        const string before = """{"docs":{"command":"docs"}}""";
-        var provider = await CreateProviderAsync(ProviderDto(servers: before));
+        const string before = """{"mcpServers":{"docs":{"command":"docs"}}}""";
+        var provider = await CreateProviderAsync(ProviderDto(settings: before));
         await CreateAgentAsync(new()
         {
             AiProviderId = provider, Name = "Picky", ExtraArgs = "--effort low",
-            CustomMcpServersJson = """{"docs":{"env":{"A":"1"}}}""",
+            Settings = """{"mcpServers":{"docs":{"env":{"A":"1"}}}}""",
         });
 
-        var error = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), ProviderDto(servers: servers)));
+        var error = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), ProviderDto(settings: servers)));
 
         Assert.Contains(expected, error);
         Assert.Contains("'Picky'", error);
-        Assert.Contains("docs", (await _db.Fresh().AiProviders.SingleAsync(Ct)).Config);
+        Assert.Equal(before, (await _db.Fresh().AiProviders.SingleAsync(Ct)).Settings);
     }
 
     [Fact]

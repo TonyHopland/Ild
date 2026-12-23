@@ -87,29 +87,6 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// </summary>
     public abstract AgentAdapterTraits Traits { get; }
 
-    /// <summary>
-    /// The generic "Custom MCP servers (JSON)" field shared by every MCP-capable
-    /// adapter. Each such adapter surfaces it from its own <see cref="ConfigSchema"/>
-    /// so the value is persisted into <c>AiProvider.Config</c> and injected alongside
-    /// the built-in <c>ild</c> server.
-    /// </summary>
-    protected static readonly ConfigFieldDescriptor CustomMcpServersField = new(
-        Name: "customMcpServersJson",
-        Type: ConfigFieldType.Textarea,
-        Label: "Custom MCP servers (JSON)",
-        Required: false,
-        DefaultValue: null,
-        Description: "Optional. A JSON object mapping a server name to its definition: "
-            + "{ \"name\": { \"command\": \"npx\" or [\"npx\", \"-y\", …], \"args\": [ … ], \"env\": { … } } } for a server the agent starts, "
-            + "or { \"name\": { \"url\": \"https://…\", \"headers\": { … } } } for one reached over HTTP. "
-            + "Legacy SSE servers (\"type\": \"sse\") are not supported. "
-            + "command may be a string or an array of argv tokens; args, env and headers are optional. "
-            + "Put secrets in env or headers, not in the address, which can show in the process list. "
-            + "An agent that replaces a command with an address also sets \"command\": null. "
-            + "These MCP servers are attached to the agent for every repository this provider runs in. "
-            + "Example: {\"chrome-devtools\": {\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\", \"chrome-devtools-mcp@latest\",\n    \"--headless\", \"--isolated\",\n    \"--chrome-arg=--no-sandbox\",\n    \"--chrome-arg=--disable-setuid-sandbox\"\n  ]\n}}. "
-            + "Invalid JSON is ignored and never fails a run. The reserved name \"ild\" is ignored.");
-
     protected static readonly ConfigFieldDescriptor ExtraArgsField = new(
         Name: "extraArgs",
         Type: ConfigFieldType.Textarea,
@@ -118,7 +95,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         DefaultValue: null,
         Description: "Optional. Added to every launch of this provider's agent, e.g. --effort high. "
             + "Words are split like a shell command line: quotes group words, and nothing is expanded. "
-            + "Set the model with the Model field, not here; other flags ILD already sets can't be used either. "
+            + "Set the model in the settings JSON, not here; other flags ILD already sets can't be used either. "
             + "Open the provider terminal after saving to check that the CLI accepts them. "
             + "Don't put secrets here: the arguments are visible in the process list. "
             + "Use the API key or environment settings for secrets.");
@@ -239,7 +216,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             var launch = await turn.LaunchAsync();
             var started = turn;
             return new InteractiveAgent(
-                CommandFor(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared),
+                CommandFor(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared, home: launch.Home),
                 StartHelp, ct => SaveInteractiveSessionsAsync(started, ctx, ct), ReleaseAsync);
         }
         catch (AgentTurnFailedException failed)
@@ -413,7 +390,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     private Task<IRunProcess> StartAsync(CliAgentTurn turn, AgentLaunch launch, AgentExecutionContext ctx)
-        => StartAgentProcessAsync(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared);
+        => StartAgentProcessAsync(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared, home: launch.Home);
 
     private string CannotStart(CliAgentTurn turn, Exception ex)
         => $"[{CliName}-error] cannot start '{turn.BinaryPath}' — {StartHelp} Details: {ex.Message}";
@@ -531,8 +508,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// has <c>ild</c> and its server can be started, then the provider's custom servers. A call that must have no tools has none.
     /// </summary>
     /// <param name="Ild">Whether the <c>ild</c> server is attached.</param>
-    /// <param name="Custom">The provider's custom servers; the parser reserves the <c>ild</c> name, so none can take its place.</param>
-    internal sealed record McpServerSet(bool Ild, IReadOnlyList<CustomMcpServer> Custom);
+    /// <param name="Custom">The servers of the settings by name, in the CLI's own form; none is named <c>ild</c>.</param>
+    internal sealed record McpServerSet(bool Ild, JsonObject Custom);
 
     /// <summary>The servers a launch is given: see <see cref="McpServerSet"/>.</summary>
     /// <param name="traits">The CLI's, which say how an allowlist reads.</param>
@@ -543,14 +520,18 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         if (noTools) return new McpServerSet(false, []);
         var ild = AiToolCatalog.NormalizeSelectedToolKeys(traits, allowlist).Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase)
             && IldMcpServer.ResolveServerDll(environment) is not null;
-        return new McpServerSet(ild, CustomMcpServers.Parse(AiProviderConfig.Parse(provider.Config).CustomMcpServersJson));
+        return new McpServerSet(ild, CliSettingsJson.LaunchServers(provider.Type, CliSettingsJson.Parse(provider.Settings)));
     }
+
+    /// <summary>The settings a launch of <paramref name="provider"/> is given: the CLI's own, without what ILD sets itself.</summary>
+    internal static JsonObject LaunchSettings(AiProvider provider)
+        => CliSettingsJson.WithoutIldOwned(provider.Type, CliSettingsJson.Parse(provider.Settings));
 
     public virtual CredentialPath? CredentialPathFor(AiProvider provider) => null;
 
     /// <summary>What says the model is missing, for a CLI that cannot run without one; null otherwise.</summary>
     private string? ModelMissingMessage(AiProvider provider)
-        => ModelSupport == AdapterModelSupport.Required && AiAgentSettings.Own(AiAgentSettings.EffectiveModel(new AiAgent(), provider)) is null
+        => ModelSupport == AdapterModelSupport.Required && AiAgentSettings.Own(provider.Model) is null
             ? $"{provider.Name} has no model set. Set one on the provider or agent under AI Providers, or pick one there with Configure in CLI."
             : null;
 
@@ -611,9 +592,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// decides whether the child is proxied (ADR-0019).
     /// </param>
     protected async Task<IRunProcess> StartAgentProcessAsync(
-        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment = null, IEnumerable<string?>? agentFiles = null, bool readOnce = false)
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment = null, IEnumerable<string?>? agentFiles = null, bool readOnce = false,
+        string? home = null)
         => new OutputCappedRunProcess(
-            await RunHost.StartCommandAsync(CommandFor(psi, ctx, environment, agentFiles, readOnce), ctx.Cancel),
+            await RunHost.StartCommandAsync(CommandFor(psi, ctx, environment, agentFiles, readOnce, home), ctx.Cancel),
             AgentOutputLimit);
 
     /// <summary>
@@ -652,7 +634,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     private RunCommand CommandFor(
-        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment, IEnumerable<string?>? agentFiles, bool readOnce = false)
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment, IEnumerable<string?>? agentFiles, bool readOnce = false, string? home = null)
         => RunCommand.Agent(
             psi, OwnerOf(ctx), ctx.Provider.Id, ctx.NetworkMode, WithExecutionEnvironment(environment, ctx),
             (ctx.AgentFiles ?? []).Concat(agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList()) with
@@ -661,6 +643,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
             FilesExecutable = ctx.AgentExecutables ?? [],
             OwnerIsChat = ctx.ChatSessionId is not null,
+            Home = home,
         };
 
     /// <summary>The most one launch's CLI may write to either of its output streams before it is killed.</summary>

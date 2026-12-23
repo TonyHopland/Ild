@@ -1,0 +1,90 @@
+using System.Text.Json.Nodes;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Adapters;
+using ILD.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ILD.Tests;
+
+/// <summary>The fields providers and agents had before become the JSON of the CLI's own settings, and each runs as before.</summary>
+public sealed class LegacySettingsConversionTests : IDisposable
+{
+    private readonly TestDb _db = new();
+
+    public void Dispose() => _db.Dispose();
+
+    private static void SameJson(string expected, string? actual)
+        => Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual!)), actual);
+
+    private const string Servers = """{"docs":{"command":["npx","docs"],"env":{"A":"1"}},"web":{"url":"https://mcp.example.com","headers":{"H":"$x"}},"ild":{"command":"x"}}""";
+
+    private static AiProvider Provider(string type, string model = "m", string? servers = Servers, string? opencode = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = "Work",
+        Type = type,
+        BaseUrl = string.Empty,
+        LegacyModel = model,
+        Config = new JsonObject { ["binaryPath"] = "/opt/cli", ["customMcpServersJson"] = servers, ["opencodeConfigJson"] = opencode }.ToJsonString(),
+    };
+
+    [Theory]
+    [InlineData("claude-code", """{"model":"m","mcpServers":{"docs":{"command":"npx","args":["docs"],"env":{"A":"1"}},"web":{"type":"http","url":"https://mcp.example.com","headers":{"H":"$x"}}}} """)]
+    [InlineData("codex", """{"model":"m","mcp_servers":{"docs":{"command":"npx","args":["docs"],"env":{"A":"1"}},"web":{"url":"https://mcp.example.com","http_headers":{"H":"$x"}}}} """)]
+    [InlineData("copilot", """{"model":"m","mcpServers":{"docs":{"command":"npx","args":["docs"],"env":{"A":"1"}},"web":{"type":"http","url":"https://mcp.example.com","headers":{"H":"$x"}}}} """)]
+    [InlineData("opencode", """{"model":"work/m","theme":"dark","mcp":{"servers":{"docs":{"type":"local","command":["npx","docs"],"environment":{"A":"1"}},"web":{"type":"remote","url":"https://mcp.example.com","headers":{"H":"$x"}}}}} """)]
+    [InlineData("pi", """{"defaultModel":"m","mcpServers":{"docs":{"command":"npx","args":["docs"],"env":{"A":"1"},"exposure":"direct"},"web":{"url":"https://mcp.example.com","headers":{"H":"$$x"},"exposure":"direct"}}} """)]
+    [InlineData("agy", """{"model":"m","mcpServers":{"docs":{"command":"npx","args":["docs"],"env":{"A":"1"}},"web":{"serverUrl":"https://mcp.example.com","headers":{"H":"$x"}}}} """)]
+    public void A_provider_and_its_agent_run_with_the_settings_they_had(string type, string expected)
+    {
+        var provider = Provider(type, opencode: type == "opencode" ? """{"theme":"dark","permission":"ask"}""" : null);
+        var agent = new AiAgent
+        {
+            Id = Guid.NewGuid(), AiProvider = provider, Name = "a", LegacyModel = "n",
+            LegacyMcpServersJson = """{"web":null}""",
+        };
+        var inheriting = new AiAgent { Id = Guid.NewGuid(), AiProvider = provider, Name = "b" };
+
+        LegacySettingsConversion.Convert(provider, [agent, inheriting]);
+
+        SameJson(expected, provider.Settings);
+        SameJson("""{"binaryPath":"/opt/cli"}""", provider.Config);
+        Assert.Equal((string.Empty, null, null), (provider.LegacyModel, provider.Unconverted, inheriting.Settings));
+        var effective = AiAgentSettings.MergedSettings(provider, agent);
+        Assert.Equal("n", CliSettingsJson.Model(provider, effective));
+        Assert.Equal(["docs"], CliSettingsJson.Servers(type, effective).Select(s => s.Key));
+        // The agent holds only what differs.
+        Assert.Equal(2, CliSettingsJson.Parse(agent.Settings).Count);
+        Assert.Equal((null, null, null), (agent.LegacyModel, agent.LegacyMcpServersJson, agent.Unconverted));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"web":{"type":"sse","url":"https://mcp.example.com/sse"}}""")]
+    public void A_value_that_cannot_be_converted_is_kept_and_shown(string servers)
+    {
+        var provider = Provider("claude-code", servers: servers);
+
+        LegacySettingsConversion.Convert(provider, []);
+
+        Assert.Equal($"Custom MCP servers: {servers}", provider.Unconverted);
+        SameJson("""{"model":"m"}""", provider.Settings);
+    }
+
+    [Fact]
+    public async Task Stored_rows_are_converted_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = Provider("claude-code");
+        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(new AiAgent { Id = Guid.NewGuid(), AiProviderId = provider.Id, Name = "a", LegacyModel = "n" });
+        await _db.Context.SaveChangesAsync(ct);
+
+        Assert.Equal(2, await LegacySettingsConversion.ConvertAsync(_db.Context, NullLogger.Instance, ct));
+        Assert.Equal(0, await LegacySettingsConversion.ConvertAsync(_db.Context, NullLogger.Instance, ct));
+
+        await using var db = _db.Fresh();
+        SameJson("""{"model":"n"}""", (await db.AiAgents.SingleAsync(ct)).Settings);
+    }
+}

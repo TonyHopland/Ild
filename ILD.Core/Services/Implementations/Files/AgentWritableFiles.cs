@@ -47,6 +47,26 @@ public static class AgentWritableFiles
     public static Task CreateDirectoryAsync(string path, CancellationToken ct = default)
         => RunCheckedAsync(CreateDirectory, [path], stdin: null, ct);
 
+    private const string LinkEntries = """
+        source="$1"; target="$2"; shift 2
+        for entry in "$source"/* "$source"/.[!.]* "$source"/..?*; do
+          [ -e "$entry" ] || [ -L "$entry" ] || continue
+          name=${entry##*/}
+          for skipped; do [ "$name" = "$skipped" ] && continue 2; done
+          [ -e "$target/$name" ] || [ -L "$target/$name" ] || ln -s -- "$entry" "$target/$name" || exit 1
+        done
+        """;
+
+    /// <summary>
+    /// Make <paramref name="target"/> a directory holding a link to each entry of <paramref name="source"/> but the
+    /// <paramref name="skipped"/> ones; what <paramref name="target"/> already has stays.
+    /// </summary>
+    public static async Task LinkEntriesAsync(string source, string target, IReadOnlyList<string> skipped, CancellationToken ct = default)
+    {
+        await CreateDirectoryAsync(target, ct);
+        await RunCheckedAsync(LinkEntries, [source, target, .. skipped], stdin: null, ct);
+    }
+
     /// <summary>
     /// Replace whatever is at <paramref name="path"/> with a new file holding
     /// <paramref name="content"/>. The file is created exclusively, so it is never

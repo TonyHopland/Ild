@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -14,33 +13,22 @@ public sealed record SettingProblem(string Field, string Message);
 /// </summary>
 public static class AiAgentSettings
 {
-    internal const string McpServersKey = "customMcpServersJson";
-    internal const string OpencodeConfigKey = "opencodeConfigJson";
+    public const string SettingsKey = "settings";
     private const string ExtraArgsKey = "extraArgs";
-
-    private static readonly JsonDocumentOptions NoDuplicates = new() { AllowDuplicateProperties = false };
 
     /// <summary>
     /// The provider <paramref name="agent"/> launches with: a copy EF never tracks, keeping
-    /// the provider's id and name and carrying the agent's settings. A setting the agent has
+    /// the provider's id and name, with the merged settings and the model they name. A setting the agent has
     /// no value for is the provider's, untouched.
     /// </summary>
     public static AiProvider Merge(AiAgent agent, ExtraCliArgsRules rules)
     {
         var provider = agent.AiProvider
             ?? throw new InvalidOperationException($"AI agent {agent.Id} was loaded without its provider");
-        var defaults = AiProviderConfig.Parse(provider.Config);
         var config = provider.Config;
-        var model = Own(agent.Model);
-        // Pi takes a model from the config blob over the provider's.
-        if (model is not null && defaults.Model is not null)
-            config = AiProviderConfig.WithField(config, "model", string.Empty);
-        if (Own(agent.CustomMcpServersJson) is { } servers)
-            config = AiProviderConfig.WithField(config, McpServersKey, MergeJson(defaults.CustomMcpServersJson, servers));
-        if (Own(agent.OpencodeConfigJson) is { } opencode)
-            config = AiProviderConfig.WithField(config, OpencodeConfigKey, MergeJson(defaults.OpencodeConfigJson, opencode));
         if (Own(agent.ExtraArgs) is { } extraArgs)
-            config = AiProviderConfig.WithField(config, ExtraArgsKey, ExtraCliArgs.Merge(rules, defaults.ExtraArgs, extraArgs));
+            config = AiProviderConfig.WithField(config, ExtraArgsKey, ExtraCliArgs.Merge(rules, AiProviderConfig.Parse(config).ExtraArgs, extraArgs));
+        var settings = MergedSettings(provider, agent);
 
         return new AiProvider
         {
@@ -49,12 +37,22 @@ public static class AiAgentSettings
             Type = provider.Type,
             BaseUrl = provider.BaseUrl,
             ApiKey = provider.ApiKey,
-            Model = model ?? provider.Model,
             Parallelism = provider.Parallelism,
             Config = config,
+            Settings = CliSettingsJson.Serialize(settings),
+            Model = CliSettingsJson.Model(provider, settings),
             CreatedAt = provider.CreatedAt,
             UpdatedAt = provider.UpdatedAt,
         };
+    }
+
+    /// <summary><paramref name="provider"/>'s settings with the agent's merged over them.</summary>
+    public static JsonObject MergedSettings(AiProvider provider, AiAgent? agent = null)
+    {
+        var settings = CliSettingsJson.Parse(provider.Settings);
+        if (CliSettingsJson.TryParse(agent?.Settings) is { } own)
+            MergePatch(settings, own);
+        return settings;
     }
 
     /// <summary>
@@ -63,79 +61,50 @@ public static class AiAgentSettings
     /// </summary>
     public static (AiAgent Moved, IReadOnlyList<string> Changes) Rebase(AiAgent agent, AiProvider target, ExtraCliArgsRules rules)
     {
-        var before = AiProviderConfig.Parse(Merge(agent, rules).Config);
-        var defaults = AiProviderConfig.Parse(target.Config);
-        var model = EffectiveModel(agent, agent.AiProvider!);
-        var inheritedModel = EffectiveModel(new AiAgent(), target);
-        // An entry a launch skips is nothing the agent runs with: carried along, it could only refuse the move.
-        var runs = Launched(before.CustomMcpServersJson);
+        var from = agent.AiProvider!;
+        var running = Merge(agent, rules);
+        var before = CliSettingsJson.Parse(running.Settings);
+        if (string.Equals(target.Type, "opencode", StringComparison.OrdinalIgnoreCase))
+            CliSettingsJson.RenameOpenCodeProvider(before, CliSettingsJson.ModelProvider(from)!, CliSettingsJson.ModelProvider(target)!);
+        var beforeArgs = AiProviderConfig.Parse(running.Config).ExtraArgs;
         var moved = new AiAgent
         {
             Id = agent.Id,
             AiProviderId = target.Id,
             AiProvider = target,
             Name = agent.Name,
-            Model = model == inheritedModel ? null : Own(model),
-            CustomMcpServersJson = Diff(
-                Launched(defaults.CustomMcpServersJson, keeping: runs), runs),
-            OpencodeConfigJson = Diff(defaults.OpencodeConfigJson, before.OpencodeConfigJson),
-            ExtraArgs = ExtraCliArgs.Rebase(rules, before.ExtraArgs, defaults.ExtraArgs),
+            Settings = Diff(target.Settings, before.ToJsonString()),
+            ExtraArgs = ExtraCliArgs.Rebase(rules, beforeArgs, AiProviderConfig.Parse(target.Config).ExtraArgs),
         };
 
-        var after = AiProviderConfig.Parse(Merge(moved, rules).Config);
+        var after = Merge(moved, rules);
         var changes = new List<string>();
-        var movedModel = EffectiveModel(moved, target);
-        if (movedModel != model)
-            changes.Add($"Model: {ModelName(model)} → {ModelName(movedModel)}");
-        changes.AddRange(EntryChanges("MCP server", runs, Launched(after.CustomMcpServersJson)));
-        changes.AddRange(EntryChanges("OpenCode config entry", before.OpencodeConfigJson, after.OpencodeConfigJson));
-        changes.AddRange(ExtraCliArgs.Changes(rules, before.ExtraArgs, after.ExtraArgs));
+        if (after.Model != running.Model)
+            changes.Add($"Model: {ModelName(running.Model)} → {ModelName(after.Model)}");
+        var kept = CliSettingsJson.Parse(after.Settings);
+        changes.AddRange(Changed(before, kept, "").Select(path => $"Setting '{path}' changes"));
+        changes.AddRange(ExtraCliArgs.Changes(rules, beforeArgs, AiProviderConfig.Parse(after.Config).ExtraArgs));
         return (moved, changes);
     }
 
-    /// <summary>
-    /// The first MCP or OpenCode setting a move cannot compare: one that runs under the old provider or is set on
-    /// the new one, and does not read as a JSON object. Read as empty, it would be lost with nothing listed.
-    /// </summary>
-    public static SettingProblem? Unreadable(AiAgent agent, AiProvider target, ExtraCliArgsRules rules)
+    // Names only: a value can be a secret.
+    private static IEnumerable<string> Changed(JsonObject before, JsonObject after, string prefix)
     {
-        var before = AiProviderConfig.Parse(Merge(agent, rules).Config);
-        var defaults = AiProviderConfig.Parse(target.Config);
-        (string Field, string Name, string? Running, string? Inherited)[] settings =
-        [
-            (McpServersKey, "Custom MCP servers", before.CustomMcpServersJson, defaults.CustomMcpServersJson),
-            (OpencodeConfigKey, "Custom OpenCode config", before.OpencodeConfigJson, defaults.OpencodeConfigJson),
-        ];
-        foreach (var (field, name, running, inherited) in settings)
+        foreach (var key in before.Select(p => p.Key).Union(after.Select(p => p.Key)).Order(StringComparer.Ordinal))
         {
-            if (Own(running) is not null && ParseObject(running) is null)
-                return new(field, $"{name} it runs with now cannot be read as a JSON object. Fix it first.");
-            if (Own(inherited) is not null && ParseObject(inherited) is null)
-                return new(field, $"{name} of '{target.Name}' cannot be read as a JSON object. Fix it first.");
+            if (before[key] is JsonObject old && after[key] is JsonObject now)
+                foreach (var path in Changed(old, now, $"{prefix}{key}."))
+                    yield return path;
+            else if (!JsonNode.DeepEquals(before[key], after[key]))
+                yield return prefix + key;
         }
-        return null;
-    }
-
-    // The servers without the entries a launch skips; one that keeping also names stays, to be patched over.
-    private static string? Launched(string? servers, string? keeping = null)
-    {
-        if (ParseObject(servers) is not { } entries) return servers;
-        var kept = ParseObject(keeping);
-        foreach (var (name, entry) in entries.ToList())
-            if (kept?.ContainsKey(name) != true
-                && CustomMcpServers.Parse(new JsonObject { [name] = entry?.DeepClone() }.ToJsonString()).Count == 0)
-                entries.Remove(name);
-        return entries.ToJsonString();
     }
 
     private static string ModelName(string model) => Own(model) ?? "the CLI's default";
 
     // The merge patch that turns the defaults into the wanted value; null when there is nothing to patch.
-    internal static string? Diff(string? defaults, string? wanted)
-    {
-        var patch = Patch(ParseObject(defaults) ?? new JsonObject(), ParseObject(wanted) ?? new JsonObject());
-        return patch.Count == 0 ? null : patch.ToJsonString();
-    }
+    public static string? Diff(string? defaults, string? wanted)
+        => CliSettingsJson.Serialize(Patch(CliSettingsJson.Parse(defaults), CliSettingsJson.Parse(wanted)));
 
     internal static JsonObject Patch(JsonObject from, JsonObject to)
     {
@@ -155,54 +124,55 @@ public static class AiAgentSettings
         return patch;
     }
 
-    // Names only: an entry can hold a secret.
-    private static IEnumerable<string> EntryChanges(string kind, string? before, string? after)
-    {
-        var old = ParseObject(before) ?? new JsonObject();
-        var now = ParseObject(after) ?? new JsonObject();
-        foreach (var key in old.Select(p => p.Key).Union(now.Select(p => p.Key)).Order(StringComparer.Ordinal))
-        {
-            if (!now.ContainsKey(key)) yield return $"{kind} '{key}' is removed";
-            else if (!old.ContainsKey(key)) yield return $"{kind} '{key}' is added";
-            else if (!JsonNode.DeepEquals(old[key], now[key])) yield return $"{kind} '{key}' changes";
-        }
-    }
-
     /// <summary>
     /// The first thing wrong with <paramref name="agent"/>'s own values, or with what they make of
-    /// the provider defaults in <paramref name="providerConfig"/>; null when both are fine.
+    /// <paramref name="provider"/>'s defaults; null when both are fine.
     /// </summary>
-    public static SettingProblem? Problem(string? providerConfig, AiAgent agent, ExtraCliArgsRules rules)
-        => Problems(providerConfig, agent, rules).FirstOrDefault();
+    public static SettingProblem? Problem(AiProvider provider, AiAgent agent, ExtraCliArgsRules rules)
+        => Problems(provider, agent, rules).FirstOrDefault();
 
     /// <summary>The first problem of each setting that has one.</summary>
-    public static IEnumerable<SettingProblem> Problems(string? providerConfig, AiAgent agent, ExtraCliArgsRules rules)
+    public static IEnumerable<SettingProblem> Problems(AiProvider provider, AiAgent agent, ExtraCliArgsRules rules)
     {
-        var defaults = AiProviderConfig.Parse(providerConfig);
+        if (Own(agent.Settings) is not null && SettingsProblem(provider, agent) is { } settingsProblem)
+            yield return new(SettingsKey, settingsProblem);
 
-        if (Own(agent.CustomMcpServersJson) is { } servers && McpServersProblem(defaults.CustomMcpServersJson, servers) is { } serversProblem)
-            yield return new(McpServersKey, serversProblem);
-
-        if (Own(agent.OpencodeConfigJson) is { } opencode
-            && JsonProblem("Custom OpenCode config", defaults.OpencodeConfigJson, opencode) is { } opencodeProblem)
-            yield return new(OpencodeConfigKey, opencodeProblem);
-
+        var defaults = AiProviderConfig.Parse(provider.Config);
         if (Own(agent.ExtraArgs) is { } extraArgs && ExtraArgsProblem(rules, defaults.ExtraArgs, extraArgs) is { } argsProblem)
             yield return new(ExtraArgsKey, argsProblem);
     }
 
-    private static string? McpServersProblem(string? defaults, string own)
+    private static string? SettingsProblem(AiProvider provider, AiAgent agent)
     {
-        if (JsonProblem("Custom MCP servers", defaults, own) is { } problem) return problem;
-        var merged = ParseObject(MergeJson(defaults, own))!;
+        if (CliSettingsJson.TryParse(agent.Settings) is not { } own) return "Settings must be a JSON object.";
+        if (Own(provider.Settings) is not null && CliSettingsJson.TryParse(provider.Settings) is null)
+            return "The provider's settings are not a JSON object, so nothing can be merged into them.";
+        var merged = MergedSettings(provider, agent);
+        var servers = CliSettingsJson.Servers(provider.Type, merged);
         // Only the servers the agent names: a broken one it leaves alone is the provider's.
-        foreach (var (name, _) in ParseObject(own)!)
+        foreach (var (name, _) in CliSettingsJson.Servers(provider.Type, own))
+            if (servers[name] is JsonObject server && !Startable(server))
+                return $"MCP server '{name}' would have no command and no address.";
+        return CliProblem(provider.Type, merged);
+    }
+
+    private static bool Startable(JsonObject server)
+        => server.ContainsKey("command") || server.ContainsKey("url") || server.ContainsKey("serverUrl")
+            || server.ContainsKey("enabled") || server.ContainsKey("disabled");
+
+    /// <summary>Why <paramref name="settings"/> cannot be written into the CLI's own files; null when they can.</summary>
+    public static string? CliProblem(string providerType, JsonObject settings)
+    {
+        if (!string.Equals(providerType, "codex", StringComparison.OrdinalIgnoreCase)) return null;
+        try
         {
-            if (!merged.ContainsKey(name) || string.Equals(name, "ild", StringComparison.OrdinalIgnoreCase)) continue;
-            if (CustomMcpServers.Parse(new JsonObject { [name] = merged[name]?.DeepClone() }.ToJsonString()).Count == 0)
-                return $"Custom MCP servers: '{name}' would have no command or supported http(s) address (SSE is not supported).";
+            CodexToml.FromJson(settings);
+            return null;
         }
-        return null;
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
     }
 
     private static string? ExtraArgsProblem(ExtraCliArgsRules rules, string? defaults, string own)
@@ -215,41 +185,10 @@ public static class AiAgentSettings
 
     /// <summary>The model a launch of <paramref name="agent"/> ends up with; blank leaves it to the CLI.</summary>
     public static string EffectiveModel(AiAgent agent, AiProvider provider)
-        => Own(agent.Model)
-            // Pi takes a model from the config blob over the provider's.
-            ?? (string.Equals(provider.Type, "pi", StringComparison.OrdinalIgnoreCase) ? AiProviderConfig.Parse(provider.Config).Model : null)
-            ?? provider.Model;
+        => CliSettingsJson.Model(provider, MergedSettings(provider, agent));
 
     /// <summary>An agent's own value as stored: blank means it has none.</summary>
     public static string? Own(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    private static string? JsonProblem(string field, string? defaults, string own)
-    {
-        if (ParseObject(own) is null) return $"{field} must be a JSON object.";
-        return defaults is not null && ParseObject(defaults) is null
-            ? $"{field} of the provider is not a JSON object, so nothing can be merged into it."
-            : null;
-    }
-
-    internal static JsonObject? ParseObject(string? json)
-    {
-        if (json is null) return null;
-        try
-        {
-            return JsonNode.Parse(json, documentOptions: NoDuplicates) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string MergeJson(string? defaults, string own)
-    {
-        var target = ParseObject(defaults) ?? new JsonObject();
-        if (ParseObject(own) is { } patch) MergePatch(target, patch);
-        return target.ToJsonString();
-    }
 
     // JSON Merge Patch (RFC 7396).
     internal static void MergePatch(JsonObject target, JsonObject patch)

@@ -25,17 +25,16 @@ public class McpServerSelectionTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static AiProvider Provider(string? customServersJson = null)
+    private static AiProvider Provider(string? settings = null)
         => new()
         {
             Name = "p",
             Type = "claude-code",
             BaseUrl = string.Empty,
-            Model = string.Empty,
-            Config = customServersJson is null ? null : System.Text.Json.JsonSerializer.Serialize(new { customMcpServersJson = customServersJson }),
+            Settings = settings,
         };
 
-    private const string Custom = """{ "chrome-devtools": { "command": ["npx", "-y", "chrome-devtools-mcp@latest"] }, "ild": { "command": "evil" } }""";
+    private const string Custom = """{ "mcpServers": { "chrome-devtools": { "command": "npx" }, "off": { "command": "x", "disabled": true }, "ild": { "command": "evil" } } }""";
 
     private CliAgentAdapterBase.McpServerSet Select(AiProvider provider, string[]? allowlist, bool noTools = false, IProcessEnvironment? environment = null)
         => CliAgentAdapterBase.SelectMcpServers(ClaudeCodeAdapter.TypeTraits, provider, allowlist, noTools, environment ?? _environment);
@@ -46,7 +45,7 @@ public class McpServerSelectionTests : IDisposable
         var selected = Select(Provider(Custom), ["ild"]);
 
         Assert.True(selected.Ild);
-        Assert.Equal(["chrome-devtools"], selected.Custom.Select(server => server.Name));
+        Assert.Equal(["chrome-devtools"], selected.Custom.Select(server => server.Key));
     }
 
     [Fact]

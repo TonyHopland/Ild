@@ -27,7 +27,7 @@ public sealed class IldMcpConfigFileTests : IDisposable
     {
         var provider = Provider("copilot");
 
-        AssertAgentReadOnly(CopilotAdapter.TryWriteMcpConfig(provider, RunContext(), allowlist: Array.Empty<string>()));
+        AssertAgentReadOnly(CopilotAdapter.TryWriteMcpConfig(provider, RunContext(), allowlist: ["ild"], environment: WithServer()));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class IldMcpConfigFileTests : IDisposable
     {
         var runContext = RunContext();
 
-        var path = CopilotAdapter.TryWriteMcpConfig(Provider("copilot"), runContext, allowlist: Array.Empty<string>());
+        var path = CopilotAdapter.TryWriteMcpConfig(Provider("copilot"), runContext, allowlist: ["ild"], environment: WithServer());
 
         Assert.NotNull(path);
         try
@@ -103,7 +103,7 @@ public sealed class IldMcpConfigFileTests : IDisposable
             UnixOwnership.AssertOrchestratorOwned(Path.GetDirectoryName(path)!, UnixOwnership.AgentReadDirectory);
             UnixOwnership.AssertOrchestratorOwned(path!, UnixOwnership.AgentReadFile);
             using var doc = JsonDocument.Parse(File.ReadAllText(path!));
-            Assert.True(doc.RootElement.GetProperty("mcpServers").TryGetProperty("docs", out _));
+            Assert.NotEmpty(doc.RootElement.GetProperty("mcpServers").EnumerateObject());
         }
         finally
         {
@@ -111,14 +111,21 @@ public sealed class IldMcpConfigFileTests : IDisposable
         }
     }
 
-    // ILD off, so only the custom server is written and no server DLL is needed.
+    private TestProcessEnvironment WithServer()
+    {
+        var dll = Path.Combine(Directory.CreateDirectory(_root).FullName, "ild-mcp-server.dll");
+        File.WriteAllText(dll, "");
+        return new TestProcessEnvironment { { "ILD_MCP_SERVER_DLL", dll }, { "ILD_API_URL", "http://api.invalid" }, { "ILD_AGENT_READ_ROOT", AgentIsolation.AgentReadRoot } };
+    }
+
+    // With ILD off a server of its settings is what Claude Code is given, and no server DLL is needed.
     private static AiProvider Provider(string type) => new()
     {
         Name = $"{type}-test",
         Type = type,
         BaseUrl = string.Empty,
         Model = string.Empty,
-        Config = JsonSerializer.Serialize(new { customMcpServersJson = """{ "docs": { "command": "npx" } }""" }),
+        Settings = """{ "mcpServers": { "docs": { "command": "npx" } } }""",
     };
 
     private static LoopRunContext RunContext()

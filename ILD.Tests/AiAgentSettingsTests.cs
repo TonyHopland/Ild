@@ -11,9 +11,7 @@ public class AiAgentSettingsTests
     private static readonly ExtraCliArgsRules Claude = DeclaredTraits.For("claude-code").ExtraCliArgs;
     private static readonly ExtraCliArgsRules Codex = DeclaredTraits.For("codex").ExtraCliArgs;
 
-    private const string Servers = """{"docs":{"command":["npx","docs"],"env":{"A":"1","B":"2"}},"web":{"command":"web"}}""";
-
-    private static AiAgent Agent(string model = "base", string? config = null, Action<AiAgent>? own = null)
+    private static AiAgent Agent(string? settings = null, string? config = null, Action<AiAgent>? own = null)
     {
         var agent = new AiProvider
         {
@@ -22,9 +20,9 @@ public class AiAgentSettingsTests
             Type = "claude-code",
             BaseUrl = "https://llm.example.com",
             ApiKey = "sk",
-            Model = model,
             Parallelism = 3,
             Config = config,
+            Settings = settings,
         }.Agent();
         agent.Id = Guid.NewGuid();
         agent.Name = "Opus";
@@ -40,29 +38,16 @@ public class AiAgentSettingsTests
     [Fact]
     public void An_agent_without_values_of_its_own_runs_with_the_providers_as_they_are()
     {
-        const string config = """{ "customMcpServersJson": "not json", "extraArgs": "--effort  high", "model": "pi-model" }""";
-        var agent = Agent(config: config, own: a => { a.Model = " "; a.ExtraArgs = ""; });
+        const string config = """{ "extraArgs": "--effort  high", "apiKey": "kept" }""";
+        var agent = Agent("""{"model":"base","hooks":{}}""", config, a => { a.Settings = " "; a.ExtraArgs = ""; });
 
         var merged = AiAgentSettings.Merge(agent, Claude);
 
         Assert.NotSame(agent.AiProvider, merged);
         Assert.Same(config, merged.Config);
+        AssertJson("""{"model":"base","hooks":{}}""", merged.Settings);
         Assert.Equal((agent.AiProviderId, "Claude", "claude-code", "https://llm.example.com", "sk", "base", 3),
             (merged.Id, merged.Name, merged.Type, merged.BaseUrl, merged.ApiKey, merged.Model, merged.Parallelism));
-    }
-
-    [Fact]
-    public void The_agents_model_replaces_the_providers_also_where_the_config_names_one()
-    {
-        var agent = Agent(config: """{"Model":"pi-model","apiKey":"kept"}""", own: a => a.Model = "opus");
-
-        var merged = AiAgentSettings.Merge(agent, Claude);
-
-        Assert.Equal("opus", merged.Model);
-        Assert.Null(AiProviderConfig.Parse(merged.Config).Model);
-        Assert.Equal("kept", AiProviderConfig.Parse(merged.Config).ApiKey);
-        Assert.Equal("base", agent.AiProvider!.Model);
-        Assert.Contains("pi-model", agent.AiProvider.Config);
     }
 
     public static TheoryData<string, string, string> MergePatches => new()
@@ -83,22 +68,20 @@ public class AiAgentSettingsTests
 
     [Theory]
     [MemberData(nameof(MergePatches))]
-    public void Mcp_servers_and_opencode_config_merge_as_a_json_merge_patch(string provider, string own, string expected)
+    public void Settings_merge_as_a_json_merge_patch_and_the_difference_gives_them_back(string provider, string own, string expected)
     {
-        var servers = AiAgentSettings.Merge(Agent(config: Config("customMcpServersJson", provider), own: a => a.CustomMcpServersJson = own), Claude);
-        var opencode = AiAgentSettings.Merge(Agent(config: Config("opencodeConfigJson", provider), own: a => a.OpencodeConfigJson = own), Claude);
+        var merged = AiAgentSettings.Merge(Agent(provider, own: a => a.Settings = own), Claude);
 
-        AssertJson(expected, AiProviderConfig.Parse(servers.Config).CustomMcpServersJson);
-        AssertJson(expected, AiProviderConfig.Parse(opencode.Config).OpencodeConfigJson);
-        Assert.Equal("kept", AiProviderConfig.Parse(servers.Config).ApiKey);
+        AssertJson(expected, merged.Settings);
+        // What an agent saves is only what differs from its provider.
+        AssertJson(expected, AiAgentSettings.Merge(Agent(provider, own: a => a.Settings = AiAgentSettings.Diff(provider, expected)), Claude).Settings);
     }
 
     [Fact]
-    public void A_provider_without_a_value_is_patched_from_nothing()
+    public void An_agent_saves_only_its_difference()
     {
-        var merged = AiAgentSettings.Merge(Agent(own: a => a.CustomMcpServersJson = """{"a":{"command":"a"},"b":null}"""), Claude);
-
-        AssertJson("""{"a":{"command":"a"}}""", AiProviderConfig.Parse(merged.Config).CustomMcpServersJson);
+        AssertJson("""{"model":"opus","a":null}""", AiAgentSettings.Diff("""{"model":"base","a":1,"b":[1]}""", """{"model":"opus","b":[1]}"""));
+        Assert.Null(AiAgentSettings.Diff("""{"model":"base"}""", """{"model":"base"}"""));
     }
 
     [Theory]
@@ -157,35 +140,33 @@ public class AiAgentSettingsTests
 
     public static TheoryData<string?, string?, string?, string?, string> Problems => new()
     {
-        { null, "[1]", null, null, "must be a JSON object" },
         { null, null, "not json", null, "must be a JSON object" },
-        { null, """{"a":{"command":"a"},"a":{"command":"b"}}""", null, null, "must be a JSON object" },
-        { Config("customMcpServersJson", "not json"), """{"a":{"command":"a"}}""", null, null, "of the provider is not a JSON object" },
-        { Config("opencodeConfigJson", "[]"), null, "{}", null, "of the provider is not a JSON object" },
+        { null, null, """{"a":1,"a":2}""", null, "must be a JSON object" },
+        { "[]", null, "{}", null, "provider's settings are not a JSON object" },
         // The agent only changes a server's env, and the provider has no such server.
-        { null, """{"a":{"env":{"X":"1"}}}""", null, null, "'a' would have no command or supported http(s) address" },
-        { Config("customMcpServersJson", """{"a":{"command":"a"}}"""), """{"a":{"command":null}}""", null, null, "'a' would have no command or supported http(s) address" },
+        { null, null, """{"mcpServers":{"a":{"env":{"X":"1"}}}}""", null, "'a' would have no command and no address" },
+        { """{"mcpServers":{"a":{"command":"a"}}}""", null, """{"mcpServers":{"a":{"command":null}}}""", null, "'a' would have no command and no address" },
         { null, null, null, "--model opus", "--model is not allowed" },
-        { Config("extraArgs", "--say 'open"), null, null, "--debug", "of the provider" },
+        { null, Config("extraArgs", "--say 'open"), null, "--debug", "of the provider" },
         // The agent's value is fine by itself; what it is merged into is not.
-        { Config("extraArgs", "--model x"), null, null, "--debug", "--model is not allowed" },
+        { null, Config("extraArgs", "--model x"), null, "--debug", "--model is not allowed" },
     };
 
     [Theory]
     [MemberData(nameof(Problems))]
-    public void A_bad_own_or_merged_value_is_named(string? config, string? servers, string? opencode, string? extraArgs, string expected)
+    public void A_bad_own_or_merged_value_is_named(string? defaults, string? config, string? settings, string? extraArgs, string expected)
     {
-        var agent = Agent(own: a => { a.CustomMcpServersJson = servers; a.OpencodeConfigJson = opencode; a.ExtraArgs = extraArgs; });
+        var agent = Agent(defaults, config, a => { a.Settings = settings; a.ExtraArgs = extraArgs; });
 
-        Assert.Contains(expected, AiAgentSettings.Problem(config, agent, Claude)!.Message);
+        Assert.Contains(expected, AiAgentSettings.Problem(agent.AiProvider!, agent, Claude)!.Message);
     }
 
     [Fact]
     public void A_server_the_agent_leaves_alone_is_not_the_agents_problem()
     {
-        var agent = Agent(own: a => a.CustomMcpServersJson = """{"b":{"command":"b"},"web":null}""");
+        var agent = Agent("""{"mcpServers":{"broken":{},"web":{"command":"w"}}}""",
+            own: a => a.Settings = """{"mcpServers":{"b":{"command":"b"},"web":null}}""");
 
-        Assert.Null(AiAgentSettings.Problem(Config("customMcpServersJson", """{"broken":{},"web":{"command":"w"}}"""), agent, Claude));
-        Assert.Null(AiAgentSettings.Problem(Config("customMcpServersJson", Servers), Agent(own: a => a.CustomMcpServersJson = """{"docs":{"env":{"A":null}}}"""), Claude));
+        Assert.Null(AiAgentSettings.Problem(agent.AiProvider!, agent, Claude));
     }
 }

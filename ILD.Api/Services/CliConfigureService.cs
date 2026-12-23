@@ -43,15 +43,14 @@ public sealed class CliConfigureService(
     /// </summary>
     /// <param name="target">The provider or agent the settings are saved to.</param>
     /// <param name="provider">The provider, or the agent merged over its provider.</param>
-    /// <param name="inheritedModel">For an agent, the model it runs on with none of its own.</param>
     public async Task RunAsync(
-        WebSocket socket, CliTarget target, AiProvider provider, int cols, int rows, CancellationToken aborted, string? inheritedModel = null)
+        WebSocket socket, CliTarget target, AiProvider provider, int cols, int rows, CancellationToken aborted)
     {
         var session = reviews.Begin(target);
         try
         {
             await ConfigureAsync(
-                socket, target, session, provider, inheritedModel, Math.Clamp(cols, 20, 500), Math.Clamp(rows, 5, 200), aborted);
+                socket, target, session, provider, Math.Clamp(cols, 20, 500), Math.Clamp(rows, 5, 200), aborted);
         }
         catch (AgentTerminalRefusedException ex)
         {
@@ -69,7 +68,7 @@ public sealed class CliConfigureService(
     }
 
     private async Task ConfigureAsync(
-        WebSocket socket, CliTarget target, Guid session, AiProvider provider, string? inheritedModel, int cols, int rows,
+        WebSocket socket, CliTarget target, Guid session, AiProvider provider, int cols, int rows,
         CancellationToken aborted)
     {
         // Taken before the launch command is resolved, so an update cannot swap the install under it.
@@ -128,7 +127,7 @@ public sealed class CliConfigureService(
                 await RunInContainerAsync(socket, provider, binary, signIn, managed, launch, mode, watch, cols, rows, aborted);
 
             if (watch.Result is { } result)
-                reviews.Complete(target, session, Review(launch, provider, result, watch.Commands) with { InheritedModel = inheritedModel });
+                reviews.Complete(target, session, Review(launch, provider, result, watch.Commands));
         }
         finally
         {
@@ -286,9 +285,10 @@ public sealed class CliConfigureService(
         {
             if (snapshot.Unreadable.Except(launch.Format.SessionFiles).FirstOrDefault() is { } unreadable)
                 throw new CliFileUnreadableException(unreadable, "cannot be read: it is a link, not a file, or too large.");
-            var changes = CliChanges.Between(launch.Baseline, launch.Format.Read(snapshot.Files, launch.Context));
-            var installed = snapshot.Entries.Except(launch.Format.OwnEntries).Order(StringComparer.Ordinal);
-            var lost = snapshot.Unreadable.Select(file => $"a model picked for one session only: {file} is too large or cannot be read");
+            var changes = CliChanges.Between(launch.Baseline, launch.Format.Read(snapshot.Files, launch.Context), provider);
+            var installed = snapshot.Entries.Except(launch.Format.OwnEntries).Order(StringComparer.Ordinal)
+                .Select(entry => new CliNotKept(entry, "installed files are not copied into runs"));
+            var lost = snapshot.Unreadable.Select(file => new CliNotKept(file, "it is too large or cannot be read, so a model picked for one session only is not known"));
             changes = changes with { NotKept = [.. changes.NotKept, .. installed, .. lost] };
             return new CliReview(Guid.NewGuid(), changes, opened, CliReview.CommandWarnings(changes, commands).ToList());
         }

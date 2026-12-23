@@ -10,17 +10,21 @@ public sealed class AiSettingsEncryptionTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task MCP_servers_are_encrypted_at_rest_and_older_plaintext_rows_still_read()
+    public async Task Settings_are_encrypted_at_rest_and_older_plaintext_rows_still_read()
     {
         SecretProtector.Configure("a-strong-test-key");
         try
         {
             using var db = new TestDb();
-            var provider = new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "codex", Config = "{\"a\":1}" };
+            var provider = new AiProvider
+            {
+                Id = Guid.NewGuid(), Name = "p", Type = "codex", Config = "{\"a\":1}", Settings = "{\"a\":1}", Unconverted = "a",
+            };
             var agent = new AiAgent
             {
                 Id = Guid.NewGuid(), AiProviderId = provider.Id, Name = "a",
-                CustomMcpServersJson = "{\"b\":1}", OpencodeConfigJson = "{\"c\":1}",
+                Settings = "{\"b\":1}", Unconverted = "b",
+                LegacyMcpServersJson = "{\"b\":1}", LegacyOpencodeConfigJson = "{\"c\":1}",
             };
             db.Context.Add(provider);
             db.Context.Add(agent);
@@ -29,6 +33,10 @@ public sealed class AiSettingsEncryptionTests
             var stored = await db.Context.Database.SqlQueryRaw<string>(
                 """
                 SELECT "Config" AS "Value" FROM "AiProviders"
+                UNION ALL SELECT "Settings" FROM "AiProviders"
+                UNION ALL SELECT "Unconverted" FROM "AiProviders"
+                UNION ALL SELECT "Settings" FROM "AiAgents"
+                UNION ALL SELECT "Unconverted" FROM "AiAgents"
                 UNION ALL SELECT "CustomMcpServersJson" FROM "AiAgents"
                 UNION ALL SELECT "OpencodeConfigJson" FROM "AiAgents"
                 """).ToListAsync(Ct);

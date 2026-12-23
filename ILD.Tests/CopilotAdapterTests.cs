@@ -267,16 +267,14 @@ public class CopilotAdapterTests
         var scriptPath = Path.Combine(worktreeDir, "args.sh");
         File.WriteAllText(scriptPath, $"#!/bin/sh\ntouch '{launched}'\nprintf '%s\\n' \"$@\"\n");
         File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var config = JsonSerializer.Serialize(new
-        {
-            binaryPath = scriptPath,
-            customMcpServersJson = """{ "docs": { "command": ["docs-mcp"] } }""",
-        });
+        var config = JsonSerializer.Serialize(new { binaryPath = scriptPath });
 
         try
         {
+            var context = BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config);
+            context.Provider.Settings = """{ "mcpServers": { "docs": { "command": "docs-mcp" } } } """;
             var result = await new CopilotAdapter().ExecuteAsync(
-                BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config) with
+                context with
                 {
                     ToolAllowlist = ["ild"],
                     NoTools = noTools,

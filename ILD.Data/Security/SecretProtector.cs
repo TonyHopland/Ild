@@ -5,7 +5,7 @@ namespace ILD.Data.Security;
 
 /// <summary>
 /// Transparent encryption-at-rest for sensitive entity columns (API keys, webhook
-/// secrets, MCP server and OpenCode settings). Used by EF Core value converters so plaintext never touches the
+/// secrets and CLI settings). Used by EF Core value converters so plaintext never touches the
 /// database when an encryption key is configured.
 ///
 /// <para>

@@ -8,31 +8,26 @@ namespace ILD.Tests;
 /// <summary>The own values an agent gets under another provider, so that it runs with what it did before.</summary>
 public sealed class AiAgentRebaseTests
 {
-    private static AiProvider Provider(string type = "claude-code", string model = "", string? servers = null, string? args = null, string? opencode = null)
+    private static AiProvider Provider(string type = "claude-code", string? settings = null, string? args = null)
         => new()
         {
             Id = Guid.NewGuid(),
             Name = "p",
             Type = type,
-            Model = model,
-            Config = AiProviderConfig.WithField(
-                AiProviderConfig.WithField(
-                    AiProviderConfig.WithField(null, "customMcpServersJson", servers), "extraArgs", args),
-                "opencodeConfigJson", opencode),
+            Settings = settings,
+            Config = AiProviderConfig.WithField(null, "extraArgs", args),
         };
 
     private static (AiAgent Moved, IReadOnlyList<string> Changes) Rebase(AiAgent agent, AiProvider target)
         => AiAgentSettings.Rebase(agent, target, DeclaredTraits.For(target.Type).ExtraCliArgs);
 
-    private static AiAgent Under(AiProvider provider, string? model = null, string? servers = null, string? args = null, string? opencode = null)
-        => new()
-        {
-            Id = Guid.NewGuid(), AiProvider = provider, Name = "a", Model = model,
-            CustomMcpServersJson = servers, ExtraArgs = args, OpencodeConfigJson = opencode,
-        };
+    private static AiAgent Under(AiProvider provider, string? settings = null, string? args = null)
+        => new() { Id = Guid.NewGuid(), AiProvider = provider, Name = "a", Settings = settings, ExtraArgs = args };
 
-    private static AiProviderConfig Launch(AiAgent agent)
-        => AiProviderConfig.Parse(AiAgentSettings.Merge(agent, DeclaredTraits.For(agent.AiProvider!.Type).ExtraCliArgs).Config);
+    private static AiProvider Launch(AiAgent agent)
+        => AiAgentSettings.Merge(agent, DeclaredTraits.For(agent.AiProvider!.Type).ExtraCliArgs);
+
+    private static string? Args(AiAgent agent) => AiProviderConfig.Parse(Launch(agent).Config).ExtraArgs;
 
     private static void SameJson(string expected, string? actual)
         => Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual!)), actual);
@@ -40,32 +35,29 @@ public sealed class AiAgentRebaseTests
     [Fact]
     public void Differences_become_own_values_with_null_for_what_only_the_new_provider_has_and_nothing_changes()
     {
-        var old = Provider(model: "opus", servers: """{"docs":{"command":"docs-mcp","env":{"A":"1"}},"db":{"command":"db-mcp"}}""", args: "--verbose --effort high");
-        var target = Provider(model: "sonnet", servers: """{"docs":{"command":"docs-mcp","env":{"B":"2"}},"browser":{"command":"browser-mcp"}}""");
+        var old = Provider(settings: """{"model":"opus","mcpServers":{"docs":{"command":"docs-mcp","env":{"A":"1"}},"db":{"command":"db-mcp"}}}""", args: "--verbose --effort high");
+        var target = Provider(settings: """{"model":"sonnet","mcpServers":{"docs":{"command":"docs-mcp","env":{"B":"2"}},"browser":{"command":"browser-mcp"}}}""");
         var agent = Under(old);
 
         var (moved, changes) = Rebase(agent, target);
 
         Assert.Empty(changes);
-        Assert.Equal("opus", moved.Model);
-        SameJson("""{"docs":{"env":{"A":"1","B":null}},"db":{"command":"db-mcp"},"browser":null}""", moved.CustomMcpServersJson);
+        SameJson("""{"model":"opus","mcpServers":{"docs":{"env":{"A":"1","B":null}},"db":{"command":"db-mcp"},"browser":null}}""", moved.Settings);
         Assert.Equal("--verbose --effort high", moved.ExtraArgs);
-        SameJson(Launch(agent).CustomMcpServersJson!, Launch(moved).CustomMcpServersJson);
-        Assert.Equal(Launch(agent).ExtraArgs, Launch(moved).ExtraArgs);
+        SameJson(Launch(agent).Settings!, Launch(moved).Settings);
+        Assert.Equal(Args(agent), Args(moved));
     }
 
     [Fact]
     public void Values_that_end_up_equal_to_the_new_providers_become_inherited()
     {
-        const string servers = """{"docs":{"command":"docs-mcp"}}""";
-        var agent = Under(Provider(), model: "opus", servers: servers, args: "--effort=high");
+        const string settings = """{"model":"opus"}""";
+        var agent = Under(Provider(), settings, "--effort=high");
 
-        var (moved, changes) = Rebase(agent, Provider(model: "opus", servers: servers, args: "--effort high"));
+        var (moved, changes) = Rebase(agent, Provider(settings: settings, args: "--effort high"));
 
         Assert.Empty(changes);
-        Assert.Null(moved.Model);
-        Assert.Null(moved.CustomMcpServersJson);
-        Assert.Null(moved.OpencodeConfigJson);
+        Assert.Null(moved.Settings);
         Assert.Null(moved.ExtraArgs);
     }
 
@@ -79,12 +71,12 @@ public sealed class AiAgentRebaseTests
     }
 
     [Fact]
-    public void The_cli_default_model_cannot_be_kept_over_a_provider_that_names_one()
+    public void The_clis_default_model_is_kept_over_a_provider_that_names_one()
     {
-        var (moved, changes) = Rebase(Under(Provider()), Provider(model: "opus"));
+        var (moved, changes) = Rebase(Under(Provider()), Provider(settings: """{"model":"opus"}"""));
 
-        Assert.Null(moved.Model);
-        Assert.Equal(["Model: the CLI's default → opus"], changes);
+        Assert.Empty(changes);
+        Assert.Equal(string.Empty, Launch(moved).Model);
     }
 
     [Fact]
@@ -102,47 +94,16 @@ public sealed class AiAgentRebaseTests
     [Fact]
     public void An_agents_own_null_entry_stays_only_where_the_new_provider_has_that_entry()
     {
-        var old = Provider(servers: """{"docs":{"command":"docs-mcp"},"db":{"command":"db-mcp"}}""");
-        var agent = Under(old, servers: """{"db":null}""");
+        var old = Provider(settings: """{"mcpServers":{"docs":{"command":"docs-mcp"},"db":{"command":"db-mcp"}}}""");
+        var agent = Under(old, """{"mcpServers":{"db":null}}""");
 
-        var (without, withoutChanges) = Rebase(agent, Provider(servers: """{"docs":{"command":"docs-mcp"}}"""));
+        var (without, withoutChanges) = Rebase(agent, Provider(settings: """{"mcpServers":{"docs":{"command":"docs-mcp"}}}"""));
         var (with, withChanges) = Rebase(agent, old);
 
         Assert.Empty(withoutChanges);
-        Assert.Null(without.CustomMcpServersJson);
+        Assert.Null(without.Settings);
         Assert.Empty(withChanges);
-        SameJson("""{"db":null}""", with.CustomMcpServersJson);
-    }
-
-    [Theory]
-    [InlineData("""{"web":{"type":"sse","url":"https://mcp.example.com"}}""", null)]
-    [InlineData(null, """{"web":{"type":"sse","url":"https://mcp.example.com"}}""")]
-    [InlineData("""{"web":{"type":"sse","url":"https://mcp.example.com"}}""", """{"web":{"command":"web-mcp"}}""")]
-    [InlineData("""{"web":{"command":"web-mcp"}}""", """{"web":{"type":"sse","url":"https://mcp.example.com"}}""")]
-    public void An_entry_launches_skip_never_stops_a_move(string? running, string? inherited)
-    {
-        var agent = Under(Provider(servers: running));
-        var rules = DeclaredTraits.For("claude-code").ExtraCliArgs;
-
-        var move = AiAgentMove.Plan(agent, Provider(servers: inherited), rules, []);
-
-        Assert.Null(move.Problem);
-        Assert.Empty(move.Changes);
-        Assert.Equal(
-            CustomMcpServers.Parse(Launch(agent).CustomMcpServersJson).Select(s => s.Command.Single()),
-            CustomMcpServers.Parse(Launch(move.Moved).CustomMcpServersJson).Select(s => s.Command.Single()));
-    }
-
-    [Fact]
-    public void OpenCode_config_is_carried_as_the_difference_from_the_new_providers()
-    {
-        var old = Provider("opencode", opencode: """{"theme":"dark","share":"disabled"}""");
-        var agent = Under(old, opencode: """{"share":null}""");
-
-        var (moved, changes) = Rebase(agent, Provider("opencode", opencode: """{"theme":"light","autoupdate":false}"""));
-
-        Assert.Empty(changes);
-        SameJson("""{"theme":"dark","autoupdate":null}""", moved.OpencodeConfigJson);
+        SameJson("""{"mcpServers":{"db":null}}""", with.Settings);
     }
 
     [Theory]
@@ -156,37 +117,33 @@ public sealed class AiAgentRebaseTests
         var (moved, changes) = Rebase(agent, Provider(type, args: target));
 
         Assert.Empty(changes);
-        Assert.Equal(Launch(agent).ExtraArgs, Launch(moved).ExtraArgs);
+        Assert.Equal(Args(agent), Args(moved));
     }
 
-    [Theory]
-    [InlineData("""{"a":{"command":"x"},"a":{"command":"y"}}""", null)]
-    [InlineData(null, "not json")]
-    public void Settings_that_cannot_be_read_are_named_and_stop_the_move(string? running, string? inherited)
+    [Fact]
+    public void A_setting_that_could_not_be_converted_stops_the_move()
     {
-        var agent = Under(Provider(servers: running));
+        var target = Provider();
+        target.Unconverted = "Custom MCP servers: not json";
 
-        var move = AiAgentMove.Plan(agent, Provider(servers: inherited), DeclaredTraits.For("claude-code").ExtraCliArgs, []);
+        var move = AiAgentMove.Plan(Under(Provider()), target, DeclaredTraits.For("claude-code").ExtraCliArgs, []);
 
-        Assert.Equal("customMcpServersJson", move.Problem!.Field);
-        Assert.Contains("cannot be read", move.Problem.Message);
+        Assert.Equal("settings", move.Problem!.Field);
+        Assert.Contains("could not be converted", move.Problem.Message);
     }
 
-    [Theory]
-    [InlineData("""{"provider":{"work-llm":{"options":{"timeout":1}}}}""", true)]
-    [InlineData("""{"agent":{"plan":{"model":"work-llm/small"}}}""", true)]
-    [InlineData("""{"theme":"dark"}""", false)]
-    [InlineData("""{"model":"work-llm/big","small_model":"work-llm/small"}""", false)]
-    [InlineData("""{"theme":"work-llm"}""", false)]
-    public void An_OpenCode_config_that_names_the_old_providers_id_is_told_it_changes(string config, bool told)
+    [Fact]
+    public void What_names_OpenCodes_provider_id_follows_the_new_providers()
     {
-        var old = Provider("opencode", opencode: config);
+        const string settings = """{"model":"work-llm/big","agent":{"plan":{"model":"work-llm/small"}},"theme":"work-llm"}""";
+        var old = Provider("opencode", settings);
         old.Name = "Work LLM";
-        var target = Provider("opencode", opencode: config);
+        var target = Provider("opencode");
         target.Name = "Other";
 
-        var move = AiAgentMove.Plan(Under(old), target, DeclaredTraits.For("opencode").ExtraCliArgs, []);
+        var (moved, changes) = Rebase(Under(old), target);
 
-        Assert.Equal(told, move.Changes.Any(c => c.StartsWith("OpenCode provider id: work-llm → other", StringComparison.Ordinal)));
+        Assert.Empty(changes);
+        SameJson("""{"model":"other/big","agent":{"plan":{"model":"other/small"}},"theme":"work-llm"}""", moved.Settings);
     }
 }

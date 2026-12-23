@@ -726,10 +726,10 @@ public class AINodeExecutorTests
     {
         using var db = new TestDb();
         const string config = @"{""extraArgs"":""--effort high""}";
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Claude", Type = "stub", Model = "sonnet", Config = config };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Claude", Type = "stub", Settings = """{"model":"sonnet"}""", Config = config };
         var agent = provider.Agent(isDefault: true);
         agent.Name = "Opus";
-        agent.Model = "opus";
+        agent.Settings = """{"model":"opus"}""";
         agent.ExtraArgs = "--verbose";
         await db.Providers.CreateAiProviderAsync(provider, agent);
         var adapter = new CapturingAdapter();
@@ -747,7 +747,7 @@ public class AINodeExecutorTests
         Assert.Equal("Opus", Assert.IsType<NodeOutcome.Success>(last).Usage!.AiProvider);
         await using var fresh = db.Fresh();
         var stored = fresh.AiProviders.Single();
-        Assert.Equal(("sonnet", config), (stored.Model, stored.Config));
+        Assert.Equal(("""{"model":"sonnet"}""", config), (stored.Settings, stored.Config));
     }
 
     [Fact]

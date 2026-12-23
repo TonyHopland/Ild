@@ -147,41 +147,6 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
     }
 
     [Fact]
-    public void BuildCustomMcpEntry_splits_command_head_from_args()
-    {
-        var server = new CustomMcpServer(
-            Name: "chrome-devtools",
-            Command: new[] { "npx", "-y", "chrome-devtools-mcp@latest", "--headless" },
-            Args: new[] { "--isolated" },
-            Env: new Dictionary<string, string> { ["FOO"] = "bar" });
-
-        var entry = CustomMcpServers.BuildCustomMcpEntry(server);
-
-        // Claude wants a command string plus a separate args array; the remaining
-        // command tokens are prepended to the explicit args.
-        Assert.Equal("npx", entry["command"]);
-        Assert.Equal(new[] { "-y", "chrome-devtools-mcp@latest", "--headless", "--isolated" }, (string[])entry["args"]!);
-        var env = (Dictionary<string, object?>)entry["env"]!;
-        Assert.Equal("bar", env["FOO"]);
-    }
-
-    [Fact]
-    public void BuildCustomMcpEntry_omits_empty_args_and_env()
-    {
-        var server = new CustomMcpServer(
-            Name: "solo",
-            Command: new[] { "run" },
-            Args: Array.Empty<string>(),
-            Env: new Dictionary<string, string>());
-
-        var entry = CustomMcpServers.BuildCustomMcpEntry(server);
-
-        Assert.Equal("run", entry["command"]);
-        Assert.False(entry.ContainsKey("args"));
-        Assert.False(entry.ContainsKey("env"));
-    }
-
-    [Fact]
     public void TryWriteIldMcpConfig_merges_custom_servers_alongside_ild()
     {
         var provider = new AiProvider
@@ -190,13 +155,7 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
             Type = "claude-code",
             BaseUrl = string.Empty,
             ApiKey = null,
-            Model = string.Empty,
-            Config = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                customMcpServersJson = """
-                { "chrome-devtools": { "command": ["npx", "-y", "chrome-devtools-mcp@latest"] } }
-                """,
-            }),
+            Settings = """{ "mcpServers": { "chrome-devtools": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"] } } }""",
         };
         var ctx = new LoopRunContext(Guid.NewGuid(), "wi", "t", "d", "/tmp", "main", new List<string>(), null);
 
@@ -226,13 +185,7 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
             Type = "claude-code",
             BaseUrl = string.Empty,
             ApiKey = null,
-            Model = string.Empty,
-            Config = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                customMcpServersJson = """
-                { "chrome-devtools": { "command": ["npx", "chrome-devtools-mcp@latest"] } }
-                """,
-            }),
+            Settings = """{ "mcpServers": { "chrome-devtools": { "command": "npx" } } }""",
         };
         var ctx = new LoopRunContext(Guid.NewGuid(), "wi", "t", "d", "/tmp", "main", new List<string>(), null);
 
@@ -254,7 +207,7 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
     }
 
     [Fact]
-    public void TryWriteIldMcpConfig_ignores_malformed_custom_json_and_returns_null_when_nothing_left()
+    public void TryWriteIldMcpConfig_ignores_malformed_settings_and_returns_null_when_nothing_left()
     {
         var provider = new AiProvider
         {
@@ -262,12 +215,11 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
             Type = "claude-code",
             BaseUrl = string.Empty,
             ApiKey = null,
-            Model = string.Empty,
-            Config = System.Text.Json.JsonSerializer.Serialize(new { customMcpServersJson = "{ not valid json" }),
+            Settings = "{ not valid json",
         };
         var ctx = new LoopRunContext(Guid.NewGuid(), "wi", "t", "d", "/tmp", "main", new List<string>(), null);
 
-        // Malformed custom JSON with ild disabled ⇒ nothing to write ⇒ null, and
+        // Malformed settings with ild disabled ⇒ nothing to write ⇒ null, and
         // crucially no throw.
         var path = ClaudeCodeAdapter.TryWriteIldMcpConfig(provider, ctx, toolAllowlist: new[] { "read" }, environment: _environment);
         Assert.Null(path);

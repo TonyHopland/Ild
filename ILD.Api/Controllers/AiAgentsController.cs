@@ -43,11 +43,10 @@ public class AiAgentsController : ControllerBase
             name = a.Name,
             isDefault = a.IsDefault,
             parallelism = a.Parallelism,
-            model = a.Model,
             effectiveModel = AiAgentSettings.EffectiveModel(a, p),
-            customMcpServersJson = a.CustomMcpServersJson,
+            settings = a.Settings,
+            settingsProblem = a.Unconverted,
             extraArgs = a.ExtraArgs,
-            opencodeConfigJson = a.OpencodeConfigJson,
             inUse = _leases.IsAgentInUse(a.Id),
             tags = a.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
             // What the provider's type declares about tools, for the loop editor and the chat titles card.
@@ -91,7 +90,7 @@ public class AiAgentsController : ControllerBase
             IsDefault = request.IsDefault == true || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
             CreatedAt = DateTime.UtcNow,
         };
-        Apply(agent, request);
+        Apply(agent, request, provider.Type);
         if (Problem(provider, agent) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
         if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
@@ -113,11 +112,13 @@ public class AiAgentsController : ControllerBase
             return BadRequest(new { error = tagsError, field = "tags" });
 
         // The tracked agent is only changed once the result is known to be fine.
-        var changed = new AiAgent();
-        Apply(changed, request);
+        var changed = new AiAgent { Settings = agent.Settings };
+        Apply(changed, request, agent.AiProvider!.Type);
         if (Problem(agent.AiProvider!, changed) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
-        Apply(agent, request);
+        Apply(agent, request, agent.AiProvider!.Type);
+        // Saving the settings is what answers a value the update could not convert.
+        if (request.Settings is not null) agent.Unconverted = null;
         if (request.IsDefault == true) agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
         if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
@@ -141,8 +142,7 @@ public class AiAgentsController : ControllerBase
             return new EmptyResult();
         }
         await configure.RunAsync(
-            socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted,
-            AiAgentSettings.EffectiveModel(new AiAgent(), agent.AiProvider!));
+            socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted);
         return new EmptyResult();
     }
 
@@ -165,24 +165,17 @@ public class AiAgentsController : ControllerBase
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
         if (refusal is not null) return refusal;
 
-        if (CliSave.ModelTooLong(changes!) is { } tooLong)
-            return BadRequest(new { error = tooLong.Message, field = tooLong.Field });
-
         // Checked on a copy before the tracked agent is changed.
         var changed = new AiAgent
         {
             AiProvider = agent.AiProvider,
-            Model = agent.Model,
-            CustomMcpServersJson = agent.CustomMcpServersJson,
+            Settings = agent.Settings,
             ExtraArgs = agent.ExtraArgs,
-            OpencodeConfigJson = agent.OpencodeConfigJson,
         };
-        CliSave.ToAgent(changes!, changed, RulesOf(agent));
+        CliSave.ToAgent(changes!, changed);
         if (Problem(agent.AiProvider!, changed) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
-        agent.Model = changed.Model;
-        agent.CustomMcpServersJson = changed.CustomMcpServersJson;
-        agent.OpencodeConfigJson = changed.OpencodeConfigJson;
+        agent.Settings = changed.Settings;
         agent.UpdatedAt = DateTime.UtcNow;
         await _providerStore.UpdateAiAgentAsync(agent);
         reviews.Remove(target, reviewId);
@@ -213,20 +206,17 @@ public class AiAgentsController : ControllerBase
         var agent = new AiAgent
         {
             AiProvider = provider,
-            Model = request.Model,
-            CustomMcpServersJson = request.CustomMcpServersJson,
+            Settings = CliSettingsJson.Stored(provider.Type, request.Settings),
             ExtraArgs = request.ExtraArgs,
-            OpencodeConfigJson = request.OpencodeConfigJson,
         };
         var rules = _adapterRegistry.GetTraits(provider.Type).ExtraCliArgs;
-        var merged = AiProviderConfig.Parse(AiAgentSettings.Merge(agent, rules).Config);
+        var merged = AiAgentSettings.Merge(agent, rules);
         return Ok(new
         {
-            model = AiAgentSettings.EffectiveModel(agent, provider),
-            customMcpServersJson = merged.CustomMcpServersJson,
-            extraArgs = merged.ExtraArgs,
-            opencodeConfigJson = merged.OpencodeConfigJson,
-            problems = AiAgentSettings.Problems(provider.Config, agent, rules).Select(p => new { field = p.Field, message = p.Message }),
+            model = merged.Model,
+            settings = merged.Settings,
+            extraArgs = AiProviderConfig.Parse(merged.Config).ExtraArgs,
+            problems = AiAgentSettings.Problems(provider, agent, rules).Select(p => new { field = p.Field, message = p.Message }),
         });
     }
 
@@ -249,9 +239,7 @@ public class AiAgentsController : ControllerBase
         var target = move.Moved.AiProvider!;
         agent.AiProvider = target;
         agent.AiProviderId = target.Id;
-        agent.Model = move.Moved.Model;
-        agent.CustomMcpServersJson = move.Moved.CustomMcpServersJson;
-        agent.OpencodeConfigJson = move.Moved.OpencodeConfigJson;
+        agent.Settings = move.Moved.Settings;
         agent.ExtraArgs = move.Moved.ExtraArgs;
         agent.UpdatedAt = DateTime.UtcNow;
         try
@@ -301,16 +289,14 @@ public class AiAgentsController : ControllerBase
             : Conflict(new { error = OnlyDefault });
     }
 
-    private static void Apply(AiAgent agent, AiAgentDto request)
+    private static void Apply(AiAgent agent, AiAgentDto request, string providerType)
     {
         agent.Name = request.Name;
         agent.Parallelism = request.Parallelism is > 0 ? request.Parallelism : null;
-        agent.Model = AiAgentSettings.Own(request.Model);
-        agent.CustomMcpServersJson = AiAgentSettings.Own(request.CustomMcpServersJson);
+        if (request.Settings is not null) agent.Settings = CliSettingsJson.Stored(providerType, request.Settings);
         agent.ExtraArgs = AiAgentSettings.Own(request.ExtraArgs);
-        agent.OpencodeConfigJson = AiAgentSettings.Own(request.OpencodeConfigJson);
     }
 
     private SettingProblem? Problem(AiProvider provider, AiAgent agent)
-        => AiAgentSettings.Problem(provider.Config, agent, _adapterRegistry.GetTraits(provider.Type).ExtraCliArgs);
+        => AiAgentSettings.Problem(provider, agent, _adapterRegistry.GetTraits(provider.Type).ExtraCliArgs);
 }

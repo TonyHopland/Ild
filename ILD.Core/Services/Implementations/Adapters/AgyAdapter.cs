@@ -1,3 +1,5 @@
+using ILD.Core.Services.Implementations.Files;
+using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations.CliConfigure;
 using System.Diagnostics;
 using System.Text;
@@ -28,12 +30,9 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// names, and the conversation is one SQLite file under <c>~/.gemini/antigravity-cli/conversations</c>, which is
 /// saved after a turn and written back before a resumed one.
 ///
-/// The ILD MCP server and the provider's custom MCP servers reach the CLI through the user-level
-/// <c>~/.gemini/config/mcp_config.json</c> of the home the run's CLIs have, the one place it reads them that is
-/// not the repository: the file is written before the launch and put back as it was after. The CLI has no flag for a
-/// file of its own. Where that home is shared (ILD running agents on its own machine), turns that write it wait for one another, so
-/// the file one puts back is never another's; a run in a home of its own does not wait. An agent terminal is open for long and a
-/// person may add servers meanwhile, so it takes out only its own entries, and is refused rather than made to wait.
+/// The settings and MCP servers are written into the <c>settings.json</c> and <c>config/mcp_config.json</c> the CLI
+/// reads under <c>~/.gemini</c>. It takes neither from anywhere but <c>HOME</c>, so on ILD's own machine every run has a
+/// home of its own, with the user's other files linked into it.
 /// </summary>
 public sealed class AgyAdapter : CliAgentAdapterBase
 {
@@ -54,7 +53,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     public override string Name => "Agy";
     public override string[] SupportedProviderTypes => ["agy"];
 
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -109,20 +108,15 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => Guid.TryParseExact(sessionId, "D", out _)
             && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
-                || await RunHost.FileExistsAsync(ConversationPath(HomeFor(this, worktreePath), sessionId), ct));
+                || await RunHost.FileExistsAsync(ConversationPath(HomeFor(worktreePath, runId), sessionId), ct));
 
     private sealed class Turn(AgyAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
-        private readonly string _home = HomeFor(adapter, worktreePath);
+        private readonly string _home = adapter.HomeFor(worktreePath, OwnerOf(ctx));
         private readonly bool _hasKey = ModelCredentialSource.UpstreamKey(ctx.Provider) is not null;
         private bool _hasLogin;
-        private readonly List<string> _copiedLogin = [];
-        private SemaphoreSlim? _configGate;
-        private string? _mcpConfigPath;
-        private string? _mcpConfigBefore;
+        private readonly List<string> _written = [];
         private StreamResult? _stdout;
-        private Dictionary<string, JsonNode?>? _serversReplaced;
-        private bool _hadConfig;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Agy, adapter.EnvironmentVariables));
@@ -131,70 +125,30 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
         public override async Task PrepareAsync()
         {
-            if (!_hasKey) _hasLogin = await adapter.CopyStoredLoginAsync(_home, _copiedLogin, ctx.Cancel);
+            var onIldsMachine = adapter.RunHost.RunHomeFor(worktreePath) is null;
+            if (onIldsMachine) await LinkUserHomeAsync(adapter.StoreHome(), _home, ctx.Cancel);
+            // On this machine the sign-in is linked into the home; a run elsewhere is given a copy.
+            if (!_hasKey) _hasLogin = await adapter.CopyStoredLoginAsync(onIldsMachine ? adapter.StoreHome() : _home, _written, ctx.Cancel);
+            await WriteSettingsAsync();
+        }
 
-            var servers = BuildMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
-            if (servers.Count == 0) return;
-
-            var path = McpConfigPath(_home);
-            // Held until the turn ends: the file is put back as it was, which two turns in one shared home would do over each other.
-            // Kept only once it is held: a turn cancelled while it waits must not release what another turn holds.
-            var gate = ConfigGates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
-            // A terminal holds it for as long as it is open, so opening one does not wait its turn unseen.
-            if (!ctx.Interactive)
-                await gate.WaitAsync(ctx.Cancel);
-            else if (!await gate.WaitAsync(TimeSpan.Zero, ctx.Cancel))
-                throw new AgentTerminalRefusedException("Another Antigravity step or terminal is using the CLI's MCP settings. Try again when it has ended.");
-            _configGate = gate;
+        // Written again for every launch, also when empty, and removed with it.
+        private async Task WriteSettingsAsync()
+        {
+            var settings = CliSettingsJson.WithoutServers(ctx.Provider.Type, LaunchSettings(ctx.Provider));
             if (ctx.Interactive)
+                settings["trustedWorkspaces"] = new JsonArray((await adapter.WorktreeNamesAsync(worktreePath, ctx.Cancel)).Select(n => (JsonNode)n).ToArray());
+            var servers = BuildMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
+            foreach (var (path, content) in new (string, JsonObject)[]
             {
-                await AddTerminalServersAsync(path, servers);
-                return;
+                (SettingsPath(_home), settings),
+                (McpConfigPath(_home), new JsonObject { ["mcpServers"] = servers }),
+            })
+            {
+                await adapter.RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
+                _written.Add(path);
+                await adapter.RunHost.WriteFileAsync(path, content.ToJsonString(), ctx.Cancel);
             }
-            var existing = await adapter.ReadConfigAsync(path, ctx.Cancel);
-            var merged = MergeMcpConfig(existing, servers);
-            await adapter.RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
-            await adapter.RunHost.WriteFileAsync(path, merged, ctx.Cancel);
-            _mcpConfigPath = path;
-            _mcpConfigBefore = existing;
-        }
-
-        // A person may add servers while a terminal is open, so only ILD's entries are taken out again (see RemoveTerminalServersAsync).
-        private async Task AddTerminalServersAsync(string path, IReadOnlyDictionary<string, object?> servers)
-        {
-            var (_, own) = adapter.CliHomeFor(worktreePath);
-            _hadConfig = await adapter.RunHost.FileExistsAsync(path, ctx.Cancel) || own && File.Exists(path);
-            var replaced = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
-            await adapter.MergeCliSettingsAsync(_home, McpConfigFile, own, root =>
-            {
-                var named = ObjectAt(root, "mcpServers");
-                foreach (var (name, entry) in servers)
-                {
-                    // An `ild` already there was left by a launch that never ended.
-                    replaced[name] = name == "ild" ? null : named[name]?.DeepClone();
-                    named[name] = JsonSerializer.SerializeToNode(entry);
-                }
-            }, ctx.Cancel);
-            _serversReplaced = replaced;
-        }
-
-        private async Task RemoveTerminalServersAsync()
-        {
-            var (_, own) = adapter.CliHomeFor(worktreePath);
-            var empty = false;
-            await adapter.MergeCliSettingsAsync(_home, McpConfigFile, own, root =>
-            {
-                var named = ObjectAt(root, "mcpServers");
-                foreach (var (name, before) in _serversReplaced!)
-                {
-                    if (before is not null) named[name] = before.DeepClone();
-                    else named.Remove(name);
-                }
-                empty = named.Count == 0 && root.Count == 1;
-            }, CancellationToken.None);
-            // A link that pointed nowhere is the user's to keep.
-            if (empty && !_hadConfig && !(own && new FileInfo(McpConfigPath(_home)).LinkTarget is not null))
-                await adapter.RunHost.DeleteAsync([McpConfigPath(_home)]);
         }
 
         // Reuses the conversation file agy already has, else writes the stored one back; false when there is neither.
@@ -245,8 +199,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
                 ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger),
                 ctx.Interactive ? await adapter.WorktreeNamesAsync(worktreePath, ctx.Cancel) : null);
             if (ctx.Interactive)
-                await adapter.SkipOnboardingAsync(worktreePath, ctx.Cancel);
-            return new AgentLaunch(psi, environment);
+                await adapter.SkipOnboardingAsync(_home, ctx.Cancel);
+            return new AgentLaunch(psi, environment, _home);
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
@@ -261,41 +215,18 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParseAgy(_stdout!.RawStdout));
 
-        // What the turn put in the home is taken out again, each step on its own so that one failing leaves the others done, and
-        // none can fail the turn that has ended.
+        // The settings and a copy of the sign-in are plain text in the home, so they go with the turn.
         public override async ValueTask DisposeAsync()
         {
-            try
-            {
-                if (_copiedLogin.Count > 0)
-                    await TryAsync("remove the copy of the Antigravity sign-in from the run's home", () => adapter.RunHost.DeleteAsync(_copiedLogin));
-                if (_serversReplaced is not null)
-                    await TryAsync($"take ILD's servers out of the Antigravity MCP config {McpConfigPath(_home)}", RemoveTerminalServersAsync);
-                if (_mcpConfigPath is not null)
-                    await TryAsync($"put back the Antigravity MCP config {_mcpConfigPath}", () => _mcpConfigBefore is null
-                        ? adapter.RunHost.DeleteAsync([_mcpConfigPath])
-                        : adapter.RunHost.WriteFileAsync(_mcpConfigPath, _mcpConfigBefore));
-            }
-            finally
-            {
-                _configGate?.Release();
-            }
-        }
-
-        private async Task TryAsync(string what, Func<Task> step)
-        {
-            try { await step(); }
-            catch (Exception ex) { adapter._logger.LogWarning(ex, "Could not {Step}: {Reason}", what, ex.Message); }
+            if (_written.Count == 0) return;
+            try { await adapter.RunHost.DeleteAsync(_written); }
+            catch (Exception ex) { adapter._logger.LogWarning(ex, "Could not remove the Antigravity settings in {Path}: {Reason}", _home, ex.Message); }
         }
     }
 
-    /// <summary>Records, in the run's home or on ILD's own machine in ILD's, that the first-run questions were answered.</summary>
-    private async Task SkipOnboardingAsync(string worktreePath, CancellationToken ct)
-    {
-        var (home, own) = CliHomeFor(worktreePath);
-        if (home is null) return;
-        await MergeCliSettingsAsync(home, Path.Combine(".gemini", "antigravity-cli", "cache", "onboarding.json"), own, CompleteOnboarding, ct);
-    }
+    /// <summary>Records in the launch's home that the first-run questions were answered.</summary>
+    private Task SkipOnboardingAsync(string home, CancellationToken ct)
+        => MergeCliSettingsAsync(home, Path.Combine(".gemini", "antigravity-cli", "cache", "onboarding.json"), own: false, CompleteOnboarding, ct);
 
     /// <summary>
     /// Whether the conversation at <paramref name="path"/> names one of <paramref name="worktree"/> as its workspace: its file holds
@@ -412,19 +343,6 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         return psi;
     }
 
-    /// <summary>The text of a small config file, read through the run host so never through a link; null when there is no regular file.</summary>
-    private async Task<string?> ReadConfigAsync(string path, CancellationToken ct)
-    {
-        if (await RunHost.GetFileLengthAsync(path, ct) is not { } length) return null;
-        string? text = null;
-        await RunHost.ReadFileRangeAsync(path, 0, length, async content =>
-        {
-            using var reader = new StreamReader(content, Encoding.UTF8);
-            text = await reader.ReadToEndAsync(ct);
-        }, ct);
-        return text;
-    }
-
     /// <summary>
     /// Gives a run in a home of its own a copy of the Google sign-in the provider terminal stored, which only ILD can read.
     /// A run on this machine's own home already has it. What is copied is added to <paramref name="copied"/>, for the turn to remove when it
@@ -432,7 +350,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     /// </summary>
     private async Task<bool> CopyStoredLoginAsync(string runHome, List<string> copied, CancellationToken ct)
     {
-        var storeHome = EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var storeHome = StoreHome();
         var found = false;
         foreach (var relative in AgyLogin.Files)
         {
@@ -462,11 +380,35 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         return found;
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> ConfigGates = new();
+    private const string HomeDirSegment = "ild-agy-home";
 
-    private static string HomeFor(AgyAdapter adapter, string worktreePath)
-        => adapter.RunHost.RunHomeFor(worktreePath)
-            ?? (adapter.EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    private static string RunAgyHome(Guid runOrChatId)
+        => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
+
+    /// <summary>The directory removed with the run.</summary>
+    public static Task<bool> DeleteRunFilesAsync(Guid runOrChatId, CancellationToken ct = default)
+        => AgentWritableFiles.DeleteAsync([RunAgyHome(runOrChatId)], ct);
+
+    private string StoreHome()
+        => EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    // The CLI takes its settings only from HOME, so on this machine every run has one of its own.
+    private string HomeFor(string worktreePath, Guid runOrChatId) => RunHost.RunHomeFor(worktreePath) ?? RunAgyHome(runOrChatId);
+
+    /// <summary>
+    /// Links the user's home into <paramref name="home"/>, so the tools an agent runs still find their own files. The
+    /// settings, the MCP servers and what a run records are left out: those are the home's own.
+    /// </summary>
+    private static async Task LinkUserHomeAsync(string userHome, string home, CancellationToken ct)
+    {
+        await LinkAsync("", [".gemini"]);
+        await LinkAsync(".gemini", ["config", "antigravity-cli"]);
+        await LinkAsync(Path.Combine(".gemini", "config"), ["mcp_config.json"]);
+        await LinkAsync(Path.Combine(".gemini", "antigravity-cli"), ["settings.json", "conversations", "brain", "cache"]);
+
+        Task LinkAsync(string folder, string[] skipped)
+            => AgentWritableFiles.LinkEntriesAsync(Path.Combine(userHome, folder), Path.Combine(home, folder), skipped, ct);
+    }
 
     internal static string ConversationPath(string home, string conversationId)
         => Path.Combine(home, ".gemini", "antigravity-cli", "conversations", $"{conversationId}.db");
@@ -475,49 +417,20 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
     internal static string McpConfigPath(string home) => Path.Combine(home, McpConfigFile);
 
+    internal static string SettingsPath(string home) => Path.Combine(home, ".gemini", "antigravity-cli", "settings.json");
+
     /// <summary>
-    /// The MCP servers a launch is given, by name, in the shape the CLI's <c>mcp_config.json</c> reads: the built-in
-    /// <c>ild</c> server (only when that tool is selected) and the provider's custom servers, which are given even
-    /// when <c>ild</c> is off. Empty when there is nothing to write.
+    /// The MCP servers of a launch's <c>mcp_config.json</c>: the built-in <c>ild</c> server (only when that tool is
+    /// selected) and those of the settings, which are given even when <c>ild</c> is off.
     /// </summary>
-    internal static Dictionary<string, object?> BuildMcpServers(
+    internal static JsonObject BuildMcpServers(
         AiProvider provider, LoopRunContext runContext, IReadOnlyList<string>? allowlist, Guid? chatSessionId, IProcessEnvironment? environment, bool noTools)
     {
         var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
-        var servers = new Dictionary<string, object?>();
+        var servers = selected.Custom;
         if (selected.Ild && ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
-            servers["ild"] = ild;
-        foreach (var server in selected.Custom)
-            servers[server.Name] = server.Url is null
-                ? CustomMcpServers.BuildCustomMcpEntry(server)
-                : BuildHttpMcpEntry(server);
+            servers["ild"] = JsonSerializer.SerializeToNode(ild);
         return servers;
-    }
-
-    // agy names a server's address serverUrl, and takes no type.
-    internal static Dictionary<string, object?> BuildHttpMcpEntry(CustomMcpServer server)
-    {
-        var entry = new Dictionary<string, object?> { ["serverUrl"] = server.Url };
-        if (server.Headers.Count > 0)
-            entry["headers"] = server.Headers;
-        return entry;
-    }
-
-    /// <summary>
-    /// <paramref name="existing"/> (the file as it is, null when there is none) with <paramref name="servers"/> set over
-    /// what it names, so a server the user keeps there stays. A file that is not a JSON object is replaced.
-    /// </summary>
-    internal static string MergeMcpConfig(string? existing, IReadOnlyDictionary<string, object?> servers)
-    {
-        JsonObject root;
-        try { root = JsonNode.Parse(existing ?? "{}") as JsonObject ?? new JsonObject(); }
-        catch (JsonException) { root = new JsonObject(); }
-
-        var named = root["mcpServers"] as JsonObject ?? new JsonObject();
-        foreach (var (name, entry) in servers)
-            named[name] = JsonSerializer.SerializeToNode(entry);
-        root["mcpServers"] = named;
-        return root.ToJsonString();
     }
 
     /// <summary>

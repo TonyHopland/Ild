@@ -67,12 +67,11 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task CustomMcpServers_round_trips_through_create_response_and_update()
+    public async Task Settings_round_trip_through_create_response_and_update()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
 
-        // The raw servers JSON the UI sends via the dedicated, non-secret field.
-        var servers = "{\"chrome-devtools\":{\"command\":[\"npx\"]}}";
+        var servers = """{"mcp":{"servers":{"chrome-devtools":{"type":"local","command":["npx"]}}}}""";
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/aiproviders", new
         {
@@ -81,24 +80,23 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
             baseUrl = "https://oc.example.com",
             model = "gpt-4",
             isDefault = false,
-            customMcpServersJson = servers,
+            settings = servers,
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
 
         // The create response echoes the value (never the whole config blob).
         var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         var id = created.GetProperty("id").GetString()!;
-        Assert.Equal(servers, created.GetProperty("customMcpServersJson").GetString());
-        Assert.True(created.GetProperty("hasConfig").GetBoolean());
+        Assert.Equal(servers, created.GetProperty("settings").GetString());
         Assert.False(created.TryGetProperty("config", out _));
 
         // GET also returns it, so reopening the edit modal round-trips the value.
         var getResponse = await client.GetAsync($"/api/v1/aiproviders/{id}", TestContext.Current.CancellationToken);
         var fetched = await getResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        Assert.Equal(servers, fetched.GetProperty("customMcpServersJson").GetString());
+        Assert.Equal(servers, fetched.GetProperty("settings").GetString());
 
         // Updating with a new value persists and is echoed back.
-        var newServers = "{\"other\":{\"command\":[\"npx\"]}}";
+        var newServers = """{"mcp":{"servers":{"other":{"type":"local","command":["npx"]}}}}""";
         var updateResponse = await client.PutAsJsonAsync($"/api/v1/aiproviders/{id}", new
         {
             name = "OpenCode w/chrome",
@@ -106,11 +104,11 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
             baseUrl = "https://oc.example.com",
             model = "gpt-4",
             isDefault = false,
-            customMcpServersJson = newServers,
+            settings = newServers,
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
         var updated = await updateResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        Assert.Equal(newServers, updated.GetProperty("customMcpServersJson").GetString());
+        Assert.Equal(newServers, updated.GetProperty("settings").GetString());
     }
 
     [Fact]
@@ -119,8 +117,8 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
         var client = await factory.CreateAuthenticatedClientAsync();
 
         // Seed a provider whose config carries a secret (an embedded apiKey the Pi
-        // adapter reads) alongside the MCP value — the shape the UI must not clobber.
-        var config = "{\"apiKey\":\"sk-secret\",\"customMcpServersJson\":\"{\\\"a\\\":{\\\"command\\\":[\\\"npx\\\"]}}\"}";
+        // adapter reads) — the shape the UI must not clobber.
+        var config = """{"apiKey":"sk-secret"}""";
         var createResponse = await client.PostAsJsonAsync("/api/v1/aiproviders", new
         {
             name = "Seeded",
@@ -134,8 +132,8 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
         var id = (await createResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken))
             .GetProperty("id").GetString()!;
 
-        // A normal UI edit sends only the MCP value (no raw config).
-        var newServers = "{\"b\":{\"command\":[\"npx\"]}}";
+        // A normal UI edit sends only the settings (no raw config).
+        var newServers = """{"theme":"dark"}""";
         var updateResponse = await client.PutAsJsonAsync($"/api/v1/aiproviders/{id}", new
         {
             name = "Seeded renamed",
@@ -143,23 +141,23 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
             baseUrl = "https://oc.example.com",
             model = "gpt-4",
             isDefault = false,
-            customMcpServersJson = newServers,
+            settings = newServers,
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
         var updated = await updateResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
-        // The MCP value changed…
-        Assert.Equal(newServers, updated.GetProperty("customMcpServersJson").GetString());
+        // The settings changed…
+        Assert.Equal(newServers, updated.GetProperty("settings").GetString());
 
         // …and the embedded secret survived: it is still readable via the raw
         // config (never returned to the UI, but persisted in the store), while the
-        // MCP value reflects the edit. Parse rather than substring-match so the
+        // settings reflect the edit. Parse rather than substring-match so the
         // assertion is agnostic to JSON string escaping.
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var stored = db.AiProviders.Single(p => p.Id == Guid.Parse(id)).Config!;
-        using var storedDoc = JsonDocument.Parse(stored);
+        var stored = db.AiProviders.Single(p => p.Id == Guid.Parse(id));
+        using var storedDoc = JsonDocument.Parse(stored.Config!);
         Assert.Equal("sk-secret", storedDoc.RootElement.GetProperty("apiKey").GetString());
-        Assert.Equal(newServers, storedDoc.RootElement.GetProperty("customMcpServersJson").GetString());
+        Assert.Equal(newServers, stored.Settings);
     }
 
     [Fact]
@@ -211,7 +209,6 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
             .AiProviders.Single(p => p.Id == Guid.Parse(id)).Config);
         Assert.Null(stored.ExtraArgs);
         Assert.Equal("sk-secret", stored.ApiKey);
-        Assert.NotNull(stored.CustomMcpServersJson);
     }
 
     [Theory]

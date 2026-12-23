@@ -31,8 +31,9 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     private readonly string _home = Directory.CreateTempSubdirectory("ild-terminal-home-").FullName;
     private string Config => _home + "/.claude.json";
     private string Settings => _home + "/.claude/settings.json";
-    private string McpConfig => _home + "/.gemini/config/mcp_config.json";
-    private string CopilotConfig => _home + "/.copilot/config.json";
+    // Where Copilot and Antigravity keep what is one run's on ILD's own machine.
+    private string CopilotRunHome => Path.Combine(AgentIsolation.ScratchRoot, "ild-copilot-home", _run.Id.ToString("N"));
+    private string AgyRunHome => Path.Combine(AgentIsolation.ScratchRoot, "ild-agy-home", _run.Id.ToString("N"));
 
     private readonly TestDb _db = new();
     private readonly ModelGatewayRegistry _gateway = new();
@@ -141,7 +142,7 @@ public sealed class AgentTerminalLaunchTests : IDisposable
                 break;
             case "copilot":
                 _host.WithFile(
-                    $"{_home}/.copilot/session-state/{id}/events.jsonl",
+                    $"{CopilotRunHome}/session-state/{id}/events.jsonl",
                     JsonSerializer.Serialize(new { type = "session.start", data = new { context = new { cwd = folder } } }) + "\n" + more);
                 break;
             case "opencode":
@@ -153,9 +154,9 @@ public sealed class AgentTerminalLaunchTests : IDisposable
                     JsonSerializer.Serialize(new { type = "session", id, cwd = folder }) + "\n" + more);
                 break;
             case "agy":
-                _host.WithDirectory($"{_home}/.gemini/antigravity-cli/brain/{id}");
+                _host.WithDirectory($"{AgyRunHome}/.gemini/antigravity-cli/brain/{id}");
                 _host.WithFile(
-                    AgyAdapter.ConversationPath(_home, id),
+                    AgyAdapter.ConversationPath(AgyRunHome, id),
                     Encoding.UTF8.GetString(AgyAdapter.LengthPrefixed("file://" + folder)) + more);
                 break;
         }
@@ -280,7 +281,7 @@ public sealed class AgentTerminalLaunchTests : IDisposable
 
         await using var agent = await Adapter("copilot").OpenInteractiveAsync(Context(id, continued: true, "copilot"));
 
-        Assert.Equal("{\"restored\":true}\n", _host.ReadText($"{_home}/.copilot/session-state/{id}/events.jsonl"));
+        Assert.Equal("{\"restored\":true}\n", _host.ReadText($"{CopilotRunHome}/session-state/{id}/events.jsonl"));
     }
 
     [Fact]
@@ -295,14 +296,14 @@ public sealed class AgentTerminalLaunchTests : IDisposable
 
         WriteSession("agy", grown, Worktree);
         WriteSession("agy", logged, Worktree);
-        _host.WithFile(AgyAdapter.ConversationPath(_home, logged) + "-wal", "turns");
+        _host.WithFile(AgyAdapter.ConversationPath(AgyRunHome, logged) + "-wal", "turns");
         await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
 
         var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
         Assert.Equal([grown], saved.Select(s => s.SessionId));
 
         // What was skipped is tried again, though not written since.
-        await _host.DeleteAsync([AgyAdapter.ConversationPath(_home, logged) + "-wal"], TestContext.Current.CancellationToken);
+        await _host.DeleteAsync([AgyAdapter.ConversationPath(AgyRunHome, logged) + "-wal"], TestContext.Current.CancellationToken);
         await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
         saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
         Assert.Equal(new[] { grown, logged }.Order(), saved.Select(s => s.SessionId).Order());
@@ -370,44 +371,19 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         Assert.Contains(why, refused.Message);
     }
 
-    [Fact]
-    public async Task Closing_Antigravity_takes_only_ILDs_servers_out_of_the_MCP_file()
+    [Theory]
+    [InlineData("copilot", ".copilot/mcp-config.json")]
+    [InlineData("copilot", ".copilot/config.json")]
+    [InlineData("agy", ".gemini/config/mcp_config.json")]
+    [InlineData("agy", ".gemini/antigravity-cli/settings.json")]
+    public async Task On_ILDs_own_machine_a_launch_leaves_the_users_own_settings_as_they_were(string type, string file)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(McpConfig)!);
-        // The `ild` entry was left by a launch that never ended.
-        File.WriteAllText(McpConfig, """{"mcpServers":{"mine":{"command":"a"},"ild":{"command":"left-behind"}}}""");
+        const string mine = """{"mine":true}""";
+        Plant(file, mine);
 
-        var agent = await Adapter("agy").OpenInteractiveAsync(Context(NewId("agy"), continued: false, "agy"));
-        Assert.Contains("ILD_LOOP_RUN_ID", File.ReadAllText(McpConfig));
-        // A second terminal or step would write over the file the first puts back.
-        await Assert.ThrowsAsync<AgentTerminalRefusedException>(
-            () => Adapter("agy").OpenInteractiveAsync(Context(NewId("agy"), continued: false, "agy")));
-        var added = File.ReadAllText(McpConfig).Replace("\"mine\"", "\"added\": {\"command\":\"b\"}, \"mine\"");
-        File.WriteAllText(McpConfig, added);
-        await agent.DisposeAsync();
+        await (await Adapter(type).OpenInteractiveAsync(Context(NewId(type), continued: false, type))).DisposeAsync();
 
-        var servers = JsonDocument.Parse(File.ReadAllText(McpConfig)).RootElement.GetProperty("mcpServers");
-        Assert.Equal(["added", "mine"], servers.EnumerateObject().Select(p => p.Name).Order());
-    }
-
-    [Fact]
-    public async Task Copilots_settings_with_comments_stay_a_link_and_lose_only_the_trust_the_terminal_added()
-    {
-        var kept = Path.Combine(_home, "dotfiles.json");
-        File.WriteAllText(kept, "// This file is managed automatically.\n{\"firstLaunchAt\": \"then\", \"trustedFolders\": [\"/mine\"]}");
-        Directory.CreateDirectory(Path.GetDirectoryName(CopilotConfig)!);
-        File.CreateSymbolicLink(CopilotConfig, kept);
-
-        var agent = await Adapter("copilot").OpenInteractiveAsync(Context(NewId("copilot"), continued: false, "copilot"));
-        Assert.Equal(["/mine", Worktree], Trusted());
-        await agent.DisposeAsync();
-
-        Assert.Equal(kept, new FileInfo(CopilotConfig).LinkTarget);
-        Assert.Equal("then", JsonDocument.Parse(File.ReadAllText(kept)).RootElement.GetProperty("firstLaunchAt").GetString());
-        Assert.Equal(["/mine"], Trusted());
-
-        IEnumerable<string?> Trusted() => JsonDocument.Parse(File.ReadAllText(kept)).RootElement
-            .GetProperty("trustedFolders").EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.Equal(mine, File.ReadAllText(Path.Combine(_home, file)));
     }
 
     [Theory]

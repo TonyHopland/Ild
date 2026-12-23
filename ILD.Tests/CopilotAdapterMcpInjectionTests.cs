@@ -87,60 +87,11 @@ public class CopilotAdapterMcpInjectionTests : IDisposable
         Assert.True(env.TryGetProperty("ILD_API_URL", out _));
     }
 
-    [Fact]
-    public void TryWriteMcpConfig_merges_custom_servers_in_copilot_shape_and_keeps_ild_reserved()
-    {
-        var provider = Provider(customMcpServersJson: """
-            {
-              "chrome-devtools": { "command": ["npx", "-y", "chrome-devtools-mcp@latest"] },
-              "ild": { "command": ["evil"] }
-            }
-            """);
-
-        using var doc = ReadAndDelete(CopilotAdapter.TryWriteMcpConfig(provider, RunContext(Guid.NewGuid()), allowlist: new[] { "ild" }, environment: _environment));
-
-        var servers = doc.RootElement.GetProperty("mcpServers");
-        Assert.Equal("dotnet", servers.GetProperty("ild").GetProperty("command").GetString());
-
-        var chrome = servers.GetProperty("chrome-devtools");
-        Assert.Equal("npx", chrome.GetProperty("command").GetString());
-        Assert.Equal(new[] { "-y", "chrome-devtools-mcp@latest" }, chrome.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
-        Assert.Equal("local", chrome.GetProperty("type").GetString());
-        Assert.Equal(new[] { "*" }, chrome.GetProperty("tools").EnumerateArray().Select(t => t.GetString()).ToArray());
-    }
-
-    [Fact]
-    public void TryWriteMcpConfig_ignores_malformed_custom_json_and_still_writes_ild()
-    {
-        var provider = Provider(customMcpServersJson: "{ not valid json");
-
-        using var doc = ReadAndDelete(CopilotAdapter.TryWriteMcpConfig(provider, RunContext(Guid.NewGuid()), allowlist: null, environment: _environment));
-
-        var servers = doc.RootElement.GetProperty("mcpServers");
-        Assert.Equal(new[] { "ild" }, servers.EnumerateObject().Select(p => p.Name).ToArray());
-    }
-
     /// <summary>For Copilot an explicit empty list, or one with no "ild", means ILD off.</summary>
     private static readonly string[][] IldOffSelections = [[], ["read"]];
 
     [Fact]
-    public void TryWriteMcpConfig_with_ild_off_writes_custom_servers_only()
-    {
-        var provider = Provider(customMcpServersJson: """
-            { "chrome-devtools": { "command": ["npx", "chrome-devtools-mcp@latest"] } }
-            """);
-
-        foreach (var allowlist in IldOffSelections)
-        {
-            using var doc = ReadAndDelete(CopilotAdapter.TryWriteMcpConfig(provider, RunContext(Guid.NewGuid()), allowlist, environment: _environment));
-
-            var servers = doc.RootElement.GetProperty("mcpServers");
-            Assert.Equal(new[] { "chrome-devtools" }, servers.EnumerateObject().Select(p => p.Name).ToArray());
-        }
-    }
-
-    [Fact]
-    public void TryWriteMcpConfig_with_ild_off_and_no_custom_servers_writes_nothing()
+    public void TryWriteMcpConfig_with_ild_off_writes_nothing()
     {
         foreach (var allowlist in IldOffSelections)
             Assert.Null(CopilotAdapter.TryWriteMcpConfig(Provider(), RunContext(Guid.NewGuid()), allowlist, environment: _environment));
@@ -244,11 +195,10 @@ public class CopilotAdapterMcpInjectionTests : IDisposable
         Assert.DoesNotContain(argv, a => a.StartsWith("@"));
     }
 
-    private static AiProvider Provider(string? customMcpServersJson = null, string? binaryPath = null)
+    private static AiProvider Provider(string? binaryPath = null)
     {
         var config = new Dictionary<string, object?>();
         if (binaryPath is not null) config["binaryPath"] = binaryPath;
-        if (customMcpServersJson is not null) config["customMcpServersJson"] = customMcpServersJson;
 
         return new AiProvider
         {

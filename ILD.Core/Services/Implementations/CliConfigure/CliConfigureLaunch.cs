@@ -45,25 +45,14 @@ public sealed record CliConfigureLaunch(
         var home = request.Home.TrimEnd('/');
         var format = CliFormat.For(type);
         var absoluteUrl = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
-        var model = AdapterModel(provider);
-
-        var modelProvider = type switch
-        {
-            "opencode" => OpenCodeAdapter.SanitizeProviderId(provider.Name),
-            "pi" when absoluteUrl => config.Provider ?? PiAdapter.BuildSyntheticProviderName(provider),
-            "pi" => config.Provider,
-            _ => null,
-        };
-        if (type == "pi" && modelProvider is not null && model?.StartsWith(modelProvider + "/", StringComparison.Ordinal) == true)
-            model = model[(modelProvider.Length + 1)..];
-        var context = new CliContext(home, modelProvider);
+        var settings = CliSettingsJson.WithoutIldOwned(type, CliSettingsJson.Parse(provider.Settings));
+        var model = AiAgentSettings.Own(CliSettingsJson.Model(provider, settings));
+        var context = new CliContext(home, CliSettingsJson.ModelProvider(provider));
 
         var baseUrl = !absoluteUrl ? null : request.Gateway?.UrlFor(GatewayRoutes.Upstream) ?? provider.BaseUrl;
         var apiKey = request.Gateway?.Token ?? ModelCredentialSource.UpstreamKey(provider);
         var seed = new CliSeed(
-            model,
-            CustomMcpServers.Parse(config.CustomMcpServersJson),
-            type == "opencode" ? AiAgentSettings.ParseObject(config.OpencodeConfigJson) ?? [] : [],
+            settings,
             type is "opencode" or "pi" ? baseUrl : null,
             apiKey,
             model is null ? request.Models : [.. request.Models.Prepend(model).Distinct(StringComparer.Ordinal)],
@@ -81,8 +70,4 @@ public sealed record CliConfigureLaunch(
         return new CliConfigureLaunch(
             format, context, files, request.StoredLogins.Keys.ToList(), baseline, terminal.Start.ArgumentList.ToList(), terminal.Environment.AsReadOnly());
     }
-
-    // Pi takes a model from the config blob over the provider's.
-    private static string? AdapterModel(AiProvider provider)
-        => AiAgentSettings.Own(AiAgentSettings.EffectiveModel(new AiAgent(), provider));
 }

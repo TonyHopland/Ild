@@ -22,14 +22,10 @@ public class AiAgentDto
     [Range(0, 1000)]
     public int? Parallelism { get; set; }
 
-    [StringLength(Entities.AiAgent.MaxModelLength)]
-    public string? Model { get; set; }
-
-    public string? CustomMcpServersJson { get; set; }
+    /// <summary>What differs from the provider's settings, as a JSON Merge Patch over them.</summary>
+    public string? Settings { get; set; }
 
     public string? ExtraArgs { get; set; }
-
-    public string? OpencodeConfigJson { get; set; }
 
     /// <summary>The agent's tags. Null on update leaves them unchanged.</summary>
     public List<string>? Tags { get; set; }
@@ -40,13 +36,9 @@ public class AiAgentPreviewDto
 {
     public Guid AiProviderId { get; set; }
 
-    public string? Model { get; set; }
-
-    public string? CustomMcpServersJson { get; set; }
+    public string? Settings { get; set; }
 
     public string? ExtraArgs { get; set; }
-
-    public string? OpencodeConfigJson { get; set; }
 }
 
 /// <summary>A move to another provider of the same type.</summary>

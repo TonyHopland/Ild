@@ -17,20 +17,8 @@ public sealed record AiProviderConfig
 
     public string? BinaryPath { get; init; }
     public string? Provider { get; init; }
-    public string? Model { get; init; }
     public string? ApiKey { get; init; }
     public string? Api { get; init; }
-
-    /// <summary>
-    /// Raw JSON for the per-provider "Custom MCP servers (JSON)" field. Left as
-    /// an opaque string here — <see cref="CustomMcpServers.Parse"/> turns it into
-    /// normalized servers so a malformed value fails open rather than breaking
-    /// the whole provider config parse.
-    /// </summary>
-    public string? CustomMcpServersJson { get; init; }
-
-    /// <summary>Raw JSON of the opencode-only "Custom OpenCode config (JSON)" field; the adapter parses it fail-open.</summary>
-    public string? OpencodeConfigJson { get; init; }
 
     public string? ExtraArgs { get; init; }
 
@@ -89,11 +77,8 @@ public sealed record AiProviderConfig
     {
         BinaryPath = Blank(BinaryPath),
         Provider = Blank(Provider),
-        Model = Blank(Model),
         ApiKey = Blank(ApiKey),
         Api = Blank(Api),
-        CustomMcpServersJson = Blank(CustomMcpServersJson),
-        OpencodeConfigJson = Blank(OpencodeConfigJson),
         ExtraArgs = Blank(ExtraArgs),
     };
 

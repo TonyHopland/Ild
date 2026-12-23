@@ -1,83 +1,57 @@
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations.CliConfigure;
 
-/// <summary>What a CLI's files say, in the terms of ILD's own settings.</summary>
-/// <param name="Model">The model the CLI saved as its default; null when it names none.</param>
+/// <summary>What a CLI's files hold that is not a setting ILD keeps, and why.</summary>
+/// <param name="Value">What it holds, when it holds something.</param>
+public sealed record CliNotKept(string Name, string Reason, JsonNode? Value = null);
+
+/// <summary>What a CLI's files say, as the one JSON of its settings.</summary>
+/// <param name="Settings">Under the CLI's own names, without what the CLI writes for itself and what ILD gave it to start.</param>
 /// <param name="SessionModel">The model last picked for the session only, for a CLI that records it apart from the saved one.</param>
-/// <param name="Servers">The MCP servers by name, each in the shape of ILD's "Custom MCP servers" field.</param>
-/// <param name="Config">OpenCode's config apart from what ILD has fields for; empty for every other CLI.</param>
-/// <param name="Unsupported">Settings ILD has no field for, each named by where it is, with what it holds.</param>
-/// <param name="ModelElsewhere">The saved model is another provider's than ILD's, so <paramref name="Model"/> says nothing.</param>
+/// <param name="Others">What is not a setting, by name.</param>
+/// <param name="ModelElsewhere">The saved model is another provider's than ILD's, so the settings say nothing of the model.</param>
 public sealed record CliSettings(
-    string? Model,
+    JsonObject Settings,
     string? SessionModel,
-    IReadOnlyDictionary<string, JsonObject> Servers,
-    JsonObject Config,
-    IReadOnlyDictionary<string, string> Unsupported,
+    IReadOnlyDictionary<string, CliNotKept> Others,
     bool ModelElsewhere = false);
 
 /// <summary>What the CLI's terminal changed, against what it was given.</summary>
-/// <param name="Model">The new model, empty when the CLI no longer names one; null when it did not change.</param>
-/// <param name="ConfigPatch">A merge patch (RFC 7396) for the OpenCode config; null when it did not change.</param>
-/// <param name="NotKept">What changed that ILD has no field for.</param>
-public sealed record CliChanges(
-    string? Model,
-    IReadOnlyDictionary<string, JsonObject> Added,
-    IReadOnlyDictionary<string, JsonObject> Changed,
-    IReadOnlyDictionary<string, JsonObject> Removed,
-    JsonObject? ConfigPatch,
-    IReadOnlyList<string> NotKept)
+public sealed record CliChanges(string ProviderType, JsonObject Before, JsonObject After, IReadOnlyList<CliNotKept> NotKept)
 {
-    public static CliChanges Between(CliSettings before, CliSettings after)
+    /// <summary>The changes as a JSON Merge Patch (RFC 7396).</summary>
+    public JsonObject Patch => AiAgentSettings.Patch(Before, After);
+
+    public static CliChanges Between(CliSettings before, CliSettings after, AiProvider provider)
     {
+        var settings = after.Settings.DeepClone().AsObject();
+        var was = CliSettingsJson.Model(provider, before.Settings);
+        if (after.ModelElsewhere)
+        {
+            foreach (var key in new[] { "model", "defaultModel", "defaultProvider" })
+            {
+                settings.Remove(key);
+                if (before.Settings[key] is { } value) settings[key] = value.DeepClone();
+            }
+        }
         // A CLI that keeps a session's pick apart saves nothing for it, so the pick counts while the saved model is as it was.
-        var saved = after.ModelElsewhere ? before.Model : after.Model;
-        var model = saved != before.Model ? saved ?? string.Empty
-            : after.SessionModel is { } picked && picked != before.SessionModel && picked != before.Model ? picked
-            : null;
+        else if (after.SessionModel is { } picked && picked != before.SessionModel && picked != was
+            && CliSettingsJson.Model(provider, settings) == was)
+        {
+            CliSettingsJson.SetModel(provider, settings, picked);
+        }
 
-        var added = after.Servers.Where(s => !before.Servers.ContainsKey(s.Key)).ToDictionary();
-        var changed = after.Servers.Where(s => before.Servers.TryGetValue(s.Key, out var old) && !JsonNode.DeepEquals(old, s.Value)).ToDictionary();
-        var removed = before.Servers.Where(s => !after.Servers.ContainsKey(s.Key)).ToDictionary();
-
-        var patch = AiAgentSettings.Patch(before.Config, after.Config);
-        var notKept = before.Unsupported.Keys.Union(after.Unsupported.Keys)
-            .Where(key => before.Unsupported.GetValueOrDefault(key) != after.Unsupported.GetValueOrDefault(key))
+        var notKept = before.Others.Keys.Union(after.Others.Keys)
+            .Where(key => !Same(before.Others.GetValueOrDefault(key), after.Others.GetValueOrDefault(key)))
             .Order(StringComparer.Ordinal)
+            .Select(key => after.Others.GetValueOrDefault(key) ?? before.Others[key])
             .ToList();
 
-        return new CliChanges(model, added, changed, removed, patch.Count == 0 ? null : patch, notKept);
+        return new CliChanges(provider.Type, before.Settings, settings, notKept);
     }
 
-    /// <summary><paramref name="serversJson"/> with these changes to its servers; the entries they leave alone stay as they were written.</summary>
-    public string ApplyServers(string? serversJson)
-    {
-        var servers = AiAgentSettings.ParseObject(serversJson) ?? [];
-        foreach (var name in Removed.Keys)
-            servers.Remove(name);
-        foreach (var (name, entry) in Added.Concat(Changed))
-            servers[name] = entry.DeepClone();
-        return servers.Count == 0 ? string.Empty : servers.ToJsonString();
-    }
-
-    /// <summary>
-    /// <paramref name="configJson"/>, an OpenCode config, with these changes. A server that config itself declares is
-    /// removed there too, or it would come back with the next launch.
-    /// </summary>
-    public string ApplyConfig(string? configJson)
-    {
-        var config = AiAgentSettings.ParseObject(configJson) ?? [];
-        if (ConfigPatch is not null) AiAgentSettings.MergePatch(config, ConfigPatch);
-        if (config["mcp"] is JsonObject mcp)
-        {
-            foreach (var holder in new[] { mcp, mcp["servers"] as JsonObject })
-                foreach (var name in Removed.Keys.Concat(Changed.Keys))
-                    holder?.Remove(name);
-            if (mcp["servers"] is JsonObject { Count: 0 }) mcp.Remove("servers");
-            if (mcp.Count == 0) config.Remove("mcp");
-        }
-        return config.Count == 0 ? string.Empty : config.ToJsonString();
-    }
+    private static bool Same(CliNotKept? a, CliNotKept? b) => a is not null && b is not null && JsonNode.DeepEquals(a.Value, b.Value);
 }

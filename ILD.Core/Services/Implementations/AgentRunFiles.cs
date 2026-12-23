@@ -49,7 +49,9 @@ public static class AgentRunFiles
     {
         var pi = await PiAdapter.DeleteRunFilesAsync(loopRunId, ct);
         var codex = await CodexAdapter.DeleteRunFilesAsync(loopRunId, ct);
-        return pi && codex;
+        var copilot = await CopilotAdapter.DeleteRunFilesAsync(loopRunId, ct);
+        var agy = await AgyAdapter.DeleteRunFilesAsync(loopRunId, ct);
+        return pi && codex && copilot && agy;
     }
 
     /// <summary>

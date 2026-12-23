@@ -218,29 +218,38 @@ namespace ILD.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<string>("CustomMcpServersJson")
-                        .HasColumnType("text");
-
                     b.Property<string>("ExtraArgs")
                         .HasColumnType("text");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean");
 
-                    b.Property<string>("Model")
+                    b.Property<string>("LegacyMcpServersJson")
+                        .HasColumnType("text")
+                        .HasColumnName("CustomMcpServersJson");
+
+                    b.Property<string>("LegacyModel")
                         .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("Model");
+
+                    b.Property<string>("LegacyOpencodeConfigJson")
+                        .HasColumnType("text")
+                        .HasColumnName("OpencodeConfigJson");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
-                    b.Property<string>("OpencodeConfigJson")
-                        .HasColumnType("text");
-
                     b.Property<int?>("Parallelism")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Settings")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Unconverted")
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -313,10 +322,11 @@ namespace ILD.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<string>("Model")
+                    b.Property<string>("LegacyModel")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("Model");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -326,10 +336,16 @@ namespace ILD.Data.Migrations
                     b.Property<int>("Parallelism")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Settings")
+                        .HasColumnType("text");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Unconverted")
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

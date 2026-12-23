@@ -72,7 +72,7 @@ public sealed class AiAgentMoveAndDeleteApiTests : IAsyncDisposable
         {
             apiKey = "source-token",
             parallelism = 2,
-            customMcpServersJson = """{"docs":{"command":"docs-mcp"}}""",
+            settings = """{"mcpServers":{"docs":{"command":"docs-mcp"}}}""",
             tags = new[] { "Fast" },
             isDefault = true,
         });
@@ -108,7 +108,7 @@ public sealed class AiAgentMoveAndDeleteApiTests : IAsyncDisposable
         Assert.True(moved.GetProperty("isDefault").GetBoolean());
         Assert.Equal(1, moved.GetProperty("parallelism").GetInt32());
         Assert.Equal(["Fast"], Strings(moved, "tags"));
-        Assert.Equal("""{"docs":{"command":"docs-mcp"}}""", moved.GetProperty("customMcpServersJson").GetString());
+        Assert.Equal("""{"mcpServers":{"docs":{"command":"docs-mcp"}}}""", moved.GetProperty("settings").GetString());
     }
 
     [Fact]
