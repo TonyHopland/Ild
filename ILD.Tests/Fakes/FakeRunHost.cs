@@ -74,6 +74,12 @@ internal sealed class FakeRunHost : IRunHost
         return this;
     }
 
+    /// <summary>The content of every file the host holds.</summary>
+    public IReadOnlyList<string> Contents()
+    {
+        lock (_gate) return _files.Values.Select(Encoding.UTF8.GetString).ToList();
+    }
+
     public string? ReadText(string path)
     {
         lock (_gate) return _files.TryGetValue(path, out var bytes) ? Encoding.UTF8.GetString(bytes) : null;
@@ -182,6 +188,12 @@ internal sealed class FakeRunHost : IRunHost
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
     {
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? bytes.Length : null);
+    }
+
+    // Every write makes a new array, so which one a file holds changes whenever it is written.
+    public Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bytes) : null);
     }
 
     public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)

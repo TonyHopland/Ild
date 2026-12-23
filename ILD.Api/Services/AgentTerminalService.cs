@@ -74,7 +74,7 @@ public sealed class AgentTerminalService(
         foreach (var provider in await providers.GetAllAiProvidersAsync())
             all.AddRange(await providers.GetAiAgentsOfProviderAsync(provider.Id));
 
-        var sessionsOfCli = new Dictionary<string, IReadOnlyList<AgentTerminalSession>>(StringComparer.OrdinalIgnoreCase);
+        var sessionsOfProvider = new Dictionary<Guid, IReadOnlyList<AgentTerminalSession>>();
         var agents = new List<AgentTerminalAgent>();
         foreach (var agent in all.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
         {
@@ -87,10 +87,10 @@ public sealed class AgentTerminalService(
                 agents.Add(new(agent.Id, agent.Name, cli, ex.Message, []));
                 continue;
             }
-            var unavailable = adapter.InteractiveUnavailableReason;
-            if (unavailable is null && !sessionsOfCli.ContainsKey(type))
-                sessionsOfCli[type] = await SessionsOfAsync(adapter, run, loopSessions, snapshots, ct);
-            agents.Add(new(agent.Id, agent.Name, cli, unavailable, unavailable is null ? sessionsOfCli[type] : []));
+            var providerId = agent.AiProvider.Id;
+            if (!sessionsOfProvider.ContainsKey(providerId))
+                sessionsOfProvider[providerId] = await SessionsOfAsync(adapter, agent.AiProvider, run, loopSessions, snapshots, ct);
+            agents.Add(new(agent.Id, agent.Name, cli, null, sessionsOfProvider[providerId]));
         }
 
         var lastRan = await LastRanAsync(sp, run, runNodes, all);
@@ -100,13 +100,13 @@ public sealed class AgentTerminalService(
     }
 
     private static async Task<IReadOnlyList<AgentTerminalSession>> SessionsOfAsync(
-        IAgentAdapter adapter, LoopRun run, IReadOnlyList<string> loopSessions, IReadOnlyList<SessionSnapshotMetadata> snapshots, CancellationToken ct)
+        IAgentAdapter adapter, AiProvider provider, LoopRun run, IReadOnlyList<string> loopSessions, IReadOnlyList<SessionSnapshotMetadata> snapshots, CancellationToken ct)
     {
         var saved = snapshots.Where(s => s.AdapterName == adapter.Name).ToList();
         var sessions = new List<AgentTerminalSession>();
         foreach (var id in loopSessions)
         {
-            if (!await adapter.HasSessionAsync(run.Id, run.WorktreePath!, id, ct)) continue;
+            if (!await adapter.HasSessionAsync(provider, run.Id, run.WorktreePath!, id, ct)) continue;
             var snapshot = saved.FirstOrDefault(s => s.SessionId == id);
             sessions.Add(new(id, AgentTerminalSession.RunSession, snapshot?.UpdatedAt ?? snapshot?.CreatedAt));
             break;
@@ -193,9 +193,7 @@ public sealed class AgentTerminalService(
         var agent = launch.Agent;
         var provider = AiAgentSettings.Merge(agent, registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         var adapter = registry.ResolveForProvider(provider)();
-        if (adapter.InteractiveUnavailableReason is { } unavailable)
-            throw new AgentTerminalRefusedException(unavailable);
-        if (sessionId is not null && !await adapter.HasSessionAsync(runId, run.WorktreePath!, sessionId, ct))
+        if (sessionId is not null && !await adapter.HasSessionAsync(provider, runId, run.WorktreePath!, sessionId, ct))
             throw new AgentTerminalRefusedException("The run has no such session of this CLI to continue.");
 
         var slot = AiSlot.For(agent);

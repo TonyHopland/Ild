@@ -3,7 +3,9 @@ using ILD.Core.Services.Implementations.Files;
 using ILD.Data;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -183,10 +185,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     /// <inheritdoc />
-    public virtual string? InteractiveUnavailableReason => $"ILD can't open {Traits.DisplayName} in a terminal yet.";
-
-    /// <inheritdoc />
-    public virtual async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public virtual async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
     {
         if (ScopeFactory is null) return false;
         await using var scope = ScopeFactory.CreateAsyncScope();
@@ -201,8 +200,6 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext ctx)
     {
         ctx = ctx with { Interactive = true };
-        if (InteractiveUnavailableReason is { } unavailable)
-            throw new AgentTerminalRefusedException(unavailable);
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
             throw new AgentTerminalRefusedException(notSignedIn);
 
@@ -230,18 +227,133 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                     throw new AgentTerminalRefusedException("The session to continue could not be restored. Open a new one.");
                 turn.ResumeSessionId = resumed;
             }
-            await turn.PrepareInteractiveAsync();
+            await turn.PrepareInteractiveAsync(ctx.SessionId, ctx.Cancel);
             var launch = await turn.LaunchAsync();
             var started = turn;
             return new InteractiveAgent(
                 CommandFor(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared),
-                StartHelp, ct => started.SaveInteractiveSessionsAsync(ct), ReleaseAsync);
+                StartHelp, ct => SaveInteractiveSessionsAsync(started, ctx, ct), ReleaseAsync);
+        }
+        catch (AgentTurnFailedException failed)
+        {
+            await ReleaseAsync();
+            throw new AgentTerminalRefusedException(failed.Message);
         }
         catch
         {
             await ReleaseAsync();
             throw;
         }
+    }
+
+    private async Task SaveInteractiveSessionsAsync(CliAgentTurn turn, AgentExecutionContext ctx, CancellationToken ct)
+    {
+        try
+        {
+            await turn.SaveInteractiveSessionsAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
+        }
+    }
+
+    /// <summary>The <c>HOME</c> the CLI runs with, and whether it is that of the user ILD runs as rather than a run's own.</summary>
+    protected (string? Home, bool Own) CliHomeFor(string worktreePath)
+    {
+        if (RunHost.RunHomeFor(worktreePath) is { } runHome) return (runHome, false);
+        return (EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : null, true);
+    }
+
+    /// <summary>The paths a CLI may know the worktree by: as ILD names it, and with its links followed.</summary>
+    protected async Task<IReadOnlyList<string>> WorktreeNamesAsync(string worktreePath, CancellationToken ct)
+        => (await RunHost.ResolveLinksAsync([worktreePath], ct))[0] is { } real && real != worktreePath
+            ? [worktreePath, real]
+            : [worktreePath];
+
+    // The user's settings stay readable: by default && and é are written as \u escapes.
+    private static readonly JsonSerializerOptions ConfigJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // Some CLIs write comments into their own settings.
+    private static readonly JsonDocumentOptions CommentedJson = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    // One at a time, so two terminals opening or closing do not drop each other's change. Only for ILD's own home, which they share:
+    // a run's container that stops answering must not hold up every other run's terminal.
+    private static readonly SemaphoreSlim ConfigWrites = new(1, 1);
+
+    /// <summary>
+    /// Changes a CLI's JSON settings for an agent terminal. A file of ILD's <paramref name="own"/> home is the user's, so links in it
+    /// are kept and it is replaced whole (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there a link at the file
+    /// or a folder of it is refused. Comments are lost when the file is written, so only a file its CLI manages itself is read as
+    /// <paramref name="commented"/>; any other with comments is refused.
+    /// </summary>
+    protected async Task MergeCliSettingsAsync(
+        string home, string file, bool own, Action<JsonObject> change, CancellationToken ct, bool commented = false)
+    {
+        var path = Path.Combine(home, file);
+        if (own) await ConfigWrites.WaitAsync(ct);
+        try
+        {
+            string? text;
+            bool unread;
+            if (own)
+            {
+                unread = false;
+                try { text = await OwnUserFiles.ReadAsync(path, ct); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.LogWarning(ex, "{Path} cannot be read", path);
+                    (text, unread) = (null, true);
+                }
+            }
+            else
+            {
+                var resolved = await RunHost.ResolveLinksAsync([home, path], ct);
+                if (resolved[0] is not { } realHome || resolved[1] is not { } real)
+                    throw new AgentTerminalRefusedException($"ILD could not check {path} for links in the run's home. Try again.");
+                if (real != Path.Combine(realHome, file))
+                    throw new AgentTerminalRefusedException($"{path} is reached through a link, which ILD does not follow in a run's home. Remove the link, then open the agent again.");
+                text = await RunHost.ReadTextFileAsync(path, ct);
+                unread = text is null && await RunHost.FileExistsAsync(path, ct);
+            }
+
+            JsonObject? root = null;
+            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text, documentOptions: commented ? CommentedJson : default) as JsonObject; }
+            catch (JsonException ex) { Logger.LogWarning(ex, "{Path} is not JSON", path); }
+            // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
+            if (unread || root is null)
+                throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
+            var before = root.DeepClone();
+            change(root);
+            if (JsonNode.DeepEquals(before, root)) return;
+
+            if (own)
+            {
+                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(ConfigJson), ct);
+                return;
+            }
+            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
+            using var content = new MemoryStream(Encoding.UTF8.GetBytes(root.ToJsonString(ConfigJson)));
+            await RunHost.ReplaceFileAsync(path, content, ct);
+        }
+        finally
+        {
+            if (own) ConfigWrites.Release();
+        }
+    }
+
+    protected static JsonObject ObjectAt(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonObject child) return child;
+        parent[name] = child = [];
+        return child;
+    }
+
+    protected static JsonArray ArrayAt(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonArray child) return child;
+        parent[name] = child = [];
+        return child;
     }
 
     private async Task<NodeExecutionResult> RunAsync(CliAgentTurn turn, AgentExecutionContext ctx)
@@ -486,6 +598,41 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             await RunHost.StartCommandAsync(CommandFor(psi, ctx, environment, agentFiles, readOnce), ctx.Cancel),
             AgentOutputLimit);
 
+    /// <summary>
+    /// Runs a command of the CLI's beside its turn, to its end. One that is cancelled, or whose output cannot be read, is killed:
+    /// disposing the process would leave it running. <paramref name="cannotStart"/> says what to throw when the command does not
+    /// start; a run with no room for a file of it throws <see cref="RunFileDoesNotFitException"/> either way.
+    /// </summary>
+    protected async Task<(int ExitCode, string Stdout, string Stderr)> RunCliCommandAsync(
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyList<string>? agentFiles = null, Func<Exception, Exception>? cannotStart = null)
+    {
+        IRunProcess started;
+        try
+        {
+            started = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
+                ?? throw new InvalidOperationException("Process.Start returned null");
+        }
+        catch (Exception ex) when (cannotStart is not null
+            && ex is InvalidOperationException or System.ComponentModel.Win32Exception or (IOException and not RunFileDoesNotFitException))
+        {
+            throw cannotStart(ex);
+        }
+
+        using var process = started;
+        try
+        {
+            var stdout = process.StandardOutput.ReadToEndAsync(ctx.Cancel);
+            var stderr = process.StandardError.ReadToEndAsync(ctx.Cancel);
+            await process.WaitForExitAsync(ctx.Cancel);
+            return (process.ExitCode, await stdout, await stderr);
+        }
+        catch
+        {
+            KillProcessTree(process);
+            throw;
+        }
+    }
+
     private RunCommand CommandFor(
         ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment, IEnumerable<string?>? agentFiles, bool readOnce = false)
         => RunCommand.Agent(
@@ -583,9 +730,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// cancellation fails the turn.
     /// No-ops without a DI scope.
     /// </summary>
-    protected async Task PersistSessionFileAsync(AgentExecutionContext ctx, string sessionId, string path, string format, ILogger logger)
+    /// <returns>False when the save failed or was given up, which is only logged.</returns>
+    protected async Task<bool> PersistSessionFileAsync(AgentExecutionContext ctx, string sessionId, string path, string format, ILogger logger)
     {
-        if (ScopeFactory is null) return;
+        if (ScopeFactory is null) return true;
         try
         {
             await using var scope = ScopeFactory.CreateAsyncScope();
@@ -593,7 +741,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             var key = SnapshotKey(ctx, sessionId);
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                if (await SaveSessionFileAsync(store, key, path, format, ctx.Cancel)) return;
+                if (await SaveSessionFileAsync(store, key, path, format, ctx.Cancel)) return true;
             }
             logger.LogWarning("The {Adapter} session {SessionId} changed in the store while it was being saved twice running, so this turn's save was skipped", Name, sessionId);
         }
@@ -606,6 +754,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             // A cancelled turn is not a failed save, and stopping the save must not fail the turn either.
             logger.LogInformation("Stopped saving the {Adapter} session {SessionId} because the turn was cancelled", Name, sessionId);
         }
+        return false;
     }
 
     /// <summary>True once the file is saved or there was nothing to save; false when an append lost a race and the save should be decided again.</summary>

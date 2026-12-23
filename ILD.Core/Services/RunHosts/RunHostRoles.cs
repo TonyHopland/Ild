@@ -179,6 +179,12 @@ public interface IRunFiles
 
     Task CreateDirectoryAsync(string path, CancellationToken ct = default);
 
+    /// <summary>
+    /// When the regular file at <paramref name="path"/> was last written, in nanoseconds since 1970, or null when there is none:
+    /// for a file that can change without growing, such as a database.
+    /// </summary>
+    Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default);
+
     /// <summary>Whether a regular file, not a link, is at <paramref name="path"/>.</summary>
     Task<bool> FileExistsAsync(string path, CancellationToken ct = default);
 

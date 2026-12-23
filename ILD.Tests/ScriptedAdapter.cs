@@ -96,6 +96,11 @@ internal sealed class ScriptedAdapter(IServiceScopeFactory scopes, CountingGatew
             adapter.Journal.Add(step);
         }
 
+        protected override Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<string, long?>>(new Dictionary<string, long?>());
+
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct) => Task.FromResult(true);
+
         public override Task PrepareAsync()
         {
             Step("prepare");

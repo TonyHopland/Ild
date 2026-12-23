@@ -62,6 +62,17 @@ public sealed class PiAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+        => sessionId.Length > 0
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
+                || await FindSessionFileAsync(SessionDirectory(runId, RunHost.RunHomeFor(worktreePath)), sessionId, ct) is not null);
+
+    // A run in its own pod or container cannot see ILD's scratch directory: pi's files go to the run's home there.
+    private static string SessionDirectory(Guid runId, string? runHome)
+        => runHome is not null
+            ? Path.Combine(runHome, ".pi", "sessions")
+            : Path.Combine(AgentIsolation.ScratchRoot, SessionDirSegment, runId.ToString("N"));
+
     private sealed class Turn : CliAgentTurn
     {
         private readonly PiAdapter _adapter;
@@ -77,12 +88,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
             _adapter = adapter;
             _ctx = ctx;
             _worktreePath = worktreePath;
-            // A run in its own pod or container cannot see ILD's scratch directory: pi's files go to the run's home there.
             var runHome = adapter.RunHost.RunHomeFor(worktreePath);
             _settings = ResolveSettings(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools, gateway.Value, runHome);
-            _sessionDirectory = runHome is not null
-                ? Path.Combine(runHome, ".pi", "sessions")
-                : Path.Combine(AgentIsolation.ScratchRoot, SessionDirSegment, ctx.RunContext.LoopRunId.ToString("N"));
+            _sessionDirectory = SessionDirectory(ctx.RunContext.LoopRunId, runHome);
         }
 
         public override string BinaryPath => _settings.BinaryPath;
@@ -130,8 +138,24 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
         public override Task<AgentLaunch> LaunchAsync()
             => Task.FromResult(new AgentLaunch(
-                BuildRunProcessStartInfo(_settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger)),
+                BuildRunProcessStartInfo(
+                    _settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger),
+                    _ctx.Interactive, newSessionId: _ctx.Interactive && ResumeSessionId is null ? _ctx.SessionId : null),
                 BuildRunEnvironment(_settings, _sessionDirectory)));
+
+        // The directory is the run's own, so all in it are.
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
+            foreach (var (path, firstLine) in await _adapter.RunHost.ListFilesAsync(_sessionDirectory, "*.jsonl", ct))
+                if (SessionHeaderId(firstLine) is { } id)
+                    stamps[id] = await _adapter.RunHost.GetFileLengthAsync(path, ct);
+            return stamps;
+        }
+
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } sessionPath
+                && await _adapter.PersistSessionFileAsync(_ctx with { Cancel = ct }, sessionId, sessionPath, SessionSnapshotFormats.PiJsonl, _adapter._logger);
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 
@@ -143,9 +167,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParsePi(_stdout!.RawStdout));
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session"];
+        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session", "--session-id"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
@@ -205,21 +229,31 @@ public sealed class PiAdapter : CliAgentAdapterBase
         string sessionDirectory,
         string? sessionId,
         string? sessionPath,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false,
+        string? newSessionId = null)
     {
         var psi = new ProcessStartInfo(settings.BinaryPath)
         {
-            RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardInput = !interactive,
+            StandardInputEncoding = interactive ? null : new UTF8Encoding(false),
+            RedirectStandardOutput = !interactive,
+            RedirectStandardError = !interactive,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
         };
 
-        psi.ArgumentList.Add("--mode");
-        psi.ArgumentList.Add("json");
+        if (!interactive)
+        {
+            psi.ArgumentList.Add("--mode");
+            psi.ArgumentList.Add("json");
+        }
+        // The terminal UI asks whether to load the repository's own pi files, which headless leaves out; extra arguments decide otherwise.
+        else if (extraArgs?.Any(arg => arg is "--approve" or "-a" or "--no-approve" or "-na") != true)
+        {
+            psi.ArgumentList.Add("--no-approve");
+        }
         psi.ArgumentList.Add("--session-dir");
         psi.ArgumentList.Add(sessionDirectory);
 
@@ -273,6 +307,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
         {
             psi.ArgumentList.Add("--session");
             psi.ArgumentList.Add(sessionId);
+        }
+        else if (!string.IsNullOrWhiteSpace(newSessionId))
+        {
+            psi.ArgumentList.Add("--session-id");
+            psi.ArgumentList.Add(newSessionId);
         }
 
         foreach (var arg in extraArgs ?? [])
@@ -457,9 +496,12 @@ public sealed class PiAdapter : CliAgentAdapterBase
     }
 
     private static bool SessionHeaderMatches(string firstLine, string sessionId)
+        => string.Equals(SessionHeaderId(firstLine), sessionId, StringComparison.OrdinalIgnoreCase);
+
+    private static string? SessionHeaderId(string firstLine)
     {
         if (!TryParseJson(firstLine, out var doc))
-            return false;
+            return null;
 
         using (doc!)
         {
@@ -468,7 +510,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 && TryGetString(root, "type", out var type)
                 && string.Equals(type, "session", StringComparison.OrdinalIgnoreCase)
                 && TryGetString(root, "id", out var id)
-                && string.Equals(id, sessionId, StringComparison.OrdinalIgnoreCase);
+                    ? id
+                    : null;
         }
     }
 

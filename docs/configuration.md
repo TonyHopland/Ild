@@ -1420,8 +1420,9 @@ backslash makes the next character literal. Nothing is expanded, so `$HOME`,
 Saving is refused, with a message naming the problem, when the value has an
 unbalanced quote, a bare `--`, the model flag (`--model`, `--model=…`, and `-m`
 for OpenCode and Codex — set the model with the **Model** field instead), or any
-other flag ILD already sets for that CLI (for example `--print` or `--resume` for
-Claude Code; `--standalone` for OpenCode). Codex also refuses `-C`/`--cd`, which would move it out of the
+other flag ILD already sets for that CLI, headless or in an agent terminal (for
+example `--print` or `--resume` for Claude Code; `--standalone` for OpenCode).
+Codex also refuses `-C`/`--cd`, which would move it out of the
 worktree, and `-s`/`--sandbox`, which contradicts how ILD runs it. Its config
 overrides `-c`/`--config` are allowed, e.g. `-c model_reasoning_effort=high`,
 except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,

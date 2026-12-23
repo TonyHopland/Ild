@@ -1,9 +1,7 @@
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
-using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
@@ -51,11 +49,10 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
-    public override string? InteractiveUnavailableReason => null;
 
-    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
         => IsSessionFileName(sessionId)
-            && (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
                 || (SessionFilePath(worktreePath, sessionId) is { } path && await RunHost.FileExistsAsync(path, ct)));
 
     private static bool IsSessionFileName(string sessionId)
@@ -162,29 +159,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             return new AgentLaunch(psi, environment);
         }
 
-        // What the project's session directory held when the terminal opened, by length: what it gained since is the terminal's.
-        private Dictionary<string, long?> _sessionsBefore = new(StringComparer.Ordinal);
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+            => await adapter.SessionFileLengthsAsync(worktreePath, ct);
 
-        public override async Task PrepareInteractiveAsync()
-            => _sessionsBefore = await adapter.SessionFileLengthsAsync(worktreePath, ctx.Cancel);
-
-        // The session the terminal was opened on, and any other the CLI started or continued in it, as /clear and /resume do.
-        public override async Task SaveInteractiveSessionsAsync(CancellationToken ct)
-        {
-            try
-            {
-                foreach (var (path, length) in await adapter.SessionFileLengthsAsync(worktreePath, ct))
-                {
-                    var sessionId = Path.GetFileNameWithoutExtension(path);
-                    if (sessionId == ctx.SessionId || !_sessionsBefore.TryGetValue(path, out var before) || before != length)
-                        await adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
-                }
-            }
-            catch (Exception ex)
-            {
-                adapter._logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
-            }
-        }
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
 
         // The placeholder is new for every launch, so its approval goes with the terminal rather than piling up.
         public override async ValueTask DisposeAsync()
@@ -641,18 +620,15 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         var (home, own) = CliHomeFor(worktreePath);
         if (home is null) return;
 
-        await MergeJsonFileAsync(home, ".claude.json", own, root =>
+        await MergeCliSettingsAsync(home, ".claude.json", own, root =>
         {
             root["hasCompletedOnboarding"] = true;
             ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
             if (approvedKey is null) return;
-            var responses = ObjectAt(root, "customApiKeyResponses");
-            if (responses["approved"] is not JsonArray approved)
-                responses["approved"] = approved = [];
-            approved.Add((JsonNode)approvedKey);
+            ArrayAt(ObjectAt(root, "customApiKeyResponses"), "approved").Add((JsonNode)approvedKey);
         }, ct);
 
-        await MergeJsonFileAsync(
+        await MergeCliSettingsAsync(
             home, Path.Combine(".claude", "settings.json"), own, root => root["skipDangerousModePermissionPrompt"] = true, ct);
     }
 
@@ -663,7 +639,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         if (home is null || !own) return;
         try
         {
-            await MergeJsonFileAsync(home, ".claude.json", own, root =>
+            await MergeCliSettingsAsync(home, ".claude.json", own, root =>
             {
                 if (root["customApiKeyResponses"]?["approved"] is not JsonArray approved) return;
                 foreach (var entry in approved.Where(e => e?.ToString() == approvedKey).ToList())
@@ -676,85 +652,6 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    /// <summary>The <c>HOME</c> the CLI runs with, and whether it is that of the user ILD runs as rather than a run's own.</summary>
-    private (string? Home, bool Own) CliHomeFor(string worktreePath)
-    {
-        if (RunHost.RunHomeFor(worktreePath) is { } runHome) return (runHome, false);
-        return (EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : null, true);
-    }
-
-    // The user's settings stay readable: by default && and é are written as \u escapes.
-    private static readonly JsonSerializerOptions ConfigJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
-    // One at a time, so two terminals opening or closing do not drop each other's change. Only for ILD's own home, which they share:
-    // a run's container that stops answering must not hold up every other run's terminal.
-    private static readonly SemaphoreSlim ConfigWrites = new(1, 1);
-
-    /// <summary>
-    /// A file of ILD's <paramref name="own"/> home is the user's, so links in it are kept and it is replaced whole
-    /// (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there a link at the file or a folder of it is refused.
-    /// </summary>
-    private async Task MergeJsonFileAsync(string home, string file, bool own, Action<JsonObject> change, CancellationToken ct)
-    {
-        var path = Path.Combine(home, file);
-        if (own) await ConfigWrites.WaitAsync(ct);
-        try
-        {
-            string? text;
-            bool unread;
-            if (own)
-            {
-                unread = false;
-                try { text = await OwnUserFiles.ReadAsync(path, ct); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogWarning(ex, "{Path} cannot be read", path);
-                    (text, unread) = (null, true);
-                }
-            }
-            else
-            {
-                var resolved = await RunHost.ResolveLinksAsync([home, path], ct);
-                if (resolved[0] is not { } realHome || resolved[1] is not { } real)
-                    throw new AgentTerminalRefusedException($"ILD could not check {path} for links in the run's home. Try again.");
-                if (real != Path.Combine(realHome, file))
-                    throw new AgentTerminalRefusedException($"{path} is reached through a link, which ILD does not follow in a run's home. Remove the link, then open the agent again.");
-                text = await RunHost.ReadTextFileAsync(path, ct);
-                unread = text is null && await RunHost.FileExistsAsync(path, ct);
-            }
-
-            JsonObject? root = null;
-            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject; }
-            catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON", path); }
-            // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
-            if (unread || root is null)
-                throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
-            var before = root.DeepClone();
-            change(root);
-            if (JsonNode.DeepEquals(before, root)) return;
-
-            if (own)
-            {
-                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(ConfigJson), ct);
-                return;
-            }
-            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
-            using var content = new MemoryStream(Encoding.UTF8.GetBytes(root.ToJsonString(ConfigJson)));
-            await RunHost.ReplaceFileAsync(path, content, ct);
-        }
-        finally
-        {
-            if (own) ConfigWrites.Release();
-        }
-    }
-
-    private static JsonObject ObjectAt(JsonObject parent, string name)
-    {
-        if (parent[name] is JsonObject child) return child;
-        parent[name] = child = [];
-        return child;
-    }
-
     /// <summary>The session files of the worktree's project, not those of subagents below them, with their lengths.</summary>
     private async Task<Dictionary<string, long?>> SessionFileLengthsAsync(string worktreePath, CancellationToken ct)
     {
@@ -763,7 +660,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         var directory = Path.GetDirectoryName(sample)!;
         foreach (var (path, _) in await RunHost.ListFilesAsync(directory, "*.jsonl", ct))
             if (Path.GetDirectoryName(path) == directory)
-                lengths[path] = await RunHost.GetFileLengthAsync(path, ct);
+                lengths[Path.GetFileNameWithoutExtension(path)] = await RunHost.GetFileLengthAsync(path, ct);
         return lengths;
     }
 
@@ -804,12 +701,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    private async Task TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
+    private async Task<bool> TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
     {
         var path = SessionFilePath(worktreePath, sessionId);
-        if (path is null) return;
+        if (path is null) return true;
 
-        await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
+        return await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
     }
 
     private string? SessionFilePath(string worktreePath, string sessionId)
