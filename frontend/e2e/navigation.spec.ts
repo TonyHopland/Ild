@@ -65,6 +65,13 @@ test.describe("navigation", () => {
     });
   }
 
+  test("the Settings sections outside the tabs and the Admin menu open", async ({ page }) => {
+    for (const path of [ROUTES.GLOBAL_VARIABLES, "/settings/work-item-server"]) {
+      await page.goto(path);
+      await expectPage(page, path);
+    }
+  });
+
   // Which old address goes where is in Settings.test.tsx; this is the built app following one.
   test("an old address redirects and keeps its query string", async ({ page }) => {
     await page.goto("/remote-providers?from=bookmark");

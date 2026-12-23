@@ -12,8 +12,7 @@ namespace ILD.Tests;
 /// resume gate peeks), so the two cannot drift apart and strand or flap a run.
 ///
 /// Providers: Alpha holds tag "QA", Dflt is the default, Bravo is the work
-/// item's override target. In a node config, {Alpha}/{Dflt}/{Missing} stand
-/// for Alpha's id, the default's id and an id no provider has.
+/// item's override target. In a node config, {Alpha} stands for Alpha's id.
 /// </summary>
 public static class AiNodeProviderResolutionScenarios
 {
@@ -112,10 +111,7 @@ public static class AiNodeProviderResolutionScenarios
 
         public AiProvider ByName(string name) => All.Single(p => p.Name == name);
 
-        public string Expand(string nodeConfig) => nodeConfig
-            .Replace("{Alpha}", Alpha.Id.ToString())
-            .Replace("{Dflt}", Dflt.Id.ToString())
-            .Replace("{Missing}", Guid.NewGuid().ToString());
+        public string Expand(string nodeConfig) => nodeConfig.Replace("{Alpha}", Alpha.Id.ToString());
     }
 
     /// <summary>

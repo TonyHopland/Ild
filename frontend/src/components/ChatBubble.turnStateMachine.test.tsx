@@ -66,7 +66,7 @@ type Step =
   /** The connection drops and comes back, so the bubble rejoins and re-reads. */
   | { reconnect: true }
   /** A send whose request hangs, so the chat is pending while other things happen. */
-  | { sendPending: string }
+  | { sendPending: true }
   /** That send finally comes back, refused. */
   | { refuseSend: true }
   /** The next state read hangs, to be answered later and out of order. */
@@ -142,7 +142,7 @@ const CASES: Case[] = [
     name: "a send refused after a reconnect leaves the chat idle",
     // The rejoin reads the chat before the server has registered the turn, so it
     // answers idle and must change nothing.
-    steps: [{ sendPending: "t1" }, { reconnect: true, shows: "working" }, { refuseSend: true }],
+    steps: [{ sendPending: true }, { reconnect: true, shows: "working" }, { refuseSend: true }],
     ends: "idle",
   },
   {

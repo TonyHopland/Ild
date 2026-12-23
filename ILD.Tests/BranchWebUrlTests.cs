@@ -19,13 +19,13 @@ public class BranchWebUrlTests
         "https://dev.example.com/acme/proj/_git/app?version=GBild%2Fwi-1-run-2")]
     [InlineData("azuredevops", "https://dev.example.com/acme/proj/_git/app", "main",
         "https://dev.example.com/acme/proj/_git/app?version=GBmain")]
-    [InlineData("Forgejo", "https://git.example.com/acme/app.git/", "main",
+    [InlineData("FORGEJO", "https://git.example.com/acme/app.git/", "main",
         "https://git.example.com/acme/app/src/branch/main")]
     [InlineData("GitHub", "https://github.example.com/acme/App.GIT", "main",
         "https://github.example.com/acme/App/tree/main")]
     [InlineData("Forgejo", "http://git.example.com:3000/acme/app.git", "main",
         "http://git.example.com:3000/acme/app/src/branch/main")]
-    [InlineData("GitHub", "https://github.example.com/acme/app.git?ref=x#frag", "main",
+    [InlineData("github", "https://github.example.com/acme/app.git?ref=x#frag", "main",
         "https://github.example.com/acme/app/tree/main")]
     [InlineData("GitHub", "https://github.example.com/acme/app.git", "feat/a b#c?d",
         "https://github.example.com/acme/app/tree/feat/a%20b%23c%3Fd")]

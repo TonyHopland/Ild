@@ -1009,16 +1009,13 @@ describe("Network modes", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  test.each([" Off "])(
-    "a mode stored as %j is read as Off, as the backend reads it",
-    async (stored) => {
-      mockServices(enforced, stored);
-      render(<NetworkSettings />, { wrapper: Providers });
+  test('a mode stored as " Off " is read as Off, as the backend reads it', async () => {
+    mockServices(enforced, " Off ");
+    render(<NetworkSettings />, { wrapper: Providers });
 
-      await waitFor(() => expect(pressed("Off")).toBe(true));
-      expect(offWarning().length).toBeGreaterThan(0);
-    },
-  );
+    await waitFor(() => expect(pressed("Off")).toBe(true));
+    expect(offWarning().length).toBeGreaterThan(0);
+  });
 
   test.each(["monitor", "off"])(
     "%s shows no rule in effect and no rule marked as ignored",

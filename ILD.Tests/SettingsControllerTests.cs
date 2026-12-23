@@ -199,6 +199,7 @@ public sealed class SettingsControllerTests : IDisposable
     [InlineData(AppSettingKeys.ChatTitleMaxAttempts, "three")]
     [InlineData(AppSettingKeys.RunRetentionDays, "-1")]
     [InlineData(AppSettingKeys.RunRetentionDays, "3651")]
+    [InlineData(AppSettingKeys.RunRetentionDays, "7.5")]
     [InlineData(AppSettingKeys.GlobalVariableMaxLength, "0")]
     [InlineData(AppSettingKeys.GlobalVariableMaxLength, "8193")]
     public async Task A_value_outside_the_range_of_a_ranged_setting_is_refused_and_stores_nothing(string key, string sent)

@@ -138,23 +138,20 @@ describe("the Action tab's feedback pane carries no attachment control", () => {
     name: string;
     item: Partial<WorkItem>;
     textarea: boolean;
-    buttons: string[];
   }> = [
     {
-      name: "a PR awaiting merge has no attachment control either",
+      name: "a PR awaiting merge has no attachment control",
       item: { humanFeedbackReason: "PR Awaiting Merge", prUrl: "https://example.test/pr/1" },
       textarea: true,
-      buttons: [],
     },
     {
       name: "any other feedback reason has no attachment control",
       item: { humanFeedbackReason: "Loop Failed" },
       textarea: false,
-      buttons: [],
     },
   ];
 
-  test.each(NO_ATTACHMENT_CASES)("$name", async ({ item: overrides, textarea, buttons }) => {
+  test.each(NO_ATTACHMENT_CASES)("$name", async ({ item: overrides, textarea }) => {
     const item = makeParkedWorkItem(overrides);
     const { limits } = mockServices(item);
     await renderDialog(item);
@@ -162,7 +159,6 @@ describe("the Action tab's feedback pane carries no attachment control", () => {
 
     expectNoAttachmentControl();
     if (textarea) expect(feedbackTextarea()).not.toBeNull();
-    for (const name of buttons) expect(await screen.findByRole("button", { name })).toBeTruthy();
   });
 });
 

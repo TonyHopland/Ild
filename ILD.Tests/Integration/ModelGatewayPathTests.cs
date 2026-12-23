@@ -34,7 +34,7 @@ public class ModelGatewayPathTests(ModelGatewayPathTests.Gateway gateway) : ICla
             _source.BaseUrl = _upstream.Urls.First() + basePath;
         }
 
-            public async ValueTask InitializeAsync()
+        public async ValueTask InitializeAsync()
         {
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");

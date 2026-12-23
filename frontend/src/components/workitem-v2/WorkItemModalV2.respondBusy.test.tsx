@@ -215,6 +215,7 @@ describe("an answer whose refresh never arrives", () => {
     expect((approve as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
 describe("closing while the dialog is in the middle of something", () => {
   test("neither Escape nor Close dismisses the save request that precedes the uploads", async () => {
     mockServices();

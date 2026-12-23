@@ -32,6 +32,7 @@ const { chatService } = services;
 const server = chatServer(services);
 
 afterEach(() => {
+  vi.useRealTimers();
   signalRHub.reset();
   vi.clearAllMocks();
   vi.restoreAllMocks();

@@ -506,7 +506,7 @@ describe("ChatBubble turn state", () => {
     expect(screen.queryByLabelText("Stop")).toBeNull();
   });
 
-  test("a long transcript is merged whole, keeping order and what arrived meanwhile", async () => {
+  test("a whole transcript is merged, keeping order and what arrived meanwhile", async () => {
     // The snapshot is a whole transcript rather than the single message an append
     // carries, and it is always behind by whatever landed while it was in flight.
     // Merging it may add what was missed and reorder, never drop or duplicate.
