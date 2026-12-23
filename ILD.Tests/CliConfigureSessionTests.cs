@@ -113,6 +113,28 @@ public sealed class CliConfigureSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_container_writes_a_read_only_login_into_a_folder_that_is_not_there_yet()
+    {
+        if (OperatingSystem.IsWindows() || !OperatingSystem.IsLinux()) Assert.Skip("The script runs in a Linux container.");
+        var file = Path.Combine(_root.FullName, ".config", "antigravity", "login");
+
+        var start = new System.Diagnostics.ProcessStartInfo("/bin/sh") { RedirectStandardInput = true };
+        foreach (var argument in new[] { "-c", ExecRunHost.WriteSignInFileScript(readOnly: true), "sh", file })
+            start.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        await process.StandardInput.WriteAsync("token");
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(Ct);
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("token", await File.ReadAllTextAsync(file, Ct));
+        if (OperatingSystem.IsWindows()) return;
+        Assert.Equal(UnixFileMode.UserRead, File.GetUnixFileMode(file));
+        // A test running as root could write there whatever the mode says.
+        Assert.True(File.GetUnixFileMode(Path.GetDirectoryName(file)!).HasFlag(UnixFileMode.UserWrite));
+    }
+
+    [Fact]
     public async Task The_container_reads_no_link_oversized_or_unreadable_file()
     {
         if (OperatingSystem.IsWindows() || !OperatingSystem.IsLinux()) Assert.Skip("The script runs in a Linux container.");

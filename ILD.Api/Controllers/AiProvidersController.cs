@@ -210,6 +210,11 @@ public class AiProvidersController : ControllerBase
         if (provider is null) return NotFound();
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        if (CliSave.Unreadable(provider) is { } unreadable)
+        {
+            await PtyWebSocketBridge.RefuseAsync(socket, unreadable.Message, HttpContext.RequestAborted);
+            return new EmptyResult();
+        }
         await configure.RunAsync(socket, new CliTarget(false, id), provider, cols, rows, HttpContext.RequestAborted);
         return new EmptyResult();
     }
@@ -226,6 +231,9 @@ public class AiProvidersController : ControllerBase
     public async Task<IActionResult> SaveReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
     {
         if (await _providerStore.GetAiProviderByIdAsync(id) is not { } p) return NotFound();
+        if (CliSave.Unreadable(p) is { } unreadable)
+            return Refused(unreadable);
+
         var target = new CliTarget(false, id);
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(p));
         if (refusal is not null) return refusal;

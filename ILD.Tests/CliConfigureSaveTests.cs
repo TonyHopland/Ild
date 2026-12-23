@@ -173,6 +173,31 @@ public sealed class CliConfigureSaveTests : IDisposable
         Assert.Equal(provider.Config, stored.Config);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stored_value_that_cannot_be_read_is_not_saved_over(bool onAgent)
+    {
+        var (provider, agent) = await SeedAsync();
+        var review = onAgent ? Held(provider, agent) : HeldForProvider(provider, "old");
+        const string broken = """{"mine":{"command":"npx"},}""";
+        _db.Context.ChangeTracker.Clear();
+        if (onAgent) (await _db.Context.AiAgents.SingleAsync(Ct)).CustomMcpServersJson = broken;
+        else (await _db.Context.AiProviders.SingleAsync(Ct)).Config = new JsonObject { ["customMcpServersJson"] = broken }.ToJsonString();
+        await _db.Context.SaveChangesAsync(Ct);
+        var before = await StoredAsync();
+
+        var result = onAgent
+            ? await Agents().SaveReview(agent.Id, review.Id, _reviews)
+            : await Providers().SaveReview(provider.Id, review.Id, _reviews);
+
+        var after = await StoredAsync();
+        Assert.Equal(before.Provider.Config, after.Provider.Config);
+        Assert.Equal(before.Agent.CustomMcpServersJson, after.Agent.CustomMcpServersJson);
+        var refused = Assert.IsAssignableFrom<ObjectResult>(result);
+        Assert.Contains("cannot be read", System.Text.Json.JsonSerializer.Serialize(refused.Value));
+    }
+
     [Fact]
     public async Task Discard_saves_nothing()
     {

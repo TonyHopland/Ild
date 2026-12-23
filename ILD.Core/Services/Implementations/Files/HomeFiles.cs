@@ -26,16 +26,11 @@ public static class HomeFiles
         if (length == 0) return (true, string.Empty);
 
         string? text = null;
-        try
+        await AgentWritableFiles.ReadFileRangeAsync(path, 0, length, async content =>
         {
-            await AgentWritableFiles.ReadFileRangeAsync(path, 0, length, async content =>
-            {
-                using var reader = new StreamReader(content);
-                text = await reader.ReadToEndAsync(ct);
-            }, ct);
-        }
-        // There and not readable, such as with its permissions taken away: never to be taken for absent.
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (true, null); }
+            using var reader = new StreamReader(content);
+            text = await reader.ReadToEndAsync(ct);
+        }, ct);
         return (true, text);
     }
 
@@ -46,7 +41,11 @@ public static class HomeFiles
         var unreadable = new List<string>();
         foreach (var file in files)
         {
-            var (exists, text) = await ReadAsync(home, file, SettingsReadLimit.MaxBytes, ct);
+            bool exists;
+            string? text;
+            try { (exists, text) = await ReadAsync(home, file, SettingsReadLimit.MaxBytes, ct); }
+            // There and not readable, such as with its permissions taken away: never to be taken for absent.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { (exists, text) = (true, null); }
             if (text is not null) content[file] = text;
             else if (exists) unreadable.Add(file);
         }

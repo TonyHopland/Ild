@@ -135,6 +135,11 @@ public class AiAgentsController : ControllerBase
         if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return NotFound();
 
         using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        if (CliSave.Unreadable(agent.AiProvider!, agent) is { } unreadable)
+        {
+            await PtyWebSocketBridge.RefuseAsync(socket, unreadable.Message, HttpContext.RequestAborted);
+            return new EmptyResult();
+        }
         await configure.RunAsync(
             socket, new CliTarget(true, id), AiAgentSettings.Merge(agent, RulesOf(agent)), cols, rows, HttpContext.RequestAborted,
             AiAgentSettings.EffectiveModel(new AiAgent(), agent.AiProvider!));
@@ -153,6 +158,9 @@ public class AiAgentsController : ControllerBase
     public async Task<IActionResult> SaveReview(Guid id, Guid reviewId, [FromServices] CliReviewStore reviews)
     {
         if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return NotFound();
+        if (CliSave.Unreadable(agent.AiProvider!, agent) is { } unreadable)
+            return BadRequest(new { error = unreadable.Message, field = unreadable.Field });
+
         var target = new CliTarget(true, id);
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
         if (refusal is not null) return refusal;

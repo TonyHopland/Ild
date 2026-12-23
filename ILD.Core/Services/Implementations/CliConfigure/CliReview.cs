@@ -144,6 +144,26 @@ public sealed record CliReview(
 /// <summary>Writes a review's changes into ILD's own fields.</summary>
 public static class CliSave
 {
+    /// <summary>
+    /// The stored MCP or OpenCode value that is not a JSON object. A CLI would be opened without it, and saving over it
+    /// would lose what the user wrote.
+    /// </summary>
+    public static SettingProblem? Unreadable(AiProvider provider, AiAgent? agent = null)
+    {
+        var defaults = AiProviderConfig.Parse(provider.Config);
+        (string Field, string Name, string? Value, string Owner)[] settings =
+        [
+            (AiAgentSettings.McpServersKey, "Custom MCP servers", defaults.CustomMcpServersJson, provider.Name),
+            (AiAgentSettings.OpencodeConfigKey, "Custom OpenCode config", defaults.OpencodeConfigJson, provider.Name),
+            (AiAgentSettings.McpServersKey, "Custom MCP servers", agent?.CustomMcpServersJson, agent?.Name ?? ""),
+            (AiAgentSettings.OpencodeConfigKey, "Custom OpenCode config", agent?.OpencodeConfigJson, agent?.Name ?? ""),
+        ];
+        foreach (var (field, name, value, owner) in settings)
+            if (!string.IsNullOrWhiteSpace(value) && AiAgentSettings.ParseObject(value) is null)
+                return new(field, $"{name} of '{owner}' cannot be read as a JSON object. Fix it first.");
+        return null;
+    }
+
     public static void ToProvider(CliChanges changes, AiProvider provider)
     {
         var current = AiProviderConfig.Parse(provider.Config);

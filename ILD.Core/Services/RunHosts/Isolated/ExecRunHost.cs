@@ -2290,8 +2290,10 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     private const string CommandsScript = """IFS=:; for d in $PATH; do for f in "$d"/*; do [ ! -x "$f" ] || printf '%s\n' "$f"; done; done""";
 
-    // Writes stdin to "$1", making its folder.
-    private const string WriteSignInFileScript = """mkdir -p -- "$(dirname -- "$1")" && cat > "$1" """;
+    // Writes stdin to "$1", making its folder. A read-only file is restricted once written: a umask doing it would also
+    // make the folder one that nothing can be written into.
+    internal static string WriteSignInFileScript(bool readOnly)
+        => """umask 077; mkdir -p -- "$(dirname -- "$1")" && cat > "$1" """ + (readOnly ? """&& chmod 0400 -- "$1" """ : "");
 
     private const string SignInEnvironmentFile = ".ild/env";
 
@@ -2322,7 +2324,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private async Task WriteSignInFileAsync(Guid id, string relativePath, string text, CancellationToken ct, bool readOnly = false)
     {
         using var content = new MemoryStream(Encoding.UTF8.GetBytes(text));
-        var written = await ExecAsync(id, IldScript("/bin/sh", (readOnly ? "umask 0277; " : "umask 077; ") + WriteSignInFileScript, $"{SignInHome}/{relativePath}"), content, null, ct);
+        var written = await ExecAsync(id, IldScript("/bin/sh", WriteSignInFileScript(readOnly), $"{SignInHome}/{relativePath}"), content, null, ct);
         if (!written.Success)
             throw new IOException($"could not write {relativePath} in the sign-in {Noun}: {written.StdErr.Trim()}");
     }

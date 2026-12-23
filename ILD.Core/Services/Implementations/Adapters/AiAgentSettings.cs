@@ -14,8 +14,8 @@ public sealed record SettingProblem(string Field, string Message);
 /// </summary>
 public static class AiAgentSettings
 {
-    private const string McpServersKey = "customMcpServersJson";
-    private const string OpencodeConfigKey = "opencodeConfigJson";
+    internal const string McpServersKey = "customMcpServersJson";
+    internal const string OpencodeConfigKey = "opencodeConfigJson";
     private const string ExtraArgsKey = "extraArgs";
 
     private static readonly JsonDocumentOptions NoDuplicates = new() { AllowDuplicateProperties = false };
