@@ -962,7 +962,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         {
             var result = Run("tool=node@20");
 
-            Assert.True(File.Exists(Refused), "the install went ahead while a prune held the store");
+            Assert.True(File.Exists(Waited), "the install went ahead while a prune held the store");
             Assert.Equal(0, result.ExitCode);
             holder.WaitForExit();
         }
@@ -1149,8 +1149,10 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     private string Refused => Path.Combine(_dir, "refused");
+    private string Waited => Path.Combine(_dir, "waited");
 
-    // Holds the lock until the script has been refused it, which a flock in front of the real one marks before it waits.
+    // Holds the lock until the script has been refused it. A flock in front of the real one marks that, and then, once the
+    // script's own call has got the lock after all, that it waited.
     private Process HoldUntilRefused(string lockFile, string mode, string then = "")
     {
         WriteExecutable("flock", """
@@ -1158,9 +1160,9 @@ public sealed class RunToolStoreScriptTests : IDisposable
             PATH=${PATH#*:}
             flock -n "$@" && exit 0
             : > "$FAKE_REFUSED"
-            exec flock "$@"
+            flock "$@" && : > "$FAKE_WAITED"
             """);
-        With(("FAKE_REFUSED", Refused));
+        With(("FAKE_REFUSED", Refused), ("FAKE_WAITED", Waited));
         return Hold(lockFile, mode, $"until [ -e '{Refused}' ]; do sleep 0.02; done; {then}");
     }
 
@@ -1176,7 +1178,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         {
             var result = Run("tool=node@20");
 
-            Assert.True(File.Exists(Refused), "the install went ahead while the folder was held");
+            Assert.True(File.Exists(Waited), "the install went ahead while the folder was held");
             holder.WaitForExit();
             Assert.True(result.ExitCode == 0, result.StdErr);
             Assert.True(File.Exists(Path.Combine(folder, "manifests", "node@20.json")));
@@ -1201,7 +1203,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         {
             var result = Run("prune", "folders", "unused-days=30");
 
-            Assert.True(File.Exists(Refused), "the prune did not wait for the folder");
+            Assert.True(File.Exists(Waited), "the prune did not wait for the folder");
             holder.WaitForExit();
             Assert.True(result.ExitCode == 0, result.StdErr);
             Assert.Empty(Removed(result.StdOut));
