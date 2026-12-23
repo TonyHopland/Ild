@@ -47,6 +47,7 @@ public class RunChecksTests : IDisposable
             ["hangs-after-first"] = new { command = $"n=$(cat {Quote("hangs-after-first.count")} 2>/dev/null | wc -l); echo x >> {Quote("hangs-after-first.count")}; if [ \"$n\" -ge 1 ]; then exec sleep 600; fi" },
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["churns"] = new { command = $"echo x >> {Quote("churns.count")}; i=0; while [ ! -f {Quote("go")} ]; do i=$((i+1)); echo $i > {Quote("scratch")}; mv {Quote("scratch")} scratch.tmp; sleep 0.02; done; rm -f scratch.tmp" },
+            ["changes-many"] = new { command = $"n=$(cat {Quote("changes-many.count")} 2>/dev/null | wc -l); echo x >> {Quote("changes-many.count")}; [ $n -eq 0 ] && exec sleep 600; for f in a01 a02 a03 a04 a05 a06 a07 a08 a09 a10 a11 zz; do echo x >> $f.txt; done" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
             ["shim-off"] = new { command = $"echo \"shim=$ILD_CHECK_SHIM\" > {Quote("shim-off.txt")}" },
@@ -138,23 +139,42 @@ public class RunChecksTests : IDisposable
         => new(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, headChars, tailChars, treeWatch: treeWatch);
 
     /// <summary>A service over the same database whose run files are the real ones except for the calls in <paramref name="overrides"/>, by method name.</summary>
-    private RunChecks ServiceWith(Dictionary<string, Func<object?[], object?>>? overrides = null, RunReadLimits? limits = null)
+    private RunChecks ServiceWith(
+        Dictionary<string, Func<object?[], object?>>? overrides = null, RunReadLimits? limits = null, TimeSpan? treeWatch = null, IRunCommands? commands = null)
     {
         var services = new ServiceCollection();
         foreach (var descriptor in _collection) ((ICollection<ServiceDescriptor>)services).Add(descriptor);
-        var proxy = DispatchProxy.Create<IRunFiles, OverridableRunFiles>();
-        ((OverridableRunFiles)(object)proxy).Setup(_services.GetRunFiles(), overrides ?? []);
-        services.AddSingleton(proxy);
+        services.AddSingleton(Overriding(_services.GetRunFiles(), overrides ?? []));
+        if (commands is not null) services.AddSingleton(commands);
         return new RunChecks(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance,
-            CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars, limits);
+            CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars, limits, treeWatch);
     }
 
-    public class OverridableRunFiles : DispatchProxy
+    private static T Overriding<T>(T inner, Dictionary<string, Func<object?[], object?>> overrides) where T : class
     {
-        private IRunFiles _inner = null!;
+        var proxy = DispatchProxy.Create<T, Overridable<T>>();
+        ((Overridable<T>)(object)proxy).Setup(inner, overrides);
+        return proxy;
+    }
+
+    /// <summary>Run commands whose list of what changed between two trees is over the output limit.</summary>
+    private IRunCommands TooManyChangesToList()
+    {
+        var real = _services.GetRunCommands();
+        return Overriding(real, new()
+        {
+            [nameof(IRunCommands.RunToolAsync)] = args => ((IReadOnlyList<string>)args[2]!).Any(a => a.Contains("diff-tree"))
+                ? Task.FromException<RunHostOutput>(new ReadLimitExceededException(1))
+                : real.RunToolAsync((string)args[0]!, (string)args[1]!, (IReadOnlyList<string>)args[2]!, (RunToolStreams?)args[3], (CancellationToken)args[4]!),
+        });
+    }
+
+    public class Overridable<T> : DispatchProxy
+    {
+        private T _inner = default!;
         private Dictionary<string, Func<object?[], object?>> _overrides = [];
 
-        public void Setup(IRunFiles inner, Dictionary<string, Func<object?[], object?>> overrides)
+        public void Setup(T inner, Dictionary<string, Func<object?[], object?>> overrides)
         {
             _inner = inner;
             _overrides = overrides;
@@ -670,6 +690,43 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
+    public async Task A_change_too_large_to_list_restarts_the_check()
+    {
+        var run = NewRun();
+        var checks = ServiceWith(treeWatch: QuickWatch, commands: TooManyChangesToList());
+        await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+
+        Edit("src/code.txt", "moved\n");
+
+        await WaitForAsync(() => Count("gated") == 2);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
+        Assert.Equal(CheckExecutionState.Passed, row.State);
+    }
+
+    [Fact]
+    public async Task A_change_to_a_submodule_git_is_told_to_ignore_restarts_the_check()
+    {
+        void CommitInSubmodule(string message)
+            => Git("-C", "sub", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", message);
+        Git("init", "--quiet", "sub");
+        CommitInSubmodule("first");
+        Edit(".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n");
+        Git("add", "sub", ".gitmodules");
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+
+        CommitInSubmodule("second");
+
+        await WaitForAsync(() => Count("gated") == 2);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+        Assert.Equal(CheckExecutionState.Passed, Assert.Single(await EndedAsync(checks, run, "gated", 1)).State);
+    }
+
+    [Fact]
     public async Task Cancelling_the_repeats_ends_the_running_and_queued_ones_and_keeps_the_finished_attempts()
     {
         var run = NewRun();
@@ -1001,6 +1058,35 @@ public class RunChecksTests : IDisposable
         Assert.Contains("kept changing", row.Error);
         Assert.Contains("churn.txt", row.Error);
         Assert.Null(await _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>().FindFinishedAsync(run, "changes-always", row.TreeHash, row.DefinitionHash, Ct));
+    }
+
+    [Fact]
+    public async Task Giving_up_names_ten_files_the_most_changed_first_and_counts_every_run()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: Timeout.InfiniteTimeSpan);
+        var attempt = checks.RunAsync(run, "changes-many", ct: Ct);
+        await WaitForAsync(() => Count("changes-many") == 1);
+
+        // One kill, then three runs that end at another tree: zz.txt differs in all four, the rest in three.
+        Edit("zz.txt", "edit\n");
+        Assert.True(await checks.CancelStaleAsync(run, "changes-many", Ct));
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => attempt);
+        Assert.Contains("(4 runs)", error.Message);
+        Assert.EndsWith(
+            ": zz.txt, a01.txt, a02.txt, a03.txt, a04.txt, a05.txt, a06.txt, a07.txt, a08.txt, a09.txt, and 2 more.", error.Message);
+    }
+
+    [Fact]
+    public async Task Giving_up_says_so_when_the_files_cannot_be_listed()
+    {
+        var run = NewRun();
+        var checks = ServiceWith(commands: TooManyChangesToList());
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
+
+        Assert.Contains("could not be listed", error.Message);
     }
 
     [Fact]

@@ -55,10 +55,13 @@ public sealed class RunChecks : IRunChecks
         from=$2
         to=$3
         shift 3
-        git -c core.quotePath=false diff-tree -r --raw --no-renames --no-abbrev "$from" "$to" -- "$@"
+        git -c core.quotePath=false diff-tree -r --raw --no-renames --no-abbrev --ignore-submodules=none "$from" "$to" -- "$@"
         """;
 
     private const int MaxNamedFiles = 10;
+
+    // Stands for a list of changes over the output limit; no raw diff line looks like it.
+    private const string TooManyToList = "too many to list";
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<RunChecks> _log;
@@ -503,8 +506,8 @@ public sealed class RunChecks : IRunChecks
         return result.StdOut;
     }
 
-    /// <summary>Counts, into <paramref name="changed"/>, the files that differ between two readings, to name them if the check is given up on.</summary>
-    private async Task CountChangesAsync(
+    /// <summary>Counts, into <paramref name="changed"/>, the files that differ between two readings, to name them if the check is given up on. False when they could not be listed.</summary>
+    private async Task<bool> CountChangesAsync(
         IRunCommands commands, Setup setup, TreeReading from, TreeReading to, Dictionary<string, int> changed, CancellationToken ct)
     {
         try
@@ -514,18 +517,20 @@ public sealed class RunChecks : IRunChecks
                 var path = line[(line.IndexOf('\t') + 1)..];
                 changed[path] = changed.GetValueOrDefault(path) + 1;
             }
+            return true;
         }
-        catch (CheckUnavailableException ex)
+        catch (Exception ex) when (ex is CheckUnavailableException or ReadLimitExceededException)
         {
             _log.LogDebug(ex, "Could not list what changed in run {RunId} while check {Check} ran", setup.RunId, setup.Check);
+            return false;
         }
     }
 
-    private static string NeverHeldStill(Setup setup, int runs, Dictionary<string, int> changed)
+    private static string NeverHeldStill(Setup setup, int runs, Dictionary<string, int> changed, bool unlisted)
     {
         var message = $"Check '{setup.Check}' was not reported: the worktree kept changing while it ran ({runs} runs).";
         if (changed.Count == 0)
-            return message;
+            return unlisted ? $"{message} The files that changed could not be listed. If the check writes them itself, add them to .gitignore." : message;
         var named = string.Join(", ", changed.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).Take(MaxNamedFiles).Select(c => c.Key));
         var more = changed.Count > MaxNamedFiles ? $", and {changed.Count - MaxNamedFiles} more" : string.Empty;
         return $"{message} If the check writes these files itself, add them to .gitignore: {named}{more}.";
@@ -593,6 +598,7 @@ public sealed class RunChecks : IRunChecks
                 var moves = 0;
                 var runs = 0;
                 var changed = new Dictionary<string, int>(StringComparer.Ordinal);
+                var unlisted = false;
                 for (var tries = 1; tries <= MaxTreeTries; tries++)
                 {
                     // What was waited for may have changed the tree, so it is hashed again.
@@ -617,7 +623,7 @@ public sealed class RunChecks : IRunChecks
                         // Killed because the tree moved: a repeat is cancelled, an attempt someone waits on runs again at the new tree.
                         if (pinnedTree is not null)
                             throw new TreeMovedException();
-                        await CountChangesAsync(commands, setup, start, movedTo, changed, token);
+                        unlisted |= !await CountChangesAsync(commands, setup, start, movedTo, changed, token);
                         if (++moves > MaxTreeMoves)
                             break;
                         _log.LogInformation("The tree of run {RunId} moved while check {Check} ran; killed it to run it again", setup.RunId, setup.Check);
@@ -641,10 +647,10 @@ public sealed class RunChecks : IRunChecks
                     _log.LogInformation("The tree of run {RunId} changed while check {Check} ran; running it again", setup.RunId, setup.Check);
                     if (pinnedTree is not null)
                         throw new TreeMovedException();
-                    await CountChangesAsync(commands, setup, start, after, changed, token);
+                    unlisted |= !await CountChangesAsync(commands, setup, start, after, changed, token);
                     next = after;
                 }
-                throw new CheckUnavailableException(NeverHeldStill(setup, runs, changed));
+                throw new CheckUnavailableException(NeverHeldStill(setup, runs, changed, unlisted));
             }
             finally
             {
@@ -674,7 +680,8 @@ public sealed class RunChecks : IRunChecks
 
     /// <summary>
     /// Runs the check's process at <paramref name="start"/> while reading the tree again every <see cref="_treeWatch"/>, and kills
-    /// it when the tree has moved (or <see cref="CancelStaleAsync"/> found so). Returns the exit code, or the tree it moved to.
+    /// it when a change holds for two readings (see <see cref="WatchTreeAsync"/>) or <see cref="CancelStaleAsync"/> found any.
+    /// Returns the exit code, or the tree it moved to.
     /// </summary>
     private async Task<(int ExitCode, TreeReading? MovedTo)> RunWatchedAsync(IServiceProvider sp, Setup setup, CheckExecution row, TreeReading start, CancellationToken token)
     {
@@ -704,8 +711,10 @@ public sealed class RunChecks : IRunChecks
     }
 
     /// <summary>
-    /// Moves <paramref name="running"/> once two readings in a row hold the same change from its start, so a file that comes
-    /// and goes, or is written anew each time, does not restart the check, and does not hide an edit that stays.
+    /// Moves <paramref name="running"/> once two readings in a row hold the same change from its start, so a file written
+    /// anew each time, or gone by the next reading, does not restart the check and does not hide an edit that stays. A file
+    /// that two readings in a row happen to see with the same content does restart it, even if it went in between. Changes
+    /// too many to list in two readings in a row count as the same one.
     /// </summary>
     private async Task WatchTreeAsync(Setup setup, Running running, CancellationToken ct)
     {
@@ -722,7 +731,9 @@ public sealed class RunChecks : IRunChecks
                     using var scope = _scopes.CreateScope();
                     var commands = scope.ServiceProvider.GetRunCommands();
                     var now = await ReadTreeAsync(commands, setup, ct);
-                    var changes = now.Hash == running.Start.Hash ? [] : await ChangesAsync(commands, setup, running.Start, now, ct);
+                    string[] changes;
+                    try { changes = now.Hash == running.Start.Hash ? [] : await ChangesAsync(commands, setup, running.Start, now, ct); }
+                    catch (ReadLimitExceededException) { changes = [TooManyToList]; }
                     if (previous.Overlaps(changes))
                     {
                         await MoveAsync(running);
