@@ -422,14 +422,15 @@ test.describe("loop editor", () => {
     // The two failure edges are one line, under the first one's id.
     await expect(line(page, "e-side")).toBeAttached();
     await expect(line(page, "e-side-2")).toHaveCount(0);
-    await clickLine(page, "e-side");
-    await page.keyboard.press("Backspace");
-    await page.keyboard.press("Delete");
-
+    // A line into the box that stands for one connection.
     await clickLine(page, "e-start");
     await expect(line(page, "e-start")).toHaveClass(/selected/);
     await page.keyboard.press("Backspace");
     await expect(line(page, "e-start")).toHaveCount(0);
+
+    await clickLine(page, "e-side");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Delete");
 
     await page.getByRole("button", { name: "Expand group Delivery" }).click();
     await expect(line(page, "e-side")).toBeAttached();

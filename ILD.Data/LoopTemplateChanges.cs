@@ -8,9 +8,9 @@ namespace ILD.Data;
 
 /// <summary>
 /// How two loops differ as a person reads them: nodes matched by id, edges by
-/// (source, target, type, name). Layout (<c>config.__pos</c> and
-/// <c>config.__group</c>, which the Loop Editor writes) and edge ids carry no
-/// meaning and are ignored.
+/// (source, target, type, name). Layout (<c>config.__pos</c>,
+/// <c>config.__group</c> and <c>config.__pushed</c>, which the Loop Editor writes)
+/// and edge ids carry no meaning and are ignored.
 /// </summary>
 public static class LoopTemplateChanges
 {
