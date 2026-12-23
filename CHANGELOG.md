@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A line that stands for several connections of a collapsed group can't be selected or deleted; expand the group to edit them.** Deleting a node now removes every connection to it, and saving a loop with a connection to an unknown node is refused instead of dropping it.
+- **A node pushed aside by an opened group goes back when the group closes, also after a save and reload, and stays where you put it if you moved it.**
 - **A check that writes and removes temporary files is no longer restarted over and over, and a check given up on names the files that kept changing.**
 - **A preview service no longer fails to start now and then because another program took the port ILD had picked for it.**
 - **Number keys and J/K in Needs you do nothing while you are in the chat or have an image or menu open.**

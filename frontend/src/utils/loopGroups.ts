@@ -22,7 +22,8 @@ function collapsedGroupOf(node: Node, groups: Map<string, Node>): string | undef
 /**
  * The edges as the canvas draws them: an edge into or out of a collapsed group
  * attaches to the group's box, and an edge between two members of one collapsed
- * group is left out. The edges in state are untouched, so saving is unchanged.
+ * group is left out. A line that stands for several edges can't be selected or
+ * deleted. The edges in state are untouched, so saving is unchanged.
  */
 export function displayEdges(nodes: Node[], edges: Edge[]): Edge[] {
   const groups = groupNodesById(nodes);
@@ -33,7 +34,8 @@ export function displayEdges(nodes: Node[], edges: Edge[]): Edge[] {
   }
   if (boxOf.size === 0) return edges;
 
-  const seen = new Set<string>();
+  // Where in `shown` the line of each kind into a box is.
+  const lines = new Map<string, number>();
   const shown: Edge[] = [];
   for (const edge of edges) {
     const source = boxOf.get(edge.source) ?? edge.source;
@@ -45,8 +47,13 @@ export function displayEdges(nodes: Node[], edges: Edge[]): Edge[] {
     if (source === target) continue;
     // Several lines of one kind into the same box read as one.
     const key = `${source}|${target}|${edge.sourceHandle}|${JSON.stringify(edge.data ?? null)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const line = lines.get(key);
+    if (line !== undefined) {
+      // A change to this line would reach only one of the edges it stands for.
+      shown[line] = { ...shown[line], selectable: false, deletable: false, selected: false };
+      continue;
+    }
+    lines.set(key, shown.length);
     shown.push({ ...edge, source, target });
   }
   return shown;
@@ -169,6 +176,30 @@ interface Rect {
 
 const overlaps = (a: Rect, b: Rect) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/**
+ * Takes each node that `changes` move out of `pushes`: a node moved by hand stays
+ * where it was put when a group closes. Records are replaced, not changed, as
+ * Undo layout holds on to them.
+ */
+export function forgetMovedPushes(
+  pushes: Map<string, RoomPushes>,
+  changes: readonly NodeChange[],
+  nodes: Node[],
+): void {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const moved = changes.flatMap((change) => {
+    if (change.type !== "position" || !change.position) return [];
+    const at = byId.get(change.id)?.position;
+    return at && (at.x !== change.position.x || at.y !== change.position.y) ? [change.id] : [];
+  });
+  for (const [groupId, record] of pushes) {
+    if (!moved.some((id) => record[id])) continue;
+    const rest = { ...record };
+    for (const id of moved) delete rest[id];
+    pushes.set(groupId, rest);
+  }
+}
 
 /**
  * Makes room for the opened group `groupId`: whatever its frame lies over (loose

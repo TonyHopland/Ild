@@ -14,7 +14,7 @@ namespace ILD.Data;
 /// </summary>
 public static class LoopTemplateChanges
 {
-    private static readonly string[] LayoutKeys = ["__pos", "__group"];
+    private static readonly string[] LayoutKeys = ["__pos", "__group", "__pushed"];
 
     /// <summary>What <paramref name="proposedDocument"/> changes in <paramref name="baseGraph"/>.</summary>
     public static LoopTemplateChangeSummary Diff(TemplateGraph baseGraph, string proposedDocument)

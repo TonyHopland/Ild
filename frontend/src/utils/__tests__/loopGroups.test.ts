@@ -1,7 +1,16 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { Node } from "@xyflow/react";
-import { groupNodeId, sizeOf, templateToNodes } from "../loopGraphConverter";
 import {
+  groupNodeId,
+  nodesToLoopNodes,
+  sizeOf,
+  storedPushes,
+  templateToEdges,
+  templateToNodes,
+} from "../loopGraphConverter";
+import {
+  displayEdges,
+  forgetMovedPushes,
   makeRoom,
   makeRoomForOpenGroups,
   moveBack,
@@ -10,7 +19,9 @@ import {
   type RoomPushes,
 } from "../loopGroups";
 import { snapshotPositions } from "../autoLayout";
-import { NodeType } from "../../types";
+import { unsavedFingerprint } from "../../pages/LoopEditor/utils/unsavedFingerprint";
+import { serializeForExport } from "../loopTemplateExport";
+import { EdgeType, NodeType, RecoveryPolicy, type LoopNode } from "../../types";
 
 const g = { id: "g1", name: "G", collapsed: true };
 const loopNode = (id: string, x: number, y: number, grouped = false) => ({
@@ -204,5 +215,107 @@ describe("Undo layout after closing a group", () => {
       false,
     );
     expect(pushes.get("k")).toHaveProperty("x");
+  });
+});
+
+describe("a line drawn for several connections", () => {
+  const edge = (id: string, sourceNodeId: string, targetNodeId: string) => ({
+    id,
+    sourceNodeId,
+    targetNodeId,
+    edgeType: EdgeType.OnSuccess,
+  });
+
+  test("can't be selected or deleted, while a line for one connection can", () => {
+    const edges = templateToEdges({
+      edges: [edge("e1", "m1", "far"), edge("e2", "m2", "far"), edge("e3", "right", "m1")],
+    }).map((e) => ({ ...e, selected: true }));
+
+    const shown = displayEdges(loop(), edges);
+    expect(shown.map((e) => [e.id, e.selectable, e.deletable, e.selected])).toEqual([
+      ["e1", false, false, false],
+      ["e3", undefined, undefined, true],
+    ]);
+  });
+});
+
+describe("a pushed node moved by hand", () => {
+  const moveTo = (id: string, x: number, y: number) =>
+    ({ id, type: "position", position: { x, y } }) as const;
+
+  test("is no longer put back when the group closes, and the other pushes stay", () => {
+    const room = makeRoom(updateGroup(loop(), "g1", { collapsed: false }), "g1");
+    const record = { ...room.pushes, right: { dx: 10, dy: 0 } };
+    const pushes = new Map<string, RoomPushes>([["g1", record]]);
+
+    forgetMovedPushes(pushes, [moveTo("under", 0, 1000)], room.nodes);
+    expect(pushes.get("g1")).toEqual({ right: { dx: 10, dy: 0 } });
+    // Undo layout holds on to the old record, so it is replaced, not changed.
+    expect(Object.keys(record)).toEqual(["under", "right"]);
+  });
+
+  test("a change that leaves the node where it is keeps its push", () => {
+    const room = makeRoom(updateGroup(loop(), "g1", { collapsed: false }), "g1");
+    const pushes = new Map<string, RoomPushes>([["g1", room.pushes]]);
+    const under = room.nodes.find((node) => node.id === "under")!;
+
+    forgetMovedPushes(pushes, [moveTo("under", under.position.x, under.position.y)], room.nodes);
+    expect(pushes.get("g1")).toBe(room.pushes);
+  });
+});
+
+describe("pushes over a save and reload", () => {
+  const opened = () => {
+    const room = makeRoom(updateGroup(loop(), "g1", { collapsed: false }), "g1");
+    return { nodes: room.nodes, pushes: new Map([["g1", room.pushes]]) };
+  };
+  const configOf = (nodes: LoopNode[], id: string) =>
+    nodes.find((node) => node.id === id)!.config as Record<string, unknown>;
+  const fingerprint = (nodes: LoopNode[]) =>
+    unsavedFingerprint(
+      serializeForExport({
+        id: "t",
+        name: "T",
+        description: "",
+        version: 1,
+        recoveryPolicy: RecoveryPolicy.AutoResume,
+        nodes,
+        edges: [],
+        createdAt: "",
+        updatedAt: "",
+        isArchived: false,
+      }),
+    );
+
+  test("are stored on the pushed node and read back, leaving the node data clean", () => {
+    const { nodes, pushes } = opened();
+    const saved = nodesToLoopNodes(nodes, pushes);
+    expect(configOf(saved, "under").__pushed).toEqual({ g1: pushes.get("g1")!.under });
+    expect(configOf(saved, "far")).not.toHaveProperty("__pushed");
+
+    expect(storedPushes(saved)).toEqual(pushes);
+    const reloaded = templateToNodes({ nodes: saved });
+    const under = reloaded.find((node) => node.id === "under")!;
+    expect(under.data.config).not.toHaveProperty("__pushed");
+  });
+
+  test("of a collapsed or missing group are neither stored nor read", () => {
+    const { nodes, pushes } = opened();
+    const closed = updateGroup(nodes, "g1", { collapsed: true });
+    expect(configOf(nodesToLoopNodes(closed, pushes), "under")).not.toHaveProperty("__pushed");
+
+    const stale = nodesToLoopNodes(loop()).map((node) =>
+      node.id === "under"
+        ? { ...node, config: { ...node.config, __pushed: { g1: { dx: 1, dy: 1 }, gone: {} } } }
+        : node,
+    );
+    expect(storedPushes(stale).size).toBe(0);
+  });
+
+  test("opening a group is not an unsaved change", () => {
+    const { nodes, pushes } = opened();
+    expect(fingerprint(nodesToLoopNodes(nodes, pushes))).toBe(
+      fingerprint(nodesToLoopNodes(loop())),
+    );
   });
 });

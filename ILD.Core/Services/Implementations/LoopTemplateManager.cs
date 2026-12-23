@@ -234,7 +234,7 @@ public class LoopTemplateManager : ILoopTemplateManager
     private static string DocumentOf(string name, string description, RecoveryPolicy recoveryPolicy, LoopTemplateGraph graph)
         => new LoopTemplateDocument(LoopDocumentUpgrader.V2, name, description, recoveryPolicy.ToString(), graph.Nodes, graph.Edges).Render();
 
-    /// <summary>A version of <paramref name="graph"/> ready to insert, but for its template and number.</summary>
+    /// <summary>A version of <paramref name="graph"/>, which has passed validation, ready to insert but for its template and number.</summary>
     private static (LoopTemplateVersion Version, List<LoopNode> Nodes, List<LoopNodeEdge> Edges) BuildVersion(LoopTemplateGraph graph)
     {
         var version = new LoopTemplateVersion { Id = Guid.NewGuid() };
@@ -258,20 +258,17 @@ public class LoopTemplateManager : ILoopTemplateManager
 
         var edges = graph.Edges.Select(e =>
         {
-            if (!idMap.TryGetValue(e.SourceNodeId, out var srcId)) return null;
-            if (!idMap.TryGetValue(e.TargetNodeId, out var tgtId)) return null;
-
             var edgeType = Enum.TryParse<EdgeType>(e.EdgeType, ignoreCase: true, out var parsed) ? parsed : EdgeType.OnSuccess;
 
             return new LoopNodeEdge
             {
                 Id = Guid.NewGuid(),
-                SourceNodeId = srcId,
-                TargetNodeId = tgtId,
+                SourceNodeId = idMap[e.SourceNodeId],
+                TargetNodeId = idMap[e.TargetNodeId],
                 EdgeType = edgeType,
                 Name = string.IsNullOrWhiteSpace(e.Name) ? null : e.Name,
             };
-        }).Where(e => e != null).Cast<LoopNodeEdge>().ToList();
+        }).ToList();
 
         return (version, nodes, edges);
     }

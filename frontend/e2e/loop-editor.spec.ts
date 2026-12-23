@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright/test";
 import { expect, test } from "./support/app";
 import { box } from "./support/geometry";
 import { chatSession } from "./support/data";
+import { EdgeType, type LoopTemplate } from "../src/types";
 
 const node = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
 
@@ -21,6 +22,35 @@ const grouped = (server: { loops: { nodes: { label: string; config: object }[] }
       ...member.config,
       __group: { id: "g1", name: "Delivery", collapsed: true },
     };
+};
+
+const line = (page: Page, id: string) => page.locator(`.react-flow__edge[data-id="${id}"]`);
+
+/** As a click on the line itself, wherever its path runs. */
+const clickLine = (page: Page, id: string) => line(page, id).dispatchEvent("click");
+
+const save = async (page: Page) => {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+};
+
+/** Plan and Build in a collapsed group, both with a failure edge to "Never visited". */
+const merged = (server: { loops: LoopTemplate[] }) => {
+  const feature = server.loops[0];
+  for (const member of feature.nodes.filter((n) => ["plan", "build"].includes(n.id)))
+    member.config = {
+      ...member.config,
+      __group: { id: "g1", name: "Delivery", collapsed: true },
+    };
+  feature.edges = [
+    ...feature.edges,
+    {
+      id: "e-side-2",
+      sourceNodeId: "build",
+      targetNodeId: "unused",
+      edgeType: EdgeType.OnFailure,
+    },
+  ];
 };
 
 /** The node's centre is at the pointer, give or take what its own size differs from the default. */
@@ -381,5 +411,111 @@ test.describe("loop editor", () => {
     await expectViewOnly(page, page.locator(".loop-group"));
     await page.getByRole("button", { name: "Collapse group Delivery" }).click();
     await expect(page.locator(".loop-group")).toHaveClass(/loop-group-collapsed/);
+  });
+
+  test("a line for several connections can't be deleted, a line for one can", async ({
+    server,
+    page,
+  }) => {
+    merged(server);
+    await page.goto("/loop-editor/tmpl-1");
+    // The two failure edges are one line, under the first one's id.
+    await expect(line(page, "e-side")).toBeAttached();
+    await expect(line(page, "e-side-2")).toHaveCount(0);
+    await clickLine(page, "e-side");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Delete");
+
+    await clickLine(page, "e-start");
+    await expect(line(page, "e-start")).toHaveClass(/selected/);
+    await page.keyboard.press("Backspace");
+    await expect(line(page, "e-start")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Expand group Delivery" }).click();
+    await expect(line(page, "e-side")).toBeAttached();
+    await expect(line(page, "e-side-2")).toBeAttached();
+  });
+
+  test("an edge picked inside a group is let go when the group closes", async ({
+    server,
+    page,
+  }) => {
+    merged(server);
+    await page.goto("/loop-editor/tmpl-1");
+    await page.getByRole("button", { name: "Expand group Delivery" }).click();
+    await clickLine(page, "e-plan");
+    await expect(page.locator(".edge-info-value").first()).toBeVisible();
+    await page.getByRole("button", { name: "Collapse group Delivery" }).click();
+    await expect(page.locator(".edge-info-value")).toHaveCount(0);
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("Backspace");
+    await page.getByRole("button", { name: "Expand group Delivery" }).click();
+    await expect(line(page, "e-plan")).toBeAttached();
+  });
+
+  test("deleting a node removes every connection to a collapsed group", async ({
+    server,
+    page,
+  }) => {
+    merged(server);
+    await page.goto("/loop-editor/tmpl-1");
+    await select(page, ["Never visited"]);
+    await page.keyboard.press("Backspace");
+    await expect(node(page, "Never visited")).toHaveCount(0);
+    await save(page);
+
+    await expect
+      .poll(() => server.writes.map((w) => w.call))
+      .toContain("PUT /looptemplates/tmpl-1");
+    const { body } = server.writes.find((w) => w.call === "PUT /looptemplates/tmpl-1")!;
+    expect(body.edges.map((edge: { id: string }) => edge.id)).toEqual([
+      "e-start",
+      "e-plan",
+      "e-build",
+      "e-pass",
+      "e-fail",
+    ]);
+  });
+
+  test("a node pushed aside is put back after save and reload", async ({ server, page }) => {
+    merged(server);
+    // Under where the open group's frame will be, and clear of its closed box.
+    server.loops[0].nodes.find((n) => n.id === "unused")!.config = { __pos: { x: 440, y: 160 } };
+    await page.goto("/loop-editor/tmpl-1");
+    const pushed = node(page, "Never visited");
+    const home = /translate\(440px, 160px\)/;
+    await expect(pushed).toHaveAttribute("style", home);
+    await page.getByRole("button", { name: "Expand group Delivery" }).click();
+    await expect(pushed).not.toHaveAttribute("style", home);
+    await expect(page.locator(".loop-editor-header")).toContainText("Saved");
+    await save(page);
+    await expect.poll(() => server.loops[0].version).toBe(4);
+
+    await page.reload();
+    await expect(page.locator(".loop-group")).toHaveClass(/loop-group-expanded/);
+    await expect(page.locator(".loop-editor-header")).toContainText("Saved");
+    await page.getByRole("button", { name: "Collapse group Delivery" }).click();
+    await expect(pushed).toHaveAttribute("style", home);
+    await expect(page.locator(".loop-editor-header")).toContainText("Saved");
+  });
+
+  test("a pushed node moved by hand stays there when the group closes", async ({
+    server,
+    page,
+  }) => {
+    merged(server);
+    server.loops[0].nodes.find((n) => n.id === "unused")!.config = { __pos: { x: 440, y: 160 } };
+    await page.goto("/loop-editor/tmpl-1");
+    await page.getByRole("button", { name: "Expand group Delivery" }).click();
+    const pushed = node(page, "Never visited");
+    await pushed.hover();
+    const at = await box(pushed);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + 40, at.y + at.height / 2 + 120, { steps: 4 });
+    await page.mouse.up();
+    const put = await pushed.getAttribute("style");
+    const transform = /translate\([^)]*\)/.exec(put!)![0];
+    await page.getByRole("button", { name: "Collapse group Delivery" }).click();
+    await expect.poll(async () => await pushed.getAttribute("style")).toContain(transform);
   });
 });

@@ -147,16 +147,24 @@ public static class LoopTemplateValidator
             .GroupBy(n => n.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().NodeType, StringComparer.Ordinal);
 
+        foreach (var e in edges)
+        {
+            if (!nodeTypeById.ContainsKey(e.SourceNodeId))
+                errors.Add($"Edge {e.Id} has an unknown source node '{e.SourceNodeId}'.");
+            if (!nodeTypeById.ContainsKey(e.TargetNodeId))
+                errors.Add($"Edge {e.Id} has an unknown target node '{e.TargetNodeId}'.");
+        }
+
         // Per-source edge rules:
         //   • at most one OnSuccess (default) and one OnFailure (fallback)
         //   • a Custom edge connects a named output the source declares, and the
         //     names are unique per node
         //   • a sink node (Cleanup) takes no outgoing edges
-        foreach (var src in edges.GroupBy(e => e.SourceNodeId))
+        foreach (var src in edges.Where(e => nodeTypeById.ContainsKey(e.SourceNodeId)).GroupBy(e => e.SourceNodeId))
         {
-            var srcTypeName = nodeTypeById.GetValueOrDefault(src.Key) ?? string.Empty;
+            var srcTypeName = nodeTypeById[src.Key];
             var srcType = LoopTemplateManager.StoredNodeType(srcTypeName);
-            var declared = declaredById.GetValueOrDefault(src.Key) ?? new HashSet<string>(LoopOutputs.Fixed(srcType), StringComparer.Ordinal);
+            var declared = declaredById[src.Key];
 
             if (srcType == NodeType.Cleanup)
             {

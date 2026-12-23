@@ -49,6 +49,23 @@ public class LoopTemplateManagerTests
         await Assert.ThrowsAsync<InvalidOperationException>(act);
     }
 
+    [Theory]
+    [InlineData("gone", "c", "Edge x has an unknown source node 'gone'.")]
+    [InlineData("a", "gone", "Edge x has an unknown target node 'gone'.")]
+    public async Task An_edge_to_an_unknown_node_is_refused_and_nothing_is_stored(string source, string target, string error)
+    {
+        using var db = new TestDb();
+        var mgr = new LoopTemplateManager(db.LoopTemplates);
+        var bad = MinimalGraph();
+        bad.Edges.Add(new LoopNodeEdgeDto { Id = "x", SourceNodeId = source, TargetNodeId = target, EdgeType = "OnFailure" });
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => mgr.CreateLoopTemplateAsync("bad", "", bad));
+
+        Assert.Equal("Invalid loop template graph: " + error, refused.Message);
+        Assert.Equal(0, await db.Context.LoopTemplates.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, await db.Context.LoopNodeEdges.CountAsync(TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Update_creates_a_new_version_each_time()
     {

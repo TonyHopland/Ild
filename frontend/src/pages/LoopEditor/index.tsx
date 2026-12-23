@@ -36,6 +36,7 @@ import {
   templateToNodes,
   templateToEdges,
   nodesToLoopNodes,
+  storedPushes,
   edgesToLoopNodeEdges,
   groupIdOf,
   groupNodesById,
@@ -48,6 +49,7 @@ import {
 } from "../../utils/loopGraphConverter";
 import {
   displayEdges,
+  forgetMovedPushes,
   groupableIds,
   groupDragsToMembers,
   makeRoom,
@@ -135,7 +137,7 @@ function canvasFingerprintOf(template: LoopTemplate): string {
   return unsavedFingerprint(
     serializeForExport({
       ...template,
-      nodes: nodesToLoopNodes(templateToNodes(template)),
+      nodes: nodesToLoopNodes(templateToNodes(template), storedPushes(template.nodes)),
       edges: edgesToLoopNodeEdges(templateToEdges(template)),
     }),
   );
@@ -556,6 +558,7 @@ export default function LoopEditor() {
         canvasFingerprintOf(template),
       );
       setSelectedTemplate(template);
+      roomPushes.current = storedPushes(template.nodes);
       setNodes(templateToNodes(template));
       setEdges(templateToEdges(template));
       setValidationErrors([]);
@@ -637,13 +640,13 @@ export default function LoopEditor() {
     const snapshot = buildExportData();
     const after = JSON.stringify(snapshot, null, 2);
     const before = lastSavedExportRef.current;
-    const frozenNodes = nodesToLoopNodes(nodesRef.current);
+    const frozenNodes = nodesToLoopNodes(nodesRef.current, roomPushes.current);
     const frozenEdges = edgesToLoopNodeEdges(edgesRef.current);
     setSaveDiff({
       before,
       after,
       snapshot,
-      clean: unsavedFingerprint(snapshot, roomPushes.current),
+      clean: unsavedFingerprint(snapshot),
       nodes: frozenNodes,
       edges: frozenEdges,
       fromProposalId: saveFromProposalId,
@@ -826,6 +829,7 @@ export default function LoopEditor() {
           canvasFingerprintOf(version),
         );
         setSelectedTemplate(version);
+        roomPushes.current = storedPushes(version.nodes);
         setNodes(templateToNodes(version));
         setEdges(templateToEdges(version));
         setReadOnlyVersion(versionNumber);
@@ -856,7 +860,7 @@ export default function LoopEditor() {
   // the metadata from refs too, so the document the chat sees is always the live
   // graph as-of the moment it is pulled.
   const buildExportData = useCallback((): LoopTemplateExport => {
-    const loopNodes = nodesToLoopNodes(nodesRef.current);
+    const loopNodes = nodesToLoopNodes(nodesRef.current, roomPushes.current);
     const loopEdges = edgesToLoopNodeEdges(edgesRef.current);
 
     const exportTemplate: LoopTemplate = selectedTemplateRef.current
@@ -980,7 +984,7 @@ export default function LoopEditor() {
       if (nodesRef.current.length === 0) fitCanvas();
       setNodes(templateToNodes(applied));
       setLayoutUndo(null);
-      roomPushes.current.clear();
+      roomPushes.current = storedPushes(applied.nodes);
       setEdges(templateToEdges(applied));
       // Keep the editor's saveable metadata in step so a subsequent human Save
       // persists exactly what the AI produced.
@@ -997,7 +1001,7 @@ export default function LoopEditor() {
   );
 
   const isCanvasDirty = useCallback(
-    () => unsavedFingerprint(buildExportData(), roomPushes.current) !== cleanFingerprintRef.current,
+    () => unsavedFingerprint(buildExportData()) !== cleanFingerprintRef.current,
     [buildExportData],
   );
 
@@ -1174,18 +1178,23 @@ export default function LoopEditor() {
     [nodes, selectedNode],
   );
 
+  // Every edge to a removed node goes, also one the canvas draws merged with others.
+  const removeEdgesOf = useCallback(
+    (nodeIds: ReadonlySet<string>) =>
+      setEdges((currentEdges) =>
+        currentEdges.filter((edge) => !nodeIds.has(edge.source) && !nodeIds.has(edge.target)),
+      ),
+    [setEdges],
+  );
+
   const deleteSelectedNode = useCallback(() => {
     if (!selectedNode) return;
     setNodes((currentNodes) => currentNodes.filter((node) => node.id !== selectedNode.id));
     setLayoutUndo(null);
-    setEdges((currentEdges) =>
-      currentEdges.filter(
-        (edge) => edge.source !== selectedNode.id && edge.target !== selectedNode.id,
-      ),
-    );
+    removeEdgesOf(new Set([selectedNode.id]));
     setSelectedNode(null);
     setShowNodeSettingsModal(false);
-  }, [selectedNode, setEdges, setNodes]);
+  }, [selectedNode, removeEdgesOf, setNodes]);
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -1330,9 +1339,13 @@ export default function LoopEditor() {
       ) {
         setLayoutUndo(null);
       }
-      onNodesChangeRaw(new NodeChangeset(groupDragsToMembers(all, nodesRef.current)));
+      const removed = all.flatMap((change) => (change.type === "remove" ? [change.id] : []));
+      if (removed.length > 0) removeEdgesOf(new Set(removed));
+      const applied = groupDragsToMembers(all, nodesRef.current);
+      forgetMovedPushes(roomPushes.current, applied, nodesRef.current);
+      onNodesChangeRaw(new NodeChangeset(applied));
     },
-    [onNodesChangeRaw],
+    [onNodesChangeRaw, removeEdgesOf],
   );
 
   // Frames and boxes are derived from their members: refit them when a member
@@ -1358,13 +1371,27 @@ export default function LoopEditor() {
     return room.nodes;
   }, []);
 
-  const closeGroup = useCallback((groupId: string): Node[] => {
-    const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
-    const pushes = roomPushes.current.get(groupId);
-    roomPushes.current.delete(groupId);
-    // Putting things back can leave one under a group that is still open.
-    return makeRoomForOpenGroups(pushes ? moveBack(closed, pushes) : closed, roomPushes.current);
-  }, []);
+  const closeGroup = useCallback(
+    (groupId: string): Node[] => {
+      // An edge of a hidden member must not stay picked: Delete would remove it unseen.
+      const hidden = new Set(
+        nodesRef.current.filter((node) => groupIdOf(node) === groupId).map((node) => node.id),
+      );
+      const touches = (edge: Edge) => hidden.has(edge.source) || hidden.has(edge.target);
+      setEdges((currentEdges) =>
+        currentEdges.map((edge) =>
+          edge.selected && touches(edge) ? { ...edge, selected: false } : edge,
+        ),
+      );
+      setSelectedEdge((current) => (current && touches(current) ? null : current));
+      const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
+      const pushes = roomPushes.current.get(groupId);
+      roomPushes.current.delete(groupId);
+      // Putting things back can leave one under a group that is still open.
+      return makeRoomForOpenGroups(pushes ? moveBack(closed, pushes) : closed, roomPushes.current);
+    },
+    [setEdges],
+  );
 
   const canEdit = readOnlyVersion === null;
   const canEditGroups = canEdit && !isPhone;
