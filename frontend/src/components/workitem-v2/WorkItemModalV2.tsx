@@ -5,6 +5,7 @@ import { loopRunService, workItemService } from "../../services/auth";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import ConfirmModal from "../ConfirmModal";
 import LoopRunTerminal from "../LoopRunTerminal";
+import DialogFooter from "./DialogFooter";
 import { useWorkItemDetail } from "./useWorkItemDetail";
 import { PreviewPanel, MetaPanel, DescriptionPanel } from "./panels";
 import RunsPanel from "./RunsPanel";
@@ -648,7 +649,7 @@ export default function WorkItemModalV2({
                 {tabBar}
                 <div className="wiv2-content">{renderPanels()}</div>
               </div>
-              <div className="wiv2-footer">
+              <DialogFooter>
                 {showCleanupButtons && (
                   <>
                     <button
@@ -721,7 +722,7 @@ export default function WorkItemModalV2({
                       : "Start now (scheduler paused)"}
                   </button>
                 )}
-              </div>
+              </DialogFooter>
             </>
           )}
         </div>

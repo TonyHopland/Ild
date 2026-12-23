@@ -5,6 +5,7 @@
 // stays on-screen while the window is small and goes back to where it was put
 // when the window grows again. Whether the chat list is open, and how wide, is kept here too.
 
+import { useSyncExternalStore } from "react";
 import { MOBILE_QUERY } from "../hooks/useIsMobile";
 import { PreferenceKeys, getPreference, setPreference } from "../utils/userPreferences";
 
@@ -194,4 +195,23 @@ export function loadSidebarWidth(place: SidebarPlace): number | null {
 /** Keep a width, or with `null` forget it so the list is back at its default. */
 export function saveSidebarWidth(place: SidebarPlace, width: number | null): void {
   setPreference(SIDEBAR_WIDTH_KEYS[place], JSON.stringify(width));
+}
+
+let shownFab: Point | null = null;
+const fabListeners = new Set<() => void>();
+
+/** Where the chat button is drawn, or null while there is none. */
+export function publishShownFab(next: Point | null): void {
+  if (next?.x === shownFab?.x && next?.y === shownFab?.y) return;
+  shownFab = next;
+  fabListeners.forEach((listener) => listener());
+}
+
+function subscribeShownFab(listener: () => void): () => void {
+  fabListeners.add(listener);
+  return () => fabListeners.delete(listener);
+}
+
+export function useShownFab(): Point | null {
+  return useSyncExternalStore(subscribeShownFab, () => shownFab);
 }

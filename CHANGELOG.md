@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dialog buttons line up with the content, attachment rows stay tidy, and "Needs you" says "Open work item".**
 - **The taskboard shows as soon as you create your first work item, without the setup checklist lingering.**
 - **An agent or provider form can't be closed while it saves, so a finished save no longer closes another form.**
 - **A line that stands for several connections of a collapsed group can't be selected or deleted; expand the group to edit them.** Deleting a node now removes every connection to it, and saving a loop with a connection to an unknown node is refused instead of dropping it.

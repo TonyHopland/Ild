@@ -1,7 +1,13 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
 import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
-import { box, expectInside, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
+import {
+  box,
+  expectClearOfChat,
+  expectInside,
+  expectNoSidewaysScroll,
+  expectOnScreen,
+} from "./support/geometry";
 
 const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
 
@@ -64,6 +70,81 @@ test.describe("work item dialog, Overview", () => {
     await dialog.getByRole("button", { name: "Edit" }).click();
     await expectOnScreen(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
     await expectNoSidewaysScroll(page, dialog);
+  });
+
+  test(
+    "each attachment keeps its actions on one line, with Remove in one column",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      const file = (id: string, fileName: string, contentType: string) => ({
+        id,
+        fileName,
+        contentType,
+        sizeBytes: 12_345,
+        createdAt: "2026-06-01T10:00:00Z",
+      });
+      const long = "screenshot-of-the-export-dialog-with-every-option-expanded-".repeat(2);
+      server.items[0].attachments = [
+        file("a", "a.png", "image/png"),
+        file("b", `${long}.png`, "image/png"),
+        file("c", "b.log", "text/plain"),
+        file("d", `${long}.log`, "text/plain"),
+      ];
+      server.items[0].agentUploadedAttachmentIds = ["b"];
+      await page.reload();
+
+      const rows = page.locator(".wiv2-attach-list-entry");
+      await expect(rows).toHaveCount(4);
+      const removeAt: number[] = [];
+      for (const row of await rows.all()) {
+        await expectInside(row.getByRole("button"), row);
+        const tops = [];
+        for (const button of await row.getByRole("button").all()) tops.push((await box(button)).y);
+        expect(new Set(tops).size).toBe(1);
+        removeAt.push((await box(row.getByRole("button", { name: /^Remove/ }))).x);
+      }
+      expect(new Set(removeAt).size).toBe(1);
+    },
+  );
+
+  test(
+    "a refused save leaves Edit's actions on one row, clear of the chat button",
+    { tag: "@phone" },
+    async ({ page }) => {
+      await page.route("**/api/v1/workitems/wi-1", (route) =>
+        route.request().method() === "PUT"
+          ? route.fulfill({ status: 400, json: { error: "Limit reached." } })
+          : route.fallback(),
+      );
+      const dialog = page.getByRole("dialog", { name: "Work item details" });
+      await dialog.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByRole("button", { name: "Update" }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Limit reached.");
+
+      const actions = dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ });
+      await expect(actions).toHaveCount(3);
+      const rows = await Promise.all((await actions.all()).map(async (a) => (await box(a)).y));
+      expect(new Set(rows).size).toBe(1);
+      await expectClearOfChat(page, actions);
+    },
+  );
+
+  test("the footer makes room on the left for a chat button moved there", async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    const remove = dialog.getByRole("button", { name: "Delete" });
+    const from = await box(page.getByRole("button", { name: "Open chat" }));
+    const onto = await box(remove);
+
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expectClearOfChat(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
+    const update = await box(dialog.getByRole("button", { name: "Update" }));
+    const content = await box(dialog.locator(".wiv2-overview-aside:visible"));
+    expect(Math.abs(update.x + update.width - (content.x + content.width))).toBeLessThanOrEqual(1);
   });
 
   test("nothing overflows horizontally", { tag: "@phone" }, async ({ page }) => {

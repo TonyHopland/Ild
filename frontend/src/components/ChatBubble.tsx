@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useMatch } from "react-router";
 import { useChatEnabled } from "../hooks/useChatEnabled";
 import { usePreferencesLoaded } from "../utils/userPreferences";
@@ -9,6 +9,7 @@ import {
   clampFabPosition,
   clampPanelSize,
   loadFabPosition,
+  publishShownFab,
   loadPanelPosition,
   loadPanelSize,
   loadSidebarOpen,
@@ -74,6 +75,11 @@ function ChatBubbleFrame() {
   const isMobile = useIsMobile();
   const fabPos = isMobile ? defaultFabPosition(vp) : renderedFabPosition(chosenFab, vp);
   const panelSize = clampPanelSize(chosenSize, vp);
+  const fabShown = chatEnabled && !open && !onChatTab;
+  useLayoutEffect(() => {
+    publishShownFab(fabShown ? { x: fabPos.x, y: fabPos.y } : null);
+  }, [fabShown, fabPos.x, fabPos.y]);
+  useLayoutEffect(() => () => publishShownFab(null), []);
   // Set while a drag exceeds the threshold so the trailing click does not also
   // open the panel.
   const draggedRef = useRef(false);
