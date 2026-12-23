@@ -12,6 +12,7 @@ using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ILD.Tests;
 
@@ -555,7 +556,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         public Task LogClearedAsync() => Task.CompletedTask;
     }
 
-    private async Task RestartWithLimitsAsync(EgressLimits limits)
+    private async Task RestartWithLimitsAsync(EgressLimits limits, TimeProvider? time = null)
     {
         await _forwarder!.StopAsync(CancellationToken.None);
         _forwarder = new EgressForwarder(
@@ -567,7 +568,8 @@ public sealed class EgressForwarderTests : IAsyncLifetime
                 await client.ConnectAsync(IPAddress.Loopback, port, ct);
                 return client;
             },
-            limits);
+            limits,
+            time);
         await _forwarder.StartAsync(CancellationToken.None);
     }
 
@@ -588,11 +590,14 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_relay_with_no_traffic_is_closed_after_the_idle_timeout()
     {
-        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(300), 10, 10));
+        var clock = new FakeTimeProvider();
+        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 10, 10), clock);
         var forward = await DeclareAsync();
 
         using var client = await DialAsync(forward.LocalPort);
         Assert.Equal("hello", await EchoAsync(client, "hello"));
+        // The idle timeout is far longer than the wait below, so only the fake clock can close the relay.
+        clock.Advance(TimeSpan.FromMinutes(11));
 
         await AssertEndsPromptlyAsync(client);
     }
