@@ -575,7 +575,7 @@ describe("a draft of a request", () => {
       { wrapper: NeedsYouProviders },
     );
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Not yet" } });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Not yet" } });
     return async (next: () => Response) => {
       pending = next;
       await hub.emit("RequestDecided", {});
