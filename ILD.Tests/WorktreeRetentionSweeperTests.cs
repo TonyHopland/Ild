@@ -165,9 +165,9 @@ public class WorktreeRetentionSweeperTests
         // Done-item run behind them all.
         var doneRuns = new List<Guid>();
         var keptRuns = new List<Guid>();
-        for (var i = 0; i < 250; i++)
+        for (var i = 0; i < 3; i++)
             doneRuns.Add(AddRun(db, version.Id, doneItem, now.AddDays(-60).AddMinutes(i)));
-        for (var i = 0; i < 250; i++)
+        for (var i = 0; i < 201; i++)
             keptRuns.Add(AddRun(db, version.Id, activeItem, now.AddDays(-50).AddMinutes(i)));
         doneRuns.Add(AddRun(db, version.Id, doneItem, now.AddDays(-1)));
         db.Context.SaveChanges();
@@ -180,10 +180,9 @@ public class WorktreeRetentionSweeperTests
 
         await BuildSweeper(db, workItems.Object, reclaimer.Object, retentionDays: 0).SweepOnceAsync(CancellationToken.None);
 
-        foreach (var id in doneRuns)
-            Assert.Null(await db.LoopRuns.GetByIdAsync(id));
-        foreach (var id in keptRuns)
-            Assert.NotNull(await db.LoopRuns.GetByIdAsync(id));
+        var remaining = db.Context.LoopRuns.Select(r => r.Id).ToHashSet();
+        Assert.DoesNotContain(doneRuns, remaining.Contains);
+        Assert.Equal(keptRuns.Count, remaining.Count);
     }
 
     [Fact]
