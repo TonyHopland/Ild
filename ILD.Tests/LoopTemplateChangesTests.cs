@@ -78,11 +78,13 @@ public class LoopTemplateChangesTests
         var placed = WithConfig("""{"command":"make","__pos":{"x":5,"y":9}}""");
         var grouped = WithConfig("""{"command":"make","__pos":{"x":1,"y":2},"__group":{"id":"g1","name":"Build","collapsed":true}}""");
         var regrouped = WithConfig("""{"command":"make","__group":{"id":"g1","name":"Compile","collapsed":false}}""");
+        var pushed = WithConfig("""{"command":"make","__pushed":{"g1":{"dx":0,"dy":44}}}""");
         var edited = WithConfig("""{"command":"make test","__group":{"id":"g1","name":"Build","collapsed":true}}""");
 
         Assert.True(LoopTemplateChanges.Equivalent(plain, placed));
         Assert.True(LoopTemplateChanges.Equivalent(plain, grouped));
         Assert.True(LoopTemplateChanges.Equivalent(grouped, regrouped));
+        Assert.True(LoopTemplateChanges.Equivalent(plain, pushed));
         Assert.False(LoopTemplateChanges.Equivalent(grouped, edited));
         Assert.Empty(LoopTemplateChanges.Diff(Base((A, B, EdgeType.OnSuccess, null)), grouped).NodesChanged);
     }

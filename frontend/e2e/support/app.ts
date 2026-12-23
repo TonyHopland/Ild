@@ -222,6 +222,14 @@ export class FakeServer {
       return { id: "tmpl-new" };
     });
 
+    this.put("/looptemplates/*", ({ params: [id], body }) => {
+      const found = template(id);
+      if (!found) return undefined;
+      const { fromRequestId: _request, ...saved } = body;
+      Object.assign(found, saved, { version: found.version + 1 });
+      return null;
+    });
+
     const repositoryNow = () => ({
       ...repository,
       name: this.repositoryName,

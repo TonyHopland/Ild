@@ -138,7 +138,7 @@ public static class LoopTemplateValidator
         // default routing to an unwired output would park the run when it routes,
         // so it is refused here.
         var wiredById = edges
-            .Where(e => !string.IsNullOrWhiteSpace(e.Name)
+            .Where(e => e.SourceNodeId is not null && !string.IsNullOrWhiteSpace(e.Name)
                 && Enum.TryParse<EdgeType>(e.EdgeType, ignoreCase: true, out var role) && role == EdgeType.Custom)
             .GroupBy(e => e.SourceNodeId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Select(e => e.Name!).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -147,16 +147,26 @@ public static class LoopTemplateValidator
             .GroupBy(n => n.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().NodeType, StringComparer.Ordinal);
 
+        // A document can say null for an endpoint; that names no node either.
+        bool Known(string? nodeId) => nodeId is not null && nodeTypeById.ContainsKey(nodeId);
+        foreach (var e in edges)
+        {
+            if (!Known(e.SourceNodeId))
+                errors.Add($"Edge {e.Id} has an unknown source node '{e.SourceNodeId}'.");
+            if (!Known(e.TargetNodeId))
+                errors.Add($"Edge {e.Id} has an unknown target node '{e.TargetNodeId}'.");
+        }
+
         // Per-source edge rules:
         //   • at most one OnSuccess (default) and one OnFailure (fallback)
         //   • a Custom edge connects a named output the source declares, and the
         //     names are unique per node
         //   • a sink node (Cleanup) takes no outgoing edges
-        foreach (var src in edges.GroupBy(e => e.SourceNodeId))
+        foreach (var src in edges.Where(e => Known(e.SourceNodeId)).GroupBy(e => e.SourceNodeId))
         {
-            var srcTypeName = nodeTypeById.GetValueOrDefault(src.Key) ?? string.Empty;
+            var srcTypeName = nodeTypeById[src.Key];
             var srcType = LoopTemplateManager.StoredNodeType(srcTypeName);
-            var declared = declaredById.GetValueOrDefault(src.Key) ?? new HashSet<string>(LoopOutputs.Fixed(srcType), StringComparer.Ordinal);
+            var declared = declaredById[src.Key];
 
             if (srcType == NodeType.Cleanup)
             {

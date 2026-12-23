@@ -2,6 +2,7 @@ import type { Node, Edge } from "@xyflow/react";
 import type { LoopTemplate, LoopNodeEdge, LoopNode } from "../types";
 import { EdgeType, NodeType } from "../types";
 import { LOOP_EDGE_TYPE } from "./edgeUtils";
+import type { RoomPushes } from "./loopGroups";
 
 function layoutPosition(index: number): { x: number; y: number } {
   const columns = 2;
@@ -69,6 +70,29 @@ function readStoredGroup(config: Record<string, unknown> | undefined): StoredLoo
     name: typeof raw.name === "string" ? raw.name : "",
     collapsed: raw.collapsed === true,
   };
+}
+
+/** What a pushed node stores under `config.__pushed`: how far each open group moved it. */
+type StoredPushes = Record<string, RoomPushes[string]>;
+
+/** What the open groups of a stored loop hold pushed aside, by group id. */
+export function storedPushes(nodes: readonly LoopNode[]): Map<string, RoomPushes> {
+  const collapsed = new Map<string, boolean>();
+  for (const node of nodes) {
+    const group = readStoredGroup(node.config as Record<string, unknown> | undefined);
+    // As in templateToNodes, the first member of a group says whether it is collapsed.
+    if (group && !collapsed.has(group.id)) collapsed.set(group.id, group.collapsed);
+  }
+  const pushes = new Map<string, RoomPushes>();
+  for (const node of nodes) {
+    const stored = (node.config as { __pushed?: StoredPushes } | undefined)?.__pushed;
+    for (const [groupId, push] of Object.entries(stored ?? {})) {
+      if (collapsed.get(groupId) !== false) continue;
+      if (typeof push?.dx !== "number" || typeof push.dy !== "number") continue;
+      pushes.set(groupId, { ...pushes.get(groupId), [node.id]: { dx: push.dx, dy: push.dy } });
+    }
+  }
+  return pushes;
 }
 
 /**
@@ -167,7 +191,11 @@ export function templateToNodes(
     const group = readStoredGroup(config);
     // The group the first of its members states is the group's name and state.
     if (group && !groups.has(group.id)) groups.set(group.id, group);
-    const { __group: _group, ...rest } = config ?? {};
+    const {
+      __group: _group,
+      __pushed: _pushed,
+      ...rest
+    } = (config ?? {}) as Record<string, unknown>;
     return {
       id: node.id,
       type: "loopNode",
@@ -175,7 +203,7 @@ export function templateToNodes(
       data: {
         label: node.label,
         type: node.type,
-        config: group ? rest : node.config,
+        config: config && ("__group" in config || "__pushed" in config) ? rest : node.config,
         ...(withGroups && group ? { groupId: group.id } : {}),
       },
     };
@@ -273,7 +301,11 @@ export function groupNodesById(nodes: Node[]): Map<string, Node> {
   );
 }
 
-export function nodesToLoopNodes(nodes: Node[]): LoopNode[] {
+/** The loop nodes to store. `pushes` is what the open groups hold pushed aside. */
+export function nodesToLoopNodes(
+  nodes: Node[],
+  pushes: ReadonlyMap<string, RoomPushes> = new Map(),
+): LoopNode[] {
   const groups = groupNodesById(nodes);
   return nodes
     .filter((node) => !isGroupNode(node))
@@ -290,6 +322,13 @@ export function nodesToLoopNodes(nodes: Node[]): LoopNode[] {
         __pos: { x: node.position.x, y: node.position.y },
       };
       delete config.__group;
+      delete config.__pushed;
+      const pushed: StoredPushes = {};
+      for (const [groupId, record] of pushes) {
+        const by = groups.get(groupId)?.data as LoopGroupData | undefined;
+        if (by && !by.collapsed && record[node.id]) pushed[groupId] = record[node.id];
+      }
+      if (Object.keys(pushed).length > 0) config.__pushed = pushed;
       if (frameData) {
         config.__group = {
           id: frameData.groupId,
