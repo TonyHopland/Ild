@@ -1250,7 +1250,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             await e.ExitAsync(0);
         };
         var repositories = new Mock<IRepositoryManager>();
-        var reclaimer = new RunReclaimer(repositories.Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host));
+        var reclaimer = new RunReclaimer(repositories.Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host), new AgentTerminalHolds());
         var run = new ILD.Data.Entities.LoopRun { Id = _run, WorkItemId = "wi-1", WorktreePath = WorkingDirectory, RepositoryId = Repo };
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(run));
@@ -1271,7 +1271,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             if (IsPack(e)) await e.WriteStdoutAsync(TarOf(("data/seed", "changed in the run")));
             await e.ExitAsync(0);
         };
-        var reclaimer = new RunReclaimer(new Mock<IRepositoryManager>().Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host));
+        var reclaimer = new RunReclaimer(new Mock<IRepositoryManager>().Object, new Mock<IProviderStore>().Object, new RoutingRunHost(new FakeRunHost(), _host), new AgentTerminalHolds());
         var run = new ILD.Data.Entities.LoopRun { Id = _run, WorkItemId = "wi-1", WorktreePath = WorkingDirectory, RepositoryId = Repo };
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(run));

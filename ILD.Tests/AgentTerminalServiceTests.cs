@@ -11,6 +11,7 @@ using ILD.Core.Services.RunHosts;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
@@ -28,11 +29,13 @@ public sealed class AgentTerminalServiceTests : IDisposable
     private readonly AiProviderConcurrencyTracker _concurrency = new();
     private readonly FakeRunHost _host = new();
     private readonly Mock<IAgentAdapter> _adapter = new();
+    private readonly Mock<IAgentAdapterRegistry> _registry = new();
     private readonly ExitablePty _pty = new();
     private readonly ServiceProvider _services;
     private readonly AiAgent _agent;
     private readonly LoopRun _run;
     private int _released;
+    private IAgentTokenService? _tokens;
 
     public AgentTerminalServiceTests()
     {
@@ -49,7 +52,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
             "Install it.", _ => Task.CompletedTask, () => { _released++; return ValueTask.CompletedTask; }));
         _host.AgentTerminals = _ => new AgentTerminal(_pty, () => { _pty.Exit(0); return Task.CompletedTask; });
 
-        var registry = new Mock<IAgentAdapterRegistry>();
+        var registry = _registry;
         registry.Setup(r => r.ResolveForProvider(It.IsAny<AiProvider>())).Returns(() => _adapter.Object);
         registry.Setup(r => r.GetTraits(It.IsAny<string?>())).Returns(AgentAdapterTraits.None);
         var workItems = new Mock<IWorkItemManager>();
@@ -61,7 +64,9 @@ public sealed class AgentTerminalServiceTests : IDisposable
         services.AddSingleton(registry.Object);
         services.AddSingleton(workItems.Object);
         services.AddSingleton<IPackageFeedResolver>(new PackageFeedResolver(_db.PackageFeeds, NullLogger<PackageFeedResolver>.Instance));
-        services.AddSingleton<IAgentTokenService>(new AgentTokenService(_db.Context));
+        services.AddSingleton<IAgentTokenService>(_ => _tokens ?? new AgentTokenService(_db.Context));
+        services.AddSingleton<ILoopTemplateStore>(_db.LoopTemplates);
+        services.AddSingleton<IAdapterSessionSnapshotStore>(new AdapterSessionSnapshotStore(_db.Context));
         _services = services.BuildServiceProvider();
     }
 
@@ -117,6 +122,49 @@ public sealed class AgentTerminalServiceTests : IDisposable
         using var advancing = _holds.TryAdvance(_run.Id);
         Assert.NotNull(advancing);
         Assert.Equal(way == "the provider is not signed in" ? 0 : 1, _released);
+    }
+
+    [Fact]
+    public async Task A_token_that_cannot_be_revoked_still_gives_the_slot_back()
+    {
+        var tokens = new Mock<IAgentTokenService>();
+        tokens.Setup(t => t.IssueAsync(It.IsAny<AgentTokenSource>(), It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IssuedAgentToken(Guid.NewGuid(), "t"));
+        tokens.Setup(t => t.RevokeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("database gone"));
+        _tokens = tokens.Object;
+        _host.AgentTerminals = _ => throw new IOException("no such file");
+        var (server, _) = WebSocketPair.Create();
+
+        await Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken);
+
+        Assert.True(_concurrency.HasCapacity(Slot));
+    }
+
+    [Fact]
+    public async Task The_picker_offers_the_runs_sessions_and_preselects_the_agent_that_last_ran()
+    {
+        var other = new AiAgent { Id = Guid.NewGuid(), AiProviderId = _agent.AiProviderId, Name = "z", IsDefault = true };
+        var stub = new AiProvider { Id = Guid.NewGuid(), Name = "q", Type = "pi", BaseUrl = "", Model = "m" };
+        var unopenable = new AiAgent { Id = Guid.NewGuid(), AiProviderId = stub.Id, Name = "stub" };
+        var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = _run.LoopTemplateVersionId, NodeType = NodeType.AI, Label = "code" };
+        _db.Context.AddRange(other, stub, unopenable, node,
+            new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = node.Id, AiProvider = _agent.Name, AiSessionId = "loop" });
+        _db.Context.SaveChanges();
+        var snapshots = _services.GetRequiredService<IAdapterSessionSnapshotStore>();
+        foreach (var session in new[] { "loop", "terminal" })
+            await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, "claude", session), "jsonl", new MemoryStream([1]), TestContext.Current.CancellationToken);
+        _adapter.Setup(a => a.Name).Returns("claude");
+        _adapter.Setup(a => a.HasSessionAsync(_run.Id, "/w", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var pi = new Mock<IAgentAdapter>();
+        pi.Setup(a => a.InteractiveUnavailableReason).Returns("Not yet.");
+        _registry.Setup(r => r.ResolveForProvider(It.Is<AiProvider>(p => p.Type == "pi"))).Returns(() => pi.Object);
+
+        var options = await Service().GetOptionsAsync(_run, TestContext.Current.CancellationToken);
+
+        Assert.Equal(_agent.Id, options.PreselectedAgentId);
+        Assert.Equal(["loop:run", "terminal:terminal"], options.Agents.Single(a => a.Id == _agent.Id).Sessions.Select(s => $"{s.Id}:{s.Kind}"));
+        var stubbed = options.Agents.Single(a => a.Id == unopenable.Id);
+        Assert.Equal(("Not yet.", 0), (stubbed.UnavailableReason, stubbed.Sessions.Count));
     }
 
     [Theory]

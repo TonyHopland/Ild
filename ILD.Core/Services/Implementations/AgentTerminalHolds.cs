@@ -20,6 +20,11 @@ public sealed class AgentTerminalHolds
     private readonly Dictionary<Guid, Terminal> _open = new();
     private readonly Dictionary<Guid, int> _advancing = new();
 
+    public bool AnyOpen
+    {
+        get { lock (_lock) return _open.Count > 0; }
+    }
+
     public bool IsOpen(Guid runId)
     {
         lock (_lock) return _open.ContainsKey(runId);

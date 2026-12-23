@@ -96,6 +96,7 @@ public class RequestsController : ControllerBase
         RequestDecisionOutcome.StillPending => Conflict(new
         {
             error = $"Not done yet: {decision.Error}",
+            code = decision.Code,
             request = await ViewOfAsync(decision.Request!, ct),
         }),
         RequestDecisionOutcome.NotHuman => StatusCode(StatusCodes.Status403Forbidden, new { error = "Only a person decides a request." }),

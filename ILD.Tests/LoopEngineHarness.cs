@@ -81,6 +81,7 @@ internal sealed class LoopEngineHarness : IDisposable
         var runNotifier = notifier ?? new NoopRunNotifier();
         services.AddSingleton<IEventLogService>(new EventLogService(Db.EventLogs, runNotifier));
         services.AddSingleton<IRunNotifier>(runNotifier);
+        services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton<IWorkItemManager>(WorkItemsMock.Object);
         services.AddSingleton<IWorkItemNotifier>(WorkItemNotifierMock.Object);
         services.AddSingleton<INodeExecutorRegistry>(Registry);

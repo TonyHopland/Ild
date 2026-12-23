@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -140,7 +141,7 @@ public class PrPollHandoverTests
 
         public Task PollAsync() => new PrStatusPollService(
             Runs.Object, Remote.Object, Engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance).PollOnceAsync();
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync();
 
         public void Dispose() => _db.Dispose();
     }

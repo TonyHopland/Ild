@@ -164,6 +164,9 @@ public sealed class AgentTerminalService(
             ?? throw new AgentTerminalRefusedException(holds.IsOpen(runId)
                 ? "An agent terminal is already open for this run."
                 : "The run is being advanced right now. Try again in a moment.");
+        // Read again now that the hold is taken: a restore raises its flag first and then looks for open terminals.
+        if (maintenance.IsActive)
+            throw new AgentTerminalRefusedException("ILD is under maintenance. Try again later.");
         using var preparing = CancellationTokenSource.CreateLinkedTokenSource(aborted, hold.Ending);
         var ct = preparing.Token;
 
@@ -221,9 +224,10 @@ public sealed class AgentTerminalService(
         }
         finally
         {
+            // The slot first: it is only given back here, while a token a failing database keeps is revoked at the next start.
+            concurrency.Exit(slot);
             if (token is not null)
                 await sp.GetRequiredService<IAgentTokenService>().RevokeAsync(token.TokenId, CancellationToken.None);
-            concurrency.Exit(slot);
         }
     }
 
@@ -243,7 +247,8 @@ public sealed class AgentTerminalService(
                 exitHint: code => code == 127 ? $"The CLI is not installed: {interactive.NotStartedHelp}" : null,
                 spawn: async (planned, ct) =>
                 {
-                    try { terminal = await host.OpenAgentTerminalAsync(interactive.Command, cols, rows, ct); }
+                    using var spawning = CancellationTokenSource.CreateLinkedTokenSource(ct, hold.Ending);
+                    try { terminal = await host.OpenAgentTerminalAsync(interactive.Command, cols, rows, spawning.Token); }
                     catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
                     {
                         throw new InvalidOperationException($"{ex.Message} {interactive.NotStartedHelp}", ex);

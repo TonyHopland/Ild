@@ -46,7 +46,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
 
     private LoopRun Run(string worktree) => new() { Id = _runs[worktree], WorkItemId = "wi-a", WorktreePath = worktree, RepositoryId = _repository };
 
-    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, new Mock<IProviderStore>().Object, host);
+    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, new Mock<IProviderStore>().Object, host, new AgentTerminalHolds());
 
     private async Task<string> RunAsync(LocalRunHost host, string name, bool keep = true)
     {

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -127,7 +128,7 @@ public class PrAutoMergeStateTests
     private static PrStatusPollService Poller(TestDb db, IRemoteProvider remote, IWorkItemManager workItems,
         IEventLogService? events = null, ILoopEngine? engine = null, ProviderAutoMergeCancels? cancels = null)
         => new(new LoopRunStore(db.Fresh()), remote, engine ?? Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems, events ?? Mock.Of<IEventLogService>(), cancels: cancels);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems, events ?? Mock.Of<IEventLogService>(), cancels: cancels);
 
     private static void VerifyAsked(Mock<IEventLogService> events, Times times)
         => events.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
@@ -412,7 +413,7 @@ public class PrAutoMergeStateTests
         var workItems = MergeAllowed();
         return new Pass(remote, engine, notifier, board, () => new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>(), board.Object)
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>(), board.Object)
             .PollOnceAsync(TestContext.Current.CancellationToken));
     }
 
@@ -506,7 +507,8 @@ public class PrAutoMergeStateTests
             });
         var service = new PrSyncService(
             new LoopRunStore(db.Fresh()), events.Object, Mock.Of<IWorkItemManager>(), Mock.Of<ILoopEngine>(),
-            Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, "looks good", "merged"));
 
@@ -532,7 +534,7 @@ public class PrAutoMergeStateTests
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>())
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>())
             .PollOnceAsync(TestContext.Current.CancellationToken);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
@@ -555,7 +557,7 @@ public class PrAutoMergeStateTests
         // Each pass on its own store and service, as each heartbeat scope — and a restart — gets.
         PrStatusPollService Service() => new(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>());
 
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -594,7 +596,7 @@ public class PrAutoMergeStateTests
 
         PrStatusPollService Service() => new(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>());
 
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);

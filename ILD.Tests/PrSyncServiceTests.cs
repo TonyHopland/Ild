@@ -55,7 +55,8 @@ public class PrSyncServiceTests
 
         var engine = new Mock<ILoopEngine>();
         var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
-            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
             "pull_request.rejected", "repo-1", "7", run.PrUrl, "rename the flag", "changes_requested"));
@@ -93,7 +94,8 @@ public class PrSyncServiceTests
 
         var engine = new Mock<ILoopEngine>();
         var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
-            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
             "pull_request.closed", "repo-1", "7", run.PrUrl, null, "closed"));
@@ -106,7 +108,7 @@ public class PrSyncServiceTests
 
     private static PrSyncService PrSync(LoopEngineHarness h)
         => new(h.Db.LoopRuns, h.Services.GetRequiredService<IEventLogService>(), h.WorkItemsMock.Object, h.Engine,
-            Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            Mock.Of<IPrStatusPoller>(), TestActors.Instance, new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
     private static void GivePr(LoopEngineHarness h)
     {

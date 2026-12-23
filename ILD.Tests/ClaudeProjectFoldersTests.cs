@@ -162,7 +162,7 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).ReturnsAsync(true);
 
         var run = (await _db.LoopRuns.GetByIdAsync(runId))!;
-        var outcome = await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, new AdapterSessionSnapshotStore(_db.Context), _folders);
+        var outcome = await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, new AdapterSessionSnapshotStore(_db.Context), _folders, new AgentTerminalHolds());
 
         Assert.Equal(RunCleanupOutcome.Cleaned, outcome);
         Assert.False(Directory.Exists(ProjectFolder(worktree)));
@@ -182,7 +182,7 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
             reclaimer.Object, Mock.Of<IWorkItemManager>(), NoPackageFeeds.Resolver, Mock.Of<IRunConversationService>(),
             Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(), Mock.Of<ISchedulerSettingsService>(), _folders);
 
-        Assert.IsType<NoContentResult>(await controller.Cleanup(runId.ToString()));
+        Assert.IsType<NoContentResult>(await controller.Cleanup(runId.ToString(), new AgentTerminalHolds()));
 
         Assert.False(Directory.Exists(ProjectFolder(worktree)));
         Assert.False(Directory.Exists(TempFolder(worktree)));
@@ -198,10 +198,32 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).ReturnsAsync(false);
 
         var run = (await _db.LoopRuns.GetByIdAsync(runId))!;
-        var outcome = await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, new AdapterSessionSnapshotStore(_db.Context), _folders);
+        var outcome = await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, new AdapterSessionSnapshotStore(_db.Context), _folders, new AgentTerminalHolds());
 
         Assert.Equal(RunCleanupOutcome.ReclaimFailed, outcome);
         Assert.True(Directory.Exists(ProjectFolder(worktree)));
+    }
+
+    [Fact]
+    public async Task Cleaning_up_ends_the_agent_terminal_before_the_sessions_it_saves_are_deleted()
+    {
+        var worktree = Existing(Guid.NewGuid().ToString("N"));
+        var runId = await SeedRunAsync(LoopRunStatus.Failed, worktree);
+        var snapshots = new AdapterSessionSnapshotStore(_db.Context);
+        var holds = new AgentTerminalHolds();
+        var terminal = holds.TryOpen(runId)!;
+        terminal.Ending.Register(async () =>
+        {
+            await snapshots.ReplaceAsync(new SessionSnapshotKey(runId, null, "claude-code", "s"), SessionSnapshotFormats.ClaudeJsonl, new MemoryStream("{}"u8.ToArray()));
+            terminal.Dispose();
+        });
+        var reclaimer = new Mock<IRunReclaimer>();
+        reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).ReturnsAsync(true);
+
+        var run = (await _db.LoopRuns.GetByIdAsync(runId))!;
+        await RunCleanup.CleanUpAsync(run, reclaimer.Object, _db.LoopRuns, snapshots, _folders, holds);
+
+        Assert.Empty(await snapshots.ListMetadataForRunAsync(runId, TestContext.Current.CancellationToken));
     }
 
     [Fact]

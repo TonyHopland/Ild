@@ -154,7 +154,7 @@ public sealed class RequestService : IRequestService
             applied.Error is null ? RequestDecisionOutcome.Approved
                 : after.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending
                 : RequestDecisionOutcome.Stale,
-            after, applied.Error);
+            after, applied.Error, applied.Code);
     }
 
     public async Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct)
@@ -174,7 +174,8 @@ public sealed class RequestService : IRequestService
             await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
             var reopened = (await _requests.GetAsync(id, CancellationToken.None))!;
             await _events.DecidedAsync(reopened);
-            return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered);
+            return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered,
+                undelivered == AgentTerminalOpenException.Text ? AgentTerminalOpenException.Code : null);
         }
 
         await _queue.RemoveHeldByAsync(request);
@@ -308,7 +309,7 @@ public sealed class RequestService : IRequestService
         }
         catch (AgentTerminalOpenException ex)
         {
-            return new(ex.Message, KeepPending: true);
+            return TerminalOpen(ex);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -372,6 +373,10 @@ public sealed class RequestService : IRequestService
                 ? null
                 : await _workItems.MergePullRequestAsync(decider, request.WorkItemId, payload.DeleteBranch, payload.HeadSha);
         }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
@@ -408,7 +413,7 @@ public sealed class RequestService : IRequestService
                 return rejected.Outcome switch
                 {
                     RequestDecisionOutcome.Rejected => new(null),
-                    RequestDecisionOutcome.StillPending => new(rejected.Error, KeepPending: true),
+                    RequestDecisionOutcome.StillPending => new(rejected.Error, KeepPending: true, Code: rejected.Code),
                     _ => new(rejected.Error ?? "The question this answer was for is no longer open, so nothing was sent."),
                 };
             }
@@ -428,7 +433,7 @@ public sealed class RequestService : IRequestService
         }
         catch (AgentTerminalOpenException ex)
         {
-            return new(ex.Message, KeepPending: true);
+            return TerminalOpen(ex);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -601,6 +606,10 @@ public sealed class RequestService : IRequestService
                 var refused => new(refused.Error ?? $"The {payload.Action} was refused."),
             };
         }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
         catch (LoopRequiredException ex)
         {
             return new(ex.Message);
@@ -719,5 +728,7 @@ public sealed class RequestService : IRequestService
 
     /// <param name="Error">Why it was not done; null when it was.</param>
     /// <param name="KeepPending">An error that is not final: the request stays pending.</param>
-    private readonly record struct Applied(string? Error, string? Outcome = null, bool KeepPending = false);
+    private readonly record struct Applied(string? Error, string? Outcome = null, bool KeepPending = false, string? Code = null);
+
+    private static Applied TerminalOpen(AgentTerminalOpenException ex) => new(ex.Message, KeepPending: true, Code: AgentTerminalOpenException.Code);
 }

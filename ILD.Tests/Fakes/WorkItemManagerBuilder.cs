@@ -30,6 +30,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
     public IFinishedRunCleaner? FinishedRunCleaner { get; set; }
     public IRequestStore? Requests { get; set; }
     public RunPreparations? RunPreparations { get; set; }
+    public AgentTerminalHolds? TerminalHolds { get; init; }
     public IWorkItemChangeFeed? ChangeFeed { get; set; }
     public IRequestEvents? RequestEvents { get; set; }
     public IWorkItemDefaultsWriter? DefaultsWriter { get; set; }
@@ -57,7 +58,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             preview,
             Scheduler ?? Mock.Of<IWorkItemScheduler>(),
             Engine ?? Mock.Of<ILoopEngine>(),
-            RunReclaimer ?? new RunReclaimer(repoManager, db.Providers, LocalRunHost.Shared, preview, notifier),
+            RunReclaimer ?? new RunReclaimer(repoManager, db.Providers, LocalRunHost.Shared, new AgentTerminalHolds(), preview, notifier),
             RemoteProvider ?? Mock.Of<IRemoteProvider>(),
             RepositoryHolds ?? new RepositoryParallelismHolds(),
             FinishedRunCleaner ?? Mock.Of<IFinishedRunCleaner>(),
@@ -71,6 +72,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             // Nothing was made before the epoch, so no item carries its tags over.
             CarryOverCutoff ?? TestPermissionCutoff.At(db.Settings, DateTime.UnixEpoch),
             new EveryItemHasALoop(),
-            db.LoopTemplates);
+            db.LoopTemplates,
+            TerminalHolds ?? new AgentTerminalHolds());
     }
 }

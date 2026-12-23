@@ -24,6 +24,7 @@ internal static class FinishedRunCleanerWiring
     {
         services.TryAdd(ServiceDescriptor.Singleton(typeof(ILogger<>), typeof(NullLogger<>)));
         services.TryAddSingleton(TestClaudeProjectFolders.Instance);
+        services.TryAddSingleton(new AgentTerminalHolds());
         services.AddSingleton<IFinishedRunCleaner>(sp => ActivatorUtilities.CreateInstance<FinishedRunCleaner>(sp));
         return services;
     }

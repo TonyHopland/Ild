@@ -22,8 +22,8 @@ public class PrSyncService : IPrSyncService
     private readonly BootstrapCredentials _instance;
     private readonly ILogger<PrSyncService> _logger;
 
-    private readonly AgentTerminalHolds? _holds;
-    private readonly IServiceScopeFactory? _scopes;
+    private readonly AgentTerminalHolds _holds;
+    private readonly IServiceScopeFactory _scopes;
 
     public PrSyncService(
         ILoopRunStore loopRunStore,
@@ -32,9 +32,9 @@ public class PrSyncService : IPrSyncService
         ILoopEngine loopEngine,
         IPrStatusPoller poller,
         BootstrapCredentials instance,
-        ILogger<PrSyncService>? logger = null,
-        AgentTerminalHolds? holds = null,
-        IServiceScopeFactory? scopes = null)
+        AgentTerminalHolds holds,
+        IServiceScopeFactory scopes,
+        ILogger<PrSyncService>? logger = null)
     {
         _holds = holds;
         _scopes = scopes;
@@ -53,8 +53,8 @@ public class PrSyncService : IPrSyncService
         var run = await _loopRunStore.GetByPrUrlAsync(payload.PullRequestUrl);
         if (run == null) return;
 
-        using var advancing = _holds?.TryAdvance(run.Id);
-        if (_holds is not null && advancing is null)
+        using var advancing = _holds.TryAdvance(run.Id);
+        if (advancing is null)
         {
             _holds.WhenClosed(run.Id, () => _ = HandleLaterAsync(payload));
             return;
@@ -124,7 +124,7 @@ public class PrSyncService : IPrSyncService
     {
         try
         {
-            using var scope = _scopes!.CreateScope();
+            using var scope = _scopes.CreateScope();
             await scope.ServiceProvider.GetRequiredService<IPrSyncService>().HandleWebhookAsync(payload);
             _poller.Pulse();
         }

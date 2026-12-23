@@ -120,7 +120,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override async Task<bool> RestoreSessionAsync(string sessionId)
         {
             await adapter.TryRestoreSessionJsonlAsync(ctx, sessionId, worktreePath);
-            return true;
+            // A step goes on without it: the CLI reports the session as gone and the node starts over.
+            return !ctx.Interactive
+                || adapter.SessionFilePath(worktreePath, sessionId) is { } path && await adapter.RunHost.FileExistsAsync(path, ctx.Cancel);
         }
 
         // Read after the fork and restore, as it is what `--resume` restores from.
@@ -616,7 +618,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     }
 
     /// <summary>
-    /// Records in the run's home what Claude Code's interactive UI would otherwise ask on a first start: onboarding, trust of the
+    /// Records, in the run's home or on ILD's own machine in ILD's (ADR-0055), what Claude Code's interactive UI would otherwise ask on a first start: onboarding, trust of the
     /// folder, the permission bypass and, for an API key (here the gateway's placeholder), whether to use it. Other keys are kept.
     /// </summary>
     private async Task SkipFirstRunPromptsAsync(string worktreePath, string? apiKey, CancellationToken ct)
@@ -642,10 +644,14 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     private async Task MergeJsonFileAsync(string path, Action<JsonObject> change, CancellationToken ct)
     {
+        var text = await RunHost.ReadTextFileAsync(path, ct);
+        var unread = text is null && await RunHost.FileExistsAsync(path, ct);
         JsonObject? root = null;
-        try { root = JsonNode.Parse(await RunHost.ReadTextFileAsync(path, ct) ?? "{}") as JsonObject; }
-        catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON, so it is written again", path); }
-        root ??= [];
+        try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject; }
+        catch (JsonException ex) { _logger.LogWarning(ex, "{Path} is not JSON", path); }
+        // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
+        if (unread || root is null)
+            throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
         change(root);
         await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
         await RunHost.WriteFileAsync(path, root.ToJsonString(), ct);

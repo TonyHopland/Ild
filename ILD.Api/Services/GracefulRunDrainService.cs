@@ -76,9 +76,9 @@ public sealed class GracefulRunDrainService : IHostedService
         ShutdownOptions options,
         IHostApplicationLifetime lifetime,
         ILogger<GracefulRunDrainService> log,
-        AgentTerminalHolds? holds = null)
+        AgentTerminalHolds holds)
     {
-        _holds = holds ?? new AgentTerminalHolds();
+        _holds = holds;
         _engine = engine;
         _shutdown = shutdown;
         _options = options;
@@ -105,8 +105,8 @@ public sealed class GracefulRunDrainService : IHostedService
         // idempotent, so raising it twice costs nothing.
         _shutdown.SignalStopping();
 
-        // Waited for, so their sessions are saved and their tokens revoked before the process goes.
-        await _holds.EndAllAsync(AgentTerminalHolds.EndLimit);
+        // Beside the drain, so a slow terminal takes none of the time runs are parked in; waited for below.
+        var terminals = _holds.EndAllAsync(AgentTerminalHolds.EndLimit);
 
         try
         {
@@ -120,5 +120,8 @@ public sealed class GracefulRunDrainService : IHostedService
             // Blocking process exit on it would be worse than either.
             _log.LogError(ex, "Shutdown drain failed");
         }
+
+        // So their sessions are saved and their tokens revoked before the process goes, for as long as the host allows.
+        await terminals.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 }

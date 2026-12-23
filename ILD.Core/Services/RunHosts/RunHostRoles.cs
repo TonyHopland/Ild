@@ -116,7 +116,8 @@ public interface IRunTerminals
 
     /// <summary>
     /// Open <paramref name="command"/>, a command of a run, in a terminal of that run: with the files, environment and network
-    /// <see cref="IRunCommands.StartCommandAsync"/> would give it, and ended by <see cref="IRunCommands.KillAllAsync"/> like it.
+    /// <see cref="IRunCommands.StartCommandAsync"/> would give it. In a run's container or pod <see cref="IRunCommands.KillAllAsync"/>
+    /// ends it too; on ILD's own machine only <see cref="AgentTerminal.EndAsync"/> does, as it goes with ILD's process.
     /// </summary>
     Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default);
 }

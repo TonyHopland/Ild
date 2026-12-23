@@ -49,7 +49,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IRequestEvents? _requestEvents;
     private readonly ProviderAutoMergeCancels _cancels;
 
-    private readonly AgentTerminalHolds? _holds;
+    private readonly AgentTerminalHolds _holds;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -57,13 +57,13 @@ public sealed class PrStatusPollService : IPrStatusPollService
         ILoopEngine engine,
         IRunNotifier notifier,
         ILogger<PrStatusPollService> log,
+        AgentTerminalHolds holds,
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
         IWorkItemNotifier? boardNotifier = null,
         IWorkItemChangeFeed? changeFeed = null,
         IRequestEvents? requestEvents = null,
-        ProviderAutoMergeCancels? cancels = null,
-        AgentTerminalHolds? holds = null)
+        ProviderAutoMergeCancels? cancels = null)
     {
         _holds = holds;
         _runs = runs;
@@ -112,7 +112,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private async Task PollRunAsync(LoopRun run, CancellationToken ct)
     {
         // Left as it is until the agent terminal closes: with nothing stored, what happened meanwhile is still new then.
-        if (_holds?.IsOpen(run.Id) == true)
+        if (_holds.IsOpen(run.Id))
             return;
 
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
@@ -183,8 +183,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
             announced = ChecksMarker(snapshot.HeadSha!, standing!);
         var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
         // Claimed before the baseline moves, so no terminal opens between recording a state and acting on it.
-        using var advancing = _holds?.TryAdvance(run.Id);
-        if (_holds is not null && advancing is null)
+        using var advancing = _holds.TryAdvance(run.Id);
+        if (advancing is null)
             return;
         if (!await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, storedStates))
             return;

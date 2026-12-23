@@ -275,15 +275,15 @@ public sealed partial class LoopEngine : ILoopEngine
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
 
-    private AgentTerminalHolds? Holds => _sp.GetService<AgentTerminalHolds>();
+    private AgentTerminalHolds Holds => _sp.GetRequiredService<AgentTerminalHolds>();
 
     // Held while the run is advanced, so no agent terminal opens on it in between; refused while one is open.
-    private IDisposable? Advancing(Guid runId)
-        => Holds is { } holds ? holds.TryAdvance(runId) ?? throw new AgentTerminalOpenException() : null;
+    private IDisposable Advancing(Guid runId)
+        => Holds.TryAdvance(runId) ?? throw new AgentTerminalOpenException();
 
     public Task ResumeRecoveredRunAsync(Guid runId)
     {
-        if (Holds?.IsOpen(runId) == true) return Task.CompletedTask;
+        if (Holds.IsOpen(runId)) return Task.CompletedTask;
         // If a loop already owns this run, recovery must be a no-op: re-driving
         // would corrupt a live execution, and relaunching is already blocked by
         // the single-owner gate. This is what makes the periodic scheduler's
@@ -304,8 +304,8 @@ public sealed partial class LoopEngine : ILoopEngine
     public async Task<bool> ApplyPendingBranchRenameAsync(Guid runId)
     {
         if (_shutdown.IsStopping || _maintenance.IsActive) return false;
-        using var advancing = Holds?.TryAdvance(runId);
-        if (Holds is not null && advancing is null) return false;
+        using var advancing = Holds.TryAdvance(runId);
+        if (advancing is null) return false;
         // Owned like a drive, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it, and a cancel that lands
         // meanwhile has the worktree removed as the rename lets the run go.
         var owned = TryOwnRun(runId, async ct =>
@@ -440,7 +440,7 @@ public sealed partial class LoopEngine : ILoopEngine
     }
 
     private Task EndAgentTerminalAsync(Guid runId)
-        => Holds?.EndAsync(runId, AgentTerminalHolds.EndLimit) ?? Task.CompletedTask;
+        => Holds.EndAsync(runId, AgentTerminalHolds.EndLimit);
 
     public async Task CancelRunAsync(Guid runId)
     {

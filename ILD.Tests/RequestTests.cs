@@ -1004,6 +1004,28 @@ public sealed class RequestTests : IDisposable
         Assert.Equal("https://example.test/pr/1", decision.Request!.Outcome);
     }
 
+    [Theory]
+    [InlineData(RequestKinds.Merge)]
+    [InlineData(RequestKinds.ControlRun)]
+    public async Task A_request_approved_while_an_agent_terminal_is_open_stays_pending_and_says_so(string kind)
+    {
+        var run = Guid.NewGuid();
+        var control = new Mock<IRunControl>();
+        control.Setup(c => c.ResumeAsync(It.IsAny<WorkItemActor>(), Item, run)).ThrowsAsync(new AgentTerminalOpenException());
+        _manager.Setup(m => m.MergePullRequestAsync(TestActors.Human, Item, true, "abc")).ThrowsAsync(new AgentTerminalOpenException());
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns,
+            services: new ServiceCollection().AddSingleton(control.Object).BuildServiceProvider());
+        var created = kind == RequestKinds.Merge
+            ? await AskMergeAsync()
+            : (await AskAsync(kind, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Resume, run, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, AgentTerminalOpenException.Code), (decision.Outcome, decision.Code));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+    }
+
     [Fact]
     public async Task A_merge_whose_gate_is_not_met_leaves_the_request_pending_with_the_reason_and_can_be_approved_again()
     {

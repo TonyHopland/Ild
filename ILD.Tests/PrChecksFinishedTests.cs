@@ -97,7 +97,7 @@ public class PrChecksFinishedTests
         {
             _remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(snapshot);
             await new PrStatusPollService(_runs.Object, _remote.Object, _engine.Object, Mock.Of<IRunNotifier>(),
-                NullLogger<PrStatusPollService>.Instance, _workItems.Object, null, null, Feed).PollOnceAsync();
+                NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), _workItems.Object, null, null, Feed).PollOnceAsync();
         }
 
         public void Merged() => _remote.Verify(r => r.MergePullRequestAsync(RepoUrl, "7", "aaa"), Times.Once);

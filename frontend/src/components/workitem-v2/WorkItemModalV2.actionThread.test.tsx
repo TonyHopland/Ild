@@ -699,6 +699,28 @@ describe("the shown run's controls", () => {
     expect(panel.textContent).not.toContain("Run run-B could not take the answer.");
   });
 
+  test("a refused resume keeps its note and says why", async () => {
+    mockHub();
+    const run = makeRun({ id: "run-B", status: LoopRunStatus.WaitingHuman, isHalted: true });
+    mockServices(run);
+    stageRuns([run]);
+    const resume = vi
+      .spyOn(authServices.loopRunService, "resumeSteer")
+      .mockRejectedValue({ status: 409, code: "agent-terminal-open", message: "Close it first" });
+    const panel = await openActionTab(parkedItem("run-B"));
+    await waitFor(() => expect(enabledButtons(panel, /^Resume$/)).toHaveLength(1));
+    const note = within(panel).getByPlaceholderText(/resumed agent/) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "try the other way" } });
+
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Resume" }));
+    });
+
+    expect(resume).toHaveBeenCalledWith("run-B", "try the other way");
+    await waitFor(() => expect(within(panel).getByText("Close it first")).toBeTruthy());
+    expect(note.value).toBe("try the other way");
+  });
+
   test.each([LoopRunStatus.Completed, LoopRunStatus.Failed, LoopRunStatus.Cancelled])(
     "a %s run offers no reply, halt or resume, whatever the item still says",
     async (status) => {

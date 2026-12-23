@@ -114,26 +114,30 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         rm -f -- "$1" && cat > "$1" && chmod 0600 -- "$1"
         """;
 
-    private const string TerminalWrapper = $$"""
+    internal const string TerminalWrapper = $$"""
         cd -- "$1" || { [ -z "$2" ] || rm -f -- "$2"; exit 126; }
         envfile=$2; pathprefix=$3; session=$4; shift 4
         {{EnvironmentPrologue}}
         {{EgressRelayScript}}
         if [ "$(ps -o sid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ] && mkdir -p -- "{{RunPaths.ProcessDirectory}}/${session%/*}" 2>/dev/null; then
             f={{RunPaths.ProcessDirectory}}/$session; echo $$ > "$f"
+            if [ -e "$f.end" ]; then rm -f -- "$f" "$f.end"; exit 0; fi
             "$@"; rc=$?; rm -f -- "$f"; exit $rc
         fi
+        [ ! -e "{{RunPaths.ProcessDirectory}}/$session.end" ] || exit 0
         exec "$@"
         """;
 
     /// <summary>
     /// Ends the terminal whose session the wrapper recorded under <c>$1</c>: the shell and everything it started. Closing the
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
+    /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
     /// </summary>
     internal const string EndTerminalScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
+        mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"
         [ -f "$f" ] || exit 0
-        sid=$(cat -- "$f"); rm -f -- "$f"
+        sid=$(cat -- "$f"); rm -f -- "$f" "$f.end"
         case "$sid" in ''|*[!0-9]*) exit 0 ;; esac
         pkill -HUP -s "$sid" 2>/dev/null
         i=0

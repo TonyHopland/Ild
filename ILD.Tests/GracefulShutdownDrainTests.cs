@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using System.Runtime.CompilerServices;
 using ILD.Api.Configuration;
 using ILD.Api.Services;
@@ -265,7 +266,7 @@ public class GracefulShutdownDrainTests
         var lifetime = new NoopLifetime();
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, new ShutdownOptions(), lifetime,
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -286,7 +287,7 @@ public class GracefulShutdownDrainTests
         var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromSeconds(7) };
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, options, new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -307,7 +308,7 @@ public class GracefulShutdownDrainTests
             .ThrowsAsync(new InvalidOperationException("drain blew up"));
         var service = new GracefulRunDrainService(
             engine.Object, new ShutdownState(), new ShutdownOptions(), new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StopAsync(CancellationToken.None);
     }

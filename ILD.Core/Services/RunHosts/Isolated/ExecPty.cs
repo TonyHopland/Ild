@@ -47,7 +47,18 @@ internal sealed class ExecPty : IPtyConnection
     public Task EndAsync()
     {
         lock (_exited)
-            return _ending ??= _end is null ? Task.CompletedTask : Task.Run(_end);
+            return _ending ??= _end is null ? Task.CompletedTask : Task.Run(EndAndCloseAsync);
+    }
+
+    /// <summary>How long an ended terminal's exec has to end by itself.</summary>
+    internal TimeSpan CloseAfter { get; init; } = TimeSpan.FromSeconds(5);
+
+    // An exec that outlives the end, as one whose wrapper is stuck setting up does, is closed.
+    private async Task EndAndCloseAsync()
+    {
+        await _end!();
+        if (await Task.WhenAny(_exited.Task, Task.Delay(CloseAfter)) != _exited.Task)
+            _exec.Dispose();
     }
 
     private void Close()

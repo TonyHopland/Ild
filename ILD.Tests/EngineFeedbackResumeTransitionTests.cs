@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -64,7 +65,7 @@ public class EngineFeedbackResumeTransitionTests
             .ReturnsAsync(CiFailedSnapshot());
         var poller = new PrStatusPollService(
             h.Db.LoopRuns, remote.Object, h.Engine, new Mock<IRunNotifier>().Object,
-            NullLogger<PrStatusPollService>.Instance);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
 
         await poller.PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -176,7 +177,7 @@ public class EngineFeedbackResumeTransitionTests
             .ReturnsAsync(CiFailedSnapshot());
         var poller = new PrStatusPollService(
             h.Db.LoopRuns, remote.Object, h.Engine, new Mock<IRunNotifier>().Object,
-            NullLogger<PrStatusPollService>.Instance);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
 
         await poller.PollOnceAsync(TestContext.Current.CancellationToken);
         await h.WaitUntilIdleAsync();

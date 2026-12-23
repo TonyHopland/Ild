@@ -546,7 +546,7 @@ public class LoopRunsController : ControllerBase
     /// reclaiming one.
     /// </summary>
     [HttpPost("{id}/cleanup")]
-    public async Task<IActionResult> Cleanup(string id)
+    public async Task<IActionResult> Cleanup(string id, [FromServices] AgentTerminalHolds terminals)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
@@ -555,7 +555,7 @@ public class LoopRunsController : ControllerBase
         if (run == null) return NotFound();
 
         // Stricter than Delete, which only refuses a Running run (see RunCleanup).
-        return await RunCleanup.CleanUpAsync(run, _runReclaimer, _loopRunStore, _sessionSnapshotStore, _claudeProjects) switch
+        return await RunCleanup.CleanUpAsync(run, _runReclaimer, _loopRunStore, _sessionSnapshotStore, _claudeProjects, terminals) switch
         {
             RunCleanupOutcome.NotFinished => BadRequest(new { error = "Cannot clean up a run that has not finished. Let it finish, or cancel it first." }),
             RunCleanupOutcome.ReclaimFailed => Conflict(new { error = "Could not remove the run's worktree/branch. Retry, or check server logs." }),

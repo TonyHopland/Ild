@@ -88,7 +88,7 @@ public class LoopRunsControllerTests
         store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
         var reclaimer = new Mock<IRunReclaimer>();
 
-        var result = await BuildController(store, reclaimer).Cleanup(run.Id.ToString());
+        var result = await BuildController(store, reclaimer).Cleanup(run.Id.ToString(), new AgentTerminalHolds());
 
         Assert.IsType<BadRequestObjectResult>(result);
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);

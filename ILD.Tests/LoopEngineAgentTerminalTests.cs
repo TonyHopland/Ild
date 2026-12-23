@@ -17,7 +17,8 @@ public sealed class LoopEngineAgentTerminalTests
         h.AddNode("done", NodeType.Cleanup);
         h.AddEdge("ask", "done", EdgeType.OnSuccess);
         h.Registry.Register(new ScriptedExecutor(NodeType.Human,
-            new NodeOutcome.NodeStarting("first"), new NodeOutcome.WaitingAction(HumanFeedbackReasons.HumanInputNeeded, "Go on?")));
+            new NodeOutcome.NodeStarting("first"), new NodeOutcome.WaitingAction(HumanFeedbackReasons.HumanInputNeeded, "Go on?"))
+            .Then(new NodeOutcome.Success(EdgeType.OnSuccess, "yes")));
         h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("done"), new NodeOutcome.Success(EdgeType.OnSuccess, "")));
         h.SeedRun("ask");
         await h.RunAsync();
@@ -33,9 +34,12 @@ public sealed class LoopEngineAgentTerminalTests
 
         terminal.Dispose();
         await Answer();
+        // The next node is launched after the answer returns, so it is waited for.
+        bool WentOn() => h.ReloadRunNodes().Any(n => n.LoopNodeId == h.NodesById["done"].Id);
+        await EgressProxyTests.WaitUntilAsync(WentOn);
         await h.WaitUntilIdleAsync();
 
-        Assert.NotEqual(LoopRunStatus.WaitingHuman, h.ReloadRun().Status);
+        Assert.True(WentOn());
     }
 
     [Fact]
@@ -46,9 +50,14 @@ public sealed class LoopEngineAgentTerminalTests
         h.AddNode("ask", NodeType.Human);
         h.SeedRun("ask", LoopRunStatus.WaitingHuman);
         var terminal = holds.TryOpen(h.RunId)!;
-        terminal.Ending.Register(terminal.Dispose);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        terminal.Ending.Register(() => asked.TrySetResult());
 
-        await h.Engine.CancelRunAsync(h.RunId);
+        var cancel = h.Engine.CancelRunAsync(h.RunId);
+        await asked.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        Assert.False(cancel.IsCompleted);
+        terminal.Dispose();
+        await cancel.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.False(holds.IsOpen(h.RunId));
         Assert.Equal(LoopRunStatus.Cancelled, h.ReloadRun().Status);

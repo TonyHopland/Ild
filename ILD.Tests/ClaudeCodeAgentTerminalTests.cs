@@ -53,17 +53,19 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
     private ClaudeCodeAdapter Adapter() => new(
         _services.GetRequiredService<IServiceScopeFactory>(), environment: new TestProcessEnvironment { { "HOME", Home }, { "ILD_API_URL", "http://127.0.0.1:8080" } });
 
-    private AgentExecutionContext Context(string session, bool continued) => new(
-        new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "claude-code", BaseUrl = "", Model = "opus", ApiKey = "sk-ant-api03-" + RealSecret },
+    private AgentExecutionContext Context(string session, bool continued, string keyPrefix = "sk-ant-api03-") => new(
+        new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "claude-code", BaseUrl = "", Model = "opus", ApiKey = keyPrefix + RealSecret },
         string.Empty, new LoopRunContext(_run.Id, "1", "t", "", Worktree, "b", [], null), 0, CancellationToken.None,
         SessionId: session, IncomingSessionId: continued ? session : null, ManageSession: true, AgentApiToken: "agent-token");
 
-    [Fact]
-    public async Task The_launch_holds_a_placeholder_and_no_real_credential_and_skips_the_first_run_prompts()
+    [Theory]
+    [InlineData("sk-ant-api03-", "ANTHROPIC_API_KEY")]
+    [InlineData("sk-ant-oat01-", "CLAUDE_CODE_OAUTH_TOKEN")]
+    public async Task The_launch_holds_a_placeholder_and_no_real_credential_and_skips_the_first_run_prompts(string keyPrefix, string variable)
     {
         _host.WithFile(Home + "/.claude.json", """{"theme":"dark","projects":{"/other":{"hasTrustDialogAccepted":false}}}""");
 
-        var agent = await Adapter().OpenInteractiveAsync(Context("s-new", continued: false));
+        var agent = await Adapter().OpenInteractiveAsync(Context("s-new", continued: false, keyPrefix));
 
         var arguments = agent.Command.Start.ArgumentList.ToList();
         Assert.Equal("s-new", arguments[arguments.IndexOf("--session-id") + 1]);
@@ -71,7 +73,7 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         Assert.Equal("opus", arguments[arguments.IndexOf("--model") + 1]);
         Assert.DoesNotContain("--print", arguments);
         Assert.DoesNotContain("--output-format", arguments);
-        var placeholder = agent.Command.Environment!["ANTHROPIC_API_KEY"]!;
+        var placeholder = agent.Command.Environment![variable]!;
         Assert.Equal(GatewayTokenState.Active, _gateway.Lookup(placeholder, out _));
         Assert.Equal("http://127.0.0.1:8080/gateway/anthropic", agent.Command.Environment["ANTHROPIC_BASE_URL"]);
         var written = new[] { Home + "/.claude.json", Home + "/.claude/settings.json" }.Select(path => _host.ReadText(path)!)
@@ -83,11 +85,24 @@ public sealed class ClaudeCodeAgentTerminalTests : IDisposable
         Assert.True(config.GetProperty("hasCompletedOnboarding").GetBoolean());
         Assert.True(config.GetProperty("projects").GetProperty(Worktree).GetProperty("hasTrustDialogAccepted").GetBoolean());
         Assert.False(config.GetProperty("projects").GetProperty("/other").GetProperty("hasTrustDialogAccepted").GetBoolean());
-        Assert.Equal(placeholder[^20..], config.GetProperty("customApiKeyResponses").GetProperty("approved")[0].GetString());
+        // Only an API key is asked about.
+        if (variable == "ANTHROPIC_API_KEY")
+            Assert.Equal(placeholder[^20..], config.GetProperty("customApiKeyResponses").GetProperty("approved")[0].GetString());
         Assert.Contains("skipDangerousModePermissionPrompt", _host.ReadText(Home + "/.claude/settings.json"));
 
         await agent.DisposeAsync();
         Assert.Equal(GatewayTokenState.Ended, _gateway.Lookup(placeholder, out _));
+    }
+
+    [Fact]
+    public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone()
+    {
+        _host.WithFile(Home + "/.claude.json", "{ broken");
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: false)));
+
+        Assert.Contains(Home + "/.claude.json", refused.Message);
+        Assert.Equal("{ broken", _host.ReadText(Home + "/.claude.json"));
     }
 
     [Fact]

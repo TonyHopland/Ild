@@ -10,6 +10,8 @@ When a run goes off track, an answer or a resume note were the only ways to stee
 ## Consequences
 
 - The session is saved while the terminal is open and as it closes, so a lost connection costs at most the turn in progress.
-- A webhook that would merge or close while a terminal is open is held in memory until it closes. If ILD stops unexpectedly meanwhile, that delivery is lost, and the pull request poll is what finds the change.
+- Every webhook for a run with a terminal open is held in memory until it closes. If ILD stops unexpectedly meanwhile, those deliveries are lost, and the pull request poll is what finds the change.
+- Where runs execute on ILD's own machine there is no run home, so what keeps first-run prompts away (onboarding, the worktree's trust, the permission bypass, an API key placeholder's approval) is added to the ILD user's own `~/.claude.json` and `~/.claude/settings.json`, the home the headless launch already shares. Other keys are kept, and a file that cannot be read refuses the open.
+- A merge is refused while a terminal is open, before anything reaches the forge, and a restore of a backup is refused while any is open.
 - A person who signs the CLI in by hand inside the terminal still writes their own credential into the run's home. ILD never does.
 - There is no reattaching: a page refresh ends the terminal.

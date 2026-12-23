@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -88,7 +89,10 @@ public class PrSyncServiceWebhookTests
         }
 
         public PrSyncService Build() => new(
-            Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance);
+            Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance, Holds,
+            new ServiceCollection().AddScoped<IPrSyncService>(_ => Build()).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+
+        public AgentTerminalHolds Holds { get; } = new();
 
         public Task HandleAsync(string eventName, string? comment = null, string? state = null)
             => Build().HandleWebhookAsync(new WebhookPayload(eventName, "repo-1", "7", PrUrl, comment, state));
@@ -281,5 +285,21 @@ public class PrSyncServiceWebhookTests
         h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
         h.WorkItems.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), "wi-1", RemoteWorkItemStatus.Done,
             It.IsAny<string?>(), It.IsAny<string?>(), h.Run.Id, It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_webhook_that_arrives_while_an_agent_terminal_is_open_is_handled_once_it_closes()
+    {
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", DateTime.UtcNow);
+        var pulsed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Poller.Setup(p => p.Pulse()).Callback(() => pulsed.TrySetResult());
+        var terminal = h.Holds.TryOpen(h.Run.Id)!;
+
+        await h.HandleAsync("pull_request.rejected", "rename the flag", "changes_requested");
+        h.Engine.VerifyNoOtherCalls();
+        terminal.Dispose();
+
+        await pulsed.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        h.VerifySignalled(LoopOutputs.OnRejected);
     }
 }

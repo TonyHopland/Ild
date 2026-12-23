@@ -53,6 +53,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IRunChecks _runChecks;
     private readonly ILoopTemplateResolver _loopResolver;
     private readonly ILoopTemplateStore _templates;
+    private readonly AgentTerminalHolds _terminals;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -82,11 +83,13 @@ public class WorkItemManager : IWorkItemManager
         WorkItemPermissionCutoff carryOverCutoff,
         ILoopTemplateResolver loopResolver,
         ILoopTemplateStore templates,
+        AgentTerminalHolds terminals,
         // Optional: diagnostics only, no rule depends on it.
         ILogger<WorkItemManager>? logger = null)
     {
         _loopResolver = loopResolver;
         _templates = templates;
+        _terminals = terminals;
         _defaultsWriter = defaultsWriter;
         _carryOverCutoff = carryOverCutoff;
         _issueLinks = issueLinks;
@@ -155,6 +158,8 @@ public class WorkItemManager : IWorkItemManager
     /// </summary>
     private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
+        // A run that already ended, a Failed one above all, is not stopped below but may still have a terminal open.
+        await _terminals.EndAsync(run.Id, AgentTerminalHolds.EndLimit);
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
             return;
 
@@ -1876,6 +1881,9 @@ public class WorkItemManager : IWorkItemManager
             return new MergePullRequestResult(false, $"Could not derive a PR number from '{wi.PrUrl}'.", false, null);
 
         var runId = wi.CurrentLoopRunId.Value;
+        // Held from before anything reaches the forge until the edge has fired: a merge made while the run cannot
+        // go on would leave it parked for good.
+        using var advancing = _terminals.TryAdvance(runId) ?? throw new AgentTerminalOpenException();
         // Every merge, the operator's and a grant's, goes through the one gate on a fresh read of the pull request,
         // and names the commit that was read. A grant must also find the run parked on its pull request node.
         if (requireParked)
