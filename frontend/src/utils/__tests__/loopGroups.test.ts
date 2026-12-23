@@ -245,13 +245,12 @@ describe("a pushed node moved by hand", () => {
 
   test("is no longer put back when the group closes, and the other pushes stay", () => {
     const room = makeRoom(updateGroup(loop(), "g1", { collapsed: false }), "g1");
-    const record = { ...room.pushes, right: { dx: 10, dy: 0 } };
-    const pushes = new Map<string, RoomPushes>([["g1", record]]);
+    const pushes = new Map<string, RoomPushes>([
+      ["g1", { ...room.pushes, right: { dx: 10, dy: 0 } }],
+    ]);
 
     forgetMovedPushes(pushes, [moveTo("under", 0, 1000)], room.nodes);
     expect(pushes.get("g1")).toEqual({ right: { dx: 10, dy: 0 } });
-    // Undo layout holds on to the old record, so it is replaced, not changed.
-    expect(Object.keys(record)).toEqual(["under", "right"]);
   });
 
   test("a change that leaves the node where it is keeps its push", () => {

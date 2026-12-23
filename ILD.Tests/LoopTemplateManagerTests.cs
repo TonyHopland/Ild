@@ -52,12 +52,17 @@ public class LoopTemplateManagerTests
     [Theory]
     [InlineData("gone", "c", "Edge x has an unknown source node 'gone'.")]
     [InlineData("a", "gone", "Edge x has an unknown target node 'gone'.")]
-    public async Task An_edge_to_an_unknown_node_is_refused_and_nothing_is_stored(string source, string target, string error)
+    [InlineData(null, "c", "Edge x has an unknown source node ''.")]
+    [InlineData("a", null, "Edge x has an unknown target node ''.")]
+    [InlineData(null, "c", "Edge x has an unknown source node ''.", "Custom")]
+    public async Task An_edge_to_an_unknown_node_is_refused_and_nothing_is_stored(
+        string? source, string? target, string error, string edgeType = "OnFailure")
     {
         using var db = new TestDb();
         var mgr = new LoopTemplateManager(db.LoopTemplates);
         var bad = MinimalGraph();
-        bad.Edges.Add(new LoopNodeEdgeDto { Id = "x", SourceNodeId = source, TargetNodeId = target, EdgeType = "OnFailure" });
+        // A document can say null where the DTO's type does not.
+        bad.Edges.Add(new LoopNodeEdgeDto { Id = "x", SourceNodeId = source!, TargetNodeId = target!, EdgeType = edgeType, Name = "n" });
 
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => mgr.CreateLoopTemplateAsync("bad", "", bad));
 

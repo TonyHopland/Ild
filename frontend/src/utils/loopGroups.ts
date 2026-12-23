@@ -179,8 +179,7 @@ const overlaps = (a: Rect, b: Rect) =>
 
 /**
  * Takes each node that `changes` move out of `pushes`: a node moved by hand stays
- * where it was put when a group closes. Records are replaced, not changed, as
- * Undo layout holds on to them.
+ * where it was put when a group closes.
  */
 export function forgetMovedPushes(
   pushes: Map<string, RoomPushes>,

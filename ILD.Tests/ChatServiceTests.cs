@@ -683,9 +683,9 @@ public sealed class ChatServiceTests : IDisposable
         Assert.Contains("OnFailure edges sparingly", prompt);
         Assert.Contains("fails in place", prompt);
         // The two failure modes an agent cannot discover by reading the document:
-        // an edge naming a missing node vanishes without an error, and every node
-        // must be wired in or the human's save is rejected wholesale.
-        Assert.Contains("silently dropped", prompt);
+        // an edge naming a missing node is refused, and every node must be wired
+        // in or the human's save is rejected wholesale.
+        Assert.Contains("must name a node in the same document", prompt);
         Assert.Contains("reachable from Start", prompt);
     }
 
