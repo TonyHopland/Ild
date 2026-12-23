@@ -82,7 +82,7 @@ describe("when what waits for a person is read", () => {
       full ? { form: "full", requests: [makeRequest({ id: "a" })], parked: [] } : briefOf(1),
     );
 
-    store.refreshNow();
+    void store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(read).toHaveBeenLastCalledWith(false);
     expect(store.getSnapshot()).toEqual({ entries: null, count: 1 });
@@ -115,14 +115,52 @@ describe("when what waits for a person is read", () => {
     const answers: ((read: NeedsYouRead) => void)[] = [];
     const { store } = storeOf(() => new Promise((resolve) => answers.push(resolve)));
 
-    store.refreshNow();
-    store.refreshNow();
+    void store.refreshNow();
+    void store.refreshNow();
     answers[1](briefOf(2));
     await vi.advanceTimersByTimeAsync(0);
     answers[0](briefOf(9));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(store.getSnapshot().count).toBe(2);
+  });
+
+  test("a refresh says whether its read landed", async () => {
+    let fail = false;
+    const { store } = storeOf(() => {
+      if (fail) throw new Error("down");
+      return briefOf(1);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(store.refreshNow()).resolves.toBe(true);
+    fail = true;
+    await expect(store.refreshNow()).resolves.toBe(false);
+  });
+
+  test("a replaced refresh waits for the read that replaced it", async () => {
+    const answers: ((read: NeedsYouRead) => void)[] = [];
+    const { store } = storeOf(() => new Promise((resolve) => answers.push(resolve)));
+    const settled = vi.fn();
+
+    void store.refreshNow().then(settled);
+    void store.refreshNow();
+    answers[0](briefOf(9));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+
+    answers[1](briefOf(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledWith(true);
+  });
+
+  test("disposing settles a refresh that is still waiting", async () => {
+    const { store } = storeOf(() => new Promise(() => {}));
+    const landed = store.refreshNow();
+
+    store.dispose();
+
+    await expect(landed).resolves.toBe(false);
   });
 
   test("a failed read shows no number instead of an old one", async () => {
@@ -132,12 +170,12 @@ describe("when what waits for a person is read", () => {
       return briefOf(3);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    store.refreshNow();
+    void store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(store.getSnapshot().count).toBe(3);
 
     fail = true;
-    store.refreshNow();
+    void store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
 
     expect(store.getSnapshot()).toEqual({ entries: null, count: null });
@@ -161,7 +199,7 @@ describe("when what waits for a person is read", () => {
 
   test("a decision made here lowers the short count at once too", async () => {
     const { store } = storeOf(() => briefOf(2));
-    store.refreshNow();
+    void store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
 
     store.decided("r-0");
@@ -210,7 +248,7 @@ describe("the number is the number of entries on the page", () => {
     }));
 
     full.watchPage();
-    short.refreshNow();
+    void short.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
 
     expect(short.getSnapshot().count).toBe(needsYouEntries(requests, items).length);
@@ -223,7 +261,7 @@ describe("a decision made while a read is in flight", () => {
   test("is not undone by that read landing afterwards", async () => {
     const answers: ((read: NeedsYouRead) => void)[] = [];
     const { store } = storeOf(() => new Promise((resolve) => answers.push(resolve)));
-    store.refreshNow();
+    void store.refreshNow();
 
     store.decided("r-1");
     answers[0](briefOf(3));
@@ -232,7 +270,7 @@ describe("a decision made while a read is in flight", () => {
     expect(store.getSnapshot().count).toBe(2);
 
     // Once the server stops returning it, it is forgotten.
-    store.refreshNow();
+    void store.refreshNow();
     answers[1](briefOf(1));
     await vi.advanceTimersByTimeAsync(0);
     expect(store.getSnapshot().count).toBe(1);
@@ -260,7 +298,7 @@ describe("a decision made while a read is in flight", () => {
       throw new Error("down");
     });
 
-    store.refreshNow();
+    void store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(store.getSnapshot()).toEqual({ entries: null, count: null });
 

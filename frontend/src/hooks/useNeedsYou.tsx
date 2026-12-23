@@ -87,6 +87,12 @@ export function useNeedsYou(): NeedsYou {
   return useSyncExternalStore(store.subscribe, () => store.getSnapshot().entries);
 }
 
+/** Reads what waits for a person at once; resolves to false when it could not be read. */
+export function useNeedsYouRefresh(): () => Promise<boolean> {
+  const store = useNeedsYouStore();
+  return useCallback(() => store.refreshNow(), [store]);
+}
+
 /** How many entries the Needs you list holds: the one number the header and the tab bar show; none until read, or when it cannot be. */
 export function useNeedsYouCount(): number | null {
   const store = useNeedsYouStore();

@@ -50,6 +50,7 @@ const item = {
 const detailOf = (shown: WorkItem) => (
   <MemoryRouter>
     <InboxDetail
+      refresh={async () => true}
       entry={{ type: "parked", id: "parked:wi-1", item: shown } as never}
       staleId={null}
       unselectedNote={null}

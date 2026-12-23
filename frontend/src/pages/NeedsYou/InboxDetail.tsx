@@ -56,14 +56,16 @@ function ParkedDetail({
   item,
   repository,
   drafts,
+  refresh,
   onRetry,
 }: {
   item: WorkItem;
   repository: string | null;
   drafts: AnswerDrafts;
+  refresh: () => Promise<boolean>;
   onRetry: () => void;
 }) {
-  const detail = useWorkItemDetail(item, noop, drafts);
+  const detail = useWorkItemDetail(item, noop, drafts, refresh);
   const runId = item.currentLoopRunId ?? null;
   const view = useRunView(runId, detail.runLock.settledOf(runId), {
     isCurrent: true,
@@ -244,6 +246,7 @@ export default function InboxDetail({
   repository,
   repositories,
   drafts,
+  refresh,
   onRequestSettled,
   onBack,
 }: {
@@ -255,6 +258,8 @@ export default function InboxDetail({
   repository: string | null;
   repositories: RepositoryLookup;
   drafts: AnswerDrafts;
+  /** Reads the list again; resolves to false when it could not be read. */
+  refresh: () => Promise<boolean>;
   onRequestSettled: RequestSettled;
   onBack: () => void;
 }) {
@@ -279,6 +284,7 @@ export default function InboxDetail({
             item={entry.item}
             repository={repository}
             drafts={drafts}
+            refresh={refresh}
             onRetry={() => setAttempt((n) => n + 1)}
           />
         ) : (

@@ -204,6 +204,31 @@ test.describe("needs you", () => {
     await expect(field).toHaveValue("");
   });
 
+  test("a second press while the answered item is still listed sends nothing", async ({
+    server,
+    page,
+  }) => {
+    ask(server, item("92"));
+    await page.goto("/needs-you");
+    const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
+    const answered = page.waitForResponse("**/human-feedback/input");
+    const reread = page.waitForResponse("**/api/v1/requests?state=pending");
+    await approve.click();
+    await answered;
+    await reread;
+
+    // Forced: a held button must take the press and do nothing with it.
+    await approve.click({ force: true });
+    await expect(approve).toBeDisabled();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(server.writes).toEqual([
+      {
+        call: "POST /workitems/92/human-feedback/input",
+        body: { runId: item("92").currentLoopRunId, runNodeId: "exec-review", input: "" },
+      },
+    ]);
+  });
+
   test("an answer the run had moved on from is shown as not delivered", async ({
     server,
     page,

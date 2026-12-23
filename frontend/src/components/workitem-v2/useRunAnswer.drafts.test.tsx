@@ -46,7 +46,7 @@ function sendAndLeave(drafts: AnswerDrafts) {
 }
 
 describe("a kept reply", () => {
-  test("is held in the view come back to while it is sent, and emptied there once accepted", async () => {
+  test("is held in the view come back to while it is sent, and stays held, emptied, once accepted", async () => {
     const drafts = new AnswerDrafts();
     const { send, accept } = sendAndLeave(drafts);
     const back = view(drafts);
@@ -57,7 +57,7 @@ describe("a kept reply", () => {
 
     await accept();
 
-    expect(back.result.current.replyFor("run")).toMatchObject({ input: "", loading: false });
+    expect(back.result.current.replyFor("run")).toMatchObject({ input: "", loading: true });
   });
 
   test("stays, with the reason, when sending fails", async () => {

@@ -673,7 +673,7 @@ describe("the shown run's controls", () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     });
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-A", "for A");
+    expect(answer).toHaveBeenCalledWith("wi-1", "run-A", "for A", "exec-parked");
 
     await rerenderDialog(parkedItem("run-B"));
     await waitFor(() => expect(enabledButtons(panel, /^Approve$/)).toHaveLength(1));
@@ -689,7 +689,7 @@ describe("the shown run's controls", () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     });
-    expect(answer).toHaveBeenLastCalledWith("wi-1", "run-B", "");
+    expect(answer).toHaveBeenLastCalledWith("wi-1", "run-B", "", "exec-parked");
     await waitFor(() =>
       expect(feedbackIn(panel).textContent).toContain("Run run-B could not take the answer."),
     );

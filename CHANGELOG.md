@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pressing an answer twice in Needs you no longer shows a false "not delivered" message or answers the next question.**
 - **The item Needs you opens by itself stays open when another one arrives.**
 - **Changes made after a failed Create and queue, permissions included, are saved before the item is queued.**
 - **A turn on a long session is no longer recorded at the whole session's cost, and the session is still saved.**

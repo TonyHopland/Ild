@@ -85,6 +85,8 @@ export function useWorkItemDetail(
   onSave: (wi: WorkItem) => void,
   /** Keeps half-typed answers beyond this view's life. */
   drafts?: AnswerDrafts,
+  /** Brings the view up to date after an answer, where `onSave` does not. */
+  refreshAfterAnswer?: () => Promise<boolean>,
 ) {
   const [runs, setRuns] = useState<LoopRun[]>([]);
   const [currentRun, setCurrentRun] = useState<LoopRun | null>(null);
@@ -298,7 +300,7 @@ export function useWorkItemDetail(
       .catch(() => false);
   }, [workItem?.id, onSave]);
 
-  const answer = useRunAnswer(workItem, whileBusy, refetchWorkItem, drafts);
+  const answer = useRunAnswer(workItem, whileBusy, refreshAfterAnswer ?? refetchWorkItem, drafts);
   const preview = useWorktreePreview(workItem);
   const branch = useBranchSync(workItem);
   const merge = usePullRequestMerge(workItem, onSave);

@@ -188,7 +188,7 @@ describe("pasting a file into the Action tab's feedback pane", () => {
     await click(await screen.findByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Looks good");
+    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Looks good", "exec-parked");
     expect(upload).not.toHaveBeenCalled();
   });
 });
