@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.ModelGateway;
@@ -305,10 +306,21 @@ public class AgyAdapterTests
         try
         {
             var log = Path.Combine(home, "turns.log");
-            string Turn(string name, int seconds) => $"echo 'start {name}' >> '{log}'\nsleep {seconds}\necho 'end {name}' >> '{log}'\n" + SuccessTurn;
-            using var holder = new PromptCapturingCli(turn: Turn("a", 3));
-            using var cancelled = new PromptCapturingCli(turn: Turn("b", 0));
-            using var later = new PromptCapturingCli(turn: Turn("c", 0));
+            var release = Path.Combine(home, "release");
+            string Turn(string name, string hold = "") => $"echo 'start {name}' >> '{log}'\n{hold}echo 'end {name}' >> '{log}'\n" + SuccessTurn;
+            using var holder = new PromptCapturingCli(turn: Turn("a", $"while [ ! -e '{release}' ]; do sleep 0.05; done\n"));
+            using var cancelled = new PromptCapturingCli(turn: Turn("b"));
+            using var later = new PromptCapturingCli(turn: Turn("c"));
+            async Task<bool> StartedAsync(string name, TimeSpan within)
+            {
+                var waited = Stopwatch.StartNew();
+                while (!File.Exists(log) || !File.ReadAllText(log).Contains("start " + name))
+                {
+                    if (waited.Elapsed > within) return false;
+                    await Task.Delay(20, TestContext.Current.CancellationToken);
+                }
+                return true;
+            }
             AgentExecutionContext WithServer(PromptCapturingCli cli, CancellationToken cancel) => Context(cli) with
             {
                 Cancel = cancel,
@@ -326,12 +338,15 @@ public class AgyAdapterTests
             using var cancel = new CancellationTokenSource();
 
             var first = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(holder, CancellationToken.None));
-            await Task.Delay(1000, TestContext.Current.CancellationToken);
+            Assert.True(await StartedAsync("a", TestLimits.Wait));
             var second = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(cancelled, cancel.Token));
-            await Task.Delay(500, TestContext.Current.CancellationToken);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
             await cancel.CancelAsync();
             await second;
             var third = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(later, CancellationToken.None));
+            // A turn let in early would start while the first is still held.
+            await StartedAsync("c", TimeSpan.FromSeconds(1));
+            await File.WriteAllTextAsync(release, "", TestContext.Current.CancellationToken);
             await Task.WhenAll(first, third);
 
             Assert.Equal(["start a", "end a", "start c", "end c"], File.ReadAllLines(log));
