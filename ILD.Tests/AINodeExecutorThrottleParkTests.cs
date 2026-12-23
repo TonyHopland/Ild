@@ -55,7 +55,7 @@ public class AINodeExecutorThrottleParkTests
     private static IServiceProvider BuildServices(TestDb db, IAgentAdapter adapter)
     {
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(new AiProvider
+        providerStore.SetupDefaultAgent(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "default",
@@ -70,7 +70,7 @@ public class AINodeExecutorThrottleParkTests
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton(wim);
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));

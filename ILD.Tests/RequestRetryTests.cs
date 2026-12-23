@@ -2,7 +2,6 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
@@ -27,10 +26,13 @@ public sealed class RequestRetryTests : IDisposable
 
     private RequestService Service(IWorkItemServerClient client, IIssueLinkService? links = null, IWorkItemNotifier? notifier = null)
     {
-        var manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            client, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared,
-            issueLinks: links ?? NoIssueLinks.Instance, requests: _requests, notifier: notifier);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Server = client,
+            IssueLinks = links ?? NoIssueLinks.Instance,
+            Requests = _requests,
+            Notifier = notifier,
+        }.Build();
         return new RequestService(
             _requests, new RequestEvents(_requests, new Mock<IWorkItemNotifier>().Object), manager, new Mock<IIssueTracker>().Object,
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);

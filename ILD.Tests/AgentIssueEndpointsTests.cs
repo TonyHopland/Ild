@@ -3,7 +3,6 @@ using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -58,10 +57,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var events = new RequestEvents(_requestStore, notifier);
         _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
         var links = new IssueLinkService(_tracker, _requestStore, events);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
-            notifier: notifier);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            IssueLinks = links,
+            Notifier = notifier,
+        }.Build();
         _requests = new RequestService(
             _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);

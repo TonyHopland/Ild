@@ -1,3 +1,4 @@
+using ILD.Data.Enums;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -119,6 +120,8 @@ public sealed class ChatTitleRunFilesTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddSingleton(EgressPolicies.Reporting(NetworkMode.Monitor));
         services.AddScoped<ChatTitleGenerator>();
         using var provider = services.BuildServiceProvider();
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(provider);

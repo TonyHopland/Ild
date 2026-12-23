@@ -42,9 +42,14 @@ public sealed class ChatPreparationTests : IDisposable
         var adapter = new CountingAdapter(() => Interlocked.Increment(ref _agentRuns));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();
-        return new ChatService(_db.Context, _db.Providers, registry, _notifier.Object, new ChatOptions { ScratchRoot = _scratchRoot },
-            _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
-            claudeProjects: TestClaudeProjectFolders.Instance, runHost: _host, preparations: _preparations);
+        return new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            RunHost = _host,
+            Preparations = _preparations,
+        }.Build();
     }
 
     private async Task<AiProvider> SeedProviderAsync()

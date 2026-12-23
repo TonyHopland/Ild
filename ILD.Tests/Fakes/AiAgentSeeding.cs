@@ -1,6 +1,8 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -16,6 +18,20 @@ internal static class AiAgentSeeding
         IsDefault = isDefault,
         CreatedAt = provider.CreatedAt,
     };
+
+    /// <summary>
+    /// Makes <paramref name="agent"/> the default. A launch reads its agent again under a lease,
+    /// so that read has to find the same one, or the agent counts as deleted.
+    /// </summary>
+    public static void SetupDefaultAgent(this Mock<IProviderStore> store, AiAgent agent)
+    {
+        store.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(agent);
+        store.Setup(s => s.ReadAiAgentAsync(agent.Id)).ReturnsAsync(agent);
+    }
+
+    /// <summary>What an AI node needs to launch an agent: the provider store, and the leases.</summary>
+    public static IServiceCollection AddAgentLaunch(this IServiceCollection services, IProviderStore store)
+        => services.AddSingleton(store).AddSingleton<IAiUsageLeases, AiUsageLeases>();
 
     public static AiSlot Slot(this AiProvider provider) => AiSlot.For(provider.Agent());
 

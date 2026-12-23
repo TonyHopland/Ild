@@ -1,4 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
+using ILD.Tests.Fakes;
 using System.Security.Claims;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -396,8 +396,13 @@ public class ChatControllerTests
             var others = Seed("alice");
 
             var notifier = Mock.Of<IChatNotifier>();
-            var chat = new ChatService(db.Context, new ProviderStore(db.Context), Mock.Of<IAgentAdapterRegistry>(), notifier,
-                new ChatOptions { ScratchRoot = scratchRoot }, new LoopRunStore(db.Context), new ChatLoopScratchpad(), new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+            var chat = new ChatServiceBuilder(db)
+            {
+                Providers = new ProviderStore(db.Context),
+                Notifier = notifier,
+                Options = new ChatOptions { ScratchRoot = scratchRoot },
+                LoopRuns = new LoopRunStore(db.Context),
+            }.Build();
             var runnerServices = new ServiceCollection().AddScoped<IChatService>(_ => chat).BuildServiceProvider();
             var runner = ActivatorUtilities.CreateInstance<ChatTurnRunner>(runnerServices, notifier, NullLogger<ChatTurnRunner>.Instance);
             var http = new DefaultHttpContext

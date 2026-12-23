@@ -1,4 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
+using ILD.Tests.Fakes;
 using System.Collections.Concurrent;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
@@ -38,7 +38,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
         _ => Task.FromResult(NodeExecutionResult.Ok("Login page fix"));
     private readonly List<AgentExecutionContext> _modelCalls = new();
     private bool _noAdapter;
-    private IEgressPolicy? _egressPolicy;
+    private IEgressPolicy _egressPolicy = EgressPolicies.Reporting(NetworkMode.Monitor);
 
     public ChatTitleGenerationTests()
     {
@@ -129,7 +129,8 @@ public sealed class ChatTitleGenerationTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new ScriptedRegistry(this));
         services.AddSingleton<IChatNotifier>(_notifier);
         services.AddSingleton(_workItems.Object);
-        if (_egressPolicy is not null) services.AddSingleton(_egressPolicy);
+        services.AddSingleton(_egressPolicy);
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
         services.AddScoped<ChatTitleGenerator>();
         return services.BuildServiceProvider();
     }
@@ -222,9 +223,15 @@ public sealed class ChatTitleGenerationTests : IDisposable
     }
 
     private ChatService NewChatService(AppDbContext ctx)
-        => new(ctx, new ProviderStore(ctx), new ScriptedRegistry(this), _notifier,
-            new ChatOptions { ScratchRoot = _scratchRoot }, new LoopRunStore(ctx), new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Providers = new ProviderStore(ctx),
+            Registry = new ScriptedRegistry(this),
+            Notifier = _notifier,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            LoopRuns = new LoopRunStore(ctx),
+        }.Build();
 
     [Theory]
     [InlineData(NetworkMode.Off)]
@@ -241,20 +248,6 @@ public sealed class ChatTitleGenerationTests : IDisposable
         await RunAsync(scheduler, id);
 
         Assert.Equal(mode, Assert.Single(_modelCalls).NetworkMode);
-    }
-
-    [Fact]
-    public async Task The_title_call_without_a_policy_launches_proxied_as_Monitor()
-    {
-        await SeedProviderAsync("Main", isDefault: true);
-        await SmartTitlesAsync(on: true);
-        var id = await SeedChatAsync();
-        using var services = BuildServices();
-        using var scheduler = NewScheduler(services);
-
-        await RunAsync(scheduler, id);
-
-        Assert.Equal(NetworkMode.Monitor, Assert.Single(_modelCalls).NetworkMode);
     }
 
     [Fact]

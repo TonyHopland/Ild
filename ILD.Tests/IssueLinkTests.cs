@@ -5,7 +5,6 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
@@ -49,10 +48,12 @@ public sealed class IssueLinkTests : IDisposable
         var events = new RequestEvents(_requestStore, _notifier.Object);
         var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
         _links = new IssueLinkService(tracker, _requestStore, events);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, requests: _requestStore,
-            notifier: _notifier.Object);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            IssueLinks = _links,
+            Requests = _requestStore,
+            Notifier = _notifier.Object,
+        }.Build();
         _requests = new RequestService(
             _requestStore, events, _manager, tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
     }
@@ -497,9 +498,11 @@ public sealed class IssueLinkTests : IDisposable
         var server = new Mock<IWorkItemServerClient>();
         server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "WI-1", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RemoteWorkItem { Id = "WI-1" });
-        var manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            IssueLinks = links.Object,
+        }.Build();
 
         Assert.True(await manager.UpdateAsync(TestActors.Human, "WI-1", "Fix it", "body"));
 

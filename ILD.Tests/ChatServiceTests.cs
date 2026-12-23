@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
@@ -171,10 +170,16 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var preparations = new ChatPreparations(_notifier);
         var leases = new AiUsageLeases();
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance,
-            runHost: LocalRunHost.Shared, preparations: preparations, leases: leases);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            Preparations = preparations,
+            Leases = leases,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, ct);
         await preparations.SettleAsync(chat.Id);
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -213,7 +218,15 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     private ChatService NewService(IAgentAdapter adapter, IEgressPolicy? egressPolicy = null)
-        => new(_db.Context, _db.Providers, RegistryFor(adapter), _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, egressPolicy: egressPolicy, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(adapter),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            EgressPolicy = egressPolicy,
+        }.Build();
 
     /// <summary>
     /// Seed an active (Running) run for <paramref name="workItemId"/> pointing at a
@@ -327,19 +340,6 @@ public sealed class ChatServiceTests : IDisposable
         await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
         Assert.Equal(mode, adapter.LastContext!.NetworkMode);
-    }
-
-    [Fact]
-    public async Task A_chat_turn_without_a_policy_launches_proxied_as_Monitor()
-    {
-        var provider = await SeedProviderAsync();
-        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()));
-        var svc = NewService(adapter);
-
-        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
-        await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
-
-        Assert.Equal(NetworkMode.Monitor, adapter.LastContext!.NetworkMode);
     }
 
     [Fact]
@@ -537,7 +537,15 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var runHost = new FakeRunHost();
-        var svc = new ChatService(_db.Context, _db.Providers, RegistryFor(adapter), _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: runHost);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(adapter),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            RunHost = runHost,
+        }.Build();
         var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         string worktreePath;
         if (containerRun)
@@ -842,9 +850,15 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var titles = NewTitleScheduler();
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, titles: titles, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            Titles = titles,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         // The job handed off never finishes; the turn must end regardless.
@@ -864,9 +878,15 @@ public sealed class ChatServiceTests : IDisposable
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync("WI-7"))
             .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout elapsing.", new TimeoutException()));
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, workItems: workItems.Object, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            WorkItems = workItems.Object,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None);
@@ -882,13 +902,19 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var titles = NewTitleScheduler();
         using var cts = new CancellationTokenSource();
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(_ =>
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(_ =>
             {
                 if (interrupted) cts.Cancel();
                 return Task.FromResult(NodeExecutionResult.Fail(interrupted ? "interrupted" : "provider unavailable"));
             })),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, titles: titles, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            Titles = titles,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", cts.Token);
@@ -906,14 +932,20 @@ public sealed class ChatServiceTests : IDisposable
         var tokens = new AgentTokenService(_db.Context);
         AgentTokenIdentity? duringTurn = null;
         string? issued = null;
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(async ctx =>
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(async ctx =>
             {
                 duringTurn = await tokens.AuthenticateAsync(ctx.AgentApiToken!, TestContext.Current.CancellationToken);
                 issued = ctx.AgentApiToken;
                 return adapterThrows ? throw new InvalidOperationException("boom") : NodeExecutionResult.Ok("reply");
             })),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, agentTokens: tokens);
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            AgentTokens = tokens,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", CancellationToken.None);
@@ -965,9 +997,15 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         // A concurrent PUT /name has its own request scope, so its own context.
         using var otherContext = _db.Fresh();
-        var otherRequest = new ChatService(
-            otherContext, _db.Providers, RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var otherRequest = new ChatServiceBuilder(_db)
+        {
+            Context = otherContext,
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
         var svc = NewService(new FakeAdapter(async ctx =>
         {
             Assert.True(await otherRequest.RenameAsync("alice", ctx.ChatSessionId!.Value, "My own name", CancellationToken.None));
@@ -1166,8 +1204,14 @@ public sealed class ChatServiceTests : IDisposable
         var starAfterInactiveRead = new StarAfterInactiveRead(starring, started.Id);
         using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_db.Context.Database.GetDbConnection()).AddInterceptors(starAfterInactiveRead).Options);
-        var sweep = new ChatService(deleting, _db.Providers, Mock.Of<IAgentAdapterRegistry>(), _notifier, Options,
-            _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var sweep = new ChatServiceBuilder(_db)
+        {
+            Context = deleting,
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
 
         Assert.False(await sweep.DeleteIfInactiveAsync(started.Id, DateTime.UtcNow.AddDays(1), TestContext.Current.CancellationToken));
 
@@ -1219,8 +1263,14 @@ public sealed class ChatServiceTests : IDisposable
         var clearBeforeSave = new ClearUsageBeforeRemoval();
         using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_db.Context.Database.GetDbConnection()).AddInterceptors(clearBeforeSave).Options);
-        var request = new ChatService(deleting, _db.Providers, Mock.Of<IAgentAdapterRegistry>(), _notifier, Options,
-            _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var request = new ChatServiceBuilder(_db)
+        {
+            Context = deleting,
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
 
         Assert.True(await request.DeleteAsync("alice", started.Id, TestContext.Current.CancellationToken));
 
@@ -1387,9 +1437,15 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         // A concurrent POST /read has its own request scope, so its own context.
         using var otherContext = _db.Fresh();
-        var otherRequest = new ChatService(
-            otherContext, _db.Providers, RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var otherRequest = new ChatServiceBuilder(_db)
+        {
+            Context = otherContext,
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
         var svc = NewService(new FakeAdapter(async ctx =>
         {
             // The reply will be sequence 1; this mark-read lands before it is stored.
@@ -1449,9 +1505,15 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var schedules = new Mock<IChatScheduleNotifier>();
-        var svc = new ChatService(_db.Context, _db.Providers,
-            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Fail("raw\0 terminal output")))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, schedules: schedules.Object, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Fail("raw\0 terminal output")))),
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+            Schedules = schedules.Object,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var turnId = Guid.NewGuid();
         var firingId = await SeedRunningFiringAsync(chat.Id, turnId);
@@ -1626,7 +1688,14 @@ public sealed class ChatServiceTests : IDisposable
         var registry = turn == NothingToRecord.NoAdapter
             ? Mock.Of<IAgentAdapterRegistry>(r => r.ResolveForProvider(It.IsAny<AiProvider>()) == noAdapter).WithDeclaredTraits()
             : RegistryFor(adapter);
-        var svc = new ChatService(_db.Context, _db.Providers, registry, _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         if (turn == NothingToRecord.ProviderGone)
         {
@@ -1766,9 +1835,16 @@ public sealed class ChatServiceTests : IDisposable
         var lateTitle = new RecordTitleBeforeChatDelete(_db.Fresh);
         using var deleting = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_db.Context.Database.GetDbConnection()).AddInterceptors(lateTitle).Options);
-        var svc = new ChatService(deleting, _db.Providers, RegistryFor(new FakeAdapter(_ =>
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Context = deleting,
+            Registry = RegistryFor(new FakeAdapter(_ =>
             Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(100, 10, 0.10m))))),
-            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+            Notifier = _notifier,
+            Options = Options,
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", CancellationToken.None);
 

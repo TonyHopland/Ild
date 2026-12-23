@@ -52,10 +52,10 @@ public class ExecutorPreconditionTests
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         using var h = new LoopEngineHarness(configure: services =>
         {
-            services.AddSingleton(providerStore.Object);
+            services.AddAgentLaunch(providerStore.Object);
             services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
             services.AddSingleton<IAiProviderConcurrencyTracker>(new AlwaysFullTracker());
         });

@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using System.Text.Json;
 using ILD.Api.Controllers;
@@ -134,9 +135,14 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
     }
 
     private ChatService NewChatService(AppDbContext ctx)
-        => new(ctx, new ProviderStore(ctx), Mock.Of<IAgentAdapterRegistry>(), Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = Path.Combine(_root, "chat-sessions") }, new LoopRunStore(ctx),
-            new ChatLoopScratchpad(), new ChatCloneCoordinator(), claudeProjects: _folders, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Providers = new ProviderStore(ctx),
+            Options = new ChatOptions { ScratchRoot = Path.Combine(_root, "chat-sessions") },
+            LoopRuns = new LoopRunStore(ctx),
+            ClaudeProjects = _folders,
+        }.Build();
 
     private ClaudeProjectFolderSweeper NewSweeper()
     {

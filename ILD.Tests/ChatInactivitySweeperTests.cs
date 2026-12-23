@@ -1,4 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -114,8 +114,16 @@ public sealed class ChatInactivitySweeperTests : IDisposable
     }
 
     private ChatService NewChatService(AppDbContext ctx)
-        => new(ctx, new ProviderStore(ctx), Mock.Of<IAgentAdapterRegistry>(), _notifier.Object,
-            new ChatOptions { ScratchRoot = _scratchRoot }, new LoopRunStore(ctx), _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Providers = new ProviderStore(ctx),
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            LoopRuns = new LoopRunStore(ctx),
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
 
     private ChatInactivitySweeper BuildSweeper(IChatTurnRunner? runner = null)
     {

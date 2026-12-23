@@ -5,7 +5,7 @@ using ILD.Data.Stores.Interfaces;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>An agent as a launch uses it, and the lease that keeps it and its provider from being deleted meanwhile.</summary>
-public sealed record AiAgentLaunch(AiAgent Agent, IDisposable? Lease) : IDisposable
+public sealed record AiAgentLaunch(AiAgent Agent, IDisposable Lease) : IDisposable
 {
     private static readonly TimeSpan Retry = TimeSpan.FromMilliseconds(20);
 
@@ -14,9 +14,8 @@ public sealed record AiAgentLaunch(AiAgent Agent, IDisposable? Lease) : IDisposa
     /// It is read again after the lease is taken, so a move in between is followed.
     /// </summary>
     public static async Task<AiAgentLaunch?> BeginAsync(
-        IProviderStore store, IAiUsageLeases? leases, AiAgent picked, CancellationToken ct = default)
+        IProviderStore store, IAiUsageLeases leases, AiAgent picked, CancellationToken ct = default)
     {
-        if (leases is null) return new(picked, null);
         while (true)
         {
             var agent = await store.ReadAiAgentAsync(picked.Id);
@@ -42,5 +41,5 @@ public sealed record AiAgentLaunch(AiAgent Agent, IDisposable? Lease) : IDisposa
         }
     }
 
-    public void Dispose() => Lease?.Dispose();
+    public void Dispose() => Lease.Dispose();
 }

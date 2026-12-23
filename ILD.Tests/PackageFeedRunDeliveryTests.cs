@@ -406,7 +406,7 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync(It.IsAny<string>()))
             .ReturnsAsync(new WorkItemView { Id = "WI-1", Title = "T", RepositoryId = workItemRepositoryId });
@@ -418,7 +418,7 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
 
         var services = new ServiceCollection();
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(runs);
         services.AddSingleton(workItems.Object);
         services.AddSingleton(registry);

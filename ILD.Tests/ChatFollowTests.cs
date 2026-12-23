@@ -1,8 +1,8 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -54,9 +54,15 @@ public sealed class ChatFollowTests : IDisposable
         var ctx = context ?? _db.Context;
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => null!)).WithDeclaredTraits();
-        return new ChatService(ctx, _db.Providers, registry, _notifier.Object,
-            new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
-            claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, workItems: WorkItems().Object, follows: Follows(ctx));
+        return new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Registry = registry,
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            WorkItems = WorkItems().Object,
+            Follows = Follows(ctx),
+        }.Build();
     }
 
     private static ActorPermissions With(ActorScope scope)

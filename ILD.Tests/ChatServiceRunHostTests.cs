@@ -26,10 +26,12 @@ public sealed class ChatServiceRunHostTests : IDisposable
     {
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => Mock.Of<IAgentAdapter>())).WithDeclaredTraits();
-        return new ChatService(
-            _db.Context, _db.Providers, registry, Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = "/data/chat-sessions" }, _db.LoopRuns, new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: _host);
+        return new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Options = new ChatOptions { ScratchRoot = "/data/chat-sessions" },
+            RunHost = _host,
+        }.Build();
     }
 
     private async Task<Guid> SeedProviderAsync()
@@ -70,10 +72,12 @@ public sealed class ChatServiceRunHostTests : IDisposable
         var adapter = new Mock<IAgentAdapter>(MockBehavior.Strict);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter.Object)).WithDeclaredTraits();
-        var service = new ChatService(
-            _db.Context, _db.Providers, registry, Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = "/data/chat-sessions" }, _db.LoopRuns, new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: new RoutingRunHost(local, container));
+        var service = new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Options = new ChatOptions { ScratchRoot = "/data/chat-sessions" },
+            RunHost = new RoutingRunHost(local, container),
+        }.Build();
         var chat = new ChatSession
         {
             Id = Guid.NewGuid(), UserId = "alice", AiAgentId = await SeedProviderAsync(), ScratchPath = "/data/chat-sessions/old", CreatedAt = DateTime.UtcNow,
@@ -109,10 +113,11 @@ public sealed class ChatServiceRunHostTests : IDisposable
         var broken = new Mock<ILD.Core.Services.RunHosts.IRunHost>();
         broken.Setup(h => h.DeleteAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("could not run a command in the container"));
-        var failing = new ChatService(
-            _db.Context, _db.Providers, Mock.Of<IAgentAdapterRegistry>(), Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = "/data/chat-sessions" }, _db.LoopRuns, new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: broken.Object);
+        var failing = new ChatServiceBuilder(_db)
+        {
+            Options = new ChatOptions { ScratchRoot = "/data/chat-sessions" },
+            RunHost = broken.Object,
+        }.Build();
 
         Assert.True(await failing.DeleteAsync("alice", started.Id, Ct));
     }

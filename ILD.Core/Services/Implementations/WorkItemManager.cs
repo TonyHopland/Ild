@@ -34,25 +34,25 @@ public class WorkItemManager : IWorkItemManager
     private readonly IWorkItemServerOptionsResolver _options;
     private readonly BootstrapCredentials _instance;
     private readonly IWorktreePreviewService _previewService;
-    private readonly IWorkItemScheduler? _scheduler;
-    private readonly ILoopEngine? _engine;
+    private readonly IWorkItemScheduler _scheduler;
+    private readonly ILoopEngine _engine;
     private readonly IRunReclaimer _runReclaimer;
-    private readonly IRemoteProvider? _remoteProvider;
+    private readonly IRemoteProvider _remoteProvider;
     private readonly ILogger<WorkItemManager> _logger;
     private readonly RepositoryParallelismHolds _repositoryHolds;
-    private readonly RunPreparations? _runPreparations;
-    private readonly IFinishedRunCleaner? _finishedRunCleaner;
-    private readonly IRequestStore? _requests;
-    private readonly IAgentAttachmentStore? _agentAttachments;
+    private readonly RunPreparations _runPreparations;
+    private readonly IFinishedRunCleaner _finishedRunCleaner;
+    private readonly IRequestStore _requests;
+    private readonly IAgentAttachmentStore _agentAttachments;
     private readonly IIssueLinkService _issueLinks;
-    private readonly IRequestEvents? _requestEvents;
-    private readonly IWorkItemDefaultsWriter? _defaultsWriter;
-    private readonly WorkItemPermissionCutoff? _carryOverCutoff;
+    private readonly IRequestEvents _requestEvents;
+    private readonly IWorkItemDefaultsWriter _defaultsWriter;
+    private readonly WorkItemPermissionCutoff _carryOverCutoff;
 
-    private readonly IWorkItemChangeFeed? _changeFeed;
-    private readonly IRunChecks? _runChecks;
-    private readonly ILoopTemplateResolver? _loopResolver;
-    private readonly ILoopTemplateStore? _templates;
+    private readonly IWorkItemChangeFeed _changeFeed;
+    private readonly IRunChecks _runChecks;
+    private readonly ILoopTemplateResolver _loopResolver;
+    private readonly ILoopTemplateStore _templates;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -64,25 +64,26 @@ public class WorkItemManager : IWorkItemManager
         BootstrapCredentials instance,
         IRunReclaim runHost,
         IIssueLinkService issueLinks,
-        IWorkItemNotifier? notifier = null,
-        IWorktreePreviewService? previewService = null,
-        IWorkItemScheduler? scheduler = null,
-        ILoopEngine? engine = null,
-        IRunReclaimer? runReclaimer = null,
-        IRemoteProvider? remoteProvider = null,
-        ILogger<WorkItemManager>? logger = null,
-        RepositoryParallelismHolds? repositoryHolds = null,
-        IFinishedRunCleaner? finishedRunCleaner = null,
-        IRequestStore? requests = null,
-        RunPreparations? runPreparations = null,
-        IWorkItemChangeFeed? changeFeed = null,
-        IAgentAttachmentStore? agentAttachments = null,
-        IRunChecks? runChecks = null,
-        IRequestEvents? requestEvents = null,
-        IWorkItemDefaultsWriter? defaultsWriter = null,
-        WorkItemPermissionCutoff? carryOverCutoff = null,
-        ILoopTemplateResolver? loopResolver = null,
-        ILoopTemplateStore? templates = null)
+        IWorkItemNotifier notifier,
+        IWorktreePreviewService previewService,
+        IWorkItemScheduler scheduler,
+        ILoopEngine engine,
+        IRunReclaimer runReclaimer,
+        IRemoteProvider remoteProvider,
+        RepositoryParallelismHolds repositoryHolds,
+        IFinishedRunCleaner finishedRunCleaner,
+        IRequestStore requests,
+        RunPreparations runPreparations,
+        IWorkItemChangeFeed changeFeed,
+        IAgentAttachmentStore agentAttachments,
+        IRunChecks runChecks,
+        IRequestEvents requestEvents,
+        IWorkItemDefaultsWriter defaultsWriter,
+        WorkItemPermissionCutoff carryOverCutoff,
+        ILoopTemplateResolver loopResolver,
+        ILoopTemplateStore templates,
+        // Optional: diagnostics only, no rule depends on it.
+        ILogger<WorkItemManager>? logger = null)
     {
         _loopResolver = loopResolver;
         _templates = templates;
@@ -103,14 +104,14 @@ public class WorkItemManager : IWorkItemManager
         _server = server;
         _options = options;
         _instance = instance;
-        _notifier = notifier ?? new NoopWorkItemNotifier();
-        _previewService = previewService ?? new NoopPreviewService();
+        _notifier = notifier;
+        _previewService = previewService;
         _scheduler = scheduler;
         _engine = engine;
-        _runReclaimer = runReclaimer ?? new RunReclaimer(repoManager, providerStore, _runHost, _previewService, _notifier);
+        _runReclaimer = runReclaimer;
         _remoteProvider = remoteProvider;
         _logger = logger ?? NullLogger<WorkItemManager>.Instance;
-        _repositoryHolds = repositoryHolds ?? new RepositoryParallelismHolds();
+        _repositoryHolds = repositoryHolds;
         _finishedRunCleaner = finishedRunCleaner;
     }
 
@@ -127,8 +128,7 @@ public class WorkItemManager : IWorkItemManager
     {
         await StopRunIfActiveAsync(run, reason);
 
-        // Belt and braces, for the no-engine wiring and for a best-effort stop
-        // that failed: the row has to end terminal and timestamped, or the
+        // Belt and braces, for a best-effort stop that failed: the row has to end terminal and timestamped, or the
         // retention sweeper never sees it and its work item keeps a slot.
         var endedHere = IsAlive(run.Status);
         await _loopRunStore.MarkEndedAsync(run.Id, endedHere ? LoopRunStatus.Cancelled : run.Status,
@@ -139,7 +139,7 @@ public class WorkItemManager : IWorkItemManager
     }
 
     private Task RemoveLocalStateAsync(Guid runId)
-        => _finishedRunCleaner?.RemoveLocalStateAsync(runId) ?? Task.CompletedTask;
+        => _finishedRunCleaner.RemoveLocalStateAsync(runId);
 
     private static bool IsAlive(LoopRunStatus status)
         => status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman;
@@ -155,7 +155,7 @@ public class WorkItemManager : IWorkItemManager
     /// </summary>
     private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
-        if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman) || _engine is null)
+        if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
             return;
 
         try { await _engine.StopRunAsync(run.Id, reason, actorChatSessionId); } catch { /* best effort */ }
@@ -340,7 +340,7 @@ public class WorkItemManager : IWorkItemManager
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
         view.PendingRequestCount = pendingRequests;
         view.Permissions ??= await ReadAsDefaultsAsync(remote, defaults);
-        if (_agentAttachments is not null && view.Attachments.Count > 0)
+        if (view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
     }
@@ -366,7 +366,7 @@ public class WorkItemManager : IWorkItemManager
     private async Task<RemoteWorkItemPermissions> InitialPermissionsAsync(RemoteWorkItem remote, PermissionDefaults? cache = null)
     {
         var permissions = await DefaultPermissionsAsync(remote.RepositoryId, cache);
-        if (_carryOverCutoff is null || remote.CreatedAt >= await _carryOverCutoff.GetAsync()) return permissions;
+        if (remote.CreatedAt >= await _carryOverCutoff.GetAsync()) return permissions;
         if (remote.Tags.Contains("AutoMerge", StringComparer.OrdinalIgnoreCase)) permissions.Merge = RemoteWorkItemPermissionState.Allow;
         if (remote.Tags.Contains("HIL", StringComparer.OrdinalIgnoreCase)) permissions.OpenPr = RemoteWorkItemPermissionState.Ask;
         return permissions;
@@ -385,7 +385,7 @@ public class WorkItemManager : IWorkItemManager
     private void SendDefaults(WorkItemServerOptions opts, PermissionDefaults defaults)
     {
         if (defaults.Missing.Count > 0)
-            _defaultsWriter?.Enqueue(opts, WorkItemActor.System(_instance.Username, "default permissions"), defaults.Missing);
+            _defaultsWriter.Enqueue(opts, WorkItemActor.System(_instance.Username, "default permissions"), defaults.Missing);
     }
 
     /// <summary>What one read learns about permissions: each repository's defaults looked up once, and the items found without a block.</summary>
@@ -547,7 +547,7 @@ public class WorkItemManager : IWorkItemManager
     {
         var opts = await _options.ResolveForRepositoryAsync(null);
         var all = await _server.ListAsync(opts, status: null, tags: null);
-        var loops = _templates is null ? [] : await _templates.GetAllAsync(0, int.MaxValue, includeArchived: true);
+        var loops = await _templates.GetAllAsync(0, int.MaxValue, includeArchived: true);
         var loopNames = loops.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return all
             .SelectMany(w => w.Tags.Select(tag => (Tag: tag, w.CreatedAt)))
@@ -751,7 +751,7 @@ public class WorkItemManager : IWorkItemManager
             // The latest pass's hold is only meaningful while the item is still Ready.
             RepositoryParallelismHold = remote.Status == RemoteWorkItemStatus.Ready ? _repositoryHolds.Get(remote.Id) : null,
             // Only a running item can be waiting on its container.
-            PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations?.IsPreparing(remote.Id) == true,
+            PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id),
         };
     }
 
@@ -1105,7 +1105,7 @@ public class WorkItemManager : IWorkItemManager
     }
 
     private bool HasLoop(IReadOnlyList<string> tags)
-        => _loopResolver?.Resolve(tags).Kind != LoopTemplateResolutionKind.None;
+        => _loopResolver.Resolve(tags).Kind != LoopTemplateResolutionKind.None;
 
     public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)
         => TransitionToRunningAsync(actor, workItemId, spot: null);
@@ -1279,7 +1279,7 @@ public class WorkItemManager : IWorkItemManager
         if (prev != actual || spot is not null)
             await _notifier.WorkItemStateChangedAsync(workItemId, prev, actual);
 
-        if (prev != actual && _changeFeed is not null)
+        if (prev != actual)
             await _changeFeed.PublishAsync(new WorkItemChange(workItemId, explicitRun ? currentLoopRunId : null,
                 WorkItemChangeKind.StatusChanged, reason, Status: actual, ActorChatSessionId: actor.ChatSessionId));
 
@@ -1298,9 +1298,9 @@ public class WorkItemManager : IWorkItemManager
 
         // Wake the scheduler when a slot may have freed up (Done) or when a
         // run parked waiting for capacity might now be runnable.
-        if (_scheduler != null && (actual == RemoteWorkItemStatus.Done
+        if (actual == RemoteWorkItemStatus.Done
             || actual == RemoteWorkItemStatus.WaitingForIld
-            || actual == RemoteWorkItemStatus.Ready))
+            || actual == RemoteWorkItemStatus.Ready)
             _scheduler.Pulse();
 
         return true;
@@ -1542,7 +1542,7 @@ public class WorkItemManager : IWorkItemManager
                 TargetStatus = RemoteWorkItemStatus.Backlog,
                 Reason = reason,
             }, actor);
-            if (resp.Success && prev != resp.ActualStatus && _changeFeed is not null)
+            if (resp.Success && prev != resp.ActualStatus)
                 await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
                     Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
         }
@@ -1827,9 +1827,6 @@ public class WorkItemManager : IWorkItemManager
         if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human }
             && await ParkedNode.NotConnectedReasonAsync(_loopRunStore, active, answer.Output) is { } notConnected)
             throw new HumanFeedbackRefusedException(notConnected);
-        if (_engine is null)
-            throw new HumanFeedbackRefusedException("No loop engine is running to deliver this answer.");
-
         await _engine.DeliverHumanFeedbackAsync(runId, waiting.Id, answer.Signal, answer.Feedback, answer.EdgeName, answeredBy);
         return true;
     }
@@ -1845,7 +1842,7 @@ public class WorkItemManager : IWorkItemManager
         if (await GetWorkItemAsync(workItemId) is not { } wi) return null;
         if (string.IsNullOrEmpty(wi.PrUrl))
             return new PullRequestHeadRead(null, null, "Work item has no linked pull request.");
-        if (_remoteProvider == null || wi.RunRepositoryId == null)
+        if (wi.RunRepositoryId == null)
             return new PullRequestHeadRead(null, null, "The work item's pull request cannot be read: no remote provider or repository.");
         var repo = await _providerStore.GetRepositoryByIdAsync(wi.RunRepositoryId.Value);
         var prNumber = RemotePrUrl.ExtractPrNumber(wi.PrUrl);
@@ -1867,8 +1864,6 @@ public class WorkItemManager : IWorkItemManager
 
         if (string.IsNullOrEmpty(wi.PrUrl))
             return new MergePullRequestResult(false, "Work item has no linked pull request.", false, null);
-        if (_remoteProvider == null)
-            return new MergePullRequestResult(false, "No remote provider configured.", false, null);
         if (wi.RunRepositoryId == null)
             return new MergePullRequestResult(false, "Work item has no repository.", false, null);
 
@@ -1954,8 +1949,7 @@ public class WorkItemManager : IWorkItemManager
             return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy, providerRefusal);
         }
 
-        if (_requestEvents is not null)
-            await _requestEvents.StaleAsync(RequestKinds.Merge, wi.Id, _ => true, "The pull request was merged.");
+        await _requestEvents.StaleAsync(RequestKinds.Merge, wi.Id, _ => true, "The pull request was merged.");
 
         await _eventLog.TryAppendAsync(runId, EventType.PrMerged,
             $"PR {wi.PrUrl} merged by {mergedBy.Detail ?? mergedBy.Username}", _logger);
@@ -2091,17 +2085,12 @@ public class WorkItemManager : IWorkItemManager
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
         await _notifier.WorkItemDeletedAsync(workItemId, affectedIds);
-        if (_changeFeed is not null)
-            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
+        await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
-        if (_agentAttachments is not null)
-            await _agentAttachments.ForgetWorkItemAsync(workItemId);
+        await _agentAttachments.ForgetWorkItemAsync(workItemId);
         await _issueLinks.StaleCommentRequestsAsync(workItemId, null);
-        if (_requestEvents is not null)
-        {
-            foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.AnswerRun, RequestKinds.PrComment, RequestKinds.Merge })
-                await _requestEvents.StaleAsync(kind, workItemId, _ => true, "The work item was deleted.");
-        }
+        foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.AnswerRun, RequestKinds.PrComment, RequestKinds.Merge })
+            await _requestEvents.StaleAsync(kind, workItemId, _ => true, "The work item was deleted.");
 
         // Delete all LoopRuns for this work item. Reclaim each run's local
         // git state first — once the rows are gone the retention sweeper can
@@ -2136,7 +2125,7 @@ public class WorkItemManager : IWorkItemManager
     public async Task<bool> DeleteAttachmentAsync(WorkItemActor actor, string workItemId, Guid attachmentId, CancellationToken ct = default)
     {
         var deleted = await _server.DeleteAttachmentAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, attachmentId, actor, ct);
-        if (deleted && _agentAttachments is not null)
+        if (deleted)
             await _agentAttachments.ForgetAsync(workItemId, attachmentId, ct);
         return deleted;
     }
@@ -2146,9 +2135,7 @@ public class WorkItemManager : IWorkItemManager
     // ──────────────────────────────────────────────────────────────────
 
     private Task<IReadOnlyDictionary<string, int>> PendingRequestsAsync(IReadOnlyCollection<string> workItemIds)
-        => _requests is null
-            ? Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>())
-            : _requests.PendingCountsAsync(workItemIds, CancellationToken.None);
+        => _requests.PendingCountsAsync(workItemIds, CancellationToken.None);
 
     public async Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
@@ -2293,26 +2280,24 @@ public class WorkItemManager : IWorkItemManager
         var run = await _loopRunStore.GetByIdAsync(runId);
         var workItemId = run?.WorkItemId;
         // A check still running belongs to the run being deleted; it ends before its rows and logs go. A run that is still running is not deleted, so its checks stay.
-        if (run is { Status: not LoopRunStatus.Running } && _runChecks is not null)
+        if (run is { Status: not LoopRunStatus.Running })
             await _runChecks.CancelRunAsync(runId);
         if (workItemId is null || !await _loopRunStore.DeleteAsync(runId)) return false;
         CheckLogFiles.DeleteForRun(runId);
-        _runChecks?.ReleaseRun(runId);
-        if (_requestEvents is not null)
-            await _requestEvents.StaleAsync(RequestKinds.AnswerRun, workItemId, r => RequestPayloads.AnswerRun.Read(r.Payload).RunId == runId,
-                "The run was deleted.", CancellationToken.None);
+        _runChecks.ReleaseRun(runId);
+        await _requestEvents.StaleAsync(RequestKinds.AnswerRun, workItemId, r => RequestPayloads.AnswerRun.Read(r.Payload).RunId == runId,
+            "The run was deleted.", CancellationToken.None);
         return true;
     }
 
     public async Task WithdrawPendingRequestsOfRunAsync(Guid runId, CancellationToken ct = default)
     {
-        if (_requests is null) return;
         var pending = await _requests.ListAsync(
             new RequestQuery(null, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.WorkItemEdit), ct);
         // A request decided in the meantime is left as it is.
         foreach (var request in pending)
         {
-            if (await _requests.WithdrawAsync(request.Id, RequesterKinds.Run, runId, ct) > 0 && _requestEvents is not null)
+            if (await _requests.WithdrawAsync(request.Id, RequesterKinds.Run, runId, ct) > 0)
                 await _requestEvents.DecidedAsync((await _requests.GetAsync(request.Id, ct))!);
         }
     }

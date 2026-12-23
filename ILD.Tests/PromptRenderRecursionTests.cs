@@ -123,7 +123,7 @@ public class PromptRenderRecursionTests
             Config = cli.ProviderConfigJson,
             CreatedAt = DateTime.UtcNow,
         };
-        arranged.ProviderStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
+        arranged.ProviderStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
@@ -133,7 +133,7 @@ public class PromptRenderRecursionTests
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(arranged.ProviderStore.Object);
+        services.AddAgentLaunch(arranged.ProviderStore.Object);
         services.AddSingleton(arranged.WorkItems.Object);
         services.AddSingleton(arranged.RunStore.Object);
         services.AddSingleton(registry);

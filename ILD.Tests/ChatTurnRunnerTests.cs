@@ -1,4 +1,3 @@
-using ILD.Core.Services.RunHosts.Local;
 using System.Collections.Concurrent;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -725,17 +724,13 @@ public sealed class ChatTurnRunnerTests
     public async Task A_turn_for_a_chat_that_no_longer_exists_still_reports_started_and_completed()
     {
         using var db = new TestDb();
-        var h = NewRunner(service: notifier => new ChatService(
-            db.Context,
-            db.Providers,
-            Mock.Of<IAgentAdapterRegistry>(),
-            notifier,
+        var h = NewRunner(service: notifier => new ChatServiceBuilder(db)
+        {
+            Notifier = notifier,
             // Nothing on this path touches the filesystem: the service returns as
             // soon as it finds no session row.
-            new ChatOptions { ScratchRoot = Path.Combine(Path.GetTempPath(), "ild-chat-lifecycle-tests") },
-            db.LoopRuns,
-            new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared));
+            Options = new ChatOptions { ScratchRoot = Path.Combine(Path.GetTempPath(), "ild-chat-lifecycle-tests") },
+        }.Build());
 
         await h.Runner.SubmitAsync(Guid.NewGuid(), "hello");
         await h.CompletedAtLeast(1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
