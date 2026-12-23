@@ -488,7 +488,8 @@ public class LoopRunsControllerTests
             new LoopRunSessionBinding
             {
                 LoopRunId = runId,
-                AdapterName = "OpenCode",
+                // A binding stores the node type, a snapshot the CLI's adapter name.
+                AdapterName = "AI",
                 PlaceholderId = "research",
                 SessionId = "ses_current",
             },
@@ -507,7 +508,7 @@ public class LoopRunsControllerTests
         var currentItem = items[1];
         Assert.Equal("OpenCode", Field(currentItem, "adapterName"));
         Assert.Equal(true, Field(currentItem, "isCurrent"));
-        Assert.Equal("research", Assert.Single(((System.Collections.IEnumerable)Field(currentItem, "placeholders")!).Cast<object>()));
+        Assert.Equal("research", Field(currentItem, "name"));
         Assert.NotNull(Field(currentItem, "createdAt"));
         Assert.NotNull(Field(currentItem, "updatedAt"));
         Assert.Equal("opencode-json", Field(currentItem, "format"));

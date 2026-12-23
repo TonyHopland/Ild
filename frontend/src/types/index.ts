@@ -656,7 +656,8 @@ export interface LoopRunAvailableSession {
   createdAt: string;
   updatedAt: string | null;
   isCurrent: boolean;
-  placeholders: string[];
+  /** What the loop calls the session, else the step that used it last; null for one only a terminal used. */
+  name: string | null;
   // Snapshot metadata. Legacy (remove with migration B): all null for a snapshot not yet
   // converted to the current format.
   format: string | null;
@@ -2222,6 +2223,8 @@ export interface AgentTerminalSession {
   id: string;
   kind: "run" | "terminal";
   updatedAt: string | null;
+  /** What the loop calls the session, else the step that used it last; null for a terminal session. */
+  name: string | null;
 }
 
 export interface AgentTerminalAgent {

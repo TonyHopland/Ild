@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Open agent offers every session of a run, and it and the Runs tab name them as the loop does.**
 - **Normal use of the web UI no longer logs errors in the browser console when the live connection drops or Open agent is used on an executing run.**
 - **Dialog buttons line up with the content, attachment rows stay tidy, and "Needs you" says "Open work item".**
 - **The taskboard shows as soon as you create your first work item, without the setup checklist lingering.**

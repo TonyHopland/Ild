@@ -178,7 +178,8 @@ export function RunSessions({
         return (
           <div key={key} className="wiv2-run-entry">
             <div className="wiv2-run-entry-head">
-              <span className="wiv2-run-entry-name">{session.adapterName}</span>
+              <span className="wiv2-run-entry-name">{session.name ?? session.adapterName}</span>
+              {session.name && <span className="wiv2-run-entry-meta">{session.adapterName}</span>}
               {session.isCurrent && <span className="wiv2-run-entry-current">Current</span>}
               <span className="wiv2-run-entry-meta">
                 Updated: {formatTimestamp(session.updatedAt ?? session.createdAt)}
@@ -195,11 +196,6 @@ export function RunSessions({
               </button>
             </div>
             <code className="wiv2-run-entry-id">{session.sessionId}</code>
-            {session.placeholders.length > 0 && (
-              <div className="wiv2-run-entry-meta">
-                Placeholders: {session.placeholders.join(", ")}
-              </div>
-            )}
           </div>
         );
       })}

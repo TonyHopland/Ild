@@ -27,8 +27,9 @@ public sealed record AgentTerminalOptions(
 public sealed record AgentTerminalAgent(
     Guid Id, string Name, string Cli, string? UnavailableReason, IReadOnlyList<AgentTerminalSession> Sessions);
 
+/// <param name="Name">What <see cref="AiSessionNames"/> calls it.</param>
 /// <param name="Kind"><see cref="RunSession"/> for the session the loop's steps run on, <see cref="TerminalSession"/> for one only an agent terminal used.</param>
-public sealed record AgentTerminalSession(string Id, string Kind, DateTime? UpdatedAt)
+public sealed record AgentTerminalSession(string Id, string Kind, DateTime? UpdatedAt, string? Name)
 {
     public const string RunSession = "run";
     public const string TerminalSession = "terminal";
@@ -63,7 +64,7 @@ public sealed class AgentTerminalService(
         var registry = sp.GetRequiredService<IAgentAdapterRegistry>();
         var runs = sp.GetRequiredService<ILoopRunStore>();
 
-        var runNodes = await runs.GetRunNodesAsync(run.Id);
+        var runNodes = await runs.GetRunNodesWithNodeAsync(run.Id);
         var bindings = await runs.GetSessionBindingsAsync(run.Id);
         // The loop's sessions, the one it resumes first.
         var loopSessions = new[] { run.CurrentAiSessionId }
@@ -91,7 +92,7 @@ public sealed class AgentTerminalService(
             }
             var providerId = agent.AiProvider.Id;
             if (!sessionsOfProvider.ContainsKey(providerId))
-                sessionsOfProvider[providerId] = await SessionsOfAsync(adapter, agent.AiProvider, run, loopSessions, snapshots, ct);
+                sessionsOfProvider[providerId] = await SessionsOfAsync(adapter, agent.AiProvider, run, loopSessions, snapshots, id => AiSessionNames.Of(id, bindings, runNodes), ct);
             agents.Add(new(agent.Id, agent.Name, cli, null, sessionsOfProvider[providerId]));
         }
 
@@ -102,20 +103,22 @@ public sealed class AgentTerminalService(
     }
 
     private static async Task<IReadOnlyList<AgentTerminalSession>> SessionsOfAsync(
-        IAgentAdapter adapter, AiProvider provider, LoopRun run, IReadOnlyList<string> loopSessions, IReadOnlyList<SessionSnapshotMetadata> snapshots, CancellationToken ct)
+        IAgentAdapter adapter, AiProvider provider, LoopRun run, IReadOnlyList<string> loopSessions, IReadOnlyList<SessionSnapshotMetadata> snapshots,
+        Func<string, string?> nameOf, CancellationToken ct)
     {
         var saved = snapshots.Where(s => s.AdapterName == adapter.Name).ToList();
         var sessions = new List<AgentTerminalSession>();
         foreach (var id in loopSessions)
         {
-            if (!await adapter.HasSessionAsync(provider, run.Id, run.WorktreePath!, id, ct)) continue;
             var snapshot = saved.FirstOrDefault(s => s.SessionId == id);
-            sessions.Add(new(id, AgentTerminalSession.RunSession, snapshot?.UpdatedAt ?? snapshot?.CreatedAt));
-            break;
+            // Only the CLI knows an unsaved session, and asking may start it: asked only while there is none to offer.
+            if (snapshot is null && (sessions.Count > 0 || !await adapter.HasSessionAsync(provider, run.Id, run.WorktreePath!, id, ct)))
+                continue;
+            sessions.Add(new(id, AgentTerminalSession.RunSession, snapshot?.UpdatedAt ?? snapshot?.CreatedAt, nameOf(id)));
         }
         sessions.AddRange(saved
             .Where(s => !loopSessions.Contains(s.SessionId, StringComparer.Ordinal))
-            .Select(s => new AgentTerminalSession(s.SessionId, AgentTerminalSession.TerminalSession, s.UpdatedAt ?? s.CreatedAt)));
+            .Select(s => new AgentTerminalSession(s.SessionId, AgentTerminalSession.TerminalSession, s.UpdatedAt ?? s.CreatedAt, null)));
         return sessions;
     }
 

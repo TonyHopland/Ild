@@ -181,9 +181,7 @@ public class LoopRunsController : ControllerBase
         var variables = await _loopRunStore.GetVariablesAsync(guid);
         var missingGlobals = await MissingGlobalVariablesAsync(run, new ParkReads(_templates, _globals));
         var historyKeptUntil = await HistoryKeptUntilAsync(run);
-        var currentSessionIds = sessionBindings
-            .Select(b => $"{b.AdapterName}\n{b.SessionId}")
-            .ToHashSet(StringComparer.Ordinal);
+        var currentSessionIds = sessionBindings.Select(b => b.SessionId).ToHashSet(StringComparer.Ordinal);
         var queuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue);
         var requestStates = await RequestStatesAsync(queuedWrites);
 
@@ -265,13 +263,8 @@ public class LoopRunsController : ControllerBase
                 format = s.Unconverted ? null : s.Format,
                 byteLength = s.Unconverted ? (long?)null : s.ByteLength,
                 eventCount = s.Unconverted ? (int?)null : s.EventCount,
-                isCurrent = currentSessionIds.Contains($"{s.AdapterName}\n{s.SessionId}"),
-                placeholders = sessionBindings
-                    .Where(b => b.AdapterName == s.AdapterName && b.SessionId == s.SessionId)
-                    .Select(b => b.PlaceholderId)
-                    .Distinct()
-                    .OrderBy(v => v)
-                    .ToList(),
+                isCurrent = currentSessionIds.Contains(s.SessionId),
+                name = AiSessionNames.Of(s.SessionId, sessionBindings, runNodes),
             }).ToList(),
             availableVariables = variables.Select(v => new
             {

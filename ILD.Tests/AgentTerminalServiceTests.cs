@@ -194,6 +194,27 @@ public sealed class AgentTerminalServiceTests : IDisposable
         Assert.Equal(("No adapter.", 0), (stubbed.UnavailableReason, stubbed.Sessions.Count));
     }
 
+    [Fact]
+    public async Task The_picker_offers_every_session_of_the_loop_by_its_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = _run.LoopTemplateVersionId, NodeType = NodeType.AI, Label = "Summarize", Config = "{}" };
+        _db.Context.AddRange(node, new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = node.Id, AiSessionId = "unnamed" });
+        _db.Context.SaveChanges();
+        foreach (var name in new[] { "planner", "developer", "reviewer" })
+            await _db.LoopRuns.UpsertSessionBindingAsync(_run.Id, nameof(NodeType.AI), name, $"{name}-session");
+        var snapshots = _services.GetRequiredService<IAdapterSessionSnapshotStore>();
+        foreach (var session in new[] { "planner-session", "developer-session", "reviewer-session", "unnamed", "terminal" })
+            await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, "claude", session), "jsonl", new MemoryStream([1]), ct);
+        _adapter.Setup(a => a.Name).Returns("claude");
+
+        var options = await Service().GetOptionsAsync(_run, ct);
+
+        Assert.Equal(
+            ["developer-session:run:developer", "planner-session:run:planner", "reviewer-session:run:reviewer", "terminal:terminal:", "unnamed:run:Summarize"],
+            Assert.Single(options.Agents).Sessions.Select(s => $"{s.Id}:{s.Kind}:{s.Name}").Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("at its parallel limit")]
     [InlineData("already open")]
