@@ -27,8 +27,8 @@ public sealed record AgentTerminalOptions(
 public sealed record AgentTerminalAgent(
     Guid Id, string Name, string Cli, string? UnavailableReason, IReadOnlyList<AgentTerminalSession> Sessions);
 
+/// <param name="Kind"><see cref="RunSession"/> for a session the loop's steps ran on, <see cref="TerminalSession"/> for one only an agent terminal used.</param>
 /// <param name="Name">What <see cref="AiSessionNames"/> calls it.</param>
-/// <param name="Kind"><see cref="RunSession"/> for the session the loop's steps run on, <see cref="TerminalSession"/> for one only an agent terminal used.</param>
 public sealed record AgentTerminalSession(string Id, string Kind, DateTime? UpdatedAt, string? Name)
 {
     public const string RunSession = "run";

@@ -252,3 +252,56 @@ export const EnlargedMap: Story = {
     await expect(expand).toHaveFocus();
   },
 };
+
+const session = (sessionId: string, name: string | null, isCurrent: boolean) => ({
+  adapterName: "claude",
+  sessionId,
+  createdAt: "2026-01-01T12:00:00Z",
+  updatedAt: null,
+  isCurrent,
+  name,
+  format: "claude-jsonl",
+  byteLength: 2048,
+  eventCount: 42,
+});
+
+/** Saved sessions go by their names in the loop, with the CLI beside the name; one without a name goes by the CLI. */
+export const NamedSessions: Story = {
+  args: {
+    workItem: workItem({ status: WorkItemStatus.HumanFeedback }),
+    run: runOf({
+      status: LoopRunStatus.WaitingHuman,
+      currentNodeId: "plan",
+      nodes: visits(["start", S.Succeeded], ["plan", S.WaitingHuman]),
+      availableSessions: [
+        session("session-1", "planner", true),
+        session("session-2", "developer", true),
+        session("session-3", "reviewer", false),
+        session("session-4", null, false),
+      ],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: /AI sessions \(4\)/ }),
+    );
+    const heads = [
+      ...canvasElement.querySelectorAll<HTMLElement>(".wiv2-run-entry-head:has(button)"),
+    ];
+    await expect(heads.map((h) => h.querySelector(".wiv2-run-entry-name")?.textContent)).toEqual([
+      "planner",
+      "developer",
+      "reviewer",
+      "claude",
+    ]);
+    const box = (head: HTMLElement, text: string) =>
+      within(head).getByText(text).getBoundingClientRect();
+    for (const [head, name] of [
+      [heads[0]!, "planner"],
+      [heads[1]!, "developer"],
+    ] as const) {
+      await expect(box(head, "claude").left - box(head, name).right).toBeLessThan(16);
+      await expect(box(head, "Current").left - box(head, "claude").right).toBeLessThan(16);
+    }
+  },
+};
