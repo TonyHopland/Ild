@@ -2014,7 +2014,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (runId is not { } run || run == Guid.Empty)
             return null;
         if (HttpContext.RequestServices?.GetService<IRequestService>() is not { } requests
-            || await requests.PendingOpenPrAsync(id, run, HttpContext.RequestAborted) is not { } pending)
+            || await requests.PendingOpenPrAsync(id, run, null, HttpContext.RequestAborted) is not { } pending)
             return null;
 
         var approve = output == LoopOutputs.OnSuccess;

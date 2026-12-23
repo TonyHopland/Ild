@@ -47,8 +47,11 @@ public interface IRequestService
     /// </summary>
     Task ReleasePendingPrWritesAsync(string workItemId, WorkItemActor decider, CancellationToken ct);
 
-    /// <summary>The pending request to open a pull request that a run parked on, if there is one.</summary>
-    Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct);
+    /// <summary>
+    /// The pending request to open a pull request that a run parked on, if there is one. With <paramref name="expectedRunNodeId"/>,
+    /// only while the run waits at that visit.
+    /// </summary>
+    Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, Guid? expectedRunNodeId, CancellationToken ct);
 
     /// <summary>
     /// What a person approved opening for the run's PR node <paramref name="loopNodeId"/>, as they approved it, while that

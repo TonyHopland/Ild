@@ -694,11 +694,11 @@ public class WorkItemsController : ControllerBase
     /// A run parked on the ask to open its pull request has a request, which the Approve and Reject of the Action tab decide. Null when
     /// the run has none, so any other answer goes to the run as before.
     /// </summary>
-    private async Task<IActionResult?> DecideOpenPrRequestAsync(string id, Guid? runId, bool approve, string? input)
+    private async Task<IActionResult?> DecideOpenPrRequestAsync(string id, Guid? runId, Guid? runNodeId, bool approve, string? input)
     {
         if (_requests is null || runId is not { } run || SignedInUser is not { } user) return null;
         var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
-        if (await _requests.PendingOpenPrAsync(id, run, ct) is not { } pending) return null;
+        if (await _requests.PendingOpenPrAsync(id, run, runNodeId, ct) is not { } pending) return null;
 
         var decision = approve
             ? await _requests.ApproveAsync(pending.Id, user, input, ct)
@@ -959,21 +959,21 @@ public class WorkItemsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: true, request.Input) is { } decided)
+        if (await DecideOpenPrRequestAsync(id, request.RunId, request.RunNodeId, approve: true, request.Input) is { } decided)
             return decided;
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
-            runId => _workItemManager.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty));
+            runId => _workItemManager.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty, expectedRunNodeId: request.RunNodeId));
     }
 
     [HttpPost("{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: false, request.Input) is { } decided)
+        if (await DecideOpenPrRequestAsync(id, request.RunId, request.RunNodeId, approve: false, request.Input) is { } decided)
             return decided;
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
-            runId => _workItemManager.RejectHumanFeedbackAsync(id, runId, request.Input));
+            runId => _workItemManager.RejectHumanFeedbackAsync(id, runId, request.Input, expectedRunNodeId: request.RunNodeId));
     }
 
     [HttpPost("{id}/human-feedback/respond")]
@@ -983,7 +983,7 @@ public class WorkItemsController : ControllerBase
             return BadRequest(ModelState);
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
-            runId => _workItemManager.SubmitHumanFeedbackRespondAsync(id, runId, request.Input ?? string.Empty));
+            runId => _workItemManager.SubmitHumanFeedbackRespondAsync(id, runId, request.Input ?? string.Empty, expectedRunNodeId: request.RunNodeId));
     }
 
     [HttpPost("{id}/human-feedback/edge")]
@@ -995,7 +995,7 @@ public class WorkItemsController : ControllerBase
             return BadRequest(new { error = "Edge name is required" });
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
-            runId => _workItemManager.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty));
+            runId => _workItemManager.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty, expectedRunNodeId: request.RunNodeId));
     }
 
     [HttpPost("{id}/pr/merge")]
@@ -1071,6 +1071,9 @@ public class HumanFeedbackInputRequest
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
+    /// <summary>The run node the person is answering; the answer is refused once another one waits. Operator routes only.</summary>
+    public Guid? RunNodeId { get; set; }
+
     /// <summary>
     /// Optional human acknowledgement / additional context. Empty input is
     /// allowed: the human may simply approve the suspended node. When supplied
@@ -1088,6 +1091,9 @@ public class HumanFeedbackEdgeRequest
 
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
+
+    /// <summary>The run node the person is answering; the answer is refused once another one waits. Operator routes only.</summary>
+    public Guid? RunNodeId { get; set; }
 
     /// <summary>
     /// Name of the output the human selected (one of the parked node's
@@ -1122,6 +1128,9 @@ public class HumanFeedbackRejectRequest
 
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
+
+    /// <summary>The run node the person is answering; the answer is refused once another one waits. Operator routes only.</summary>
+    public Guid? RunNodeId { get; set; }
 
     /// <summary>
     /// Optional rejection rationale. When supplied it is stored on the

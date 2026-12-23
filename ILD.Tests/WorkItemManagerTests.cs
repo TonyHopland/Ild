@@ -1583,6 +1583,23 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task Every_answer_naming_an_earlier_visit_is_refused()
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        var old = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackInputAsync(id, runId, "ok", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.RejectHumanFeedbackAsync(id, runId, "no", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackRespondAsync(id, runId, "again", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackEdgeAsync(id, runId, "send_back", "fix", expectedRunNodeId: old));
+
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        Assert.True(await mgr.SubmitHumanFeedbackInputAsync(id, runId, "ok", expectedRunNodeId: runNodeId));
+    }
+
+    [Fact]
     public async Task A_second_answer_to_a_question_already_answered_is_refused()
     {
         var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);

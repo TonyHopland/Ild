@@ -245,17 +245,19 @@ public interface IWorkItemManager
     /// <c>HumanFeedbackRefusedException</c> (or
     /// <see cref="ILD.Data.Stores.RunClosedException"/> for a run that has
     /// ended) and nothing is written. False when there is no such work item.
+    /// With <paramref name="expectedRunNodeId"/>, it is also refused once
+    /// another execution of a node is the one waiting.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null);
-    Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null);
+    Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
+    Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
 
     /// <summary>
     /// Route the parked node to its named output <paramref name="edgeName"/>
     /// (a Human node button), passing <paramref name="input"/> as the node's
     /// output for downstream <c>{{Node.Input}}</c>.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null);
-    Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null);
+    Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
+    Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
 
     /// <summary>
     /// Answer the execution <paramref name="runNodeId"/> of the parked node with
