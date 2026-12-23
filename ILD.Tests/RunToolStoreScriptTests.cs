@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -87,7 +88,11 @@ public sealed class RunToolStoreScriptTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
-    private static bool Has(string tool)
+    private static readonly ConcurrentDictionary<string, bool> Found = new();
+
+    private static bool Has(string tool) => Found.GetOrAdd(tool, Probe);
+
+    private static bool Probe(string tool)
     {
         try
         {
@@ -932,7 +937,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         try
         {
             Assert.Equal("held", holder.StandardOutput.ReadLine());
-            With(("ILD_PRUNE_LOCK_SECONDS", "1"));
+            With(("ILD_PRUNE_LOCK_SECONDS", "0.1"));
 
             var result = Run("prune", "unused-days=30");
 
@@ -952,15 +957,16 @@ public sealed class RunToolStoreScriptTests : IDisposable
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
         Directory.CreateDirectory(Root);
-        using var holder = Process.Start(new ProcessStartInfo("bash", ["-c", $"exec 7>'{Root}/.store.lock'; flock -x 7; echo held; sleep 2"]) { RedirectStandardOutput = true })!;
-        Assert.Equal("held", holder.StandardOutput.ReadLine());
-        var started = Stopwatch.StartNew();
+        using var holder = HoldUntilRefused(Path.Combine(Root, ".store.lock"), "-x");
+        try
+        {
+            var result = Run("tool=node@20");
 
-        var result = Run("tool=node@20");
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.True(started.Elapsed > TimeSpan.FromSeconds(1), "the install went ahead while a prune held the store");
-        holder.WaitForExit();
+            Assert.True(File.Exists(Refused), "the install went ahead while a prune held the store");
+            Assert.Equal(0, result.ExitCode);
+            holder.WaitForExit();
+        }
+        finally { holder.Kill(entireProcessTree: true); }
     }
 
     // A repository's zone is mounted at one path, with a folder per set of specs, each a store of its own.
@@ -1142,6 +1148,22 @@ public sealed class RunToolStoreScriptTests : IDisposable
         return holder;
     }
 
+    private string Refused => Path.Combine(_dir, "refused");
+
+    // Holds the lock until the script has been refused it, which a flock in front of the real one marks before it waits.
+    private Process HoldUntilRefused(string lockFile, string mode, string then = "")
+    {
+        WriteExecutable("flock", """
+            #!/bin/bash
+            PATH=${PATH#*:}
+            flock -n "$@" && exit 0
+            : > "$FAKE_REFUSED"
+            exec flock "$@"
+            """);
+        With(("FAKE_REFUSED", Refused));
+        return Hold(lockFile, mode, $"until [ -e '{Refused}' ]; do sleep 0.02; done; {then}");
+    }
+
     [Fact]
     public void An_install_waiting_on_a_folder_that_is_removed_under_it_makes_a_fresh_one()
     {
@@ -1149,14 +1171,18 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var folder = Path.Combine(_dir, "zone", "aaaa");
         Directory.CreateDirectory(folder);
         With(("ILD_TOOLS_ROOT", folder), ("MISE_DATA_DIR", Path.Combine(folder, "mise")));
-        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-x", $"sleep 1; mv '{folder}' '{folder}.gone'; rm -rf '{folder}.gone'");
+        using var holder = HoldUntilRefused(Path.Combine(folder, ".store.lock"), "-x", $"mv '{folder}' '{folder}.gone'; rm -rf '{folder}.gone'");
+        try
+        {
+            var result = Run("tool=node@20");
 
-        var result = Run("tool=node@20");
-        holder.WaitForExit();
-
-        Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.True(File.Exists(Path.Combine(folder, "manifests", "node@20.json")));
-        Assert.True(File.Exists(Path.Combine(folder, ".store.lock")));
+            Assert.True(File.Exists(Refused), "the install went ahead while the folder was held");
+            holder.WaitForExit();
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.True(File.Exists(Path.Combine(folder, "manifests", "node@20.json")));
+            Assert.True(File.Exists(Path.Combine(folder, ".store.lock")));
+        }
+        finally { holder.Kill(entireProcessTree: true); }
     }
 
     [Fact]
@@ -1169,15 +1195,19 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var stamp = Path.Combine(folder, "used", "tool-node@20");
         File.WriteAllText(stamp, "");
         Age(stamp, TimeSpan.FromDays(60));
-        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "10"));
-        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-s", $"sleep 1; touch '{stamp}'");
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "120"));
+        using var holder = HoldUntilRefused(Path.Combine(folder, ".store.lock"), "-s", $"touch '{stamp}'");
+        try
+        {
+            var result = Run("prune", "folders", "unused-days=30");
 
-        var result = Run("prune", "folders", "unused-days=30");
-        holder.WaitForExit();
-
-        Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.Empty(Removed(result.StdOut));
-        Assert.True(Directory.Exists(folder));
+            Assert.True(File.Exists(Refused), "the prune did not wait for the folder");
+            holder.WaitForExit();
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.Empty(Removed(result.StdOut));
+            Assert.True(Directory.Exists(folder));
+        }
+        finally { holder.Kill(entireProcessTree: true); }
     }
 
     [Fact]
@@ -1192,8 +1222,8 @@ public sealed class RunToolStoreScriptTests : IDisposable
             File.WriteAllText(stamp, "");
             Age(stamp, TimeSpan.FromDays(60));
         }
-        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "1"));
-        using var holder = Hold(Path.Combine(zone, "bbbb", ".store.lock"), "-s", "sleep 5");
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "0.1"));
+        using var holder = Hold(Path.Combine(zone, "bbbb", ".store.lock"), "-s", "sleep infinity");
         try
         {
             var result = Run("prune", "orphan", "unused-days=30");
