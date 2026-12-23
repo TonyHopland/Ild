@@ -238,6 +238,9 @@ public class AiProvidersController : ControllerBase
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(p));
         if (refusal is not null) return refusal;
 
+        if (CliSave.ModelTooLong(changes!) is { } tooLong)
+            return Refused(tooLong);
+
         // Checked on a copy before the tracked provider is changed.
         var changed = new AiProvider { Type = p.Type, Model = p.Model, Config = p.Config };
         CliSave.ToProvider(changes!, changed);

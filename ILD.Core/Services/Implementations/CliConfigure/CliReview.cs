@@ -164,6 +164,12 @@ public static class CliSave
         return null;
     }
 
+    /// <summary>A picked model longer than a normal save takes, which would block editing what it was saved to.</summary>
+    public static SettingProblem? ModelTooLong(CliChanges changes)
+        => changes.Model is { Length: > AiAgent.MaxModelLength }
+            ? new("model", $"The picked model's name is longer than the {AiAgent.MaxModelLength} characters ILD stores, so it cannot be saved.")
+            : null;
+
     public static void ToProvider(CliChanges changes, AiProvider provider)
     {
         var current = AiProviderConfig.Parse(provider.Config);

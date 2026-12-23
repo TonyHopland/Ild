@@ -165,6 +165,9 @@ public class AiAgentsController : ControllerBase
         var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
         if (refusal is not null) return refusal;
 
+        if (CliSave.ModelTooLong(changes!) is { } tooLong)
+            return BadRequest(new { error = tooLong.Message, field = tooLong.Field });
+
         // Checked on a copy before the tracked agent is changed.
         var changed = new AiAgent
         {

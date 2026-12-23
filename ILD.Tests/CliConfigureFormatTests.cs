@@ -68,6 +68,18 @@ public sealed class CliConfigureFormatTests
     private static string Servers(string key = "mcpServers")
         => "{\"" + key + "\":{\"keep\":" + Kept + ",\"added\":" + Added + "}}";
 
+    // config.json as Copilot 1.0.129 left it.
+    private static string CopilotState(string more = "") => """
+        // User settings belong in settings.json.
+        // This file is managed automatically.
+        {
+          "trustedFolders": [
+            "/tmp/home"
+          ],
+          "firstLaunchAt": "2026-03-11T00:00:00.000Z",
+          "reasoningSummariesCleanupDone": true
+        """ + more + "}";
+
     private static readonly Dictionary<string, Action<Dictionary<string, string>>> Edits = new()
     {
         ["claude-code"] = files =>
@@ -91,13 +103,15 @@ public sealed class CliConfigureFormatTests
             [mcp_servers.added.env]
             API_KEY = "s3cr3t-value"
             """,
-        // /model holds for the session only, which Copilot notes among its recent models.
+        // /model holds for the session only, which Copilot notes among its recent models, typed or picked from the menu.
         ["copilot"] = files =>
         {
-            files[".copilot/config.json"] = """
-                // This file is managed automatically.
-                {"recentModelIds":["new-model"]}
-                """;
+            files[".copilot/config.json"] = CopilotState("""
+                ,
+                  "recentModelIds": [
+                    "new-model"
+                  ]
+                """);
             files[".copilot/mcp-config.json"] = Servers();
         },
         ["opencode"] = files =>
@@ -164,6 +178,16 @@ public sealed class CliConfigureFormatTests
 
         AssertNothingChanged(changes);
         Assert.Equal([".claude/settings.json: hooks", ".claude/settings.json: permissions"], changes.NotKept);
+    }
+
+    [Fact]
+    public void A_Copilot_session_without_a_pick_changes_no_model()
+    {
+        var launch = Launch(Provider("copilot"));
+        var files = Read(launch);
+        files[".copilot/config.json"] = CopilotState();
+
+        AssertNothingChanged(Read(launch, files));
     }
 
     [Fact]

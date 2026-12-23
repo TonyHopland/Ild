@@ -311,6 +311,7 @@ public abstract class CliFormat
             Others(unsupported, SettingsFile, settings, "model");
             if (state["installedPlugins"] is JsonArray { Count: > 0 } plugins)
                 unsupported[$"{StateFile}: installedPlugins"] = plugins.ToJsonString();
+            // Not the session's events.jsonl: that is only written once a message is sent.
             var picked = state["recentModelIds"] is JsonArray { Count: > 0 } recent ? Text(recent[0]) : null;
             return Settings(Text(settings["model"]), servers, unsupported, sessionModel: picked);
         }

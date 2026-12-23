@@ -21,7 +21,7 @@ public class AiProviderDto
     [StringLength(512)]
     public string BaseUrl { get; set; } = string.Empty;
 
-    [StringLength(128)]
+    [StringLength(Entities.AiAgent.MaxModelLength)]
     public string Model { get; set; } = string.Empty;
 
     [StringLength(4096)]

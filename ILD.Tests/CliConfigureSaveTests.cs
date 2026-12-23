@@ -76,6 +76,8 @@ public sealed class CliConfigureSaveTests : IDisposable
     public async Task An_agent_saves_only_what_differs_and_leaves_its_provider_alone()
     {
         var (provider, agent) = await SeedAsync();
+        var tooLong = Held(provider, agent, new string('m', AiAgent.MaxModelLength + 1));
+        Assert.IsType<BadRequestObjectResult>(await Agents().SaveReview(agent.Id, tooLong.Id, _reviews));
         var review = Held(provider, agent);
         var before = provider.Config;
 
@@ -114,10 +116,10 @@ public sealed class CliConfigureSaveTests : IDisposable
     }
 
     // What a terminal opened on the provider leaves.
-    private CliReview HeldForProvider(AiProvider provider, params string[] removed)
+    private CliReview HeldForProvider(AiProvider provider, string[] removed, string model = "opus")
     {
         var changes = new CliChanges(
-            "opus",
+            model,
             new Dictionary<string, JsonObject> { ["mine"] = JsonNode.Parse("""{"command":"npx","args":["mine"]}""")!.AsObject() },
             new Dictionary<string, JsonObject>(),
             removed.ToDictionary(name => name, _ => new JsonObject()),
@@ -133,7 +135,7 @@ public sealed class CliConfigureSaveTests : IDisposable
     public async Task A_provider_saves_the_model_the_servers_and_the_OpenCode_config()
     {
         var (provider, _) = await SeedAsync();
-        var review = HeldForProvider(provider, "old");
+        var review = HeldForProvider(provider, ["old"]);
 
         Assert.IsType<OkObjectResult>(await Providers().SaveReview(provider.Id, review.Id, _reviews));
 
@@ -147,6 +149,7 @@ public sealed class CliConfigureSaveTests : IDisposable
     [Theory]
     [InlineData("changed meanwhile")]
     [InlineData("breaks an agent")]
+    [InlineData("model too long")]
     public async Task A_provider_save_that_is_refused_changes_nothing(string why)
     {
         var (provider, agent) = await SeedAsync();
@@ -156,7 +159,9 @@ public sealed class CliConfigureSaveTests : IDisposable
             agent.CustomMcpServersJson = """{"shared":{"args":["mine"]}}""";
             await _db.Context.SaveChangesAsync(Ct);
         }
-        var review = HeldForProvider(provider, "shared");
+        var review = why == "model too long"
+            ? HeldForProvider(provider, [], new string('m', AiAgent.MaxModelLength + 1))
+            : HeldForProvider(provider, ["shared"]);
         if (why == "changed meanwhile")
         {
             _db.Context.ChangeTracker.Clear();
@@ -166,8 +171,8 @@ public sealed class CliConfigureSaveTests : IDisposable
 
         var result = await Providers().SaveReview(provider.Id, review.Id, _reviews);
 
-        if (why == "breaks an agent") Assert.IsType<BadRequestObjectResult>(result);
-        else Assert.IsType<ConflictObjectResult>(result);
+        if (why == "changed meanwhile") Assert.IsType<ConflictObjectResult>(result);
+        else Assert.IsType<BadRequestObjectResult>(result);
         var stored = (await StoredAsync()).Provider;
         Assert.Equal(why == "changed meanwhile" ? "haiku" : "sonnet", stored.Model);
         Assert.Equal(provider.Config, stored.Config);
@@ -179,7 +184,7 @@ public sealed class CliConfigureSaveTests : IDisposable
     public async Task A_stored_value_that_cannot_be_read_is_not_saved_over(bool onAgent)
     {
         var (provider, agent) = await SeedAsync();
-        var review = onAgent ? Held(provider, agent) : HeldForProvider(provider, "old");
+        var review = onAgent ? Held(provider, agent) : HeldForProvider(provider, ["old"]);
         const string broken = """{"mine":{"command":"npx"},}""";
         _db.Context.ChangeTracker.Clear();
         if (onAgent) (await _db.Context.AiAgents.SingleAsync(Ct)).CustomMcpServersJson = broken;

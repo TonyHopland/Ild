@@ -195,7 +195,10 @@ export default function TerminalView({
         </button>
       </div>
       {note && <p className="pt-note">{note}</p>}
-      <div className="pt-body" ref={containerRef} />
+      <div className="pt-body">
+        {/* xterm counts its rows from this element's height, so the padding stays outside it. */}
+        <div className="pt-screen" ref={containerRef} />
+      </div>
       {errorText && <div className="pt-error">{errorText}</div>}
     </>
   );
@@ -254,7 +257,15 @@ export default function TerminalView({
         .pt-status-error, .pt-status-closed { background-color: #3a1a1a; color: #ef4444; }
         .pt-body {
           flex: 1;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
           padding: 0.5rem;
+          overflow: hidden;
+        }
+        .pt-screen {
+          flex: 1;
+          min-height: 0;
           overflow: hidden;
         }
         .pt-body .xterm,
@@ -263,6 +274,8 @@ export default function TerminalView({
           width: 100% !important;
           height: 100% !important;
         }
+        /* xterm paints it black, which would show in what is left below the last whole row. */
+        .pt-body .xterm .xterm-viewport { background-color: #0f0f1f; }
         .pt-error {
           padding: 0.5rem 0.75rem;
           background-color: #3a1a1a;
