@@ -60,7 +60,6 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
             return await inner.ExecuteAsync(context);
         }
 
-        public string? InteractiveUnavailableReason => inner.InteractiveUnavailableReason;
         public Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
             => inner.HasSessionAsync(runId, worktreePath, sessionId, ct);
 

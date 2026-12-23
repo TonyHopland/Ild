@@ -16,7 +16,7 @@ const codex = {
   id: "agent-2",
   name: "Codex",
   cli: "Codex",
-  unavailableReason: "ILD can't open Codex in a terminal yet.",
+  unavailableReason: "No adapter is registered for provider type codex.",
   sessions: [],
 };
 
@@ -51,7 +51,7 @@ export const AgentNotAvailable: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("radio", { name: /Codex/ })).toBeDisabled();
-    await expect(canvas.getByText(/can't open Codex in a terminal yet/)).toBeVisible();
+    await expect(canvas.getByText(/No adapter is registered/)).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Open" })).toBeDisabled();
   },
 };

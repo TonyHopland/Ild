@@ -56,14 +56,27 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// <summary>What has to be in place before the launch: config files. The session is the base's (see <see cref="RestoreSessionAsync"/>).</summary>
     public virtual Task PrepareAsync() => Task.CompletedTask;
 
-    /// <summary>
-    /// What an agent terminal reads before the launch, besides <see cref="PrepareAsync"/>: such as what its sessions hold, to tell
-    /// what it gained. Only for <see cref="ILD.Data.DTOs.AgentExecutionContext.Interactive"/> launches.
-    /// </summary>
-    public virtual Task PrepareInteractiveAsync() => Task.CompletedTask;
+    private IReadOnlyDictionary<string, long?> _sessionsBefore = new Dictionary<string, long?>();
 
-    /// <summary>Stores the sessions an agent terminal's CLI has written so far; called while it runs and after it ended. Never throws.</summary>
-    public virtual Task SaveInteractiveSessionsAsync(CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Notes what the sessions hold before an agent terminal opens, to tell what it gained.</summary>
+    public async Task PrepareInteractiveAsync(CancellationToken ct) => _sessionsBefore = await SessionStampsAsync(ct);
+
+    /// <summary>
+    /// Stores the sessions an agent terminal's CLI has written so far: the one it was opened on, and any other it started or
+    /// continued, as the CLI's own commands for that do. Called while it runs and after it ended.
+    /// </summary>
+    public async Task SaveInteractiveSessionsAsync(string? openedOn, CancellationToken ct)
+    {
+        foreach (var (sessionId, stamp) in await SessionStampsAsync(ct))
+            if (sessionId == openedOn || !_sessionsBefore.TryGetValue(sessionId, out var before) || before != stamp)
+                await SaveInteractiveSessionAsync(sessionId, ct);
+    }
+
+    /// <summary>The CLI's sessions, each with a number that changes when it gains something, such as its length.</summary>
+    protected abstract Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct);
+
+    /// <summary>Stores a session an agent terminal wrote. In a home other work shares, one of another worktree is left alone.</summary>
+    protected abstract Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct);
 
     /// <summary>
     /// The session the CLI is launched to resume, or null for a new one: what <see cref="ReadSessionAsync"/> made of the

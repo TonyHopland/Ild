@@ -66,6 +66,46 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
+    // opencode keeps its sessions itself, so one a halted step did not get to save is asked for.
+    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    {
+        if (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)) return true;
+        if (!sessionId.StartsWith("ses_", StringComparison.Ordinal)) return false;
+        var ctx = new AgentExecutionContext(
+            new AiProvider { Type = SupportedProviderTypes[0] }, string.Empty,
+            new LoopRunContext(runId, string.Empty, string.Empty, string.Empty, worktreePath, string.Empty, [], null), 0, ct);
+        try
+        {
+            return (await ListSessionsAsync(ResolveBinaryPath(ctx), ctx)).ContainsKey(sessionId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not look for the opencode session {SessionId}: {Reason}", sessionId, ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The sessions opencode has of the worktree, each with when it was last updated. It lists those of the whole repository,
+    /// which every run of it shares on ILD's own machine.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, long?>> ListSessionsAsync(string binaryPath, AgentExecutionContext ctx)
+    {
+        var worktreePath = ctx.RunContext.WorktreePath;
+        var result = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "list", Standalone, "--format", "json"]);
+        var sessions = new Dictionary<string, long?>(StringComparer.Ordinal);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"opencode could not list its sessions: {BuildCommandFailure(result)}");
+        if (string.IsNullOrWhiteSpace(result.Stdout)) return sessions;
+
+        var worktree = await WorktreeNamesAsync(worktreePath, ctx.Cancel);
+        using var doc = JsonDocument.Parse(result.Stdout);
+        foreach (var session in doc.RootElement.EnumerateArray())
+            if (GetString(session, "id") is { } id && GetString(session, "directory") is { } directory && worktree.Contains(directory, StringComparer.Ordinal))
+                sessions[id] = session.TryGetProperty("updated", out var updated) && updated.TryGetInt64(out var at) ? at : null;
+        return sessions;
+    }
+
     private async Task DeleteSessionAsync(AgentExecutionContext ctx, string sessionId)
     {
         try
@@ -118,7 +158,28 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         public override async Task<bool> RestoreSessionAsync(string sessionId)
         {
             var restored = await adapter.RestoreManagedSessionAsync(BinaryPath, worktreePath, ctx, sessionId);
-            return restored.SessionIdToUse is not null;
+            if (restored.SessionIdToUse is null) return false;
+            // opencode starts a new session under an id it does not know, so a terminal is only opened on one it can export.
+            return !ctx.Interactive
+                || (await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId])).ExitCode == 0;
+        }
+
+        // Listing runs opencode, so a failure must not keep the terminal from opening and saying what is wrong itself.
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            try { return await adapter.ListSessionsAsync(BinaryPath, ctx with { Cancel = ct }); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                adapter._logger.LogWarning(ex, "Could not list the opencode sessions: {Reason}", ex.Message);
+                return new Dictionary<string, long?>();
+            }
+        }
+
+        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        {
+            var (error, _) = await adapter.PersistManagedSessionAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, sessionId);
+            if (error is not null)
+                adapter._logger.LogWarning("Could not save an agent terminal's session: {Error}", error);
         }
 
         // The session is exported, which is also where the answer is read back from when the stream carried none.
@@ -140,7 +201,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value, adapter._logger);
             return new(
                 BuildRunProcessStartInfo(
-                    BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
+                    BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs, interactive: ctx.Interactive),
                 BuildRunEnvironment(configJson));
         }
 
@@ -391,17 +452,29 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         string opencodeModel,
         string opencodeConfigJson,
         string? sessionId,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false)
     {
         var psi = BuildProcessStartInfo(binaryPath, worktreePath);
-        psi.RedirectStandardInput = true;
-        psi.StandardInputEncoding = new UTF8Encoding(false);
-        psi.ArgumentList.Add("run");
-        psi.ArgumentList.Add(Standalone);
-        psi.ArgumentList.Add("--model");
-        psi.ArgumentList.Add(opencodeModel);
-        psi.ArgumentList.Add("--format");
-        psi.ArgumentList.Add("json");
+        if (interactive)
+        {
+            // The terminal UI takes its model from the config, and approves what the config does not deny.
+            psi.RedirectStandardOutput = false;
+            psi.RedirectStandardError = false;
+            psi.ArgumentList.Add(Standalone);
+            psi.ArgumentList.Add("--auto");
+        }
+        else
+        {
+            psi.RedirectStandardInput = true;
+            psi.StandardInputEncoding = new UTF8Encoding(false);
+            psi.ArgumentList.Add("run");
+            psi.ArgumentList.Add(Standalone);
+            psi.ArgumentList.Add("--model");
+            psi.ArgumentList.Add(opencodeModel);
+            psi.ArgumentList.Add("--format");
+            psi.ArgumentList.Add("json");
+        }
         if (!string.IsNullOrEmpty(sessionId))
         {
             psi.ArgumentList.Add("--session");

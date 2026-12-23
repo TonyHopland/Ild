@@ -74,26 +74,34 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     internal const string GatewayProviderId = "ild";
 
+    /// <summary>Where the terminal UI reads the run's placeholder from, in place of a login.</summary>
+    internal const string TerminalKeyVariable = "ILD_CODEX_KEY";
+
     /// <summary>
     /// Points codex at the model gateway through a provider of its own that keeps the ChatGPT login but
     /// talks HTTP (the built-in one upgrades to a WebSocket the gateway does not relay). The run gets a
     /// <c>CODEX_HOME</c> of its own whose login holds the run's token as the access token, so every
-    /// request codex makes carries it; the real login stays in the credential store (ADR-0031).
+    /// request codex makes carries it; the real login stays in the credential store (ADR-0031). The terminal UI takes the
+    /// token from <see cref="TerminalKeyVariable"/> instead: with a ChatGPT login it asks for account details the gateway
+    /// does not serve.
     /// </summary>
-    public static void ApplyGateway(ProcessStartInfo psi, IDictionary<string, string?> environment, ModelGatewayLease gateway, string codexHome)
+    public static void ApplyGateway(ProcessStartInfo psi, IDictionary<string, string?> environment, ModelGatewayLease gateway, string codexHome, bool interactive = false)
     {
         var chatGpt = gateway.UrlFor(GatewayRoutes.ChatGpt);
         string[] settings =
         [
             $"chatgpt_base_url=\"{chatGpt}\"",
-            $"model_providers.{GatewayProviderId}={{name=\"ild\",base_url=\"{chatGpt}/codex\",wire_api=\"responses\",requires_openai_auth=true,supports_websockets=false}}",
+            $"model_providers.{GatewayProviderId}={{name=\"ild\",base_url=\"{chatGpt}/codex\",wire_api=\"responses\",{(interactive ? $"requires_openai_auth=false,env_key=\"{TerminalKeyVariable}\"" : "requires_openai_auth=true")},supports_websockets=false}}",
             $"model_provider=\"{GatewayProviderId}\"",
         ];
+        // Before the extra arguments and `resume`; headless, after `exec`.
+        var at = interactive ? 0 : 1;
         for (var i = 0; i < settings.Length; i++)
         {
-            psi.ArgumentList.Insert(1 + 2 * i, "-c");
-            psi.ArgumentList.Insert(2 + 2 * i, settings[i]);
+            psi.ArgumentList.Insert(at + 2 * i, "-c");
+            psi.ArgumentList.Insert(at + 1 + 2 * i, settings[i]);
         }
+        if (interactive) environment[TerminalKeyVariable] = gateway.Token;
         environment["CODEX_HOME"] = codexHome;
         environment["OPENAI_API_KEY"] = null;
     }
@@ -149,6 +157,14 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
+    public override async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    {
+        if (!IsSessionId(sessionId)) return false;
+        if (await base.HasSessionAsync(runId, worktreePath, sessionId, ct)) return true;
+        var home = RunHost.RunHomeFor(worktreePath) is { } runHome ? Path.Combine(runHome, ".codex") : RunCodexHome(runId);
+        return await TryFindRolloutAsync(Path.Combine(home, "sessions"), sessionId, ct) is not null;
+    }
+
     private sealed class Turn(CodexAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private IReadOnlyList<CodexMcpServer> _mcpServers = [];
@@ -185,7 +201,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         {
             if (_sessionsDirectory is not null)
                 await adapter.TryRestoreRolloutAsync(ctx, _sessionsDirectory, sessionId);
-            return true;
+            // A step goes on without it, on a new thread; a terminal asked for this one.
+            return !ctx.Interactive
+                || _sessionsDirectory is not null && await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ctx.Cancel) is not null;
         }
 
         public override Task<string?> ReadSessionAsync(string? sessionId)
@@ -209,18 +227,71 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return path;
         }
 
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
+            if (_sessionsDirectory is null) return stamps;
+            var worktree = await adapter.WorktreeNamesAsync(worktreePath, ct);
+            foreach (var (path, firstLine) in await adapter.RunHost.ListFilesAsync(_sessionsDirectory, "rollout-*.jsonl", ct))
+                if (ReadSessionMeta(firstLine) is { } meta && worktree.Contains(meta.Cwd, StringComparer.Ordinal))
+                    stamps[meta.Id] = await adapter.RunHost.GetFileLengthAsync(path, ct);
+            return stamps;
+        }
+
+        protected override async Task SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        {
+            if (await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is { } rollout)
+                await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
+        }
+
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            var extraArgs = ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger);
+            var psi = ctx.Interactive
+                ? BuildInteractiveStartInfo(BinaryPath, await adapter.WorktreeNamesAsync(worktreePath, ctx.Cancel), ResumeSessionId, ctx.Provider.Model, _mcpServers, await ModelMigrationsAsync(), extraArgs)
+                : BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, extraArgs);
             if (gateway.Value is { } lease && _codexHome is not null)
             {
                 await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
-                await adapter.RunHost.WriteFileAsync(
-                    Path.Combine(_codexHome, "auth.json"), BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
-                ApplyGateway(psi, environment, lease, _codexHome);
+                var login = Path.Combine(_codexHome, "auth.json");
+                // The terminal UI would use a login an earlier step left, so it goes; every step writes its own.
+                if (ctx.Interactive)
+                    await adapter.RunHost.DeleteAsync([login], ctx.Cancel);
+                else
+                    await adapter.RunHost.WriteFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
+                ApplyGateway(psi, environment, lease, _codexHome, ctx.Interactive);
             }
             return new AgentLaunch(psi, environment);
+        }
+
+        // The terminal UI asks on a start whether to move to a newer model; each move codex knows of is answered before it asks.
+        private async Task<IReadOnlyList<(string From, string To)>> ModelMigrationsAsync()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(BinaryPath)
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = worktreePath,
+                };
+                foreach (var argument in (string[])["debug", "models", "--bundled"])
+                    psi.ArgumentList.Add(argument);
+                using var process = await adapter.StartAgentProcessAsync(psi, ctx);
+                var stdout = process.StandardOutput.ReadToEndAsync(ctx.Cancel);
+                var stderr = process.StandardError.ReadToEndAsync(ctx.Cancel);
+                await process.WaitForExitAsync(ctx.Cancel);
+                await stderr;
+                return ParseModelMigrations(await stdout);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                adapter._logger.LogWarning(ex, "Could not list codex's models, so it may ask to move to a newer one: {Reason}", ex.Message);
+                return [];
+            }
         }
 
         // `-` as the prompt makes codex exec read it from stdin, to the end.
@@ -242,6 +313,41 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!), sessionId!, ctx.Cancel) is { } totalBefore
                 ? AdapterUsageParser.ParseCodex(stdout.RawStdout, totalBefore)
                 : null;
+        }
+    }
+
+    internal static IReadOnlyList<(string From, string To)> ParseModelMigrations(string catalog)
+    {
+        var migrations = new List<(string, string)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(catalog);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array)
+                foreach (var model in models.EnumerateArray())
+                    if (model.ValueKind == JsonValueKind.Object && GetString(model, "slug") is { } from
+                        && model.TryGetProperty("upgrade", out var upgrade) && GetString(upgrade, "model") is { } to)
+                        migrations.Add((from, to));
+        }
+        catch (JsonException) { }
+        return migrations;
+    }
+
+    /// <summary>The thread and folder a rollout's first line names; null for one that names none.</summary>
+    private static (string Id, string Cwd)? ReadSessionMeta(string firstLine)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(firstLine);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && GetString(doc.RootElement, "type") == "session_meta"
+                && doc.RootElement.TryGetProperty("payload", out var payload)
+                && GetString(payload, "id") is { } id && IsSessionId(id) && GetString(payload, "cwd") is { } cwd
+                    ? (id, cwd)
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -353,6 +459,51 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(dir);
         }
 
+        AddModelServersAndSession(psi, model, mcpServers, extraArgs, sessionId);
+        psi.ArgumentList.Add("-");
+        return psi;
+    }
+
+    /// <summary>
+    /// codex's terminal UI with ILD's options, the folder trusted and nothing left to ask, then the same model, servers,
+    /// extra arguments and session as <see cref="BuildRunProcessStartInfo"/>. It takes no <c>--add-dir</c>, which would
+    /// stop a resume; with the sandbox bypassed it needs none.
+    /// </summary>
+    internal static ProcessStartInfo BuildInteractiveStartInfo(
+        string binaryPath,
+        IReadOnlyList<string> worktreeNames,
+        string? sessionId,
+        string? model,
+        IReadOnlyList<CodexMcpServer> mcpServers,
+        IReadOnlyList<(string From, string To)> modelMigrations,
+        IReadOnlyList<string>? extraArgs = null)
+    {
+        var psi = new ProcessStartInfo(binaryPath)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = worktreeNames[0],
+        };
+
+        psi.ArgumentList.Add("--dangerously-bypass-approvals-and-sandbox");
+        // Its own server, not a shared one that would not have this launch's config and environment.
+        psi.ArgumentList.Add("--no-daemon");
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("check_for_update_on_startup=false");
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add($"projects={{{string.Join(",", worktreeNames.Select(name => $"{TomlString(name)}={{trust_level=\"trusted\"}}"))}}}");
+        if (modelMigrations.Count > 0)
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add($"notice.model_migrations={{{string.Join(",", modelMigrations.Select(m => $"{TomlString(m.From)}={TomlString(m.To)}"))}}}");
+        }
+
+        AddModelServersAndSession(psi, model, mcpServers, extraArgs, sessionId);
+        return psi;
+    }
+
+    private static void AddModelServersAndSession(
+        ProcessStartInfo psi, string? model, IReadOnlyList<CodexMcpServer>? mcpServers, IReadOnlyList<string>? extraArgs, string? sessionId)
+    {
         if (!string.IsNullOrWhiteSpace(model))
         {
             psi.ArgumentList.Add("-m");
@@ -373,9 +524,6 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add("resume");
             psi.ArgumentList.Add(sessionId);
         }
-
-        psi.ArgumentList.Add("-");
-        return psi;
     }
 
     /// <summary>

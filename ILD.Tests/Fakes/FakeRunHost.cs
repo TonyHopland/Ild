@@ -74,6 +74,12 @@ internal sealed class FakeRunHost : IRunHost
         return this;
     }
 
+    /// <summary>The content of every file the host holds.</summary>
+    public IReadOnlyList<string> Contents()
+    {
+        lock (_gate) return _files.Values.Select(Encoding.UTF8.GetString).ToList();
+    }
+
     public string? ReadText(string path)
     {
         lock (_gate) return _files.TryGetValue(path, out var bytes) ? Encoding.UTF8.GetString(bytes) : null;

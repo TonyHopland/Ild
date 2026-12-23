@@ -20,9 +20,6 @@ public interface IAgentAdapter
 
     Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context);
 
-    /// <summary>Why this adapter's CLI cannot be opened in an agent terminal; null when it can.</summary>
-    string? InteractiveUnavailableReason => "ILD can't open this CLI in a terminal yet.";
-
     /// <summary>Whether the run has a session <paramref name="sessionId"/> of this CLI that an agent terminal can continue.</summary>
     Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct) => Task.FromResult(false);
 
@@ -32,5 +29,5 @@ public interface IAgentAdapter
     /// <see cref="AgentTerminalRefusedException"/> when it cannot be opened.
     /// </summary>
     Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext context)
-        => throw new AgentTerminalRefusedException(InteractiveUnavailableReason ?? "ILD can't open this CLI in a terminal yet.");
+        => throw new AgentTerminalRefusedException("ILD can't open this CLI in a terminal.");
 }

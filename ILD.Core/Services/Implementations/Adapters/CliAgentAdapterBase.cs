@@ -3,7 +3,9 @@ using ILD.Core.Services.Implementations.Files;
 using ILD.Data;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -183,9 +185,6 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     /// <inheritdoc />
-    public virtual string? InteractiveUnavailableReason => $"ILD can't open {Traits.DisplayName} in a terminal yet.";
-
-    /// <inheritdoc />
     public virtual async Task<bool> HasSessionAsync(Guid runId, string worktreePath, string sessionId, CancellationToken ct)
     {
         if (ScopeFactory is null) return false;
@@ -201,8 +200,6 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext ctx)
     {
         ctx = ctx with { Interactive = true };
-        if (InteractiveUnavailableReason is { } unavailable)
-            throw new AgentTerminalRefusedException(unavailable);
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
             throw new AgentTerminalRefusedException(notSignedIn);
 
@@ -230,18 +227,131 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                     throw new AgentTerminalRefusedException("The session to continue could not be restored. Open a new one.");
                 turn.ResumeSessionId = resumed;
             }
-            await turn.PrepareInteractiveAsync();
+            await turn.PrepareInteractiveAsync(ctx.Cancel);
             var launch = await turn.LaunchAsync();
             var started = turn;
             return new InteractiveAgent(
                 CommandFor(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared),
-                StartHelp, ct => started.SaveInteractiveSessionsAsync(ct), ReleaseAsync);
+                StartHelp, ct => SaveInteractiveSessionsAsync(started, ctx, ct), ReleaseAsync);
+        }
+        catch (AgentTurnFailedException failed)
+        {
+            await ReleaseAsync();
+            throw new AgentTerminalRefusedException(failed.Message);
         }
         catch
         {
             await ReleaseAsync();
             throw;
         }
+    }
+
+    private async Task SaveInteractiveSessionsAsync(CliAgentTurn turn, AgentExecutionContext ctx, CancellationToken ct)
+    {
+        try
+        {
+            await turn.SaveInteractiveSessionsAsync(ctx.SessionId, ct);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
+        }
+    }
+
+    /// <summary>The <c>HOME</c> the CLI runs with, and whether it is that of the user ILD runs as rather than a run's own.</summary>
+    protected (string? Home, bool Own) CliHomeFor(string worktreePath)
+    {
+        if (RunHost.RunHomeFor(worktreePath) is { } runHome) return (runHome, false);
+        return (EnvironmentVariables.Get("HOME") is { Length: > 0 } home ? home : null, true);
+    }
+
+    /// <summary>The paths a CLI may know the worktree by: as ILD names it, and with its links followed.</summary>
+    protected async Task<IReadOnlyList<string>> WorktreeNamesAsync(string worktreePath, CancellationToken ct)
+        => (await RunHost.ResolveLinksAsync([worktreePath], ct))[0] is { } real && real != worktreePath
+            ? [worktreePath, real]
+            : [worktreePath];
+
+    // The user's settings stay readable: by default && and é are written as \u escapes.
+    private static readonly JsonSerializerOptions ConfigJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // Some CLIs write comments into their own settings.
+    private static readonly JsonDocumentOptions CommentedJson = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    // One at a time, so two terminals opening or closing do not drop each other's change. Only for ILD's own home, which they share:
+    // a run's container that stops answering must not hold up every other run's terminal.
+    private static readonly SemaphoreSlim ConfigWrites = new(1, 1);
+
+    /// <summary>
+    /// Changes a CLI's JSON settings for an agent terminal. A file of ILD's <paramref name="own"/> home is the user's, so links in it
+    /// are kept and it is replaced whole (<see cref="OwnUserFiles"/>). A run's home the agent can write, so there a link at the file
+    /// or a folder of it is refused.
+    /// </summary>
+    protected async Task MergeCliSettingsAsync(string home, string file, bool own, Action<JsonObject> change, CancellationToken ct)
+    {
+        var path = Path.Combine(home, file);
+        if (own) await ConfigWrites.WaitAsync(ct);
+        try
+        {
+            string? text;
+            bool unread;
+            if (own)
+            {
+                unread = false;
+                try { text = await OwnUserFiles.ReadAsync(path, ct); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.LogWarning(ex, "{Path} cannot be read", path);
+                    (text, unread) = (null, true);
+                }
+            }
+            else
+            {
+                var resolved = await RunHost.ResolveLinksAsync([home, path], ct);
+                if (resolved[0] is not { } realHome || resolved[1] is not { } real)
+                    throw new AgentTerminalRefusedException($"ILD could not check {path} for links in the run's home. Try again.");
+                if (real != Path.Combine(realHome, file))
+                    throw new AgentTerminalRefusedException($"{path} is reached through a link, which ILD does not follow in a run's home. Remove the link, then open the agent again.");
+                text = await RunHost.ReadTextFileAsync(path, ct);
+                unread = text is null && await RunHost.FileExistsAsync(path, ct);
+            }
+
+            JsonObject? root = null;
+            try { root = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text, documentOptions: CommentedJson) as JsonObject; }
+            catch (JsonException ex) { Logger.LogWarning(ex, "{Path} is not JSON", path); }
+            // Never written over: it holds the CLI's own state and, on ILD's machine, a person's settings.
+            if (unread || root is null)
+                throw new AgentTerminalRefusedException($"{path} cannot be read as a JSON object, so ILD leaves it as it is. Repair or remove it, then open the agent again.");
+            var before = root.DeepClone();
+            change(root);
+            if (JsonNode.DeepEquals(before, root)) return;
+
+            if (own)
+            {
+                await OwnUserFiles.ReplaceAsync(path, root.ToJsonString(ConfigJson), ct);
+                return;
+            }
+            await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ct);
+            using var content = new MemoryStream(Encoding.UTF8.GetBytes(root.ToJsonString(ConfigJson)));
+            await RunHost.ReplaceFileAsync(path, content, ct);
+        }
+        finally
+        {
+            if (own) ConfigWrites.Release();
+        }
+    }
+
+    protected static JsonObject ObjectAt(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonObject child) return child;
+        parent[name] = child = [];
+        return child;
+    }
+
+    protected static JsonArray ArrayAt(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonArray child) return child;
+        parent[name] = child = [];
+        return child;
     }
 
     private async Task<NodeExecutionResult> RunAsync(CliAgentTurn turn, AgentExecutionContext ctx)

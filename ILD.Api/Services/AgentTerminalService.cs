@@ -87,10 +87,9 @@ public sealed class AgentTerminalService(
                 agents.Add(new(agent.Id, agent.Name, cli, ex.Message, []));
                 continue;
             }
-            var unavailable = adapter.InteractiveUnavailableReason;
-            if (unavailable is null && !sessionsOfCli.ContainsKey(type))
+            if (!sessionsOfCli.ContainsKey(type))
                 sessionsOfCli[type] = await SessionsOfAsync(adapter, run, loopSessions, snapshots, ct);
-            agents.Add(new(agent.Id, agent.Name, cli, unavailable, unavailable is null ? sessionsOfCli[type] : []));
+            agents.Add(new(agent.Id, agent.Name, cli, null, sessionsOfCli[type]));
         }
 
         var lastRan = await LastRanAsync(sp, run, runNodes, all);
@@ -193,8 +192,6 @@ public sealed class AgentTerminalService(
         var agent = launch.Agent;
         var provider = AiAgentSettings.Merge(agent, registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         var adapter = registry.ResolveForProvider(provider)();
-        if (adapter.InteractiveUnavailableReason is { } unavailable)
-            throw new AgentTerminalRefusedException(unavailable);
         if (sessionId is not null && !await adapter.HasSessionAsync(runId, run.WorktreePath!, sessionId, ct))
             throw new AgentTerminalRefusedException("The run has no such session of this CLI to continue.");
 

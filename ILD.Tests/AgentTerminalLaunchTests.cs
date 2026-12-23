@@ -1,0 +1,397 @@
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.ModelGateway;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Isolated;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+
+namespace ILD.Tests;
+
+/// <summary>Every adapter's launch for an agent terminal, and what it saves of it (ADR-0055).</summary>
+public sealed class AgentTerminalLaunchTests : IDisposable
+{
+    private const string Worktree = "/fake-worktrees/run";
+    private const string OtherWorktree = "/fake-worktrees/run2";
+    private const string RealSecret = "REAL-SECRET-0123456789";
+
+    // A real folder: without a run home the adapters write the CLI's settings on this machine.
+    private readonly string _home = Directory.CreateTempSubdirectory("ild-terminal-home-").FullName;
+    private string Config => _home + "/.claude.json";
+    private string Settings => _home + "/.claude/settings.json";
+    private string McpConfig => _home + "/.gemini/config/mcp_config.json";
+    private string CopilotConfig => _home + "/.copilot/config.json";
+
+    private readonly TestDb _db = new();
+    private readonly ModelGatewayRegistry _gateway = new();
+    private readonly FakeRunHost _host = new FakeRunHost().WithDirectory(Worktree);
+    // What the fake OpenCode holds: each session's folder and last update.
+    private readonly Dictionary<string, (string Directory, long Updated)> _openCodeSessions = new();
+    private readonly ServiceProvider _services;
+    private readonly LoopRun _run;
+
+    public AgentTerminalLaunchTests()
+    {
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        _run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "1", LoopTemplateVersionId = version.Id };
+        _db.Context.AddRange(template, version, _run);
+        _db.Context.SaveChanges();
+
+        var caFile = Path.Combine(_home, "gateway.pem");
+        File.WriteAllText(caFile, "certificate");
+        using var key = ECDsa.Create();
+        var certificate = new CertificateRequest("CN=test", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IModelGatewayRegistry>(_gateway);
+        services.AddSingleton<IRunHost>(_host);
+        services.AddSingleton<IRunWorkspace>(_host);
+        services.AddSingleton<IRunFiles>(_host);
+        services.AddSingleton(new GatewayTlsEndpoint(8442, certificate, caFile));
+        services.AddSingleton<IAdapterSessionSnapshotStore>(new AdapterSessionSnapshotStore(_db.Context));
+        _services = services.BuildServiceProvider();
+        _host.Script = Script;
+    }
+
+    public void Dispose()
+    {
+        _services.Dispose();
+        _db.Dispose();
+        Directory.Delete(_home, recursive: true);
+    }
+
+    // The commands an adapter runs beside the terminal.
+    private FakeCommandScript Script(RunCommand command)
+    {
+        var args = command.Start.ArgumentList.ToList();
+        if (args is ["debug", "models", ..])
+            return FakeCommandScript.Prints("""{"models":[{"slug":"old","upgrade":{"model":"new"}},{"slug":"new","upgrade":null}]}""");
+        if (args is ["session", "list", ..])
+            return FakeCommandScript.Prints(JsonSerializer.Serialize(
+                _openCodeSessions.Select(s => new { id = s.Key, directory = s.Value.Directory, updated = s.Value.Updated })));
+        if (args is ["session", "export", _, var id])
+            return _openCodeSessions.ContainsKey(id) ? FakeCommandScript.Prints("{\"messages\":[]}") : FakeCommandScript.Exits(1);
+        return FakeCommandScript.Exits(0);
+    }
+
+    private IProcessEnvironment Environment() => new TestProcessEnvironment { { "HOME", _home }, { "ILD_API_URL", "http://127.0.0.1:8080" } };
+
+    private IAgentAdapter Adapter(string type = "claude-code")
+    {
+        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
+        return type switch
+        {
+            "claude-code" => new ClaudeCodeAdapter(scopes, environment: Environment()),
+            "codex" => new CodexAdapter(scopes, environment: Environment()),
+            "copilot" => new CopilotAdapter(scopes, environment: Environment()),
+            "opencode" => new OpenCodeAdapter(scopes, environment: Environment()),
+            "pi" => new PiAdapter(scopes, environment: Environment()),
+            "agy" => new AgyAdapter(scopes, environment: Environment()),
+            _ => throw new ArgumentOutOfRangeException(nameof(type)),
+        };
+    }
+
+    private AgentExecutionContext Context(string session, bool continued, string type = "claude-code", string keyPrefix = "sk-ant-api03-") => new(
+        new AiProvider
+        {
+            Id = Guid.NewGuid(), Name = "p", Type = type, Model = "opus", ApiKey = keyPrefix + RealSecret,
+            BaseUrl = type is "pi" or "opencode" ? "https://models.example/v1" : "",
+        },
+        string.Empty, new LoopRunContext(_run.Id, "1", "t", "", Worktree, "b", [], null), 0, CancellationToken.None,
+        SessionId: session, IncomingSessionId: continued ? session : null, ManageSession: true, AgentApiToken: "agent-token");
+
+    private static string NewId(string type) => type == "opencode" ? "ses_" + Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString();
+
+    private string PiSessionFile(string id) => Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-sessions", _run.Id.ToString("N"), $"2026_{id}.jsonl");
+
+    // Puts a session of the folder where the CLI keeps them, or lets the one there gain something.
+    private void WriteSession(string type, string id, string folder, int turns = 1)
+    {
+        var more = string.Concat(Enumerable.Repeat("{}\n", turns));
+        var run = _run.Id.ToString("N");
+        switch (type)
+        {
+            case "claude-code":
+                _host.WithFile($"{_home}/.claude/projects/{folder.Replace('/', '-')}/{id}.jsonl", more);
+                break;
+            case "codex":
+                _host.WithFile(
+                    Path.Combine(AgentIsolation.ScratchRoot, "ild-codex-home", run, "sessions", $"rollout-2026-01-01T00-00-00-{id}.jsonl"),
+                    JsonSerializer.Serialize(new { type = "session_meta", payload = new { id, cwd = folder } }) + "\n" + more);
+                break;
+            case "copilot":
+                _host.WithFile(
+                    $"{_home}/.copilot/session-state/{id}/events.jsonl",
+                    JsonSerializer.Serialize(new { type = "session.start", data = new { context = new { cwd = folder } } }) + "\n" + more);
+                break;
+            case "opencode":
+                _openCodeSessions[id] = (folder, turns);
+                break;
+            case "pi":
+                _host.WithFile(
+                    PiSessionFile(id),
+                    JsonSerializer.Serialize(new { type = "session", id, cwd = folder }) + "\n" + more);
+                break;
+            case "agy":
+                _host.WithDirectory($"{_home}/.gemini/antigravity-cli/brain/{id}");
+                _host.WithFile(
+                    AgyAdapter.ConversationPath(_home, id),
+                    Encoding.UTF8.GetString(AgyAdapter.LengthPrefixed("file://" + folder)) + more);
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData("claude-code", "--permission-mode bypassPermissions", "--print --output-format")]
+    [InlineData("codex", "--dangerously-bypass-approvals-and-sandbox --no-daemon notice.model_migrations={\"old\"=\"new\"}", "exec --json --add-dir -")]
+    [InlineData("copilot", "--allow-all --no-auto-update", "-p --no-color")]
+    [InlineData("opencode", "--standalone --auto", "run --model --format")]
+    [InlineData("pi", "--no-approve --session-id", "--mode")]
+    [InlineData("agy", "--dangerously-skip-permissions --no-server --settings", "-p --output-format --disable-slash-commands")]
+    public async Task The_launch_opens_the_terminal_UI_with_ILDs_tools_a_placeholder_and_no_real_credential(string type, string has, string lacks)
+    {
+        var session = NewId(type);
+
+        var agent = await Adapter(type).OpenInteractiveAsync(Context(session, continued: false, type));
+
+        var arguments = agent.Command.Start.ArgumentList.ToList();
+        Assert.All(has.Split(' '), flag => Assert.Contains(flag, arguments));
+        Assert.All(lacks.Split(' '), flag => Assert.DoesNotContain(flag, arguments));
+        Assert.False(agent.Command.Start.RedirectStandardInput);
+        Assert.False(agent.Command.Start.RedirectStandardOutput);
+        var written = _host.Contents()
+            .Concat(agent.Command.Files.Where(File.Exists).Select(File.ReadAllText))
+            .Concat(Directory.EnumerateFiles(_home, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        var given = string.Join('\n', arguments.Concat(agent.Command.Environment!.Values).Concat(written));
+        Assert.DoesNotContain(RealSecret, given);
+        // The ILD tools' server is told which run it serves.
+        Assert.Contains("ILD_LOOP_RUN_ID", given);
+        var placeholder = System.Text.RegularExpressions.Regex.Matches(given, "(ildgw|gho)_[A-Za-z0-9_-]+").Select(m => m.Value).First();
+
+        await agent.DisposeAsync();
+
+        Assert.NotEqual(GatewayTokenState.Active, _gateway.Lookup(placeholder.Replace("gho_", "ildgw_"), out _));
+    }
+
+    [Theory]
+    [InlineData("claude-code")]
+    [InlineData("codex")]
+    [InlineData("copilot")]
+    [InlineData("opencode")]
+    [InlineData("pi")]
+    [InlineData("agy")]
+    public async Task A_session_that_is_not_there_to_continue_refuses_the_open(string type)
+    {
+        var id = NewId(type);
+
+        Assert.False(await Adapter(type).HasSessionAsync(_run.Id, Worktree, id, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter(type).OpenInteractiveAsync(Context(id, continued: true, type)));
+    }
+
+    [Theory]
+    [InlineData("claude-code", "--resume {id}")]
+    [InlineData("codex", "resume {id}")]
+    [InlineData("copilot", "--resume={id}")]
+    [InlineData("opencode", "--session {id}")]
+    [InlineData("pi", "--session {path}")]
+    [InlineData("agy", "--conversation {id}")]
+    public async Task A_continued_session_is_saved_with_those_the_terminal_started_in_this_worktree(string type, string resume)
+    {
+        var (loop, untouched, started, elsewhere) = (NewId(type), NewId(type), NewId(type), NewId(type));
+        WriteSession(type, loop, Worktree);
+        WriteSession(type, untouched, Worktree);
+        var adapter = Adapter(type);
+        // Also one no step got to save, as a halted one's.
+        Assert.True(await adapter.HasSessionAsync(_run.Id, Worktree, loop, TestContext.Current.CancellationToken));
+
+        await using var agent = await adapter.OpenInteractiveAsync(Context(loop, continued: true, type));
+
+        var launched = string.Join(' ', agent.Command.Start.ArgumentList);
+        Assert.Contains(resume.Replace("{id}", loop).Replace("{path}", PiSessionFile(loop)), launched);
+        WriteSession(type, loop, Worktree, turns: 2);
+        WriteSession(type, started, Worktree);
+        // Pi's sessions are in a folder of the run's own, so it has none of another worktree's to leave alone.
+        if (type != "pi") WriteSession(type, elsewhere, OtherWorktree);
+        await agent.SaveSessionsAsync(TestContext.Current.CancellationToken);
+
+        var saved = await new AdapterSessionSnapshotStore(_db.Fresh()).ListMetadataForRunAsync(_run.Id, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { loop, started }.Order(), saved.Select(s => s.SessionId).Order());
+        Assert.True(await adapter.HasSessionAsync(_run.Id, Worktree, started, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Closing_Antigravity_takes_only_ILDs_servers_out_of_the_MCP_file()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(McpConfig)!);
+        // The `ild` entry was left by a launch that never ended.
+        File.WriteAllText(McpConfig, """{"mcpServers":{"mine":{"command":"a"},"ild":{"command":"left-behind"}}}""");
+
+        var agent = await Adapter("agy").OpenInteractiveAsync(Context(NewId("agy"), continued: false, "agy"));
+        Assert.Contains("ILD_LOOP_RUN_ID", File.ReadAllText(McpConfig));
+        // A second terminal or step would write over the file the first puts back.
+        await Assert.ThrowsAsync<AgentTerminalRefusedException>(
+            () => Adapter("agy").OpenInteractiveAsync(Context(NewId("agy"), continued: false, "agy")));
+        var added = File.ReadAllText(McpConfig).Replace("\"mine\"", "\"added\": {\"command\":\"b\"}, \"mine\"");
+        File.WriteAllText(McpConfig, added);
+        await agent.DisposeAsync();
+
+        var servers = JsonDocument.Parse(File.ReadAllText(McpConfig)).RootElement.GetProperty("mcpServers");
+        Assert.Equal(["added", "mine"], servers.EnumerateObject().Select(p => p.Name).Order());
+    }
+
+    [Fact]
+    public async Task Copilots_settings_with_comments_stay_a_link_and_keep_their_other_keys()
+    {
+        var kept = Path.Combine(_home, "dotfiles.json");
+        File.WriteAllText(kept, "// This file is managed automatically.\n{\"firstLaunchAt\": \"then\", \"trustedFolders\": [\"/mine\"]}");
+        Directory.CreateDirectory(Path.GetDirectoryName(CopilotConfig)!);
+        File.CreateSymbolicLink(CopilotConfig, kept);
+
+        await (await Adapter("copilot").OpenInteractiveAsync(Context(NewId("copilot"), continued: false, "copilot"))).DisposeAsync();
+
+        Assert.Equal(kept, new FileInfo(CopilotConfig).LinkTarget);
+        var config = JsonDocument.Parse(File.ReadAllText(kept)).RootElement;
+        Assert.Equal("then", config.GetProperty("firstLaunchAt").GetString());
+        Assert.Equal(["/mine", Worktree], config.GetProperty("trustedFolders").EnumerateArray().Select(f => f.GetString()));
+    }
+
+    [Theory]
+    [InlineData("sk-ant-api03-", "ANTHROPIC_API_KEY")]
+    [InlineData("sk-ant-oat01-", "CLAUDE_CODE_OAUTH_TOKEN")]
+    public async Task Claude_Codes_first_run_prompts_are_answered_and_the_placeholders_approval_is_taken_back(string keyPrefix, string variable)
+    {
+        File.WriteAllText(Config, """{"theme":"dark","projects":{"/other":{"hasTrustDialogAccepted":false}}}""");
+
+        var agent = await Adapter().OpenInteractiveAsync(Context("s-new", continued: false, keyPrefix: keyPrefix));
+
+        var placeholder = agent.Command.Environment![variable]!;
+        Assert.Equal(GatewayTokenState.Active, _gateway.Lookup(placeholder, out _));
+        Assert.Equal("http://127.0.0.1:8080/gateway/anthropic", agent.Command.Environment["ANTHROPIC_BASE_URL"]);
+        var config = JsonDocument.Parse(File.ReadAllText(Config)).RootElement;
+        Assert.Equal("dark", config.GetProperty("theme").GetString());
+        Assert.True(config.GetProperty("hasCompletedOnboarding").GetBoolean());
+        Assert.True(config.GetProperty("projects").GetProperty(Worktree).GetProperty("hasTrustDialogAccepted").GetBoolean());
+        Assert.False(config.GetProperty("projects").GetProperty("/other").GetProperty("hasTrustDialogAccepted").GetBoolean());
+        // Only an API key is asked about.
+        if (variable == "ANTHROPIC_API_KEY")
+            Assert.Equal(placeholder[^20..], config.GetProperty("customApiKeyResponses").GetProperty("approved")[0].GetString());
+        Assert.Contains("skipDangerousModePermissionPrompt", File.ReadAllText(Settings));
+
+        await agent.DisposeAsync();
+        Assert.Equal(GatewayTokenState.Ended, _gateway.Lookup(placeholder, out _));
+        Assert.DoesNotContain(placeholder[^20..], File.ReadAllText(Config));
+    }
+
+    [Fact]
+    public async Task On_ILDs_own_machine_linked_settings_stay_links_and_are_only_written_when_they_change()
+    {
+        var kept = Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "claude")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(_home, ".claude"), kept);
+        // A link relative to the linked folder's real place, not to the path it is reached by.
+        var shared = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, "dotfiles", "shared")).FullName, "settings.json");
+        File.WriteAllText(shared, """{"model":"mine","hook":"a && b 'é' <c>"}""");
+        File.CreateSymbolicLink(Path.Combine(kept, "settings.json"), "../shared/settings.json");
+        // A link whose own target passes through a linked folder, to a link relative to where that folder really is.
+        var config = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, "dots", "shared")).FullName, "claude.json");
+        File.WriteAllText(config, """{"theme":"dark"}""");
+        var cfg = Directory.CreateDirectory(Path.Combine(_home, "dots", "cfg")).FullName;
+        File.CreateSymbolicLink(Path.Combine(cfg, "claude.json"), "../shared/claude.json");
+        Directory.CreateSymbolicLink(Path.Combine(_home, "cfg"), cfg);
+        var first = Path.Combine(_home, "cfg", "claude.json");
+        File.CreateSymbolicLink(Config, first);
+
+        await (await Adapter().OpenInteractiveAsync(Context("s", continued: false, keyPrefix: "sk-ant-oat01-"))).DisposeAsync();
+
+        Assert.Equal(kept, new DirectoryInfo(Path.Combine(_home, ".claude")).LinkTarget);
+        Assert.Equal(first, new FileInfo(Config).LinkTarget);
+        Assert.False(Directory.Exists(Path.Combine(_home, "shared")));
+        Assert.Contains("\"theme\": \"dark\"", File.ReadAllText(config));
+        Assert.Contains("hasCompletedOnboarding", File.ReadAllText(config));
+        Assert.Equal("../shared/settings.json", new FileInfo(Path.Combine(kept, "settings.json")).LinkTarget);
+        var settings = File.ReadAllText(shared);
+        Assert.Contains("\"model\": \"mine\"", settings);
+        // What the user wrote stays as they wrote it, not as \u escapes.
+        Assert.Contains("a && b 'é' <c>", settings);
+        Assert.Contains("skipDangerousModePermissionPrompt", settings);
+        Assert.False(Directory.Exists(Path.Combine(_home, "shared")));
+
+        var written = File.GetLastWriteTimeUtc(config).AddDays(-1);
+        File.SetLastWriteTimeUtc(config, written);
+        await (await Adapter().OpenInteractiveAsync(Context("s2", continued: false, keyPrefix: "sk-ant-oat01-"))).DisposeAsync();
+
+        Assert.Equal(written, File.GetLastWriteTimeUtc(config));
+    }
+
+    [Fact]
+    public async Task Restoring_a_session_on_ILDs_own_machine_refuses_rather_than_removes_a_link_in_the_way()
+    {
+        var link = Path.Combine(_home, ".claude");
+        Directory.CreateSymbolicLink(link, Path.Combine(_home, "unmounted"));
+        await new AdapterSessionSnapshotStore(_db.Context).ReplaceAsync(
+            new SessionSnapshotKey(_run.Id, null, Adapter().Name, "s"), SessionSnapshotFormats.ClaudeJsonl,
+            new MemoryStream("{}\n"u8.ToArray()), TestContext.Current.CancellationToken);
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: true)));
+
+        Assert.Contains("without replacing", refused.Message);
+        Assert.Equal(Path.Combine(_home, "unmounted"), new DirectoryInfo(link).LinkTarget);
+    }
+
+    [Theory]
+    [InlineData(".claude")]
+    [InlineData(".claude.json")]
+    [InlineData(".claude/settings.json")]
+    public async Task In_a_runs_own_home_a_linked_file_or_folder_refuses_the_open(string linked)
+    {
+        _host.RunHome = _home;
+        _host.Links[Path.Combine(_home, linked)] = "/elsewhere";
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(
+            () => Adapter().OpenInteractiveAsync(Context("s-new", continued: false)));
+
+        Assert.Contains("through a link", refused.Message);
+        var unwritten = linked == ".claude.json" ? linked : ".claude/settings.json";
+        Assert.False(await _host.FileExistsAsync(Path.Combine(_home, unwritten), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_configuration_file_that_cannot_be_read_refuses_the_open_and_is_left_alone()
+    {
+        File.WriteAllText(Config, "{ broken");
+
+        var refused = await Assert.ThrowsAsync<AgentTerminalRefusedException>(() => Adapter().OpenInteractiveAsync(Context("s", continued: false)));
+
+        Assert.Contains(Config, refused.Message);
+        Assert.Equal("{ broken", File.ReadAllText(Config));
+    }
+
+    [Fact]
+    public async Task The_registrys_leasing_adapter_passes_the_agent_terminal_through()
+    {
+        var usage = new Mock<IManagedAgentUsage>();
+        var lease = new Mock<IDisposable>();
+        usage.Setup(u => u.Acquire("claude-code")).Returns(lease.Object);
+        var services = new ServiceCollection().AddSingleton(usage.Object);
+        using var provider = services.BuildServiceProvider();
+        var registry = new AgentAdapterRegistry(provider, [new ClaudeCodeAdapter()]);
+
+        var adapter = registry.ResolveForProvider(new AiProvider { Type = "claude-code" })();
+        var agent = await adapter.OpenInteractiveAsync(Context("s", continued: false) with { RunContext = new LoopRunContext(_run.Id, "1", "t", "", Path.GetTempPath(), "b", [], null) });
+        lease.Verify(l => l.Dispose(), Times.Never);
+        await agent.DisposeAsync();
+        lease.Verify(l => l.Dispose(), Times.Once);
+    }
+}

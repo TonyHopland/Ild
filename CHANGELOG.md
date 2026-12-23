@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **The Container tab can open a configured Claude Code agent in the run's worktree, signed in and ready to use, and the run waits until you close it.**
+- **The Container tab can open any configured agent in the run's worktree, signed in and ready to use, and the run waits until you close it.**
 - **Move an agent to another provider of its type, and delete agents and providers that have none.**
 - **AI Providers lists agents under each provider, and you pick an agent wherever you choose what to run on.**
 - **Five everyday tabs; admin pages move under an Admin menu.** The header shows Taskboard, Needs you, Chat, Loop Editor and Analytics. Settings, Repositories, AI Providers and Log out are in the Admin menu; Repositories and AI Providers are now Settings sections, and the old addresses redirect. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.

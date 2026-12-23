@@ -184,16 +184,14 @@ public sealed class AgentTerminalServiceTests : IDisposable
             await snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, cli, session), "jsonl", new MemoryStream([1]), TestContext.Current.CancellationToken);
         _adapter.Setup(a => a.Name).Returns("claude");
         _adapter.Setup(a => a.HasSessionAsync(_run.Id, "/w", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var pi = new Mock<IAgentAdapter>();
-        pi.Setup(a => a.InteractiveUnavailableReason).Returns("Not yet.");
-        _registry.Setup(r => r.ResolveForProvider(It.Is<AiProvider>(p => p.Type == "pi"))).Returns(() => pi.Object);
+        _registry.Setup(r => r.ResolveForProvider(It.Is<AiProvider>(p => p.Type == "pi"))).Throws(new InvalidOperationException("No adapter."));
 
         var options = await Service().GetOptionsAsync(_run, TestContext.Current.CancellationToken);
 
         Assert.Equal(preselects == "no step ran, so the default" ? other.Id : _agent.Id, options.PreselectedAgentId);
         Assert.Equal(["loop:run", "terminal:terminal"], options.Agents.Single(a => a.Id == _agent.Id).Sessions.Select(s => $"{s.Id}:{s.Kind}"));
         var stubbed = options.Agents.Single(a => a.Id == unopenable.Id);
-        Assert.Equal(("Not yet.", 0), (stubbed.UnavailableReason, stubbed.Sessions.Count));
+        Assert.Equal(("No adapter.", 0), (stubbed.UnavailableReason, stubbed.Sessions.Count));
     }
 
     [Theory]
