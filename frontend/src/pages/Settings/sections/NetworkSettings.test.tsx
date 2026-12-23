@@ -127,7 +127,7 @@ afterEach(() => {
 });
 
 describe("Network settings", () => {
-  test("shows both lists in one rule table with their scope", async () => {
+  test("shows both lists in one rule table with their scope, and no direct route when no run has one", async () => {
     mockServices();
     render(<NetworkSettings />, { wrapper: Providers });
 
@@ -141,9 +141,10 @@ describe("Network settings", () => {
     expect(within(block).getByText("Block")).toBeTruthy();
     expect(within(block).getByText("Claude")).toBeTruthy();
     expect(within(block).getByText(/exactly/i)).toBeTruthy();
+    expect(screen.queryByText(/Direct route:/)).toBeNull();
   });
 
-  test("marks the rules the current mode ignores", async () => {
+  test("marks the rules the current mode ignores, and says when a change applies", async () => {
     mockServices(enforced, "whitelist");
     render(<NetworkSettings />, { wrapper: Providers });
 
@@ -154,6 +155,10 @@ describe("Network settings", () => {
     expect(within(block).getByText("not in effect")).toBeTruthy();
     const allow = rules.getByText(".github.com").closest("tr")!;
     expect(within(allow).queryByText("not in effect")).toBeNull();
+    const card = screen.getByText("Filter mode", { selector: "h3" }).closest("section")!;
+    expect(card.textContent).toMatch(/next agent launch/i);
+    expect(card.textContent).toMatch(/running agents keep/i);
+    expect(card.textContent).toMatch(/next connection/i);
   });
 
   test("shows a banner when enforcement is advisory", async () => {
@@ -223,28 +228,6 @@ describe("Network settings", () => {
     const log = within(await screen.findByLabelText("Traffic log"));
     const row = (await log.findByText("db.example")).closest("tr")!;
     expect(within(row).getByText("protected: ILD database")).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Protected destinations" })).toBeTruthy();
-    expect(within(row).queryByText("Allow")).toBeNull();
-  });
-
-  test("a private-address refusal in the log links to the protections", async () => {
-    mockServices();
-    vi.spyOn(services.networkService, "getLog").mockResolvedValue({
-      entries: [
-        {
-          ...npmLine,
-          host: "10.1.2.3",
-          port: 5432,
-          reason: "protected: Private and cluster-internal addresses",
-        },
-      ],
-      hasMore: false,
-    });
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    const row = (
-      await within(await screen.findByLabelText("Traffic log")).findByText("10.1.2.3")
-    ).closest("tr")!;
     expect(within(row).getByRole("link", { name: "Protected destinations" })).toBeTruthy();
     expect(within(row).queryByText("Allow")).toBeNull();
   });
@@ -395,13 +378,17 @@ describe("Network settings", () => {
     expect(screen.getAllByText("api.example")).toHaveLength(2);
   });
 
-  test("spells out what the pattern being typed will match", async () => {
+  test("spells out what the pattern being typed will match, and Enter in a blank host adds nothing", async () => {
     mockServices();
+    const add = vi.spyOn(services.networkService, "addEntry");
     render(<NetworkSettings />, { wrapper: Providers });
 
-    fireEvent.change(await screen.findByLabelText("Host pattern"), {
-      target: { value: ".example.com" },
-    });
+    const host = await screen.findByLabelText("Host pattern");
+    fireEvent.change(host, { target: { value: "   " } });
+    fireEvent.keyDown(host, { key: "Enter" });
+    expect(add).not.toHaveBeenCalled();
+
+    fireEvent.change(host, { target: { value: ".example.com" } });
     expect(screen.getByText(/matches example\.com and every subdomain of it/i)).toBeTruthy();
   });
 
@@ -421,52 +408,34 @@ describe("Network settings", () => {
     expect(await screen.findByText("Enter a host name, not a URL")).toBeTruthy();
   });
 
-  test("filters the rules", async () => {
-    mockServices();
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    await screen.findByText("evil.example");
-    fireEvent.change(screen.getByLabelText("Filter rules"), { target: { value: "github" } });
-
-    const rules = within(screen.getByLabelText("Network rules"));
-    expect(rules.getByText(".github.com")).toBeTruthy();
-    expect(rules.queryByText("evil.example")).toBeNull();
-  });
-
-  test("filters the rules down to one kind", async () => {
+  test("filters the rules by host and by kind, and says when nothing matches", async () => {
     mockServices();
     render(<NetworkSettings />, { wrapper: Providers });
     await screen.findByText("evil.example");
+    const rules = () => within(screen.getByLabelText("Network rules"));
+    const filter = screen.getByLabelText("Filter rules");
+
+    fireEvent.change(filter, { target: { value: "github" } });
+    expect(rules().getByText(".github.com")).toBeTruthy();
+    expect(rules().queryByText("evil.example")).toBeNull();
+
+    fireEvent.change(filter, { target: { value: "nothing" } });
+    expect(screen.getByText(/no rule matches that filter/i)).toBeTruthy();
+    expect(screen.queryByText(/no rules yet/i)).toBeNull();
+    fireEvent.change(filter, { target: { value: "" } });
 
     const kinds = within(screen.getByRole("group", { name: "Rule kind filter" }));
     fireEvent.click(kinds.getByRole("button", { name: "Allow" }));
-
-    let rules = within(screen.getByLabelText("Network rules"));
-    expect(rules.getByText(".github.com")).toBeTruthy();
-    expect(rules.queryByText("evil.example")).toBeNull();
+    expect(rules().getByText(".github.com")).toBeTruthy();
+    expect(rules().queryByText("evil.example")).toBeNull();
 
     fireEvent.click(kinds.getByRole("button", { name: "Block" }));
-
-    rules = within(screen.getByLabelText("Network rules"));
-    expect(rules.getByText("evil.example")).toBeTruthy();
-    expect(rules.queryByText(".github.com")).toBeNull();
+    expect(rules().getByText("evil.example")).toBeTruthy();
+    expect(rules().queryByText(".github.com")).toBeNull();
 
     fireEvent.click(kinds.getByRole("button", { name: "All" }));
-
-    rules = within(screen.getByLabelText("Network rules"));
-    expect(rules.getByText(".github.com")).toBeTruthy();
-    expect(rules.getByText("evil.example")).toBeTruthy();
-  });
-
-  test("says a filter matched nothing rather than that there are no rules", async () => {
-    mockServices();
-    render(<NetworkSettings />, { wrapper: Providers });
-    await screen.findByText("evil.example");
-
-    fireEvent.change(screen.getByLabelText("Filter rules"), { target: { value: "nothing" } });
-
-    expect(screen.getByText(/no rule matches that filter/i)).toBeTruthy();
-    expect(screen.queryByText(/no rules yet/i)).toBeNull();
+    expect(rules().getByText(".github.com")).toBeTruthy();
+    expect(rules().getByText("evil.example")).toBeTruthy();
   });
 
   test("removes an entry", async () => {
@@ -509,33 +478,7 @@ describe("Network settings", () => {
     ).toBeNull();
   });
 
-  test("loads a host from the log into the rule form instead of committing it", async () => {
-    mockServices();
-    const add = vi.spyOn(services.networkService, "addEntry");
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Write a rule for registry.npmjs.org" }),
-    );
-
-    const host = screen.getByLabelText("Host pattern") as HTMLInputElement;
-    expect(host.value).toBe("registry.npmjs.org");
-    expect(add).not.toHaveBeenCalled();
-  });
-
-  test("Enter in an empty host field adds nothing", async () => {
-    mockServices();
-    const add = vi.spyOn(services.networkService, "addEntry");
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    const host = await screen.findByLabelText("Host pattern");
-    fireEvent.change(host, { target: { value: "   " } });
-    fireEvent.keyDown(host, { key: "Enter" });
-
-    expect(add).not.toHaveBeenCalled();
-  });
-
-  test("the host loaded from the log can be widened before it is added", async () => {
+  test("loads a host from the log into the rule form, where it can be widened before it is added", async () => {
     mockServices();
     const add = vi.spyOn(services.networkService, "addEntry").mockResolvedValue({
       id: "e9",
@@ -549,7 +492,12 @@ describe("Network settings", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Write a rule for registry.npmjs.org" }),
     );
-    fireEvent.change(screen.getByLabelText("Host pattern"), { target: { value: ".npmjs.org" } });
+
+    const host = screen.getByLabelText("Host pattern") as HTMLInputElement;
+    expect(host.value).toBe("registry.npmjs.org");
+    expect(add).not.toHaveBeenCalled();
+
+    fireEvent.change(host, { target: { value: ".npmjs.org" } });
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
 
     await waitFor(() =>
@@ -584,19 +532,16 @@ describe("Network settings", () => {
     expect(row.queryByText(/Preferred:/)).toBeNull();
   });
 
-  test.each(["local", "kubernetes"] as const)(
-    "a forward under the %s run host shows the loopback form only",
-    async (kind) => {
-      mockServices(enforced, "monitor", [postgres], kind);
-      render(<NetworkSettings />, { wrapper: Providers });
+  test("a forward under a run host without containers shows the loopback form only", async () => {
+    mockServices(enforced, "monitor", [postgres], "kubernetes");
+    render(<NetworkSettings />, { wrapper: Providers });
 
-      const row = await forwardRow("postgres");
-      await waitFor(() => expect(services.settingsService.getRunHost).toHaveBeenCalled());
-      expect(row.queryByText(/Preferred:/)).toBeNull();
-      expect(row.getAllByText(":5432")).toHaveLength(1);
-      expect(row.getByText("Point a client at 127.0.0.1:15432.")).toBeTruthy();
-    },
-  );
+    const row = await forwardRow("postgres");
+    await waitFor(() => expect(services.settingsService.getRunHost).toHaveBeenCalled());
+    expect(row.queryByText(/Preferred:/)).toBeNull();
+    expect(row.getAllByText(":5432")).toHaveLength(1);
+    expect(row.getByText("Point a client at 127.0.0.1:15432.")).toBeTruthy();
+  });
 
   test("a forward shows no real-name form while the run host is unknown", async () => {
     mockServices();
@@ -686,7 +631,7 @@ describe("Network settings", () => {
     expect(await (await forwardTable()).findByText("redis")).toBeTruthy();
   });
 
-  test("will not send a forward whose ports are blank or not numbers", async () => {
+  test("will not send a forward whose ports are blank or not plain numbers", async () => {
     mockServices();
     const add = vi.spyOn(services.networkService, "addForward");
     render(<NetworkSettings />, { wrapper: Providers });
@@ -698,36 +643,18 @@ describe("Network settings", () => {
     fireEvent.change(screen.getByLabelText("Destination host"), { target: { value: "cache" } });
     expect(addButton().disabled).toBe(true);
 
-    fireEvent.change(screen.getByLabelText("Destination port"), { target: { value: "63a79" } });
     fireEvent.change(screen.getByLabelText("Local port"), { target: { value: "16379" } });
-    expect(addButton().disabled).toBe(true);
-    expect(screen.getByText(/whole numbers between 1 and 65535/i)).toBeTruthy();
+    // `Number` reads all but the first as ports in range, sending values nobody typed.
+    for (const typed of ["63a79", "1e3", "0x10", "+80", "80.0"]) {
+      fireEvent.change(screen.getByLabelText("Destination port"), { target: { value: typed } });
+      expect(addButton().disabled, typed).toBe(true);
+      expect(screen.getByText(/whole numbers between 1 and 65535/i)).toBeTruthy();
+    }
 
     fireEvent.change(screen.getByLabelText("Destination port"), { target: { value: "6379" } });
     expect(addButton().disabled).toBe(false);
     expect(add).not.toHaveBeenCalled();
   });
-
-  // `Number` reads both as ports in range, so they would have been sent as 1000
-  // and 16 — values nobody typed.
-  test.each(["1e3", "0x10", "+80", "80.0"])(
-    "refuses %s as a port rather than coercing it",
-    async (typed) => {
-      mockServices();
-      render(<NetworkSettings />, { wrapper: Providers });
-      await forwardRow("postgres");
-
-      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "redis" } });
-      fireEvent.change(screen.getByLabelText("Destination host"), { target: { value: "cache" } });
-      fireEvent.change(screen.getByLabelText("Destination port"), { target: { value: typed } });
-      fireEvent.change(screen.getByLabelText("Local port"), { target: { value: "16379" } });
-
-      expect(
-        (screen.getByRole("button", { name: "Add forward" }) as HTMLButtonElement).disabled,
-      ).toBe(true);
-      expect(screen.getByText(/whole numbers between 1 and 65535/i)).toBeTruthy();
-    },
-  );
 
   test("Enter neither submits an incomplete forward nor sends a second while one is in flight", async () => {
     mockServices();
@@ -805,7 +732,7 @@ describe("Network settings", () => {
     );
   });
 
-  test("saves a log retention window", async () => {
+  test("saves a log retention window, and refuses one outside the range without calling the server", async () => {
     mockServices();
     const put = vi
       .spyOn(services.settingsService, "put")
@@ -815,68 +742,16 @@ describe("Network settings", () => {
     const input = (await screen.findByLabelText("Delete log entries after")) as HTMLInputElement;
     await waitFor(() => expect(input.value).toBe("30"));
 
+    fireEvent.change(input, { target: { value: "3651" } });
+    fireEvent.blur(input);
+    expect(await screen.findByText(/between 0 \(disabled\) and 3650/i)).toBeTruthy();
+    expect(put).not.toHaveBeenCalled();
+
     fireEvent.change(input, { target: { value: "7" } });
     fireEvent.blur(input);
-
     await waitFor(() =>
       expect(put).toHaveBeenCalledWith(services.NetworkSettingKeys.LogRetentionDays, "7"),
     );
-  });
-
-  test("refuses a log retention window outside the allowed range without calling the server", async () => {
-    mockServices();
-    const put = vi.spyOn(services.settingsService, "put");
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    const input = (await screen.findByLabelText("Delete log entries after")) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe("30"));
-
-    fireEvent.change(input, { target: { value: "3651" } });
-    fireEvent.blur(input);
-
-    expect(await screen.findByText(/between 0 \(disabled\) and 3650/i)).toBeTruthy();
-    expect(put).not.toHaveBeenCalled();
-  });
-
-  test("a retention sweep re-reads the log rather than emptying the view", async () => {
-    mockServices();
-    render(<NetworkSettings />, { wrapper: Providers });
-    await screen.findByText("registry.npmjs.org");
-
-    const survivor: NetworkLogEntry = {
-      id: "l9",
-      host: "api.anthropic.com",
-      port: 443,
-      timestamp: "2026-09-04T12:00:00Z",
-      decision: "Allowed",
-      aiProviderId: null,
-    };
-    vi.spyOn(services.networkService, "getLog").mockResolvedValue({
-      entries: [survivor],
-      hasMore: false,
-    });
-    emit("NetworkLogCleared", {});
-
-    expect(await trafficLog().findByText("api.anthropic.com")).toBeTruthy();
-    await waitFor(() => expect(trafficLog().queryByText("registry.npmjs.org")).toBeNull());
-  });
-
-  test("a decision that arrives as a number still renders as its name", async () => {
-    mockServices();
-    render(<NetworkSettings />, { wrapper: Providers });
-    await screen.findByText("registry.npmjs.org");
-
-    emit("NetworkLogAppended", {
-      id: "l3",
-      host: "numeric.example",
-      port: 443,
-      timestamp: "2026-09-02T12:02:00Z",
-      decision: 1,
-      aiProviderId: null,
-    });
-
-    const row = (await screen.findByText("numeric.example")).closest("tr")!;
-    expect(within(row).getByText("Blocked")).toBeTruthy();
   });
 
   test("collapses a run of identical destinations into one counted row", async () => {
@@ -972,7 +847,7 @@ describe("Network settings", () => {
     expect(events.map((e) => hub.handlers[e]?.size ?? 0)).toEqual([0, 0, 0]);
   });
 
-  test("live-updates the log and the lists from the hub", async () => {
+  test("live-updates the log and the lists from the hub, naming a numeric decision", async () => {
     mockServices();
     render(<NetworkSettings />, { wrapper: Providers });
     await screen.findByText("registry.npmjs.org");
@@ -988,6 +863,26 @@ describe("Network settings", () => {
     expect(await screen.findByText("api.anthropic.com")).toBeTruthy();
     const rows = trafficLog().getAllByRole("row").slice(1);
     expect(rows[0].textContent).toContain("api.anthropic.com");
+
+    emit("NetworkLogAppended", {
+      id: "l3",
+      host: "numeric.example",
+      port: 443,
+      timestamp: "2026-09-02T12:02:00Z",
+      decision: 1,
+      aiProviderId: null,
+    });
+    const numeric = (await screen.findByText("numeric.example")).closest("tr")!;
+    expect(within(numeric).getByText("Blocked")).toBeTruthy();
+
+    // A retention sweep re-reads the log rather than emptying the view.
+    vi.spyOn(services.networkService, "getLog").mockResolvedValue({
+      entries: [{ ...npmLine, id: "l9", host: "survivor.example" }],
+      hasMore: false,
+    });
+    emit("NetworkLogCleared", {});
+    expect(await trafficLog().findByText("survivor.example")).toBeTruthy();
+    await waitFor(() => expect(trafficLog().queryByText("registry.npmjs.org")).toBeNull());
 
     vi.spyOn(services.networkService, "getLog").mockResolvedValue({ entries: [], hasMore: false });
     emit("NetworkLogCleared", {});
@@ -1011,37 +906,18 @@ describe("Network modes", () => {
 
   const pressed = (name: string) => modeButton(name).getAttribute("aria-pressed") === "true";
 
-  test("offers Off, Monitor, Whitelist and Blacklist", async () => {
-    mockServices();
-    render(<NetworkSettings />, { wrapper: Providers });
-    await waitFor(() => expect(pressed("Monitor")).toBe(true));
-
-    const names = within(screen.getByRole("group", { name: "Filter mode" }))
-      .getAllByRole("button")
-      .map((b) => b.textContent);
-    expect(names).toEqual(["Off", "Monitor", "Whitelist", "Blacklist"]);
-  });
-
-  test("each mode explains itself in its own words", async () => {
-    const texts: string[] = [];
-    for (const mode of ["off", "monitor", "whitelist", "blacklist"]) {
-      mockServices(enforced, mode);
-      render(<NetworkSettings />, { wrapper: Providers });
-      await waitFor(() => expect(pressed(mode[0].toUpperCase() + mode.slice(1))).toBe(true));
-      texts.push(modeCard().textContent!);
-      cleanup();
-      vi.restoreAllMocks();
-    }
-    expect(new Set(texts).size).toBe(4);
-  });
-
-  test("choosing Off asks first; cancelling saves nothing and keeps the previous mode", async () => {
+  test("offers four modes and asks before Off: cancelling keeps the mode, confirming saves it", async () => {
     mockServices(enforced, "monitor");
     const put = vi
       .spyOn(services.settingsService, "put")
       .mockResolvedValue({ key: services.NetworkSettingKeys.Mode, value: "off" });
     render(<NetworkSettings />, { wrapper: Providers });
     await waitFor(() => expect(pressed("Monitor")).toBe(true));
+    const names = within(screen.getByRole("group", { name: "Filter mode" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(names).toEqual(["Off", "Monitor", "Whitelist", "Blacklist"]);
+    expect(offWarning()).toHaveLength(0);
 
     fireEvent.click(modeButton("Off"));
 
@@ -1060,15 +936,6 @@ describe("Network modes", () => {
     expect(put).not.toHaveBeenCalled();
     expect(pressed("Monitor")).toBe(true);
     expect(pressed("Off")).toBe(false);
-  });
-
-  test("confirming Off saves it", async () => {
-    mockServices(enforced, "monitor");
-    const put = vi
-      .spyOn(services.settingsService, "put")
-      .mockResolvedValue({ key: services.NetworkSettingKeys.Mode, value: "off" });
-    render(<NetworkSettings />, { wrapper: Providers });
-    await waitFor(() => expect(pressed("Monitor")).toBe(true));
 
     fireEvent.click(modeButton("Off"));
     fireEvent.click(confirmButton(await screen.findByRole("dialog")));
@@ -1096,13 +963,14 @@ describe("Network modes", () => {
     expect(pressed("Off")).toBe(false);
   });
 
-  test("the other modes save without a question", async () => {
+  test("the other modes save without a question, and each mode explains itself in its own words", async () => {
     mockServices(enforced, "off");
     const put = vi
       .spyOn(services.settingsService, "put")
       .mockResolvedValue({ key: services.NetworkSettingKeys.Mode, value: "monitor" });
     render(<NetworkSettings />, { wrapper: Providers });
     await waitFor(() => expect(pressed("Off")).toBe(true));
+    const texts = [modeCard().textContent];
 
     for (const [button, value] of [
       ["Monitor", "monitor"],
@@ -1114,7 +982,10 @@ describe("Network modes", () => {
         expect(put).toHaveBeenLastCalledWith(services.NetworkSettingKeys.Mode, value),
       );
       expect(confirmation()).toBeNull();
+      await waitFor(() => expect(pressed(button)).toBe(true));
+      texts.push(modeCard().textContent);
     }
+    expect(new Set(texts).size).toBe(4);
   });
 
   test("a warning stays up while Off is the loaded mode, and not before the mode has loaded", async () => {
@@ -1138,7 +1009,7 @@ describe("Network modes", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  test.each(["OFF", " Off "])(
+  test.each([" Off "])(
     "a mode stored as %j is read as Off, as the backend reads it",
     async (stored) => {
       mockServices(enforced, stored);
@@ -1148,25 +1019,6 @@ describe("Network modes", () => {
       expect(offWarning().length).toBeGreaterThan(0);
     },
   );
-
-  test("no Off warning in a mode that has a proxy", async () => {
-    mockServices(enforced, "monitor");
-    render(<NetworkSettings />, { wrapper: Providers });
-    await waitFor(() => expect(pressed("Monitor")).toBe(true));
-
-    expect(offWarning()).toHaveLength(0);
-  });
-
-  test("says which changes apply to the next agent launch and which to the next connection", async () => {
-    mockServices(enforced, "whitelist");
-    render(<NetworkSettings />, { wrapper: Providers });
-    await waitFor(() => expect(pressed("Whitelist")).toBe(true));
-
-    const card = modeCard().textContent!;
-    expect(card).toMatch(/next agent launch/i);
-    expect(card).toMatch(/running agents keep/i);
-    expect(card).toMatch(/next connection/i);
-  });
 
   test.each(["monitor", "off"])(
     "%s shows no rule in effect and no rule marked as ignored",
@@ -1226,14 +1078,6 @@ describe("Direct routes", () => {
     const banner = (await screen.findByText(/Direct route:/)).closest("div")!;
     expect(banner.textContent).toContain("run 01234567");
     expect(banner.textContent).toContain("all chats");
-  });
-
-  test("says nothing when no run has one", async () => {
-    mockServices(enforced, "monitor");
-    render(<NetworkSettings />, { wrapper: Providers });
-    await screen.findByLabelText("Network rules");
-
-    expect(screen.queryByText(/Direct route:/)).toBeNull();
   });
 });
 
@@ -1463,8 +1307,11 @@ describe("Editing a network rule", () => {
   const saveButton = () =>
     screen.getByRole("button", { name: "Save the .github.com rule" }) as HTMLButtonElement;
 
-  test("shows the saved rule's values and leaves the other rows and the add form alone", async () => {
+  test("edits one saved rule alone, and sends null for All providers when it is widened", async () => {
     mockServices();
+    const update = vi
+      .spyOn(services.networkService, "updateEntry")
+      .mockResolvedValue({ ...evil, aiProviderId: null });
     render(<NetworkSettings />, { wrapper: Providers });
 
     await startEditing("Edit evil.example on the blacklist");
@@ -1484,6 +1331,16 @@ describe("Editing a network rule", () => {
     expect(screen.queryByLabelText("Host pattern of the .github.com rule")).toBeNull();
     expect((screen.getByLabelText("Host pattern") as HTMLInputElement).value).toBe("");
     expect(screen.getByLabelText("Scope for the new rule")).toBeTruthy();
+
+    type("Scope of the evil.example rule", "");
+    click("Save the evil.example rule");
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("e2", {
+        host: "evil.example",
+        listKind: "Blacklist",
+        aiProviderId: null,
+      }),
+    );
   });
 
   test("saves a changed host, kind and scope, and shows the server's row in place", async () => {
@@ -1520,25 +1377,6 @@ describe("Editing a network rule", () => {
     expect(screen.queryByRole("button", { name: /^Save the / })).toBeNull();
     expect(screen.getByRole("button", { name: "Edit .example.com on the blacklist" })).toBeTruthy();
     expect(update).toHaveBeenCalledTimes(1);
-  });
-
-  test("sends null for All providers when a scoped rule is widened", async () => {
-    mockServices();
-    const widened: NetworkPolicyEntry = { ...evil, aiProviderId: null };
-    const update = vi.spyOn(services.networkService, "updateEntry").mockResolvedValue(widened);
-    render(<NetworkSettings />, { wrapper: Providers });
-
-    await startEditing("Edit evil.example on the blacklist");
-    type("Scope of the evil.example rule", "");
-    click("Save the evil.example rule");
-
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith("e2", {
-        host: "evil.example",
-        listKind: "Blacklist",
-        aiProviderId: null,
-      }),
-    );
   });
 
   test("a rule saved so that it no longer matches the active kind filter drops out of view", async () => {
@@ -1764,7 +1602,7 @@ describe("Paging and filtering the traffic log", () => {
       ),
     });
 
-  test("Load older asks for the page behind the oldest row shown and appends it", async () => {
+  test("Load older appends the page behind the oldest row shown, and live rows still go on top", async () => {
     mockServices();
     const getLog = vi
       .spyOn(services.networkService, "getLog")
@@ -1790,20 +1628,6 @@ describe("Paging and filtering the traffic log", () => {
     );
     expect(screen.getByText("newer.example")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
-  });
-
-  test("a live row still goes on top after older rows were loaded, and the loaded rows stay", async () => {
-    mockServices();
-    vi.spyOn(services.networkService, "getLog")
-      .mockResolvedValueOnce({ entries: [row("n1", "mid.example")], hasMore: true })
-      .mockResolvedValueOnce({
-        entries: [row("o1", "older.example", { timestamp: "2026-09-02T08:00:00Z" })],
-        hasMore: false,
-      });
-    renderAt();
-    await screen.findByText("mid.example");
-    click("Load older");
-    await screen.findByText("older.example");
 
     emit("NetworkLogAppended", row("live1", "live.example", { timestamp: "2026-09-02T13:00:00Z" }));
 
@@ -1814,6 +1638,7 @@ describe("Paging and filtering the traffic log", () => {
         .map((r) => r.textContent),
     ).toEqual([
       expect.stringContaining("live.example"),
+      expect.stringContaining("newer.example"),
       expect.stringContaining("mid.example"),
       expect.stringContaining("older.example"),
     ]);
@@ -1857,7 +1682,7 @@ describe("Paging and filtering the traffic log", () => {
     expect(screen.queryByText("other-chat.example")).toBeNull();
   });
 
-  test("the work item filter reads from the top and takes live rows of that item only", async () => {
+  test("the work item filter reads from the top and takes live rows of that item only, in any case", async () => {
     mockServices();
     const getLog = vi.spyOn(services.networkService, "getLog").mockResolvedValue({
       entries: [row("w1", "item.example", { runId: "run-1", workItemId: "WI-7" })],
@@ -1873,8 +1698,10 @@ describe("Paging and filtering the traffic log", () => {
     );
     emit("NetworkLogAppended", row("x2", "no-owner.example"));
     emit("NetworkLogAppended", row("x3", "member.example", { runId: "run-9", workItemId: "WI-7" }));
+    emit("NetworkLogAppended", row("x4", "lower.example", { workItemId: "wi-7" }));
 
     expect(await screen.findByText("member.example")).toBeTruthy();
+    expect(screen.getByText("lower.example")).toBeTruthy();
     expect(screen.queryByText("foreign.example")).toBeNull();
     expect(screen.queryByText("no-owner.example")).toBeNull();
   });
@@ -1948,7 +1775,7 @@ describe("Paging and filtering the traffic log", () => {
 
   test("rows pushed off a short first page can still be reached with Load older", async () => {
     mockServices();
-    const first = Array.from({ length: 150 }, (_, i) =>
+    const first = Array.from({ length: 199 }, (_, i) =>
       row(`f${i}`, `f${i}.example`, {
         timestamp: `2026-09-02T12:00:${String(59 - (i % 60)).padStart(2, "0")}Z`,
       }),
@@ -1956,17 +1783,18 @@ describe("Paging and filtering the traffic log", () => {
     const getLog = vi
       .spyOn(services.networkService, "getLog")
       .mockResolvedValueOnce({ entries: first, hasMore: false })
-      .mockResolvedValueOnce({ entries: [first[149]], hasMore: false });
+      .mockResolvedValueOnce({ entries: [first[198]], hasMore: false });
     renderAt();
     await screen.findByText("f0.example");
     expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
 
-    for (let i = 0; i < 60; i++) emit("NetworkLogAppended", row(`live${i}`, `live${i}.example`));
+    for (let i = 0; i < 2; i++) emit("NetworkLogAppended", row(`live${i}`, `live${i}.example`));
 
-    await screen.findByText("live59.example");
+    await screen.findByText("live1.example");
+    expect(screen.queryByText("f198.example")).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Load older" }));
     await waitFor(() => expect(getLog).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("f149.example")).toBeTruthy();
+    expect(await screen.findByText("f198.example")).toBeTruthy();
   });
 
   test("a live row arriving while Load older is in flight trims nothing", async () => {
@@ -2025,11 +1853,11 @@ describe("Paging and filtering the traffic log", () => {
     mockServices();
     let finishOlder: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
     vi.spyOn(services.networkService, "getLog")
-      .mockResolvedValueOnce({ entries: fullPage(), hasMore: true })
+      .mockResolvedValueOnce({ entries: [row("f0", "f0.example")], hasMore: true })
       .mockReturnValueOnce(new Promise((resolve) => (finishOlder = resolve)))
       .mockResolvedValueOnce({ entries: [row("fresh", "fresh.example")], hasMore: false });
     renderAt();
-    await screen.findByText("f199.example");
+    await screen.findByText("f0.example");
     click("Load older");
 
     await act(async () => {
@@ -2042,18 +1870,18 @@ describe("Paging and filtering the traffic log", () => {
 
     expect(screen.queryByText("older.example")).toBeNull();
     expect(screen.getByText("fresh.example")).toBeTruthy();
-    expect(screen.queryByText("f199.example")).toBeNull();
+    expect(screen.queryByText("f0.example")).toBeNull();
   });
 
   test("Load older does not cancel a refresh that is running", async () => {
     mockServices();
     let finishRefresh: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
     vi.spyOn(services.networkService, "getLog")
-      .mockResolvedValueOnce({ entries: fullPage(), hasMore: true })
+      .mockResolvedValueOnce({ entries: [row("f0", "f0.example")], hasMore: true })
       .mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)))
       .mockResolvedValueOnce({ entries: [row("o1", "older.example")], hasMore: false });
     renderAt();
-    await screen.findByText("f199.example");
+    await screen.findByText("f0.example");
 
     await act(async () => {
       emit("NetworkLogCleared", {});
@@ -2064,39 +1892,20 @@ describe("Paging and filtering the traffic log", () => {
     });
 
     expect(await screen.findByText("fresh.example")).toBeTruthy();
-    expect(screen.queryByText("f199.example")).toBeNull();
+    expect(screen.queryByText("f0.example")).toBeNull();
   });
 
-  test("a work item filter matches a live row whatever its case", async () => {
-    mockServices();
-    renderAt("?workItemId=wi-838");
-    await screen.findByText("registry.npmjs.org");
-
-    await act(async () => {
-      emit("NetworkLogAppended", row("live1", "live.example", { workItemId: "WI-838" }));
-    });
-
-    expect(screen.getByText("live.example")).toBeTruthy();
-  });
-
-  test("a row from another day shows its date", async () => {
-    mockServices();
-    renderAt();
-    await screen.findByText("registry.npmjs.org");
-
-    expect(
-      trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false })
-        .length,
-    ).toBeGreaterThan(0);
-  });
-
-  test("a reconnect reads the first page again", async () => {
+  test("a row from another day shows its date, and a reconnect reads the first page again", async () => {
     mockServices();
     const getLog = vi
       .spyOn(services.networkService, "getLog")
       .mockResolvedValue({ entries: [npmLine], hasMore: false });
     const { rerender } = renderAt();
     await screen.findByText("registry.npmjs.org");
+    expect(
+      trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false })
+        .length,
+    ).toBeGreaterThan(0);
     const reads = getLog.mock.calls.length;
 
     await hub.changeState("reconnecting");

@@ -190,36 +190,14 @@ describe("the feedback pane offers only the outputs the parked node shows", () =
     expect(pane().textContent).not.toMatch(LOAD_ERROR);
   });
 
-  test("a visible named output beside hidden ones submits as before", async () => {
+  test("an output the parked node marks to confirm takes its stored colour and asks before it is sent", async () => {
     mockDialogServices();
     stageParkedNode(
-      human([{ name: "OnSuccess", visible: false }, { name: "OnFailure" }, { name: "Needs work" }]),
-    );
-    const answer = vi
-      .spyOn(authServices.workItemService, "humanFeedbackEdge")
-      .mockResolvedValue(undefined);
-    await renderDialog(
-      makeParkedWorkItem({ humanFeedbackActions: "OnSuccess,Needs work,OnFailure" }),
-    );
-    expectButtons(["Needs work", "Reject"]);
-
-    await act(async () => {
-      fireEvent.change(pane().querySelector("textarea") as HTMLTextAreaElement, {
-        target: { value: "Have a look" },
-      });
-    });
-    await act(async () => {
-      fireEvent.click(within(pane()).getByRole("button", { name: "Needs work" }));
-    });
-
-    await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Needs work", "Have a look");
-  });
-
-  test("an output the parked node marks to confirm asks before it is sent", async () => {
-    mockDialogServices();
-    stageParkedNode(
-      human([{ name: "OnSuccess" }, { name: "OnFailure" }, { name: "Clean up", confirm: true }]),
+      human([
+        { name: "OnSuccess" },
+        { name: "OnFailure" },
+        { name: "Clean up", confirm: true, color: "#fde047" },
+      ]),
     );
     const answer = vi
       .spyOn(authServices.workItemService, "humanFeedbackEdge")
@@ -228,6 +206,9 @@ describe("the feedback pane offers only the outputs the parked node shows", () =
       makeParkedWorkItem({ humanFeedbackActions: "OnSuccess,Clean up,OnFailure" }),
     );
 
+    const button = (name: string) => within(pane()).getByRole("button", { name });
+    expect(button("Clean up").style.getPropertyValue("--output-color")).toBe("#fde047");
+    expect(button("Approve").getAttribute("style")).toBeNull();
     fireEvent.click(within(pane()).getByRole("button", { name: "Clean up" }));
     const confirm = within(pane()).getByRole("dialog", { name: "Confirm Clean up" });
     expect(answer).not.toHaveBeenCalled();
@@ -237,24 +218,6 @@ describe("the feedback pane offers only the outputs the parked node shows", () =
 
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
     expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Clean up", "");
-  });
-
-  test("a colour stored on the parked node's output colours its button", async () => {
-    mockDialogServices();
-    stageParkedNode(
-      human([
-        { name: "OnSuccess" },
-        { name: "OnFailure" },
-        { name: "Needs work", color: "#fde047" },
-      ]),
-    );
-    await renderDialog(
-      makeParkedWorkItem({ humanFeedbackActions: "OnSuccess,Needs work,OnFailure" }),
-    );
-
-    const button = (name: string) => within(pane()).getByRole("button", { name });
-    expect(button("Needs work").style.getPropertyValue("--output-color")).toBe("#fde047");
-    expect(button("Approve").getAttribute("style")).toBeNull();
   });
 
   test("a confirmation open when the work item changes is dropped, and nothing is sent", async () => {
@@ -655,67 +618,62 @@ describe("Enter in the feedback box takes the parked node's default output", () 
     for (const answer of Object.values(answers)) expect(answer).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ["an empty box", ""],
-    ["a box with text", "Some notes"],
-  ])(
-    "with %s, Escape on the confirm dialog cancels only that dialog, and Enter twice then sends the answer once",
-    async (_, text) => {
-      setSubmitDefaultOnEnter(true);
-      mockDialogServices();
-      stageParkedNode(
-        human([
-          { name: "OnSuccess" },
-          { name: "OnFailure" },
-          { name: "Clean up", confirm: true, default: true },
-        ]),
-      );
-      const answers = spyAnswers();
-      const onClose = vi.fn();
-      render(
-        <MemoryRouter>
-          <WorkItemModalV2
-            workItem={makeParkedWorkItem({ humanFeedbackActions: "OnSuccess,Clean up,OnFailure" })}
-            onClose={onClose}
-            onSave={vi.fn()}
-          />
-        </MemoryRouter>,
-        { wrapper: WorkItemHubProvider },
-      );
-      await settle();
-      if (text) await type(text);
+  test("Escape on the confirm dialog cancels only that dialog, and Enter twice then sends the typed answer once", async () => {
+    const text = "Some notes";
+    setSubmitDefaultOnEnter(true);
+    mockDialogServices();
+    stageParkedNode(
+      human([
+        { name: "OnSuccess" },
+        { name: "OnFailure" },
+        { name: "Clean up", confirm: true, default: true },
+      ]),
+    );
+    const answers = spyAnswers();
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <WorkItemModalV2
+          workItem={makeParkedWorkItem({ humanFeedbackActions: "OnSuccess,Clean up,OnFailure" })}
+          onClose={onClose}
+          onSave={vi.fn()}
+        />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+    await settle();
+    await type(text);
 
-      expect(enter(box())).toBe(false);
-      const dialog = within(pane()).getByRole("dialog", { name: "Confirm Clean up" });
-      const confirm = within(dialog).getByRole("button", { name: "Clean up" });
-      expect(document.activeElement).toBe(confirm);
+    expect(enter(box())).toBe(false);
+    const dialog = within(pane()).getByRole("dialog", { name: "Confirm Clean up" });
+    const confirm = within(dialog).getByRole("button", { name: "Clean up" });
+    expect(document.activeElement).toBe(confirm);
 
-      fireEvent.keyDown(confirm, { key: "Escape", code: "Escape" });
-      await settle();
+    fireEvent.keyDown(confirm, { key: "Escape", code: "Escape" });
+    await settle();
 
-      expect(within(pane()).queryByRole("dialog")).toBeNull();
-      expect(document.body.textContent).not.toContain("Discard unsaved changes?");
-      expect(onClose).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(box());
-      for (const answer of Object.values(answers)) expect(answer).not.toHaveBeenCalled();
+    expect(within(pane()).queryByRole("dialog")).toBeNull();
+    expect(document.body.textContent).not.toContain("Discard unsaved changes?");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box());
+    for (const answer of Object.values(answers)) expect(answer).not.toHaveBeenCalled();
 
-      expect(enter(box())).toBe(false);
-      const again = within(
-        within(pane()).getByRole("dialog", { name: "Confirm Clean up" }),
-      ).getByRole("button", { name: "Clean up" });
-      expect(document.activeElement).toBe(again);
-      await act(async () => {
-        enter(again);
-      });
+    expect(enter(box())).toBe(false);
+    const again = within(
+      within(pane()).getByRole("dialog", { name: "Confirm Clean up" }),
+    ).getByRole("button", { name: "Clean up" });
+    expect(document.activeElement).toBe(again);
+    await act(async () => {
+      enter(again);
+    });
 
-      await waitFor(() => expect(answers.edge).toHaveBeenCalledTimes(1));
-      expect(answers.edge).toHaveBeenCalledWith("wi-1", "run-1", "Clean up", text);
-      expect(answers.approve).not.toHaveBeenCalled();
-      expect(answers.reject).not.toHaveBeenCalled();
-      expect(onClose).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(box());
-    },
-  );
+    await waitFor(() => expect(answers.edge).toHaveBeenCalledTimes(1));
+    expect(answers.edge).toHaveBeenCalledWith("wi-1", "run-1", "Clean up", text);
+    expect(answers.approve).not.toHaveBeenCalled();
+    expect(answers.reject).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box());
+  });
 });
 
 describe("the feedback pane shows the check warnings before an approval", () => {

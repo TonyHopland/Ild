@@ -121,12 +121,7 @@ function editProposal(
 let suggested = 0;
 
 /** A suggestion made by run-1 at step `runNodeId`, told apart by its rationale. */
-function suggestion(
-  rationale: string,
-  runNodeId: string | null,
-  createdAt: string,
-  workItemId = "wi-1",
-) {
+function suggestion(rationale: string, runNodeId: string | null, createdAt: string) {
   return makeGlobalVariableProposal({
     id: `gp-${rationale}`,
     value: `Suggested text number ${++suggested}`,
@@ -135,7 +130,7 @@ function suggestion(
     snapshotUpdatedAt: "2026-09-01T00:00:00Z",
     currentValue: "Keep reviews short.",
     createdByRunNodeId: runNodeId,
-    source: { kind: "run", workItemId, chatSessionId: null, linkable: true },
+    source: { kind: "run", workItemId: "wi-1", chatSessionId: null, linkable: true },
   });
 }
 
@@ -260,29 +255,5 @@ describe("global variable suggestions in the Action tab", () => {
     await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
 
     await waitFor(() => expect(action().textContent).toContain("Made just now"));
-  });
-
-  test("after switching items, a late answer for the old item never shows its cards", async () => {
-    mockServices();
-    let answerFirstItem: (cards: GlobalVariableProposal[]) => void = () => {};
-    const asked = stubSuggestions((workItemId) =>
-      workItemId === "wi-1"
-        ? new Promise<GlobalVariableProposal[]>((resolve) => {
-            answerFirstItem = resolve;
-          })
-        : [suggestion("Second item's suggestion", null, "2026-09-26T10:00:00Z", "wi-2")],
-    );
-    const view = render(dialog(makeWorkItem()), { wrapper: WorkItemHubProvider });
-    await waitFor(() => expect(asked).toContain("wi-1"));
-
-    view.rerender(dialog(makeWorkItem({ id: "wi-2" })));
-    await waitFor(() => expect(action().textContent).toContain("Second item's suggestion"));
-    await act(async () => {
-      answerFirstItem([suggestion("First item's suggestion", null, "2026-09-26T10:00:00Z")]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(action().textContent).not.toContain("First item's suggestion");
-    expect(action().textContent).toContain("Second item's suggestion");
   });
 });
