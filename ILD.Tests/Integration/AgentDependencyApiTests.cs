@@ -30,6 +30,9 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
+        /// <summary>Read by the cases that can change nothing, so one set of items serves them all.</summary>
+        public Task<Graph>? NeverAppliedGraph { get; set; }
+
         public Host()
         {
             Factory = new ApiFactory(configureServices: services =>
@@ -518,6 +521,22 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         Assert.Empty(await host.StoredDependenciesAsync(itemId));
     }
 
+    /// <summary>An item with one dependency, one item waiting on it, one waiting on that, and one unrelated.</summary>
+    public sealed record Graph(string Item, string ExistingDependency, string Unrelated, string WaitsOnItem, string WaitsFurther);
+
+    private static async Task<Graph> CreateGraphAsync(Host host)
+    {
+        var item = await CreateHumanItemAsync(host, "Human's item");
+        var existingDep = await CreateHumanItemAsync(host, "Existing dependency");
+        var free = await CreateHumanItemAsync(host, "Unrelated item");
+        var waitsOnItem = await CreateHumanItemAsync(host, "Waits on the item");
+        var waitsFurther = await CreateHumanItemAsync(host, "Waits further down");
+        await HumanAddsAsync(host, item, existingDep);
+        await HumanAddsAsync(host, waitsOnItem, item);
+        await HumanAddsAsync(host, waitsFurther, waitsOnItem);
+        return new Graph(item, existingDep, free, waitsOnItem, waitsFurther);
+    }
+
     public enum BadProposal
     {
         UnknownAddition, UnknownRemoval, ItemItselfAdded, ItemItselfRemoved, AddingAnExistingDependency,
@@ -536,14 +555,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     public async Task A_dependency_change_that_could_never_apply_is_refused_or_no_change_and_stores_nothing(BadProposal bad)
     {
         var host = _host;
-        var itemId = await CreateHumanItemAsync(host, "Human's item");
-        var existingDep = await CreateHumanItemAsync(host, "Existing dependency");
-        var free = await CreateHumanItemAsync(host, "Unrelated item");
-        var waitsOnItem = await CreateHumanItemAsync(host, "Waits on the item");
-        var waitsFurther = await CreateHumanItemAsync(host, "Waits further down");
-        await HumanAddsAsync(host, itemId, existingDep);
-        await HumanAddsAsync(host, waitsOnItem, itemId);
-        await HumanAddsAsync(host, waitsFurther, waitsOnItem);
+        var (itemId, existingDep, free, waitsOnItem, waitsFurther) = await (host.NeverAppliedGraph ??= CreateGraphAsync(host));
         var unknown = Guid.NewGuid().ToString();
 
         (string[]? Add, string[]? Remove) lists = bad switch
