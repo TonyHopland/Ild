@@ -170,7 +170,7 @@ public class LoopEngineOpenPrAskTests
 
         Assert.Equal(RequestStates.Pending, await StateOfAsync(h, asked.Id));
         Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, h.ReloadRun().HumanFeedbackReason);
-        Assert.Equal(asked.Id, (await service.PendingOpenPrAsync(h.WorkItemId, h.RunId, TestContext.Current.CancellationToken))?.Id);
+        Assert.Equal(asked.Id, (await service.PendingOpenPrAsync(h.WorkItemId, h.RunId, null, TestContext.Current.CancellationToken))?.Id);
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, TestContext.Current.CancellationToken);
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
         manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human, true), Times.Once);

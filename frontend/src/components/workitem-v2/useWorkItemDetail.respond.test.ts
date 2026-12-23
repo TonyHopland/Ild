@@ -89,7 +89,7 @@ describe("answering a parked run", () => {
     });
 
     expect(answer).toHaveBeenCalledTimes(1);
-    expect(answer.mock.calls[0]).toEqual(["wi-1", "run-1", "Looks good"]);
+    expect(answer.mock.calls[0]).toEqual(["wi-1", "run-1", "Looks good", undefined]);
     expect(upload).not.toHaveBeenCalled();
   });
 

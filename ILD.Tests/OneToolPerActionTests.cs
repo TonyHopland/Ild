@@ -36,7 +36,7 @@ public sealed class OneToolPerActionTests : IDisposable
             .ReturnsAsync(new LoopTemplateRequestResult(LoopTemplateRequestOutcome.Created, Pending(RequestKinds.LoopTemplate), Guid.NewGuid()));
         _answers.Setup(a => a.AskAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HumanInputRequestResult(HumanInputRequestOutcome.Created, Pending(RequestKinds.AnswerRun)));
-        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>())).ReturnsAsync(true);
+        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<Guid?>())).ReturnsAsync(true);
     }
 
     public void Dispose() => _db.Dispose();
@@ -175,7 +175,7 @@ public sealed class OneToolPerActionTests : IDisposable
 
         Assert.Equal(403, StatusOf(result));
         _answers.VerifyNoOtherCalls();
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class OneToolPerActionTests : IDisposable
 
         Assert.Equal(202, StatusOf(result));
         _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class OneToolPerActionTests : IDisposable
         var result = await (await AsGrantAsync(ActorPermissionState.Allow)).HumanFeedbackInput(Item, Answer());
 
         Assert.IsType<OkResult>(result);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), "yes", It.IsAny<WorkItemActor>()), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), "yes", It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Once);
         _answers.VerifyNoOtherCalls();
     }
 
@@ -216,7 +216,7 @@ public sealed class OneToolPerActionTests : IDisposable
         var result = await (await AsRunAsync()).HumanFeedbackInput(Item, Answer());
 
         Assert.Equal(202, StatusOf(result));
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]

@@ -13,11 +13,14 @@ const idleReply = (forRun: string | null): Reply => ({ forRun, ...IDLE_REPLY });
 const unchanging = () => () => {};
 const noVersion = () => 0;
 
-/** A person's answer to the run a work item is parked on. Each answer is sent once and settles only the run it was sent to. */
+/**
+ * A person's answer to the run a work item is parked on. Each answer is sent once and settles only the run it was sent to.
+ * `refreshView` brings the view up to date after an answer, and says whether it could.
+ */
 export function useRunAnswer(
   workItem: WorkItem | null,
   whileBusy: <T>(act: () => Promise<T>) => Promise<T>,
-  refetchWorkItem: () => Promise<boolean>,
+  refreshView: () => Promise<boolean>,
   drafts?: AnswerDrafts,
 ) {
   // A reply belongs to the run it answers: its draft, wait and error are kept
@@ -72,9 +75,9 @@ export function useRunAnswer(
     responding.current.add(held);
     update({ loading: true, error: null });
     // Set when the server has settled the answer (taken or refused) but the
-    // dialog could not be brought up to date: the controls stay held rather than
-    // offering again a question this view can no longer vouch for.
-    let heldUntilReload = false;
+    // view cannot vouch for the question any more: the controls stay held rather
+    // than offering it again.
+    let keepHeld = false;
     try {
       await whileBusy(async () => {
         try {
@@ -92,8 +95,8 @@ export function useRunAnswer(
           if (drafts) drafts.addMovedOn({ workItemId: workItem.id, text: input });
           else setMovedOn({ text: input });
           update({ input: "" });
-          if (!(await refetchWorkItem())) {
-            heldUntilReload = true;
+          if (!(await refreshView())) {
+            keepHeld = true;
             update({
               error:
                 "Your feedback was not sent, and this view could not be refreshed — reload the page to see where the run is now.",
@@ -104,12 +107,15 @@ export function useRunAnswer(
         // A view that is left and come back to must not offer what was sent.
         if (drafts) update({ input: "" });
         // The answer is in, and the run has moved on: the controls stay held
-        // until the dialog is showing that, so a second press cannot answer a
-        // question that has already been answered. If the item cannot be read
-        // back, this view is still showing the run as waiting, and the only
-        // honest thing it can do is say so and stay held.
-        if (!(await refetchWorkItem())) {
-          heldUntilReload = true;
+        // until the view is showing that, so a second press cannot answer a
+        // question that has already been answered. If it cannot be read back,
+        // this view is still showing the run as waiting, and the only honest
+        // thing it can do is say so and stay held. With `drafts` a successful
+        // read may still list the question, and replies are kept by question, so
+        // an accepted one is never released.
+        const refreshed = await refreshView();
+        keepHeld = !refreshed || drafts !== undefined;
+        if (!refreshed) {
           update({
             error:
               "Your answer was accepted, but this view could not be refreshed — reload the page to see where the run is now.",
@@ -117,26 +123,29 @@ export function useRunAnswer(
         }
       });
     } finally {
-      if (!heldUntilReload) {
+      if (!keepHeld) {
         responding.current.delete(held);
         update({ loading: false });
       }
     }
   };
 
-  const handleApprove = (runId: string) =>
-    submitAnswer(runId, (id, run, input) => workItemService.humanFeedbackInput(id, run, input));
+  // `runNodeId` is the question on screen: the visit the run was read to wait at.
+  const handleApprove = (runId: string, runNodeId?: string) =>
+    submitAnswer(runId, (id, run, input) =>
+      workItemService.humanFeedbackInput(id, run, input, runNodeId),
+    );
 
   // Pass any typed feedback through to the OnFailure successor as {{Node.Input}}.
-  const handleReject = (runId: string) =>
+  const handleReject = (runId: string, runNodeId?: string) =>
     submitAnswer(runId, (id, run, input) =>
-      workItemService.humanFeedbackReject(id, run, input || undefined),
+      workItemService.humanFeedbackReject(id, run, input || undefined, runNodeId),
     );
 
   // Route the parked node to one of its named outputs (a Human/PR button).
-  const handleEdge = (runId: string, name: string) =>
+  const handleEdge = (runId: string, name: string, runNodeId?: string) =>
     submitAnswer(runId, (id, run, input) =>
-      workItemService.humanFeedbackEdge(id, run, name, input),
+      workItemService.humanFeedbackEdge(id, run, name, input, runNodeId),
     );
 
   return {

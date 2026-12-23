@@ -6,7 +6,7 @@ import {
   type RenderedPromptCache,
 } from "../../hooks/useRenderedPrompt";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { useNeedsYou, type NeedsYouEntry } from "../../hooks/useNeedsYou";
+import { useNeedsYou, useNeedsYouRefresh, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
 import { isShortcutEvent } from "../../utils/keyboard";
@@ -29,6 +29,7 @@ const ALL = "";
  */
 export default function NeedsYou() {
   const entries = useNeedsYou();
+  const refresh = useNeedsYouRefresh();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
@@ -259,6 +260,7 @@ export default function NeedsYou() {
             repository={selected && repositoryNameOf(selected)}
             repositories={repositoryLookup}
             drafts={drafts}
+            refresh={refresh}
             onRequestSettled={onRequestSettled}
             onBack={() => select(null)}
           />

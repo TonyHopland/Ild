@@ -485,6 +485,7 @@ export function FeedbackBanner({
 
   const isPr = feedback.reason === FEEDBACK_REASON.PrAwaitingMerge;
   const answering = feedback.runId;
+  const asked = run?.waitingRunNodeId ?? undefined;
   const reply = detail.replyFor(answering);
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.
@@ -518,9 +519,9 @@ export function FeedbackBanner({
           rows: isPr ? 5 : 3,
         }}
         actions={workItem.humanFeedbackActions}
-        onApprove={() => detail.handleApprove(answering)}
-        onReject={() => detail.handleReject(answering)}
-        onEdge={(name) => detail.handleEdge(answering, name)}
+        onApprove={() => detail.handleApprove(answering, asked)}
+        onReject={() => detail.handleReject(answering, asked)}
+        onEdge={(name) => detail.handleEdge(answering, name, asked)}
         onMerge={isPr ? detail.handleMerge : undefined}
         busy={reply.loading}
         isVisible={outputs?.status === "ready" ? outputs.isVisible : () => false}
@@ -546,7 +547,7 @@ export function FeedbackBanner({
         <button
           type="button"
           disabled={reply.loading}
-          onClick={() => detail.handleEdge(answering, detail.mergeSuggestedEdge!)}
+          onClick={() => detail.handleEdge(answering, detail.mergeSuggestedEdge!, asked)}
         >
           Continue along {detail.mergeSuggestedEdge}
         </button>

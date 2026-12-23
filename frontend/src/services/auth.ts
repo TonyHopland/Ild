@@ -394,15 +394,26 @@ export const workItemService = {
   },
 
   // Every answer names the run it answers, the one the dialog is showing: the
-  // server refuses an answer for any run but the one waiting on it.
-  humanFeedbackInput: async (id: string, runId: string, input: string): Promise<void> => {
-    return api.post<void>(`/workitems/${id}/human-feedback/input`, { runId, input });
+  // server refuses an answer for any run but the one waiting on it. With the run
+  // node the person is looking at, it also refuses one for an earlier question.
+  humanFeedbackInput: async (
+    id: string,
+    runId: string,
+    input: string,
+    runNodeId?: string,
+  ): Promise<void> => {
+    return api.post<void>(`/workitems/${id}/human-feedback/input`, { runId, runNodeId, input });
   },
 
-  humanFeedbackReject: async (id: string, runId: string, input?: string): Promise<void> => {
+  humanFeedbackReject: async (
+    id: string,
+    runId: string,
+    input?: string,
+    runNodeId?: string,
+  ): Promise<void> => {
     return api.post<void>(
       `/workitems/${id}/human-feedback/reject`,
-      input ? { runId, input } : { runId },
+      input ? { runId, runNodeId, input } : { runId, runNodeId },
     );
   },
 
@@ -411,8 +422,14 @@ export const workItemService = {
     runId: string,
     name: string,
     input: string,
+    runNodeId?: string,
   ): Promise<void> => {
-    return api.post<void>(`/workitems/${id}/human-feedback/edge`, { runId, name, input });
+    return api.post<void>(`/workitems/${id}/human-feedback/edge`, {
+      runId,
+      runNodeId,
+      name,
+      input,
+    });
   },
 
   mergePr: async (id: string, deleteBranch: boolean): Promise<MergePrResult> => {

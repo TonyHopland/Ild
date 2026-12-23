@@ -46,7 +46,7 @@ function sendAndLeave(drafts: AnswerDrafts) {
 }
 
 describe("a kept reply", () => {
-  test("is held in the view come back to while it is sent, and emptied there once accepted", async () => {
+  test("is held in the view come back to while it is sent, and stays held, emptied, once accepted", async () => {
     const drafts = new AnswerDrafts();
     const { send, accept } = sendAndLeave(drafts);
     const back = view(drafts);
@@ -57,7 +57,7 @@ describe("a kept reply", () => {
 
     await accept();
 
-    expect(back.result.current.replyFor("run")).toMatchObject({ input: "", loading: false });
+    expect(back.result.current.replyFor("run")).toMatchObject({ input: "", loading: true });
   });
 
   test("stays, with the reason, when sending fails", async () => {
@@ -68,6 +68,21 @@ describe("a kept reply", () => {
     await refuse({ message: "down" });
 
     expect(back.result.current.replyFor("run")).toMatchObject({ input: "text", error: "down" });
+  });
+
+  test("leaves the next question answerable, with its visit sent, after an accepted one", async () => {
+    const send = vi.spyOn(workItemService, "humanFeedbackInput").mockResolvedValue();
+    const drafts = new AnswerDrafts();
+    drafts.waitsAt("run", "first");
+    const open = view(drafts);
+    await act(() => open.result.current.handleApprove("run", "first"));
+    await act(() => open.result.current.handleApprove("run", "first"));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    drafts.waitsAt("run", "second");
+    await act(() => open.result.current.handleApprove("run", "second"));
+
+    expect(send).toHaveBeenLastCalledWith("1", "run", "", "second");
   });
 
   test("leaves the next question answerable after one whose item could not be read back", async () => {

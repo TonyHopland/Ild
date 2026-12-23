@@ -45,6 +45,7 @@ export class NeedsYouStore {
   private seq = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private waitingSince = 0;
+  private readonly waiting: ((landed: boolean) => void)[] = [];
 
   constructor(private readonly read: (full: boolean) => Promise<NeedsYouRead>) {}
 
@@ -63,14 +64,18 @@ export class NeedsYouStore {
     if (this.timer === null) this.waitingSince = now;
     else clearTimeout(this.timer);
     const wait = Math.min(NEEDS_YOU_QUIET_MS, this.waitingSince + NEEDS_YOU_MAX_WAIT_MS - now);
-    this.timer = setTimeout(() => this.refreshNow(), Math.max(0, wait));
+    this.timer = setTimeout(() => void this.refreshNow(), Math.max(0, wait));
   }
 
-  /** Reads now, in place of any read waiting or in flight. */
-  refreshNow(): void {
+  /**
+   * Reads now, in place of any read waiting or in flight. Resolves once the latest read has landed, which is a later
+   * one if this one is replaced: true when it was shown, false when it failed.
+   */
+  refreshNow(): Promise<boolean> {
     this.cancelWaiting();
     const seq = ++this.seq;
     const full = this.pages > 0;
+    const landed = new Promise<boolean>((resolve) => this.waiting.push(resolve));
     void (async () => {
       let next: NeedsYouRead | "failed";
       try {
@@ -79,15 +84,18 @@ export class NeedsYouStore {
         console.error(err);
         next = "failed";
       }
-      if (seq === this.seq) this.set(next, full);
+      if (seq !== this.seq) return;
+      this.set(next, full);
+      this.settle(next !== "failed");
     })();
+    return landed;
   }
 
   /** A person is on the Needs you page, which lists everything; returns how to say they left. */
   watchPage(): () => void {
     this.pages++;
     if (this.result === null || this.result === "failed" || this.result.form !== "full")
-      this.refreshNow();
+      void this.refreshNow();
     let watching = true;
     return () => {
       if (!watching) return;
@@ -124,6 +132,11 @@ export class NeedsYouStore {
   dispose(): void {
     this.cancelWaiting();
     this.seq++;
+    this.settle(false);
+  }
+
+  private settle(landed: boolean) {
+    for (const resolve of this.waiting.splice(0)) resolve(landed);
   }
 
   private cancelWaiting() {

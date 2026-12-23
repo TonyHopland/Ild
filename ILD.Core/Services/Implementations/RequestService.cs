@@ -200,10 +200,11 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>The ask to open a pull request that the run is parked on at this visit, if it has one: nothing else answers it.</summary>
-    public async Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct)
+    public async Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, Guid? expectedRunNodeId, CancellationToken ct)
     {
         if (await _runs.GetByIdAsync(runId) is not { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } run
-            || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit)
+            || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit
+            || (expectedRunNodeId is { } expected && visit.Id != expected))
             return null;
 
         // An ask made with no visit recorded is the run's ask while it is parked here.
@@ -391,7 +392,7 @@ public sealed class RequestService : IRequestService
                     return new("The question this answer was for is no longer open, so nothing was sent.");
                 if (await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
                     return new(notWired + " Nothing was sent.");
-                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)
+                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, null, CancellationToken.None) is not { } openPr)
                     return new("The ask to open the pull request is being decided right now, so nothing was sent; approve this again once it is settled.", KeepPending: true);
                 if (openPr.RunNodeId is { } asked && asked != payload.RunNodeId)
                     return new("The question this answer was for is no longer open, so nothing was sent.");

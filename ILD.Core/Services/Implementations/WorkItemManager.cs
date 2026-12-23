@@ -1747,17 +1747,17 @@ public class WorkItemManager : IWorkItemManager
     // Human feedback
     // ──────────────────────────────────────────────────────────────────
 
-    public Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Approval(input), answeredBy: answeredBy);
+    public Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
+        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Approval(input), expectedRunNodeId, answeredBy);
 
-    public Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Rejection(input), answeredBy: answeredBy);
+    public Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
+        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Rejection(input), expectedRunNodeId, answeredBy);
 
-    public Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null)
-        => SubmitHumanFeedbackEdgeAsync(workItemId, runId, "Respond", input, answeredBy);
+    public Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
+        => SubmitHumanFeedbackEdgeAsync(workItemId, runId, "Respond", input, answeredBy, expectedRunNodeId);
 
-    public Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Edge(edgeName, input), answeredBy: answeredBy);
+    public Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
+        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Edge(edgeName, input), expectedRunNodeId, answeredBy);
 
     public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
         => DeliverHumanFeedbackAsync(workItemId, runId, output switch

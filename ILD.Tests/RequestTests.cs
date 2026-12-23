@@ -78,7 +78,7 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestStates.Pending, created.State);
         _notifier.Verify(n => n.RequestCreatedAsync(created.Id, RequestKinds.OpenPr, Item), Times.Once);
 
-        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
         var rejected = await _service.RejectAsync(created.Id, " later ", TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Rejected, rejected.Outcome);
@@ -197,7 +197,7 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestDecisionOutcome.NotHuman, approved.Outcome);
         Assert.Equal(RequestDecisionOutcome.NotHuman, rejected.Outcome);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     // ---- the asker is told ----
@@ -547,7 +547,7 @@ public sealed class RequestTests : IDisposable
             It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
-    private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))?.Id;
+    private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))?.Id;
 
     [Fact]
     public async Task Approving_an_open_pr_request_whose_run_moved_on_makes_it_stale_with_the_reason()
@@ -570,12 +570,12 @@ public sealed class RequestTests : IDisposable
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true))
             .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
 
-        var found = await _service.PendingOpenPrAsync(Item, parked.Run, Ct);
+        var found = await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct);
         var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct);
 
         Assert.Null(found);
         Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Never);
         _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.Is<Guid>(v => v != parked.Visit), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
@@ -597,8 +597,8 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
 
-        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))!.Id);
-        Assert.Null(await _service.PendingOpenPrAsync(Item, Guid.NewGuid(), Ct));
+        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))!.Id);
+        Assert.Null(await _service.PendingOpenPrAsync(Item, Guid.NewGuid(), null, Ct));
     }
 
     [Fact]
@@ -717,7 +717,7 @@ public sealed class RequestTests : IDisposable
         var parked = await ParkedOnTheAskAsync(recordVisit: false);
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true)).ReturnsAsync(true);
 
-        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))!.Id);
+        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))!.Id);
         Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "" }));
 
         Assert.Equal(RequestStates.Approved, (await StoredAsync(parked.Asked.Id)).State);
@@ -730,7 +730,7 @@ public sealed class RequestTests : IDisposable
         var parked = await ParkedOnTheAskAsync(recordVisit: false);
         await MoveToAHumanNodeAsync(parked.Run);
 
-        Assert.Null(await _service.PendingOpenPrAsync(Item, parked.Run, Ct));
+        Assert.Null(await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct));
     }
 
     public static TheoryData<string> KindsThatTimeOut() => new()
@@ -827,7 +827,7 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true)).ReturnsAsync(true);
-        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
         var controller = ActionTab();
 
         Assert.IsType<OkResult>(await controller.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "" }));
@@ -835,7 +835,21 @@ public sealed class RequestTests : IDisposable
         Assert.Equal((RequestStates.Approved, "tester"), ((await StoredAsync(parked.Asked.Id)).State, (await StoredAsync(parked.Asked.Id)).DecidedBy));
         var other = Guid.NewGuid();
         Assert.IsType<OkResult>(await controller.HumanFeedbackReject(Item, new HumanFeedbackRejectRequest { RunId = other, Input = "no" }));
-        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, other, "no", null), Times.Once);
+        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, other, "no", null, It.IsAny<Guid?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_answer_naming_an_earlier_visit_of_the_open_pr_park_is_a_409_and_leaves_its_request_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var old = Guid.NewGuid();
+        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, string.Empty, null, old))
+            .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
+
+        var result = await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, RunNodeId = old, Input = "" });
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
 
     [Fact]
@@ -854,11 +868,11 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
         await MoveToAHumanNodeAsync(parked.Run);
-        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
 
         Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "use the blue one" }));
 
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>()), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Once);
         _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
