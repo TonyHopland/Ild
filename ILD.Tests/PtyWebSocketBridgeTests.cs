@@ -121,7 +121,7 @@ public class PtyWebSocketBridgeTests
             // exit sends it, so the output never reaches EOF and only the bridge's
             // bounded wait ends it. The shell ignores HUP before forking it, so the
             // sleep is ignoring it from birth and cannot lose a race to the exit.
-            CommandLine = new[] { "-c", $"echo ready; read line; trap \"\" HUP; sleep 60 & echo $! > '{pidFile}'; echo boom; exit 3" },
+            CommandLine = new[] { "-c", $"echo ready; read line; trap \"\" HUP; sleep 600 & echo $! > '{pidFile}'; echo boom; exit 3" },
             Environment = new Dictionary<string, string>(),
         };
 

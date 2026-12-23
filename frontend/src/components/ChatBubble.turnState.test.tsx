@@ -81,7 +81,6 @@ afterEach(() => {
 });
 
 describe("ChatBubble turn state", () => {
-  // The first test pays for the cold render, which outgrows the 5 s default under parallel load.
   test("a snapshot taken while a send is in flight cannot take the controls away", async () => {
     // A rejoin reads the chat between the send going out and the server
     // registering its turn, so it answers idle — truthfully, and already out of

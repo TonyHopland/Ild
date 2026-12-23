@@ -79,7 +79,6 @@ afterEach(() => {
 });
 
 describe("ChatBubble edit proposals", () => {
-  // The first test also pays for the cold render of the whole bubble, which outgrows 5 s under parallel load.
   test("the chat that made a proposal shows it in its transcript with a working Approve", async () => {
     serveRequests([proposal()]);
     requestService.approve.mockResolvedValue({} as AiRequest);

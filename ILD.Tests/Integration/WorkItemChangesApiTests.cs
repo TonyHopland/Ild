@@ -19,7 +19,7 @@ namespace ILD.Tests.Integration;
 /// </summary>
 public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClassFixture<WorkItemChangesApiTests.Host>
 {
-    // Short of the 30 seconds a call waits when nothing has changed.
+    // Short of the 30 seconds the calls below ask to wait, and the feed here never ends a wait just to look again.
     private static readonly TimeSpan AtOnce = TimeSpan.FromSeconds(25);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -41,6 +41,8 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         public Task WaitAsync(long seen, TimeSpan timeout, CancellationToken ct)
         {
+            // Without its periodic look, only a pulse can answer a call before the time it asked to wait is over.
+            if (timeout == WorkItemChangeWatcher.RecheckInterval) timeout = TimeSpan.FromMinutes(1);
             var wait = _inner.WaitAsync(seen, timeout, ct);
             Interlocked.Increment(ref _waits);
             return wait;

@@ -5,6 +5,7 @@ import ExternalAccessSettings from "./ExternalAccessSettings";
 import { externalGrantService } from "../../../services/externalGrants";
 import { GRANT_PERMISSIONS, GRANT_PRESETS } from "../../../utils/actorPermissions";
 import { WorkItemStatus } from "../../../types";
+import { holdPolls } from "../../../test-support";
 import { workItemService } from "../../../services/auth";
 import type {
   ActorPermissions,
@@ -54,6 +55,7 @@ const renderPage = () =>
 const writeText = vi.fn().mockResolvedValue(undefined);
 
 beforeEach(() => {
+  holdPolls();
   vi.spyOn(externalGrantService, "list").mockResolvedValue([]);
   Object.assign(navigator, { clipboard: { writeText } });
 });
