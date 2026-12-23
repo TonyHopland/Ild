@@ -983,12 +983,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_connection_over_the_per_source_cap_is_refused_until_one_closes()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), 2, 100));
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(1), 2, 100));
         using var first = await OpenSilentAsync(port);
         using var second = await OpenSilentAsync(port);
         using var third = await OpenSilentAsync(port);
 
-        Assert.True(await ClosesWithinAsync(third, TimeSpan.FromSeconds(2)));
+        Assert.True(await ClosesWithinAsync(third, TestLimits.Wait));
         Assert.False(await ClosesWithinAsync(first, TimeSpan.FromMilliseconds(300)));
         Assert.False(await ClosesWithinAsync(second, TimeSpan.FromMilliseconds(300)));
 
@@ -1047,12 +1047,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_connection_over_the_total_cap_is_refused_whatever_its_source()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), 100, 2));
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(1), 100, 2));
         using var first = await OpenSilentAsync(port);
         using var second = await OpenSilentAsync(port);
         using var third = await OpenSilentAsync(port);
 
-        Assert.True(await ClosesWithinAsync(third, TimeSpan.FromSeconds(2)));
+        Assert.True(await ClosesWithinAsync(third, TestLimits.Wait));
         Assert.False(await ClosesWithinAsync(first, TimeSpan.FromMilliseconds(300)));
     }
 
@@ -1060,7 +1060,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     public async Task A_tunnel_with_no_traffic_is_reset_after_the_idle_timeout_and_one_with_traffic_is_not()
     {
         var clock = new FakeTimeProvider();
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), 10, 10), time: clock);
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 10, 10), time: clock);
         // A tunnel's idle timer exists before the proxy answers its CONNECT, so the clock can move as soon as both are open.
         var (busy, busyStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
         var (idle, idleStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
@@ -1073,11 +1073,11 @@ public sealed class EgressProxyTests : IAsyncLifetime
             // Well past the idle timeout in total, but never idle for that long.
             for (var i = 0; i < 10; i++)
             {
-                clock.Advance(TimeSpan.FromSeconds(15));
+                clock.Advance(TimeSpan.FromSeconds(150));
                 Assert.Equal("ping", await EchoAsync(busy, "ping"));
             }
 
-            // A minute on the fake clock only: the real one cannot have closed it.
+            // The idle timeout is far longer than this wait, so only the fake clock can have closed it.
             Assert.True(await ClosesWithinAsync(idle, TestLimits.Wait));
             Assert.Equal("still here", await EchoAsync(busy, "still here"));
         }

@@ -574,7 +574,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_connection_over_the_cap_is_closed_at_once()
     {
-        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), 1, 10));
+        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 1, 10));
         var forward = await DeclareAsync();
 
         using var first = await DialAsync(forward.LocalPort);
