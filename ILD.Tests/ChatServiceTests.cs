@@ -1657,7 +1657,7 @@ public sealed class ChatServiceTests : IDisposable
         using var ctx = _db.Fresh();
         Assert.Equal(agent.Id, ctx.ChatSessions.AsNoTracking().Single().AiAgentId);
         Assert.Equal("Opus", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
-        Assert.Equal("m", ctx.AiProviders.AsNoTracking().Single().Model);
+        Assert.Null(ctx.AiProviders.AsNoTracking().Single().Settings);
     }
 
     public enum NothingToRecord { AdapterFails, AdapterThrows, AdapterCancelled, ProviderGone, NoAdapter, NoUsage, ZeroUsage }

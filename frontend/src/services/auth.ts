@@ -1045,6 +1045,17 @@ export const aiProviderService = {
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/aiproviders/${id}`);
   },
+
+  /** The entries of unsaved settings no launch would be given. */
+  notUsed: async (data: {
+    id?: string;
+    name: string;
+    type: string;
+    baseUrl: string;
+    settings: string;
+  }): Promise<{ notUsed: string[] }> => {
+    return api.post<{ notUsed: string[] }>("/aiproviders/not-used", data);
+  },
 };
 
 export const aiAgentService = {

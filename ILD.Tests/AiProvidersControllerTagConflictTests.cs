@@ -52,7 +52,6 @@ public class AiProvidersControllerTagConflictTests
         Name = "mine",
         Type = "claude-code",
         BaseUrl = string.Empty,
-        Model = string.Empty,
         Tags = [.. tags],
     };
 

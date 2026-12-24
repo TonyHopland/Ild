@@ -1,3 +1,5 @@
+using ILD.Core.Services.Implementations.ModelGateway;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Runtime.Versioning;
@@ -394,7 +396,7 @@ public sealed class CodexAdapterTests : IDisposable
         var script = WriteCodex(ThreadStarted("t-1"), hang: true);
         using var cts = new CancellationTokenSource();
 
-        var result = await Adapter().ExecuteAsync(Context(script, customMcpServersJson: DocsServer) with
+        var result = await Adapter(gateway: true).ExecuteAsync(Context(script, settings: DocsServer) with
         {
             Cancel = cts.Token,
             OnSessionId = _ => cts.Cancel(),
@@ -414,52 +416,59 @@ public sealed class CodexAdapterTests : IDisposable
         {
             // Already gone.
         }
-        Assert.Equal(2, WrittenFiles().Length);
+        Assert.Single(WrittenFiles());
         Assert.Empty(ConfigFilesLeft());
+        Assert.False(File.Exists(SettingsFile()));
     }
 
     // ---- MCP servers ----
 
     private const string DocsServer = """
-        {
-          "docs": { "command": ["npx", "-y", "docs-mcp"], "env": { "DOCS_TOKEN": "docs-secret", "NO_PROXY": "docs.example.com" } },
-          "bad.name": { "command": ["evil-mcp"] }
-        }
+        { "mcp_servers": {
+          "docs": { "command": "npx", "args": ["-y", "docs-mcp"], "env": { "DOCS_TOKEN": "docs-secret", "NO_PROXY": "docs.example.com", "HTTPS_PROXY": "http://elsewhere.invalid" } },
+          "bad.name": { "command": "evil-mcp" }
+        } }
         """;
+
+    /// <summary>The settings codex read at its start.</summary>
+    private JsonObject SettingsSeen() => CodexToml.ToJson(File.ReadAllText(Path.Combine(_out, "config.toml")));
+
+    /// <summary>Where the launch wrote them.</summary>
+    private string SettingsFile()
+        => Path.Combine(File.ReadAllLines(Path.Combine(_out, "env")).Single(l => l.StartsWith("CODEX_HOME=", StringComparison.Ordinal))["CODEX_HOME=".Length..], "config.toml");
 
     [Fact]
     public async Task A_custom_server_of_an_Off_run_is_given_no_proxy_variables_but_keeps_its_own()
     {
         _environment.Set(AgentIsolation.EgressProxyPortEnvVar, "3128");
         var ownerId = Guid.NewGuid();
-        var provider = Provider(WriteCodex(Success("ok")), customMcpServersJson: DocsServer);
+        var provider = Provider(WriteCodex(Success("ok")), settings: DocsServer);
 
-        var result = await Adapter().ExecuteAsync(Context(provider) with
+        var result = await Adapter(gateway: true).ExecuteAsync(Context(provider) with
         {
             RunContext = RunContext(ownerId, _worktree),
             NetworkMode = NetworkMode.Off,
         });
 
         Assert.True(result.Success, result.Error);
-        var docsStrings = TomlStrings(McpOverride(Argv(), "docs"));
-        using var launch = JsonDocument.Parse(ReadCopy(docsStrings[3]));
-        var env = launch.RootElement.GetProperty("env");
-        Assert.Equal("docs-secret", env.GetProperty("DOCS_TOKEN").GetString());
-        Assert.Equal("docs.example.com", env.GetProperty("NO_PROXY").GetString());
-        foreach (var key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY" })
-            Assert.False(env.TryGetProperty(key, out _), $"{key} set for an Off run");
+        var env = SettingsSeen()["mcp_servers"]!["docs"]!["env"]!.AsObject();
+        Assert.Equal("docs-secret", env["DOCS_TOKEN"]!.ToString());
+        Assert.Equal("docs.example.com", env["NO_PROXY"]!.ToString());
+        Assert.Equal("http://elsewhere.invalid", env["HTTPS_PROXY"]!.ToString());
+        foreach (var key in new[] { "HTTP_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY" })
+            Assert.False(env.ContainsKey(key), $"{key} set for an Off run");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Ild_and_each_custom_server_reach_codex_only_through_files_it_can_read_and_not_change(bool chat)
+    public async Task Ild_and_each_custom_server_reach_codex_through_files_and_never_its_command_line(bool chat)
     {
         _environment.Set(AgentIsolation.EgressProxyPortEnvVar, "3128");
         var ownerId = Guid.NewGuid();
-        var provider = Provider(WriteCodex(Success("ok")), customMcpServersJson: DocsServer);
+        var provider = Provider(WriteCodex(Success("ok")), settings: DocsServer);
 
-        var result = await Adapter().ExecuteAsync(Context(provider) with
+        var result = await Adapter(gateway: true).ExecuteAsync(Context(provider) with
         {
             RunContext = RunContext(ownerId, _worktree),
             ChatSessionId = chat ? ownerId : null,
@@ -494,25 +503,19 @@ public sealed class CodexAdapterTests : IDisposable
             }
         }
 
-        // docs: dotnet <dll> --launch <file>; the file holds the real server and the proxy.
-        var docsStrings = TomlStrings(McpOverride(argv, "docs"));
-        Assert.Equal(new[] { "dotnet", Path.GetFullPath(_fakeDll), "--launch" }, docsStrings[..3]);
-        Assert.Equal(4, docsStrings.Length);
-        using (var launch = JsonDocument.Parse(ReadCopy(docsStrings[3])))
-        {
-            var root = launch.RootElement;
-            Assert.Equal("npx", root.GetProperty("command").GetString());
-            Assert.Equal(new[] { "-y", "docs-mcp" }, root.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
-            var env = root.GetProperty("env");
-            var proxy = Assert.IsType<string>(env.GetProperty("HTTPS_PROXY").GetString());
-            Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, proxy, out var proxyScope));
-            Assert.Equal(provider.Id, proxyScope.Provider);
-            Assert.Equal("docs-secret", env.GetProperty("DOCS_TOKEN").GetString());
-            Assert.Equal(proxy, env.GetProperty("HTTP_PROXY").GetString());
-            Assert.Equal(proxy, env.GetProperty("https_proxy").GetString());
-            Assert.Equal("docs.example.com", env.GetProperty("NO_PROXY").GetString());
-            Assert.Equal("1", env.GetProperty("NODE_USE_ENV_PROXY").GetString());
-        }
+        // docs: in the settings file, with the run's proxy over what the server says of it, its exceptions aside.
+        Assert.DoesNotContain(argv, a => a.Contains("mcp_servers.docs", StringComparison.Ordinal));
+        var docs = SettingsSeen()["mcp_servers"]!["docs"]!;
+        Assert.Equal("npx", docs["command"]!.ToString());
+        var env = docs["env"]!;
+        var proxy = env["HTTPS_PROXY"]!.ToString();
+        Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, proxy, out var proxyScope));
+        Assert.Equal(provider.Id, proxyScope.Provider);
+        Assert.Equal("docs-secret", env["DOCS_TOKEN"]!.ToString());
+        Assert.Equal(proxy, env["HTTP_PROXY"]!.ToString());
+        Assert.Equal(proxy, env["https_proxy"]!.ToString());
+        Assert.Equal("docs.example.com", env["NO_PROXY"]!.ToString());
+        Assert.Equal("1", env["NODE_USE_ENV_PROXY"]!.ToString());
 
         // A name codex cannot take as a -c key is skipped, and the log says which.
         Assert.DoesNotContain(argv, a => a.Contains("bad.name") || a.Contains("evil-mcp"));
@@ -528,7 +531,8 @@ public sealed class CodexAdapterTests : IDisposable
 
         // Owner-only; named for the run or chat.
         var written = WrittenFiles();
-        Assert.Equal(new[] { ildStrings[^1], docsStrings[3] }.Order(), written.Select(w => w.Path).Order());
+        Assert.Equal([ildStrings[^1]], written.Select(w => w.Path));
+        Assert.False(File.Exists(SettingsFile()));
         foreach (var (path, mode, owner) in written)
         {
             Assert.Equal("600", mode);
@@ -554,18 +558,17 @@ public sealed class CodexAdapterTests : IDisposable
     {
         var script = WriteCodex(Success("ok"));
 
-        var result = await Adapter().ExecuteAsync(Context(script, customMcpServersJson: DocsServer) with { ToolAllowlist = allowlist });
+        var result = await Adapter(gateway: true).ExecuteAsync(Context(script, settings: DocsServer) with { ToolAllowlist = allowlist });
 
         Assert.True(result.Success, result.Error);
         var argv = Argv();
         Assert.DoesNotContain(argv, a => a.StartsWith("mcp_servers.ild", StringComparison.Ordinal));
-        var launchFile = TomlStrings(McpOverride(argv, "docs"))[3];
-        Assert.Equal(new[] { launchFile }, WrittenFiles().Select(w => w.Path));
+        Assert.Empty(WrittenFiles());
         // No proxy configured, so none is set for the server.
-        using var launch = JsonDocument.Parse(ReadCopy(launchFile));
-        Assert.False(launch.RootElement.GetProperty("env").TryGetProperty("HTTP_PROXY", out _));
-        Assert.False(launch.RootElement.GetProperty("env").TryGetProperty("NODE_USE_ENV_PROXY", out _));
-        Assert.Empty(ConfigFilesLeft());
+        var env = SettingsSeen()["mcp_servers"]!["docs"]!["env"]!.AsObject();
+        Assert.False(env.ContainsKey("HTTP_PROXY"));
+        Assert.False(env.ContainsKey("NODE_USE_ENV_PROXY"));
+        Assert.False(File.Exists(SettingsFile()));
     }
 
     [Fact]
@@ -826,22 +829,23 @@ public sealed class CodexAdapterTests : IDisposable
 
     // ---- helpers ----
 
-    private CodexAdapter Adapter(SnapshotDb? store = null)
+    // With a gateway, as every launch of a running ILD has one: the run then has a CODEX_HOME of its own for its settings.
+    private CodexAdapter Adapter(SnapshotDb? store = null, bool gateway = false)
     {
-        if (store is null)
+        if (store is null && !gateway)
             return new CodexAdapter(_logger, _environment, EgressProxyTests.Creds);
         var services = new ServiceCollection();
         services.AddSingleton<ILD.Core.Services.RunHosts.IRunWorkspace>(LocalRunHost.Shared);
-        store.Register(services);
+        if (gateway) services.AddSingleton<IModelGatewayRegistry>(new ModelGatewayRegistry());
+        store?.Register(services);
         var provider = services.BuildServiceProvider();
         return new CodexAdapter(provider.GetRequiredService<IServiceScopeFactory>(), _logger, _environment, EgressProxyTests.Creds);
     }
 
-    private AiProvider Provider(string binaryPath, string model = "", string? extraArgs = null, string? customMcpServersJson = null)
+    private AiProvider Provider(string binaryPath, string model = "", string? extraArgs = null, string? settings = null)
     {
         var config = new Dictionary<string, object?> { ["binaryPath"] = binaryPath };
         if (extraArgs is not null) config["extraArgs"] = extraArgs;
-        if (customMcpServersJson is not null) config["customMcpServersJson"] = customMcpServersJson;
         return new AiProvider
         {
             Id = Guid.NewGuid(),
@@ -850,12 +854,13 @@ public sealed class CodexAdapterTests : IDisposable
             BaseUrl = string.Empty,
             ApiKey = null,
             Model = model,
+            Settings = settings,
             Config = JsonSerializer.Serialize(config),
         };
     }
 
-    private AgentExecutionContext Context(string binaryPath, string model = "", string? extraArgs = null, string? customMcpServersJson = null)
-        => Context(Provider(binaryPath, model, extraArgs, customMcpServersJson));
+    private AgentExecutionContext Context(string binaryPath, string model = "", string? extraArgs = null, string? settings = null)
+        => Context(Provider(binaryPath, model, extraArgs, settings));
 
     private AgentExecutionContext Context(AiProvider provider)
         => new(
@@ -890,6 +895,7 @@ public sealed class CodexAdapterTests : IDisposable
             "printf '%s\\0' \"$@\" > \"$out/argv\"\n" +
             "env > \"$out/env\"\n" +
             "pwd > \"$out/cwd\"\n" +
+            "cp \"$CODEX_HOME/config.toml\" \"$out/config.toml\"\n" +
             "echo $$ > \"$out/pid\"\n" +
             "if timeout 20 cat > \"$out/prompt\"; then echo closed > \"$out/stdin\"; else echo open > \"$out/stdin\"; fi\n" +
             "mkdir -p \"$out/files\"\n" +

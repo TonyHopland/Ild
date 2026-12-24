@@ -174,6 +174,12 @@ public interface IRunFiles
     /// <inheritdoc cref="WriteFileAsync(string, Stream, CancellationToken)"/>
     Task WriteFileAsync(string path, string content, CancellationToken ct = default);
 
+    /// <summary>
+    /// As <see cref="WriteFileAsync(string, string, CancellationToken)"/> for a file that holds secrets, in a home made for a
+    /// launch: nobody but its owner can read it or list the folder it is in.
+    /// </summary>
+    Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default);
+
     /// <summary>As <see cref="WriteFileAsync(string, string, CancellationToken)"/>, but the agent can read the file and not change it.</summary>
     Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default);
 

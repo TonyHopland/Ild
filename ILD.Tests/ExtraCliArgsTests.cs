@@ -82,13 +82,13 @@ public class ExtraCliArgsTests
     [InlineData("copilot", "--model x")]
     [InlineData("opencode", "-m x")]
     [InlineData("codex", "-mgpt-5")]
-    public void Validate_rejects_any_model_flag_and_points_to_the_model_field(string type, string raw)
+    public void Validate_rejects_any_model_flag_and_points_to_the_settings(string type, string raw)
     {
         var error = ExtraCliArgs.Validate(DeclaredTraits.For(type).ExtraCliArgs, raw);
 
         Assert.NotNull(error);
         Assert.Contains("--model", error);
-        Assert.Contains("Model field", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("model in the settings", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

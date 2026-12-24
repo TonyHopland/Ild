@@ -31,6 +31,8 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
 
     private string SessionDirectory => Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-sessions", _runId.ToString("N"));
 
+    private string ModelsAtLaunch => Path.Combine(_worktree, "models-at-launch.json");
+
     private string LegacyExtension => Path.Combine(AgentDirectory, "extensions", "ild.ts");
 
     public void Dispose()
@@ -67,7 +69,7 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
 
         Assert.True(Directory.Exists(AgentDirectory));
         Assert.True(Directory.Exists(SessionDirectory));
-        Assert.True(File.Exists(Path.Combine(AgentDirectory, "models.json")));
+        Assert.True(File.Exists(ModelsAtLaunch));
     }
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
 
         Assert.Null(new DirectoryInfo(AgentDirectory).LinkTarget);
         Assert.Null(new DirectoryInfo(SessionDirectory).LinkTarget);
-        Assert.True(File.Exists(Path.Combine(AgentDirectory, "models.json")));
+        Assert.True(File.Exists(ModelsAtLaunch));
     }
 
     [Fact]
@@ -108,7 +110,7 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
 
             foreach (var segment in segments)
                 Assert.Null(new DirectoryInfo(segment).LinkTarget);
-            Assert.True(File.Exists(Path.Combine(AgentDirectory, "models.json")));
+            Assert.True(File.Exists(ModelsAtLaunch));
         }
         finally
         {
@@ -131,7 +133,7 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
 
         Assert.Equal("absent", File.ReadAllText(Path.Combine(_worktree, "legacy-at-launch.txt")).Trim());
         Assert.False(File.Exists(LegacyExtension), "the old ild.ts, with its token, was left in the agent dir");
-        Assert.True(File.Exists(Path.Combine(AgentDirectory, "models.json")), "the agent dir itself must stay in use");
+        Assert.True(File.Exists(ModelsAtLaunch), "the agent dir itself must stay in use");
     }
 
     [Fact]
@@ -202,6 +204,7 @@ public sealed class PiAdapterAgentDirectoryTests : IDisposable
             "#!/bin/sh\n" +
             "if [ -e \"$PI_CODING_AGENT_DIR/extensions/ild.ts\" ]; then state=present; else state=absent; fi\n" +
             $"echo \"$state\" > '{_worktree}/legacy-at-launch.txt'\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{ModelsAtLaunch}'\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-agent-dir\",\"cwd\":\"/w\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");

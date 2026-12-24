@@ -18,9 +18,8 @@ public class AgentAdaptersController : ControllerBase
 
     /// <summary>
     /// Every registered provider type with what its adapter declares about a
-    /// model selector and how its CLI signs in, so the AI Providers form can offer
-    /// the Model field — and mark it required or optional — and the login note for
-    /// a type no provider has been created for yet.
+    /// model selector and how its CLI signs in, so the AI Providers form can say that
+    /// a type needs a model, and show its login note, before a provider of it exists.
     /// </summary>
     [HttpGet]
     public IActionResult GetSupportedProviderTypes()

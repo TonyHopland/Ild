@@ -77,17 +77,17 @@ public sealed class CliConfigureSessionTests : IDisposable
         }
 
         var changes = reviews.Get(target, out _)!.Changes!;
-        var seen = changes.Model!.Split('|');
+        var seen = changes.Patch["model"]!.ToString().Split('|');
         Assert.Equal("unset", seen[1]);
         Assert.False(Directory.Exists(seen[0]));
-        Assert.Equal(secret, changes.Added["mine"]["env"]!["TOKEN"]!.ToString());
+        Assert.Equal(secret, changes.Patch["mcpServers"]!["mine"]!["env"]!["TOKEN"]!.ToString());
         Assert.DoesNotContain(log.Entries, e => e.Text.Contains(secret, StringComparison.Ordinal) || e.Exception?.ToString().Contains(secret, StringComparison.Ordinal) == true);
     }
 
     [Fact]
     public async Task A_last_read_that_takes_too_long_keeps_the_one_before_it()
     {
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Claude", Type = "claude-code", Model = "sonnet" };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Claude", Type = "claude-code", Settings = """{"model":"sonnet"}""" };
         var launch = CliConfigureLaunch.Build(new CliLaunchRequest(
             provider, "/tmp/home", null, null, null, [], new Dictionary<string, string>(), []), new Mock<IAgentAdapter>().Object);
         var watch = new CliConfigureService.Watch(launch);

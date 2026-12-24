@@ -1,13 +1,5 @@
 import type { AgentAdapterDescriptor } from "../../types";
 
-/** The adapter config fields that are settings: saved on a provider, inherited by its agents. */
-export const SETTING_FIELDS = ["customMcpServersJson", "opencodeConfigJson", "extraArgs"] as const;
-
-export type SettingField = (typeof SETTING_FIELDS)[number];
-
-export const isSettingField = (name: string): name is SettingField =>
-  (SETTING_FIELDS as readonly string[]).includes(name);
-
 // Antigravity runs on a Gemini API key or a Google sign-in, not a Base URL.
 export const isAntigravity = (type: string) => type.toLowerCase() === "agy";
 
@@ -15,3 +7,35 @@ export const isAntigravity = (type: string) => type.toLowerCase() === "agy";
 // resolves its adapter ignoring case.
 export const adapterFor = (adapters: AgentAdapterDescriptor[], type: string) =>
   adapters.find((a) => a.type.toLowerCase() === type.toLowerCase());
+
+/**
+ * A JSON value laid out for reading; anything else as it is. Only the space around it changes:
+ * parsing and writing it again would round a large number and drop the ".0" of one.
+ */
+export const prettyJson = (json: string) => {
+  try {
+    JSON.parse(json);
+  } catch {
+    return json;
+  }
+  let depth = 0;
+  const line = () => "\n" + "  ".repeat(depth);
+  // A string, a run of space, or one of the marks that shape the layout; the rest is kept.
+  return json.replace(
+    /("(?:[^"\\]|\\.)*")|\s+|([{[])\s*([}\]])|([{[])|([}\]])|([,:])/g,
+    (_, text, open, close, down, up, mark) => {
+      if (text) return text;
+      if (open) return open + close;
+      if (down) {
+        depth++;
+        return down + line();
+      }
+      if (up) {
+        depth--;
+        return line() + up;
+      }
+      if (mark) return mark === "," ? "," + line() : ": ";
+      return "";
+    },
+  );
+};

@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type {
-  AgentAdapterDescriptor,
   AiAgent,
   AiAgentInput,
   AiAgentPreview,
@@ -11,18 +10,16 @@ import type {
 import { agentAdapterService, aiAgentService } from "../../services/auth";
 import { agentLabel } from "../../utils/agentLabel";
 import { sameTag } from "../../utils/providerTags";
-import { adapterFor, isSettingField } from "./adapters";
+import { prettyJson } from "./adapters";
 import FormDialog from "./FormDialog";
-import { FieldError, saveProblem, type SaveProblem } from "./saveProblem";
+import { FieldError, NotUsed, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
 
 /** How long typing pauses before the server is asked what the agent would get. */
 const PREVIEW_DELAY_MS = 300;
 
-const MERGE_NOTES: Record<Exclude<AiAgentSettingName, "model">, string> = {
-  customMcpServersJson:
-    "Added to the provider's value and replaces only what it names; null removes something.",
-  opencodeConfigJson:
-    "Added to the provider's value and replaces only what it names; null removes something.",
+const MERGE_NOTES: Record<AiAgentSettingName, string> = {
+  settings:
+    "Merged over the provider's settings: it replaces only what it names, and null removes something.",
   extraArgs: "Added to the provider's value and replaces only the flags it names.",
 };
 
@@ -32,14 +29,6 @@ const parseTags = (text: string) =>
     .split(",")
     .map((tag) => tag.trim())
     .filter((tag, index, all) => tag !== "" && all.findIndex((t) => sameTag(t, tag)) === index);
-
-const prettyJson = (json: string) => {
-  try {
-    return JSON.stringify(JSON.parse(json), null, 2);
-  } catch {
-    return json;
-  }
-};
 
 /** One setting: whose value it is, the switch between the two, and the value itself. */
 function Setting({
@@ -75,7 +64,6 @@ export default function AgentForm({
   provider,
   agent,
   agents,
-  adapters,
   onClose,
   onSaved,
 }: {
@@ -84,39 +72,30 @@ export default function AgentForm({
   agent: AiAgent | null;
   /** Every agent, for saying whom a tag would move from. */
   agents: AiAgent[];
-  adapters: AgentAdapterDescriptor[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [name, setName] = useState(agent?.name ?? "");
   const [tagsText, setTagsText] = useState((agent?.tags ?? []).join(", "));
+  const [storedSettings] = useState(() => prettyJson(agent?.settings ?? ""));
+  const [dismissed, setDismissed] = useState(false);
   // The text typed for a setting is kept while the provider's is shown, so switching back restores it.
   const [values, setValues] = useState<Record<AiAgentSettingName, string>>({
-    model: agent?.model ?? "",
-    customMcpServersJson: agent?.customMcpServersJson ?? "",
-    opencodeConfigJson: agent?.opencodeConfigJson ?? "",
+    settings: storedSettings,
     extraArgs: agent?.extraArgs ?? "",
   });
   const [own, setOwn] = useState({
-    model: !!agent?.model,
-    customMcpServersJson: !!agent?.customMcpServersJson,
-    opencodeConfigJson: !!agent?.opencodeConfigJson,
+    settings: !!agent?.settings,
     extraArgs: !!agent?.extraArgs,
     parallelism: !!agent?.parallelism,
   });
   const [limit, setLimit] = useState(agent?.parallelism ?? 0);
   const [schema, setSchema] = useState<ConfigFieldDescriptor[]>([]);
-  const [preview, setPreview] = useState<{
-    result: AiAgentPreview;
-    sentModel: string;
-  } | null>(null);
+  const [preview, setPreview] = useState<AiAgentPreview | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [schemaFailed, setSchemaFailed] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const modelSupport = adapterFor(adapters, provider.type)?.modelSupport;
-  const supportsModel = modelSupport === "Required" || modelSupport === "Optional";
 
   useEffect(() => {
     let cancelled = false;
@@ -134,25 +113,17 @@ export default function AgentForm({
   }, [provider.type]);
 
   const ownValue = (field: AiAgentSettingName) => (own[field] ? values[field] : "");
-  const model = ownValue("model");
-  const customMcpServersJson = ownValue("customMcpServersJson");
-  const opencodeConfigJson = ownValue("opencodeConfigJson");
+  const settings = ownValue("settings");
   const extraArgs = ownValue("extraArgs");
 
   useEffect(() => {
     let stale = false;
     const timer = setTimeout(() => {
       aiAgentService
-        .preview({
-          aiProviderId: provider.id,
-          model,
-          customMcpServersJson,
-          opencodeConfigJson,
-          extraArgs,
-        })
+        .preview({ aiProviderId: provider.id, settings, extraArgs })
         .then((result) => {
           if (stale) return;
-          setPreview({ result, sentModel: model });
+          setPreview(result);
           setPreviewFailed(false);
         })
         .catch(() => {
@@ -163,23 +134,20 @@ export default function AgentForm({
       stale = true;
       clearTimeout(timer);
     };
-  }, [provider.id, model, customMcpServersJson, opencodeConfigJson, extraArgs]);
+  }, [provider.id, settings, extraArgs]);
 
-  const settingFields = schema.flatMap((field) =>
-    isSettingField(field.name) ? [{ name: field.name, label: field.label }] : [],
-  );
-  const shownFields = [
-    "name",
-    "tags",
-    "parallelism",
-    ...(supportsModel ? ["model"] : []),
-    ...settingFields.map((field) => field.name),
+  const settingFields: { name: AiAgentSettingName; label: string }[] = [
+    { name: "settings", label: "Settings (JSON)" },
+    ...schema.flatMap((field) =>
+      field.name === "extraArgs" ? [{ name: "extraArgs" as const, label: field.label }] : [],
+    ),
   ];
+  const shownFields = ["name", "tags", "parallelism", ...settingFields.map((field) => field.name)];
   const saveErrorAt = (field: string) => (problem?.field === field ? problem.message : null);
   const settingError = (field: AiAgentSettingName) =>
     saveErrorAt(field) ??
     // After a failed preview the last answer is about values no longer in the form.
-    (previewFailed ? null : preview?.result.problems.find((p) => p.field === field)?.message) ??
+    (previewFailed ? null : preview?.problems.find((p) => p.field === field)?.message) ??
     null;
 
   const change = (field: AiAgentSettingName, value: string) => {
@@ -201,18 +169,17 @@ export default function AgentForm({
 
   const handleSave = async () => {
     // A setting the form does not offer for this type is sent back as stored.
-    const sent = (field: AiAgentSettingName) =>
-      shownFields.includes(field) ? ownValue(field) : (agent?.[field] ?? "");
+    const extraArgsSent = shownFields.includes("extraArgs") ? extraArgs : (agent?.extraArgs ?? "");
     const data: AiAgentInput = {
       aiProviderId: provider.id,
       name,
       tags: parseTags(tagsText),
       parallelism: own.parallelism ? limit : 0,
-      model: sent("model"),
-      customMcpServersJson: sent("customMcpServersJson"),
-      opencodeConfigJson: sent("opencodeConfigJson"),
-      extraArgs: sent("extraArgs"),
+      extraArgs: extraArgsSent,
     };
+    // Left out unless edited, so that saving something else keeps what the update could not convert.
+    const edited = agent?.settings ? settings !== storedSettings : settings !== "";
+    if (edited || dismissed) data.settings = settings;
     setProblem(null);
     setSaving(true);
     try {
@@ -226,16 +193,13 @@ export default function AgentForm({
     await onSaved();
   };
 
-  // Until a preview without an own model has answered, the provider's stored one stands in.
-  const inheritedModel = preview?.sentModel === "" ? preview.result.model : provider.model;
-
-  const resultOf = (field: Exclude<AiAgentSettingName, "model">) => {
+  const resultOf = (field: AiAgentSettingName) => {
     if (previewFailed) return "Could not work out the result.";
     if (!preview) return "…";
-    if (preview.result.problems.some((p) => p.field === field)) return "—";
-    const value = preview.result[field];
+    if (preview.problems.some((p) => p.field === field)) return "—";
+    const value = preview[field];
     if (!value) return "Nothing";
-    return field === "extraArgs" ? value : prettyJson(value);
+    return field === "settings" ? prettyJson(value) : value;
   };
 
   return (
@@ -277,19 +241,6 @@ export default function AgentForm({
         ))}
         <FieldError message={saveErrorAt("tags")} />
       </div>
-      {supportsModel && (
-        <Setting id="agent-model" label="Model" own={own.model} onToggle={() => toggle("model")}>
-          <input
-            id="agent-model"
-            type="text"
-            value={own.model ? values.model : (inheritedModel ?? "")}
-            readOnly={!own.model}
-            placeholder={own.model ? "An alias or a full model id" : "The CLI's own default model"}
-            onChange={(e) => change("model", e.target.value)}
-          />
-          <FieldError message={settingError("model")} />
-        </Setting>
-      )}
       <FieldError
         message={
           schemaFailed
@@ -307,18 +258,36 @@ export default function AgentForm({
         >
           <textarea
             id={`agent-${field}`}
-            rows={3}
-            value={own[field] ? values[field] : (provider[field] ?? "")}
+            className={field === "settings" ? "ap-settings" : undefined}
+            rows={field === "settings" ? 6 : 3}
+            value={
+              own[field]
+                ? values[field]
+                : field === "settings"
+                  ? prettyJson(provider.settings ?? "")
+                  : (provider.extraArgs ?? "")
+            }
             readOnly={!own[field]}
             placeholder={own[field] ? "" : "The provider sets nothing"}
             spellCheck={false}
             onChange={(e) => change(field, e.target.value)}
           />
           <FieldError message={settingError(field)} />
+          {field === "settings" && <FieldError message={agent?.launchProblem} />}
+          {field === "settings" && (
+            // The last answer, or what the stored agent has until there is one.
+            <NotUsed entries={preview ? preview.notUsed : agent?.notUsed} />
+          )}
+          {field === "settings" && (
+            <Unconverted
+              value={dismissed ? null : agent?.settingsProblem}
+              onDismiss={() => setDismissed(true)}
+            />
+          )}
           <small>{MERGE_NOTES[field]}</small>
           <span className="ap-result-label">The agent gets</span>
           <pre
-            className={field === "extraArgs" ? "ap-result" : "ap-result ap-result-json"}
+            className={field === "settings" ? "ap-result ap-result-json" : "ap-result"}
             data-testid={`result-${field}`}
           >
             {resultOf(field)}

@@ -3,9 +3,11 @@ import Markdown from "react-markdown";
 import type { AgentAdapterDescriptor, AiProvider, ConfigFieldDescriptor } from "../../types";
 import { agentAdapterService, aiProviderService } from "../../services/auth";
 import AdapterConfigFields from "../../components/AdapterConfigFields";
-import { adapterFor, isAntigravity, isSettingField, SETTING_FIELDS } from "./adapters";
+import { adapterFor, isAntigravity, prettyJson } from "./adapters";
 import FormDialog from "./FormDialog";
-import { FieldError, saveProblem, type SaveProblem } from "./saveProblem";
+import { FieldError, NotUsed, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
+
+const NOT_USED_DELAY_MS = 300;
 
 export default function ProviderForm({
   provider,
@@ -25,19 +27,36 @@ export default function ProviderForm({
   const [type, setType] = useState(provider?.type ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(provider?.model ?? "");
+  const [storedSettings] = useState(() => prettyJson(provider?.settings ?? ""));
+  const [settings, setSettings] = useState(storedSettings);
+  const [dismissed, setDismissed] = useState(false);
+  const [notUsed, setNotUsed] = useState(provider?.notUsed);
   const [parallelism, setParallelism] = useState(provider?.parallelism ?? 0);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const [configSchema, setConfigSchema] = useState<ConfigFieldDescriptor[]>([]);
-  const [configValues, setConfigValues] = useState<Record<string, string | number | boolean>>(() =>
-    Object.fromEntries(
-      SETTING_FIELDS.flatMap((field) => {
-        const value = provider?.[field];
-        return value != null ? [[field, value]] : [];
-      }),
-    ),
-  );
+  const [extraArgs, setExtraArgs] = useState(provider?.extraArgs ?? "");
+
+  useEffect(() => {
+    if (!type || !settings.trim()) {
+      setNotUsed([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      aiProviderService
+        .notUsed({ id: provider?.id, name, type, baseUrl, settings })
+        .then((found) => {
+          if (!stale) setNotUsed(found.notUsed);
+        })
+        // The note is a help: without an answer the form is as usable.
+        .catch(() => {});
+    }, NOT_USED_DELAY_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [provider?.id, name, type, baseUrl, settings]);
 
   // Only the fields the save path persists, so what renders is always what gets saved.
   useEffect(() => {
@@ -51,7 +70,7 @@ export default function ProviderForm({
       .then((schema) => {
         if (cancelled) return;
         setConfigSchema(
-          Array.isArray(schema) ? schema.filter((field) => isSettingField(field.name)) : [],
+          Array.isArray(schema) ? schema.filter((field) => field.name === "extraArgs") : [],
         );
       })
       .catch(() => {
@@ -72,13 +91,13 @@ export default function ProviderForm({
   // Antigravity runs on a Gemini API key, which ILD keeps and the agent never sees.
   const takesGeminiKey = isAntigravity(type);
   const takesApiKey = !cliAuth || takesLongLivedToken || takesGeminiKey;
-  const modelSupport = adapterFor(adapters, type)?.modelSupport;
-  const supportsModel = modelSupport === "Required" || modelSupport === "Optional";
+  const needsModel = adapterFor(adapters, type)?.modelSupport === "Required";
 
   const shownFields = [
     "name",
     "type",
     "parallelism",
+    "settings",
     ...(!provider ? ["agentName"] : []),
     ...(!cliAuth ? ["baseUrl"] : []),
     ...(takesApiKey ? ["apiKey"] : []),
@@ -91,19 +110,13 @@ export default function ProviderForm({
       name,
       type,
       baseUrl: cliAuth ? "" : baseUrl,
-      // Only an adapter that actually declares Unsupported means "this type has
-      // no model". A type nothing was declared for keeps whatever is stored,
-      // rather than silently losing it to an edit that never showed the field.
-      model: modelSupport === "Unsupported" ? "" : model,
       parallelism,
     };
+    // Left out unless edited, so that saving something else keeps what the update could not convert.
+    if (settings !== storedSettings || dismissed) data.settings = settings;
     // A type without the field sends nothing for it, so that part of its config is
     // left untouched. An empty string clears it.
-    for (const field of SETTING_FIELDS) {
-      if (configSchema.some((schemaField) => schemaField.name === field)) {
-        data[field] = String(configValues[field] ?? "");
-      }
-    }
+    if (configSchema.length > 0) data.extraArgs = extraArgs;
 
     setProblem(null);
     setSaving(true);
@@ -184,7 +197,8 @@ export default function ProviderForm({
           Antigravity runs on a Gemini API key that ILD keeps and the agent never sees. Create one
           in Google AI Studio and paste it below. Or leave the key blank, save the provider and use{" "}
           <strong>Open terminal</strong> to sign in with your Google account: runs then use a copy
-          of that sign-in. Leave the model blank, or give an id from <code>agy models</code>.
+          of that sign-in. Set no model, or give <code>model</code> an id from{" "}
+          <code>agy models</code>.
         </div>
       )}
       {cliAuth && !takesLongLivedToken && !takesGeminiKey ? (
@@ -211,23 +225,6 @@ export default function ProviderForm({
           <FieldError message={errorAt("baseUrl")} />
         </div>
       ) : null}
-      {supportsModel && (
-        <div className="form-group">
-          <label htmlFor="apModel">Model{modelSupport === "Optional" ? " (optional)" : ""}</label>
-          <input
-            id="apModel"
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder="An alias like opus or sonnet, or a full model id"
-          />
-          <small>
-            {modelSupport === "Optional"
-              ? "Leave blank to use the CLI’s own default model."
-              : "Can be left blank and picked with Configure in CLI. Until then, only agents with a model of their own can run."}
-          </small>
-        </div>
-      )}
       {takesApiKey && (
         <div className="form-group">
           <label htmlFor="apApiKey">
@@ -246,14 +243,35 @@ export default function ProviderForm({
           <FieldError message={errorAt("apiKey")} />
         </div>
       )}
+      <div className="form-group">
+        <label htmlFor="apSettings">Settings (JSON)</label>
+        <textarea
+          id="apSettings"
+          className="ap-settings"
+          rows={6}
+          value={settings}
+          spellCheck={false}
+          onChange={(e) => setSettings(e.target.value)}
+        />
+        <small>
+          The CLI&rsquo;s own settings under its own names, including the model and MCP servers.
+          Configure in CLI, on the provider&rsquo;s card, fills this in.
+          {needsModel && " Without a model here, only agents with a model of their own can run."}
+        </small>
+        <FieldError message={errorAt("settings")} />
+        <FieldError message={provider?.launchProblem} />
+        <NotUsed entries={notUsed} />
+        <Unconverted
+          value={dismissed ? null : provider?.settingsProblem}
+          onDismiss={() => setDismissed(true)}
+        />
+      </div>
       {configSchema.length > 0 && (
         <AdapterConfigFields
           schema={configSchema}
-          values={configValues}
+          values={{ extraArgs }}
           errors={problem?.field ? { [problem.field]: problem.message } : undefined}
-          onChange={(fieldName, value) =>
-            setConfigValues((current) => ({ ...current, [fieldName]: value }))
-          }
+          onChange={(_, value) => setExtraArgs(String(value))}
         />
       )}
       <div className="form-group">

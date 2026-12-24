@@ -1,5 +1,5 @@
-using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -16,36 +16,11 @@ public sealed record AiAgentMove(AiAgent Moved, IReadOnlyList<string> Changes, S
         AiAgent agent, AiProvider target, ExtraCliArgsRules rules, IReadOnlyList<NetworkPolicyEntry> networkRules)
     {
         var (moved, settings) = AiAgentSettings.Rebase(agent, target, rules);
-        if (AiAgentSettings.Unreadable(agent, target, rules) is { } unreadable) return new(moved, [], unreadable);
+        if ((CliSave.UnreadableForMove(agent.AiProvider!, agent) ?? CliSave.UnreadableForMove(target)) is { } unreadable) return new(moved, [], unreadable);
         return new(
             moved,
-            [.. settings, .. OpenCodeIdChanges(agent, target, rules), .. ProviderChanges(agent.AiProvider!, target), .. NetworkChanges(agent.AiProviderId, target.Id, networkRules)],
-            AiAgentSettings.Problem(target.Config, moved, rules));
-    }
-
-    // OpenCode knows the provider by an id made from its name, which the agent's own config may refer to.
-    private static IEnumerable<string> OpenCodeIdChanges(AiAgent agent, AiProvider to, ExtraCliArgsRules rules)
-    {
-        if (!string.Equals(to.Type, "opencode", StringComparison.OrdinalIgnoreCase)) yield break;
-        var oldId = OpenCodeAdapter.SanitizeProviderId(agent.AiProvider!.Name);
-        var newId = OpenCodeAdapter.SanitizeProviderId(to.Name);
-        var config = AiProviderConfig.Parse(AiAgentSettings.Merge(agent, rules).Config).OpencodeConfigJson;
-        if (oldId != newId && config is not null && JsonNode.Parse(config) is JsonObject root && Refers(root, oldId))
-            yield return $"OpenCode provider id: {oldId} → {newId}, so what the OpenCode config says about '{oldId}' no longer applies";
-
-        // Its own entry under "provider", or a model named "id/model". ILD always writes the top-level models itself.
-        static bool Refers(JsonObject config, string id)
-            => (config["provider"] is JsonObject providers && providers.ContainsKey(id))
-               || config.Any(p => p.Key is not ("model" or "small_model") && NamesModelOf(p.Key, p.Value, id));
-
-        static bool NamesModelOf(string key, JsonNode? node, string id) => node switch
-        {
-            JsonObject o => o.Any(p => NamesModelOf(p.Key, p.Value, id)),
-            JsonArray a => a.Any(n => NamesModelOf(key, n, id)),
-            JsonValue v => key is "model" or "small_model"
-                && v.TryGetValue<string>(out var text) && text.StartsWith(id + "/", StringComparison.Ordinal),
-            _ => false,
-        };
+            [.. settings, .. ProviderChanges(agent.AiProvider!, target), .. NetworkChanges(agent.AiProviderId, target.Id, networkRules)],
+            AiAgentSettings.Problem(target, moved, rules));
     }
 
     private static IEnumerable<string> ProviderChanges(AiProvider from, AiProvider to)

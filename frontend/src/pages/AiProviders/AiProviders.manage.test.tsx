@@ -19,6 +19,7 @@ const provider = (id: string, name: string, type = "claude-code"): AiProvider =>
   type,
   baseUrl: "",
   apiKey: "",
+  settings: null,
   model: "",
   parallelism: 0,
   createdAt: "2026-01-01T00:00:00Z",

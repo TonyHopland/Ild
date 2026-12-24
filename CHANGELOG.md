@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields, and are converted by the update; back up first, since an older ILD cannot read the converted settings.**
+- **Configure in CLI keeps every setting you change and shows each one's old and new value.**
+- **The provider and agent forms name the settings ILD sets itself and so does not use, and a provider's type changes only once it and its agents have no settings.**
 - **The work item dialog shows Edit only on the Overview tab.**
 - **The default AI provider can no longer be unticked; choose another default instead.**
 - **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**

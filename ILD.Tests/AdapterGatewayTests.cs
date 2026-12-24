@@ -322,4 +322,30 @@ public class AdapterGatewayTests
         "opencode" => new OpenCodeAdapter(),
         _ => new PiAdapter(),
     };
+
+    [Fact]
+    public void Pi_takes_no_keys_of_its_models_json_to_a_run_elsewhere()
+    {
+        var home = Directory.CreateTempSubdirectory("ild-pi-home-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(home, ".pi", "agent"));
+            File.WriteAllText(Path.Combine(home, ".pi", "agent", "models.json"),
+                """{"providers":{"own":{"apiKey":"sk-literal","headers":{"Authorization":"Bearer literal","X-Team":"a"}},"other":{"apiKey":"$OTHER_KEY","compat":{"maxTokensField":"max_tokens"}}}} // mine""");
+            var environment = new TestProcessEnvironment { { "HOME", home } };
+            var runContext = new LoopRunContext(Guid.NewGuid(), "1", "t", "d", Path.GetTempPath(), "b", [], null);
+            string Models(string? runHome) => PiAdapter.ResolveSettings(Provider("pi", null, ""), runContext, null, null, environment, noTools: true, runHome: runHome).ModelsJsonContent!;
+
+            Assert.Contains("sk-literal", Models(null));
+            var elsewhere = Models("/run-home");
+            Assert.DoesNotContain("literal", elsewhere);
+            Assert.Contains("$OTHER_KEY", elsewhere);
+            Assert.Contains("X-Team", elsewhere);
+            Assert.Contains("max_tokens", elsewhere);
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
 }

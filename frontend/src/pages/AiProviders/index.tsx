@@ -310,6 +310,12 @@ export default function AiProviders() {
                   </span>
                 )}
               </div>
+              {provider.launchProblem && <div className="ap-why">{provider.launchProblem}</div>}
+              {provider.settingsProblem && (
+                <div className="ap-why">
+                  A stored setting is not used. Edit the provider to see it.
+                </div>
+              )}
               <div className="provider-repos-head">
                 <span>Agents ({own.length})</span>
                 <button
@@ -362,6 +368,15 @@ export default function AiProviders() {
                             <div className="repo-url">
                               {agent.effectiveModel || "CLI's default model"}
                             </div>
+                            {agent.launchProblem &&
+                              agent.launchProblem !== provider.launchProblem && (
+                                <div className="ap-why">{agent.launchProblem}</div>
+                              )}
+                            {agent.settingsProblem && (
+                              <div className="ap-why">
+                                A stored setting is not used. Edit the agent to see it.
+                              </div>
+                            )}
                           </div>
                           <div className="repo-actions">
                             <button
@@ -507,7 +522,6 @@ export default function AiProviders() {
           provider={agentForm.provider}
           agent={agentForm.agent}
           agents={agentForm.agents}
-          adapters={adapters}
           onClose={() => setAgentForm(null)}
           onSaved={async () => {
             await loadData();
@@ -625,6 +639,20 @@ export default function AiProviders() {
           cursor: pointer;
         }
 
+        .modal-body textarea.ap-settings {
+          font-family: monospace;
+        }
+        .ap-unconverted {
+          margin-top: 0.5rem;
+          font-size: 0.8rem;
+          color: #f59e0b;
+        }
+        .ap-unconverted p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+        .ap-unconverted pre {
+          margin: 0;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
         .ap-cli-note {
           font-size: 0.8rem;
           color: #a0a0b0;
@@ -674,6 +702,13 @@ export default function AiProviders() {
           gap: 0 0.75rem;
           font-size: 0.7rem;
           color: #a0a0b0;
+        }
+
+        /* A problem of the whole provider is inset like the facts above it. */
+        .provider-list .provider-card > .ap-why {
+          padding: 0 1.25rem 0.75rem;
+          justify-content: flex-start;
+          overflow-wrap: anywhere;
         }
 
         .provider-list .provider-facts,

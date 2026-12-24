@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.ModelGateway;
@@ -21,7 +20,7 @@ public class AgyAdapterTests
         Assert.Equal(AdapterModelSupport.Optional, adapter.ModelSupport);
         Assert.True(adapter.Traits.SupportsSessionResume);
         Assert.False(adapter.Traits.SupportsNoTools);
-        Assert.Equal(["customMcpServersJson", "extraArgs"], adapter.ConfigSchema.Select(f => f.Name).Order());
+        Assert.Equal(["extraArgs"], adapter.ConfigSchema.Select(f => f.Name));
     }
 
     [Fact]
@@ -97,38 +96,11 @@ public class AgyAdapterTests
         Assert.Equal("/home/run/.gemini/config/mcp_config.json", AgyAdapter.McpConfigPath("/home/run"));
     }
 
-    [Fact]
-    public void Merging_the_mcp_config_keeps_the_users_servers_and_sets_ilds_over_the_same_names()
-    {
-        var existing = """{"mcpServers":{"mine":{"command":"x"},"ild":{"command":"old"}},"other":1}""";
-        var servers = new Dictionary<string, object?> { ["ild"] = new Dictionary<string, object?> { ["command"] = "dotnet" } };
-
-        var merged = JsonDocument.Parse(AgyAdapter.MergeMcpConfig(existing, servers)).RootElement;
-
-        Assert.Equal("x", merged.GetProperty("mcpServers").GetProperty("mine").GetProperty("command").GetString());
-        Assert.Equal("dotnet", merged.GetProperty("mcpServers").GetProperty("ild").GetProperty("command").GetString());
-        Assert.Equal(1, merged.GetProperty("other").GetInt32());
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("not json")]
-    [InlineData("[1]")]
-    public void A_missing_or_unreadable_mcp_config_is_replaced(string? existing)
-    {
-        var servers = new Dictionary<string, object?> { ["ild"] = new Dictionary<string, object?> { ["command"] = "dotnet" } };
-
-        var merged = JsonDocument.Parse(AgyAdapter.MergeMcpConfig(existing, servers)).RootElement;
-
-        Assert.Equal("dotnet", merged.GetProperty("mcpServers").GetProperty("ild").GetProperty("command").GetString());
-    }
-
     private static AiProvider ProviderWithCustomServers() => new()
     {
         Name = "agy",
         Type = "agy",
-        Config = """{"customMcpServersJson":"{\"docs\":{\"command\":\"npx\",\"args\":[\"-y\",\"docs-mcp\"],\"env\":{\"K\":\"v\"}}}"}""",
+        Settings = """{"mcpServers":{"docs":{"command":"npx","cwd":"/srv"},"off":{"command":"x","disabled":true}}}""",
     };
 
     private static LoopRunContext RunContext() => new(Guid.NewGuid(), "WI-1", "t", "d", "/work", "main", [], "");
@@ -138,10 +110,9 @@ public class AgyAdapterTests
     {
         var servers = AgyAdapter.BuildMcpServers(ProviderWithCustomServers(), RunContext(), [], null, new TestProcessEnvironment(), noTools: false);
 
-        var docs = Assert.IsType<Dictionary<string, object?>>(Assert.Single(servers).Value);
-        Assert.Equal("docs", Assert.Single(servers.Keys));
-        Assert.Equal("npx", docs["command"]);
-        Assert.Equal(["-y", "docs-mcp"], (string[])docs["args"]!);
+        // agy starts a server that is switched off, so it is not given one.
+        Assert.Equal("docs", Assert.Single(servers).Key);
+        Assert.Equal("""{"command":"npx","cwd":"/srv"}""", servers["docs"]!.ToJsonString());
     }
 
     [Fact]
@@ -300,102 +271,34 @@ public class AgyAdapterTests
     }
 
     [Fact]
-    public async Task A_turn_cancelled_while_it_waits_for_the_mcp_config_does_not_let_the_next_one_in_early()
+    public async Task A_turn_on_ILDs_machine_reads_its_settings_from_a_home_of_its_own_beside_the_users_files()
     {
         var home = Directory.CreateTempSubdirectory("ild-agy-home-").FullName;
         try
         {
-            var log = Path.Combine(home, "turns.log");
-            var release = Path.Combine(home, "release");
-            string Turn(string name, string hold = "") => $"echo 'start {name}' >> '{log}'\n{hold}echo 'end {name}' >> '{log}'\n" + SuccessTurn;
-            using var holder = new PromptCapturingCli(turn: Turn("a", $"while [ ! -e '{release}' ]; do sleep 0.05; done\n"));
-            using var cancelled = new PromptCapturingCli(turn: Turn("b"));
-            using var later = new PromptCapturingCli(turn: Turn("c"));
-            async Task<bool> StartedAsync(string name, TimeSpan within)
-            {
-                var waited = Stopwatch.StartNew();
-                while (!File.Exists(log) || !File.ReadAllText(log).Contains("start " + name))
-                {
-                    if (waited.Elapsed > within) return false;
-                    await Task.Delay(20, TestContext.Current.CancellationToken);
-                }
-                return true;
-            }
-            AgentExecutionContext WithServer(PromptCapturingCli cli, CancellationToken cancel) => Context(cli) with
-            {
-                Cancel = cancel,
-                Provider = new AiProvider
-                {
-                    Name = "agy-test", Type = "agy",
-                    Config = JsonSerializer.Serialize(new Dictionary<string, string>
-                    {
-                        ["binaryPath"] = cli.BinaryPath,
-                        ["customMcpServersJson"] = """{"docs":{"command":"npx"}}""",
-                    }),
-                },
-            };
-            var environment = new TestProcessEnvironment { { "HOME", home } };
-            using var cancel = new CancellationTokenSource();
+            var mine = AgyAdapter.McpConfigPath(home);
+            Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+            File.WriteAllText(mine, """{"mcpServers":{"mine":{"command":"x"}}}""");
+            File.WriteAllText(Path.Combine(home, ".gitconfig"), "[user]\n");
+            using var cli = new PromptCapturingCli(turn:
+                "cat \"$HOME/.gemini/config/mcp_config.json\" \"$HOME/.gitconfig\" > seen.txt\nprintf '%s' \"$HOME\" > home.txt\n" + SuccessTurn);
+            var ctx = Context(cli);
+            ctx.Provider.Settings = """{"mcpServers":{"docs":{"command":"docs-mcp"}}}""";
 
-            var first = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(holder, CancellationToken.None));
-            Assert.True(await StartedAsync("a", TestLimits.Wait));
-            var second = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(cancelled, cancel.Token));
-            await Task.Delay(200, TestContext.Current.CancellationToken);
-            await cancel.CancelAsync();
-            await second;
-            var third = new AgyAdapter(environment: environment).ExecuteAsync(WithServer(later, CancellationToken.None));
-            // A turn let in early would start while the first is still held.
-            await StartedAsync("c", TimeSpan.FromSeconds(1));
-            await File.WriteAllTextAsync(release, "", TestContext.Current.CancellationToken);
-            await Task.WhenAll(first, third);
+            var result = await new AgyAdapter(environment: new TestProcessEnvironment { { "HOME", home } }).ExecuteAsync(ctx);
 
-            Assert.Equal(["start a", "end a", "start c", "end c"], File.ReadAllLines(log));
-        }
-        finally
-        {
-            Directory.Delete(home, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Turns_in_one_shared_home_that_write_the_mcp_config_take_turns_and_leave_it_as_it_was()
-    {
-        var home = Directory.CreateTempSubdirectory("ild-agy-home-").FullName;
-        try
-        {
-            var config = AgyAdapter.McpConfigPath(home);
-            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
-            File.WriteAllText(config, """{"mcpServers":{"mine":{"command":"x"}}}""");
-            var log = Path.Combine(home, "turns.log");
-            string Turn(string name) => $"echo 'start {name}' >> '{log}'\nsleep 1\necho 'end {name}' >> '{log}'\n" + SuccessTurn;
-            using var first = new PromptCapturingCli(turn: Turn("a"));
-            using var second = new PromptCapturingCli(turn: Turn("b"));
-            AgentExecutionContext WithServer(PromptCapturingCli cli)
-            {
-                var ctx = Context(cli);
-                return ctx with
-                {
-                    Provider = new AiProvider
-                    {
-                        Name = "agy-test", Type = "agy",
-                        Config = JsonSerializer.Serialize(new Dictionary<string, string>
-                        {
-                            ["binaryPath"] = cli.BinaryPath,
-                            ["customMcpServersJson"] = """{"docs":{"command":"npx","args":["docs-mcp"]}}""",
-                        }),
-                    },
-                };
-            }
-            var environment = new TestProcessEnvironment { { "HOME", home } };
-
-            var results = await Task.WhenAll(
-                new AgyAdapter(environment: environment).ExecuteAsync(WithServer(first)),
-                new AgyAdapter(environment: environment).ExecuteAsync(WithServer(second)));
-
-            Assert.All(results, result => Assert.True(result.Success, result.Error));
-            var turns = File.ReadAllLines(log).Select(line => line.Split(' ')[0]).ToArray();
-            Assert.Equal(["start", "end", "start", "end"], turns);
-            Assert.Equal("""{"mcpServers":{"mine":{"command":"x"}}}""", File.ReadAllText(config));
+            Assert.True(result.Success, result.Error);
+            var seen = File.ReadAllText(Path.Combine(cli.WorkDir, "seen.txt"));
+            Assert.Contains("docs-mcp", seen);
+            Assert.DoesNotContain("mine", seen);
+            Assert.Contains("[user]", seen);
+            var runHome = File.ReadAllText(Path.Combine(cli.WorkDir, "home.txt"));
+            Assert.NotEqual(home, runHome);
+            Assert.False(File.Exists(AgyAdapter.McpConfigPath(runHome)));
+            Assert.Equal("""{"mcpServers":{"mine":{"command":"x"}}}""", File.ReadAllText(mine));
+            await AgyAdapter.DeleteRunFilesAsync(ctx.RunContext.LoopRunId, TestContext.Current.CancellationToken);
+            Assert.False(Directory.Exists(runHome));
+            Assert.True(File.Exists(Path.Combine(home, ".gitconfig")));
         }
         finally
         {

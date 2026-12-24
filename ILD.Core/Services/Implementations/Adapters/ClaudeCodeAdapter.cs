@@ -47,7 +47,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     public override string Name => "ClaudeCode";
     public override string[] SupportedProviderTypes => ["claude-code"];
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -111,6 +111,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     private sealed class Turn(ClaudeCodeAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private string? _mcpConfigPath;
+        private string? _settingsPath;
         private decimal? _sessionCostBefore = 0m;
         private StreamResult? _stdout;
         private string? _approvedKey;
@@ -128,6 +129,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             // with whatever the user has installed in their config — there is
             // no replace-only mode required here.
             _mcpConfigPath = Files.Add(TryWriteIldMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
+            _settingsPath = Files.Add(TryWriteSettings(ctx.Provider, ctx.RunContext, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
             return Task.CompletedTask;
         }
 
@@ -164,7 +166,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger),
-                ctx.Interactive, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null);
+                ctx.Interactive, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null, settingsPath: _settingsPath);
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
             if (ctx.Interactive)
@@ -204,7 +206,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["--print", "-p", "--output-format", "--verbose", "--tools", "--strict-mcp-config", "--no-session-persistence",
-         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id"];
+         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id", "--settings"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
@@ -244,7 +246,8 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         bool noTools = false,
         IReadOnlyList<string>? extraArgs = null,
         bool interactive = false,
-        string? newSessionId = null)
+        string? newSessionId = null,
+        string? settingsPath = null)
     {
         var psi = new ProcessStartInfo(binaryPath)
         {
@@ -302,6 +305,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             psi.ArgumentList.Add("--model");
             psi.ArgumentList.Add(model);
+        }
+
+        if (!string.IsNullOrWhiteSpace(settingsPath))
+        {
+            psi.ArgumentList.Add("--settings");
+            psi.ArgumentList.Add(settingsPath);
         }
 
         if (!string.IsNullOrWhiteSpace(mcpConfigPath))
@@ -375,14 +384,32 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         if (selected.Ild && BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
             servers["ild"] = ild;
 
-        foreach (var server in selected.Custom)
-            servers[server.Name] = CustomMcpServers.BuildCustomMcpEntry(server);
+        foreach (var (name, entry) in selected.Custom)
+            servers[name] = entry?.DeepClone();
 
         return servers.Count == 0
             ? null
             : IldMcpServer.TryWriteConfigFile(
                 "ild-claude-mcp", runContext.LoopRunId, new Dictionary<string, object?> { ["mcpServers"] = servers },
                 logger ?? NullLogger.Instance, environment);
+    }
+
+    /// <summary>
+    /// Write the settings file <c>claude --settings</c> reads, the MCP servers aside, which travel as
+    /// <see cref="TryWriteIldMcpConfig"/> does. Null when there is nothing to set.
+    /// </summary>
+    public static string? TryWriteSettings(
+        AiProvider provider, LoopRunContext runContext, ILogger? logger = null, IProcessEnvironment? environment = null, bool noTools = false)
+    {
+        var settings = CliSettingsJson.WithoutServers(provider.Type, LaunchSettings(provider));
+        settings.Remove("disabledMcpServers");
+        // A call without tools must not run a command either.
+        if (noTools) settings["disableAllHooks"] = true;
+        if (settings.Count == 0) return null;
+        // Without the file claude would run without the user's deny rules and hooks, so the launch fails instead.
+        return IldMcpServer.TryWriteConfigFile("ild-claude-settings", runContext.LoopRunId, settings, logger ?? NullLogger.Instance, environment)
+            ?? throw new AgentTurnFailedException(NodeExecutionResult.Fail(
+                $"Could not write the settings of {provider.Name} for Claude Code, so it was not started. The ILD log says why."));
     }
 
     internal static async Task<StreamResult> ReadStreamJsonAsync(

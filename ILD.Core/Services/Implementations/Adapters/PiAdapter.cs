@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -37,7 +38,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     public override string Name => "Pi";
     public override string[] SupportedProviderTypes => ["pi"];
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Required;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -48,13 +49,57 @@ public sealed class PiAdapter : CliAgentAdapterBase
     }
 
     /// <summary>pi's own sign-in, kept in the credential store, which the run gets a copy of rather than the store.</summary>
-    private static string? ReadStoredLogin(IProcessEnvironment environment)
+    private static string? ReadStoredLogin(IProcessEnvironment environment) => ReadUserAgentFile(environment, "auth.json");
+
+    private static string? ReadUserAgentFile(IProcessEnvironment environment, string name)
     {
         var home = environment.Get("HOME");
-        var path = string.IsNullOrEmpty(home) ? null : Path.Combine(home, ".pi", "agent", "auth.json");
+        var path = string.IsNullOrEmpty(home) ? null : Path.Combine(home, ".pi", "agent", name);
         try { return path is not null && File.Exists(path) ? File.ReadAllText(path) : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    // The literal keys of a models.json. "$NAME" and "!command" only say where to get one, and are kept.
+    private static string? WithoutKeys(string? modelsJson)
+    {
+        if (modelsJson is null) return null;
+        try
+        {
+            var root = JsonNode.Parse(modelsJson, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            Strip(root, header: false);
+            return root?.ToJsonString();
+        }
+        // What cannot be read may hold a key anywhere, so none of it is passed on.
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return null;
+        }
+
+        static void Strip(JsonNode? node, bool header)
+        {
+            if (node is JsonArray array)
+                foreach (var item in array)
+                    Strip(item, header);
+            if (node is not JsonObject obj) return;
+            foreach (var (name, value) in obj.ToList())
+                if (value is JsonValue text && text.TryGetValue<string>(out var literal)
+                    && (header ? SecretHeader : SecretField).IsMatch(name)
+                    && !literal.StartsWith('$') && !literal.StartsWith('!'))
+                    // Not removed: pi refuses a provider with models and no apiKey.
+                    obj[name] = "removed-by-ild";
+                else
+                    Strip(value, header || name == "headers");
+        }
+    }
+
+    // The fields that hold a credential: "maxTokensField" and the like only name one. A header of the user's own is told
+    // by any such word in its name.
+    private static readonly Regex SecretField = new(
+        "^(api[-_]?key|api[-_]?secret|(access|refresh|auth|bearer)?[-_]?token|(client[-_]?)?secret|authorization|cookie)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SecretHeader = new(
+        "authorization|cookie|key|token|secret", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     protected override string CliName => "pi";
     protected override string StartHelp => "install or update Pi from the AI Provider page, or make sure the pi binary is on PATH.";
@@ -110,11 +155,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
             await _adapter.RunHost.CreateDirectoryAsync(_sessionDirectory, _ctx.Cancel);
             await _adapter.PrepareRuntimeFilesAsync(_settings, _ctx.Cancel);
-            // With custom servers it holds their env and header values, which go when the launch does, as the other CLIs' configs do.
-            if (_settings.HasCustomMcpServers)
-                Files.Add(_settings.IldExtensionPath);
-            else
-                Files.Keep(_settings.IldExtensionPath);
+            Files.Keep(_settings.IldExtensionPath);
+        }
+
+        // The settings hold the servers' secrets, so they go when the launch does.
+        public override async ValueTask DisposeAsync()
+        {
+            try { await _adapter.RunHost.DeleteAsync(SettingsFiles(_settings.AgentDirectory).ToList()); }
+            catch (Exception ex) { _adapter._logger.LogWarning(ex, "Could not remove the pi settings in {Path}: {Reason}", _settings.AgentDirectory, ex.Message); }
         }
 
         // Reuses the file pi already has for the session, else writes the stored one back; false when there is neither.
@@ -213,8 +261,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
         ApplyQuietStart(environment);
         environment["PI_CODING_AGENT_SESSION_DIR"] = sessionDirectory;
-        if (!string.IsNullOrWhiteSpace(settings.AgentDirectory))
-            environment["PI_CODING_AGENT_DIR"] = settings.AgentDirectory;
+        environment["PI_CODING_AGENT_DIR"] = settings.AgentDirectory;
         if (!string.IsNullOrWhiteSpace(settings.ApiKeyEnvironmentVariableName)
             && !string.IsNullOrWhiteSpace(settings.ApiKey))
         {
@@ -566,27 +613,34 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return sb.ToString();
     }
 
+    private static readonly string[] SettingsFileNames = ["settings.json", "mcp.json", "models.json"];
+
+    /// <summary>Where the agent directories are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (AgentDirSegment, SettingsFileNames);
+
+    private static string[] SettingsFiles(string agentDirectory)
+        => SettingsFileNames.Select(name => Path.Combine(agentDirectory, name)).ToArray();
+
     private async Task PrepareRuntimeFilesAsync(PiAdapterSettings settings, CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(settings.AgentDirectory))
-        {
-            await RunHost.CreateDirectoryAsync(settings.AgentDirectory, ct);
+        await RunHost.CreateDirectoryAsync(settings.AgentDirectory, ct);
+        var files = SettingsFiles(settings.AgentDirectory);
+        await RunHost.WritePrivateFileAsync(files[0], settings.SettingsJson, ct);
+        await RunHost.WritePrivateFileAsync(files[1], settings.McpJson, ct);
 
-            // Older builds wrote an HTTP-calling ild.ts here, and the agent dir is
-            // reused by later turns of the same run or chat. pi loads it before any
-            // `-e` path and keeps the first tool of a name, so a leftover would
-            // shadow the MCP tools; it also still holds the token of its day.
-            // Whatever is there goes, and what cannot go never holds up the launch.
-            await RunHost.DeleteAsync([LegacyExtensionPath(settings.AgentDirectory)], ct);
+        // Older builds wrote an HTTP-calling ild.ts here, and the agent dir is
+        // reused by later turns of the same run or chat. pi loads it before any
+        // `-e` path and keeps the first tool of a name, so a leftover would
+        // shadow the MCP tools; it also still holds the token of its day.
+        // Whatever is there goes, and what cannot go never holds up the launch.
+        await RunHost.DeleteAsync([LegacyExtensionPath(settings.AgentDirectory)], ct);
 
-            if (!string.IsNullOrWhiteSpace(settings.ReadOnlyAuthJson))
-                await RunHost.WriteReadOnlyFileAsync(
-                    Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
+        if (!string.IsNullOrWhiteSpace(settings.ReadOnlyAuthJson))
+            await RunHost.WriteReadOnlyFileAsync(
+                Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
 
-            if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
-                await RunHost.WriteFileAsync(
-                    Path.Combine(settings.AgentDirectory, "models.json"), settings.ModelsJsonContent, ct);
-        }
+        if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
+            await RunHost.WritePrivateFileAsync(files[2], settings.ModelsJsonContent, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.IldExtensionPath)
             && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))
@@ -658,7 +712,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         var binaryPath = config.BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Pi, environment));
         var apiKey = config.ApiKey ?? provider.ApiKey;
         var providerName = config.Provider;
-        var model = config.Model ?? provider.Model;
+        var model = provider.Model;
         var api = config.Api ?? "openai-completions";
         var hasAbsoluteBaseUrl = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
         var enabledToolKeys = noTools ? [] : AiToolCatalog.NormalizeSelectedToolKeys(TypeTraits, selectedToolKeys);
@@ -669,17 +723,27 @@ public sealed class PiAdapter : CliAgentAdapterBase
             : null;
         // The DLL its tool names are read from, whether the entry starts it through dotnet or its apphost.
         var ildServerDll = ildServer is null ? null : IldMcpServer.ResolveServerDll(environment);
-        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll, selected.Custom);
+        var servers = selected.Custom;
+        foreach (var (name, entry) in servers.ToList())
+            if (entry is JsonObject server)
+            {
+                if (CliSettingsJson.Flag(server["disabled"]) == true || CliSettingsJson.Flag(server["enabled"]) == false)
+                    servers.Remove(name);
+                // Without it pi offers a server's tools through a proxy tool, which --tools hides.
+                else if (!server.ContainsKey("exposure"))
+                    server["exposure"] = "direct";
+            }
+        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll, servers.Select(server => server.Key).ToList());
 
         // Loaded with `-e` from its own directory rather than from the agent dir,
         // which only exists for an absolute BaseUrl: ILD tools must not depend on it.
         string? ildExtensionPath = null;
         string? ildExtensionContent = null;
-        if (ildServer is not null || selected.Custom.Count > 0)
+        if (ildServer is not null)
         {
             ildExtensionPath = Path.Combine(
                 AgentIsolation.CreateAgentReadDirectory(ExtensionDirSegment, loopRunId.ToString("N")), "ild.ts");
-            ildExtensionContent = BuildIldExtensionContent(ildServer, selected.Custom);
+            ildExtensionContent = BuildIldExtensionContent(ildServer);
         }
 
         if (!string.IsNullOrWhiteSpace(provider.BaseUrl)
@@ -689,7 +753,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             binaryPath = provider.BaseUrl;
         }
 
-        string? agentDirectory = null;
+        var agentDirectory = runAgentDirectory;
         string? modelsJsonContent = null;
         string? apiKeyEnvironmentVariableName = null;
         var passApiKeyViaCli = true;
@@ -699,7 +763,6 @@ public sealed class PiAdapter : CliAgentAdapterBase
             providerName ??= BuildSyntheticProviderName(provider);
             model = StripProviderPrefix(model, providerName);
 
-            agentDirectory = runAgentDirectory;
             apiKeyEnvironmentVariableName = ProviderKeyVariable;
             var baseUrl = provider.BaseUrl;
             if (gateway is not null)
@@ -711,14 +774,26 @@ public sealed class PiAdapter : CliAgentAdapterBase
             passApiKeyViaCli = false;
         }
 
+        // pi's own sign-in and model list are in ILD's home, which this launch's directory stands in for.
         string? readOnlyAuthJson = null;
-        if (!hasAbsoluteBaseUrl && gateway is not null && ReadStoredLogin(environment) is { } login)
+        if (!hasAbsoluteBaseUrl)
         {
-            agentDirectory = runAgentDirectory;
-            readOnlyAuthJson = login;
+            readOnlyAuthJson = ReadStoredLogin(environment);
+            modelsJsonContent = ReadUserAgentFile(environment, "models.json");
+            // On ILD's machine the agent can read the file itself; a run elsewhere is not handed the keys in it.
+            if (runHome is not null)
+                modelsJsonContent = WithoutKeys(modelsJsonContent);
         }
 
         model = StripProviderPrefix(model, providerName);
+
+        var user = LaunchSettings(provider);
+        var settings = CliSettingsJson.WithoutServers(provider.Type, user);
+        if (!string.IsNullOrWhiteSpace(providerName))
+        {
+            settings["defaultProvider"] = providerName;
+            if (!string.IsNullOrWhiteSpace(model)) settings["defaultModel"] = model;
+        }
 
         return new PiAdapterSettings(
             binaryPath,
@@ -733,12 +808,13 @@ public sealed class PiAdapter : CliAgentAdapterBase
             ildExtensionContent,
             toolNames,
             noTools,
-            readOnlyAuthJson,
-            selected.Custom.Count > 0);
+            settings.ToJsonString(),
+            new JsonObject { ["mcpServers"] = servers }.ToJsonString(),
+            readOnlyAuthJson);
     }
 
     private static IReadOnlyList<string> BuildPiToolNames(
-        IReadOnlyList<string> enabledToolKeys, string? ildServerDll, IReadOnlyList<CustomMcpServer> customServers)
+        IReadOnlyList<string> enabledToolKeys, string? ildServerDll, IReadOnlyList<string> customServers)
     {
         var enabled = new HashSet<string>(enabledToolKeys, StringComparer.OrdinalIgnoreCase);
         var toolNames = new List<string>();
@@ -760,8 +836,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
         // With no --tools at all, nothing is hidden.
         if (toolNames.Count > 0)
             toolNames.AddRange(customServers
-                .Where(server => server.Name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
-                .Select(server => $"mcp__{server.Name.Replace('-', '_')}__*"));
+                .Where(name => name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+                .Select(name => $"mcp__{name.Replace('-', '_')}__*"));
 
         return toolNames
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -831,74 +907,31 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// Build the <c>ild.ts</c> pi extension: it registers the ILD MCP server's launch
-    /// entry (<see cref="ClaudeCodeAdapter.BuildIldMcpEntry"/>) and the custom servers with pi's own MCP
-    /// client, which starts or connects to each and exposes every tool it lists as
-    /// <c>mcp__&lt;server&gt;__&lt;name&gt;</c> (ADR-0024). pi throws on a name it does not take, so
-    /// <c>ild</c> goes first and each custom server is registered on its own.
+    /// entry (<see cref="ClaudeCodeAdapter.BuildIldMcpEntry"/>) with pi's own MCP
+    /// client, which starts it and exposes every tool it lists as
+    /// <c>mcp__ild__&lt;name&gt;</c> (ADR-0024). The servers of the settings are in pi's <c>mcp.json</c>.
     /// </summary>
-    private static string BuildIldExtensionContent(Dictionary<string, object?>? ildServer, IReadOnlyList<CustomMcpServer> customServers)
+    private static string BuildIldExtensionContent(Dictionary<string, object?> ildServer)
     {
-        var constants = new StringBuilder();
-        var registrations = new StringBuilder();
-
-        if (ildServer is not null)
+        var env = ((Dictionary<string, object?>)ildServer["env"]!)
+            .ToDictionary(kv => kv.Key, kv => PiLiteral((string)kv.Value!));
+        var server = JsonSerializer.Serialize(new Dictionary<string, object?>(ildServer)
         {
-            var env = ((Dictionary<string, object?>)ildServer["env"]!)
-                .ToDictionary(kv => kv.Key, kv => PiLiteral((string)kv.Value!));
-            var server = JsonSerializer.Serialize(new Dictionary<string, object?>(ildServer)
-            {
-                ["env"] = env,
-                ["exposure"] = "direct",
-                ["timeout"] = 330,
-            });
-            constants.AppendLine($"const SERVER = {server};");
-            registrations.AppendLine("""    pi.registerMcpServer("ild", SERVER);""");
-        }
-
-        if (customServers.Count > 0)
-        {
-            var servers = JsonSerializer.Serialize(customServers.Select(server => new object[] { server.Name, BuildPiServer(server) }));
-            constants.AppendLine($"const CUSTOM_SERVERS: [string, any][] = {servers};");
-            registrations.Append("""
-                    for (const [name, server] of CUSTOM_SERVERS) {
-                        try {
-                            pi.registerMcpServer(name, server);
-                        } catch {
-                            console.error(`ILD: pi does not take the MCP server ${name}`);
-                        }
-                    }
-
-                """);
-        }
+            ["env"] = env,
+            ["exposure"] = "direct",
+            ["timeout"] = 330,
+        });
 
         return $$"""
             import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-            {{constants}}
+            const SERVER = {{server}};
+
             export default function (pi: ExtensionAPI) {
-            {{registrations}}}
+                pi.registerMcpServer("ild", SERVER);
+            }
 
             """;
-    }
-
-    internal static Dictionary<string, object?> BuildPiServer(CustomMcpServer server)
-    {
-        Dictionary<string, object?> entry;
-        if (server.Url is not null)
-        {
-            entry = new() { ["url"] = server.Url };
-            if (server.Headers.Count > 0)
-                entry["headers"] = server.Headers.ToDictionary(kv => kv.Key, kv => PiLiteral(kv.Value));
-        }
-        else
-        {
-            entry = CustomMcpServers.BuildCustomMcpEntry(server);
-            if (server.Env.Count > 0)
-                entry["env"] = server.Env.ToDictionary(kv => kv.Key, kv => PiLiteral(kv.Value));
-        }
-
-        entry["exposure"] = "direct";
-        return entry;
     }
 
     // pi resolves MCP env and header values: `$NAME`/`${NAME}` expand and a leading `!` runs a
@@ -916,13 +949,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
         string Model,
         string? ApiKey,
         bool PassApiKeyViaCli,
-        string? AgentDirectory,
+        string AgentDirectory,
         string? ModelsJsonContent,
         string? ApiKeyEnvironmentVariableName,
         string? IldExtensionPath,
         string? IldExtensionContent,
         IReadOnlyList<string> ToolNames,
         bool NoTools,
-        string? ReadOnlyAuthJson = null,
-        bool HasCustomMcpServers = false);
+        string SettingsJson,
+        string McpJson,
+        string? ReadOnlyAuthJson = null);
 }

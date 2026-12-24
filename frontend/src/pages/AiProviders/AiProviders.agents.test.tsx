@@ -19,7 +19,7 @@ const provider = {
   apiKey: "",
   model: "opus",
   parallelism: 3,
-  customMcpServersJson: '{"docs":{"command":"docs"}}',
+  settings: '{"model":"opus","mcpServers":{"docs":{"command":"docs"}}}',
   createdAt: "2026-01-01T00:00:00Z",
 };
 
@@ -48,8 +48,8 @@ const sonnet = makeAgent({
   aiProviderId: "ai-1",
   name: "Sonnet",
   providerName: "Claude",
-  model: "sonnet",
   effectiveModel: "sonnet",
+  settings: '{"model":"sonnet"}',
 });
 
 type Call = ReturnType<typeof stubFetch>[number];
@@ -62,7 +62,7 @@ const refusing =
   ({ method, path }) =>
     method !== "GET" && !path.toLowerCase().endsWith("/preview") ? reply(400, body) : undefined;
 
-/** A stand-in backend whose preview only adds the own servers to the provider's, by name. */
+/** A stand-in backend whose preview only lays the own settings over the provider's, key by key. */
 function serve(override?: Override) {
   const calls = stubFetch((call) => {
     const answered = override?.(call);
@@ -70,10 +70,7 @@ function serve(override?: Override) {
     const { method, path, body } = call;
     const lower = path.toLowerCase();
     if (lower.endsWith("/config-schema"))
-      return reply(200, [
-        field("customMcpServersJson", "Custom MCP servers (JSON)"),
-        field("extraArgs", "Extra CLI arguments"),
-      ]);
+      return reply(200, [field("extraArgs", "Extra CLI arguments")]);
     if (lower.endsWith("/agentadapters"))
       return reply(200, [{ type: "claude-code", modelSupport: "Optional", cliAuth: null }]);
     if (method === "GET" && lower.endsWith("/aiproviders")) return reply(200, [provider]);
@@ -81,13 +78,12 @@ function serve(override?: Override) {
     if (lower.endsWith("/aiagents/preview")) {
       const own = body as Record<string, string>;
       return reply(200, {
-        model: own.model || "opus",
-        customMcpServersJson: JSON.stringify({
-          ...JSON.parse(provider.customMcpServersJson),
-          ...JSON.parse(own.customMcpServersJson || "{}"),
+        model: "opus",
+        settings: JSON.stringify({
+          ...JSON.parse(provider.settings),
+          ...JSON.parse(own.settings || "{}"),
         }),
         extraArgs: own.extraArgs || null,
-        opencodeConfigJson: null,
         problems: [],
       });
     }
@@ -109,12 +105,12 @@ const setting = (name: string) => within(screen.getByRole("group", { name }));
 
 async function openNewAgent() {
   fireEvent.click(await screen.findByRole("button", { name: "+ Add agent" }));
-  await screen.findByRole("group", { name: "Custom MCP servers (JSON)" });
+  await screen.findByRole("group", { name: "Settings (JSON)" });
 }
 
 async function editAgent(name: string) {
   fireEvent.click((await row(name)).getByRole("button", { name: "Edit" }));
-  await screen.findByRole("group", { name: "Custom MCP servers (JSON)" });
+  await screen.findByRole("group", { name: "Settings (JSON)" });
 }
 
 describe("agents on the AI Providers page", () => {
@@ -154,9 +150,6 @@ describe("agents on the AI Providers page", () => {
       name: "Plain",
       tags: [],
       parallelism: 0,
-      model: "",
-      customMcpServersJson: "",
-      opencodeConfigJson: "",
       extraArgs: "",
     });
   });
@@ -164,15 +157,16 @@ describe("agents on the AI Providers page", () => {
   test("a setting takes an own value and goes back to the provider's", async () => {
     const { writes } = serve();
     await editAgent("Sonnet");
-    const model = () => screen.getByRole("textbox", { name: "Model" }) as HTMLInputElement;
+    const settings = () =>
+      screen.getByRole("textbox", { name: "Settings (JSON)" }) as HTMLTextAreaElement;
 
-    expect(setting("Model").getByText("Own value")).toBeTruthy();
-    expect(model().value).toBe("sonnet");
+    expect(setting("Settings (JSON)").getByText("Own value")).toBeTruthy();
+    expect(JSON.parse(settings().value)).toEqual({ model: "sonnet" });
 
-    fireEvent.click(setting("Model").getByRole("button", { name: "Use provider's" }));
-    expect(setting("Model").getByText("Provider's value")).toBeTruthy();
-    expect(model().readOnly).toBe(true);
-    await waitFor(() => expect(model().value).toBe("opus"));
+    fireEvent.click(setting("Settings (JSON)").getByRole("button", { name: "Use provider's" }));
+    expect(setting("Settings (JSON)").getByText("Provider's value")).toBeTruthy();
+    expect(settings().readOnly).toBe(true);
+    expect(JSON.parse(settings().value)).toEqual(JSON.parse(provider.settings));
 
     fireEvent.click(setting("Parallel limit").getByRole("button", { name: "Set own value" }));
     fireEvent.change(screen.getByRole("spinbutton", { name: "Parallel limit" }), {
@@ -181,28 +175,27 @@ describe("agents on the AI Providers page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => expect(writes("PUT", "/aiagents/a-2")).toHaveLength(1));
-    expect(writes("PUT", "/aiagents/a-2")[0].body).toMatchObject({ model: "", parallelism: 2 });
+    expect(writes("PUT", "/aiagents/a-2")[0].body).toMatchObject({ settings: "", parallelism: 2 });
   });
 
   test("shows what the server says the agent gets", async () => {
     serve();
     await openNewAgent();
-    const servers = setting("Custom MCP servers (JSON)");
-    const result = () => screen.getByTestId("result-customMcpServersJson").textContent;
+    const settings = setting("Settings (JSON)");
+    const result = () => screen.getByTestId("result-settings").textContent;
 
     const own = () =>
-      screen.getByRole("textbox", { name: "Custom MCP servers (JSON)" }) as HTMLTextAreaElement;
+      screen.getByRole("textbox", { name: "Settings (JSON)" }) as HTMLTextAreaElement;
     expect(own().readOnly).toBe(true);
-    expect(own().value).toBe(provider.customMcpServersJson);
     await waitFor(() => expect(result()).toContain('"docs"'));
 
-    fireEvent.click(servers.getByRole("button", { name: "Set own value" }));
+    fireEvent.click(settings.getByRole("button", { name: "Set own value" }));
     expect(own().value).toBe("");
-    fireEvent.change(own(), { target: { value: '{"web":{"command":"web"}}' } });
+    fireEvent.change(own(), { target: { value: '{"theme":"dark"}' } });
 
-    await waitFor(() => expect(result()).toContain('"web"'));
+    await waitFor(() => expect(result()).toContain('"theme"'));
     expect(result()).toContain('"docs"');
-    expect(servers.getByText(/replaces only what it names; null removes/)).toBeTruthy();
+    expect(settings.getByText(/replaces only what it names, and null removes/)).toBeTruthy();
   });
 
   test("a refused save shows its error at the setting it is about", async () => {
@@ -224,9 +217,8 @@ describe("agents on the AI Providers page", () => {
   const previewOf = (extraArgs: string | null, problems: object[] = []) =>
     reply(200, {
       model: "opus",
-      customMcpServersJson: null,
+      settings: null,
       extraArgs,
-      opencodeConfigJson: null,
       problems,
     });
 
@@ -274,22 +266,21 @@ describe("agents on the AI Providers page", () => {
     expect(screen.queryByRole("group", { name: "Extra CLI arguments" })).toBeNull();
   });
 
-  test("sends back a stored setting the form does not offer", async () => {
-    const stored = { ...sonnet, opencodeConfigJson: '{"theme":"dark"}' };
+  test("keeps what could not be converted unless the settings are edited", async () => {
+    const stored = { ...sonnet, settingsProblem: "Custom MCP servers: {broken" };
     const { writes } = serve(({ method, path }) =>
       method === "GET" && path.toLowerCase().endsWith("/aiagents")
         ? reply(200, [opus, stored])
         : undefined,
     );
     await editAgent("Sonnet");
+    expect(screen.getByText("Custom MCP servers: {broken")).toBeTruthy();
 
-    expect(screen.queryByRole("group", { name: /OpenCode/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => expect(writes("PUT", "/aiagents/a-2")).toHaveLength(1));
-    expect(writes("PUT", "/aiagents/a-2")[0].body).toMatchObject({
-      opencodeConfigJson: '{"theme":"dark"}',
-    });
+    expect(writes("PUT", "/aiagents/a-2")[0].body).not.toHaveProperty("settings");
     expect(writes("PUT", "/aiagents/a-2")[0].body).not.toHaveProperty("isDefault");
   });
 

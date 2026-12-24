@@ -3,11 +3,11 @@ using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.RunHosts;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
@@ -34,18 +34,9 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// prompt headlessly, and the run host and the egress proxy (ADR-0019)
 /// are the sandbox. Of the per-node tool allowlist only <c>ild</c> applies.
 ///
-/// MCP servers are configured per launch with <c>-c mcp_servers.&lt;name&gt;=…</c>
-/// overrides, which sit in codex's argv, and codex hands a stdio server only a few
-/// variables of its own environment. So no secret goes into an override: the ILD
-/// server reads its URL and token from a file named by <c>ILD_MCP_ENV_FILE</c>, and
-/// each custom server is started through <c>ild-mcp-server --launch &lt;file&gt;</c>,
-/// which replaces itself with the server the file describes, together with its
-/// environment and the egress proxy variables. A custom server with an address
-/// needs no launcher: the override holds its URL and, for each header, the name of
-/// a variable of codex's own environment that holds the value (see <see cref="WriteMcpServers"/>).
-///
-/// Sessions (ADR-0009): codex keeps a thread as a rollout file under
-/// <c>~/.codex/sessions</c>, which is what ILD snapshots, restores and forks.
+/// The provider's settings, its MCP servers among them, are written to the <c>config.toml</c> of a
+/// <c>CODEX_HOME</c> of the run's own. The <c>ild</c> server is a <c>-c mcp_servers.ild=…</c> override, which sits in
+/// codex's argv, so it reads its URL and token from a file named by <c>ILD_MCP_ENV_FILE</c>.
 /// </summary>
 public sealed class CodexAdapter : CliAgentAdapterBase
 {
@@ -73,7 +64,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     public override string Name => "Codex";
     public override string[] SupportedProviderTypes => ["codex"];
 
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -118,6 +109,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         => AgentWritableFiles.DeleteAsync([RunCodexHome(runOrChatId)], ct);
 
     private const string HomeDirSegment = "ild-codex-home";
+
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, ["config.toml"]);
 
     private static string RunCodexHome(Guid runOrChatId)
         => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
@@ -175,6 +169,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     private sealed class Turn(CodexAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private IReadOnlyList<CodexMcpServer> _mcpServers = [];
+        private string? _configFile;
         private string? _codexHome;
         private string? _sessionsDirectory;
         private (string SessionId, string? Path)? _rollout;
@@ -185,7 +180,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
         public override Task PrepareAsync()
         {
-            _mcpServers = WriteMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.NetworkMode, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, ctx.NoTools);
+            _mcpServers = WriteMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
             foreach (var server in _mcpServers)
                 Files.Add(server.ConfigFile);
 
@@ -252,8 +247,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            foreach (var (name, value) in _mcpServers.SelectMany(server => server.Environment ?? ReadOnlyDictionary<string, string>.Empty))
-                environment[name] = value;
+            await WriteConfigAsync();
             var extraArgs = ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger);
             var psi = ctx.Interactive
                 ? BuildInteractiveStartInfo(BinaryPath, await adapter.WorktreeNamesAsync(worktreePath, ctx.Cancel), ResumeSessionId, ctx.Provider.Model, _mcpServers, await ModelMigrationsAsync(), extraArgs)
@@ -266,10 +260,32 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 if (ctx.Interactive)
                     await adapter.RunHost.DeleteAsync([login], ctx.Cancel);
                 else
-                    await adapter.RunHost.WriteFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
+                    await adapter.RunHost.WritePrivateFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
                 ApplyGateway(psi, environment, lease, _codexHome, ctx.Interactive);
             }
             return new AgentLaunch(psi, environment);
+        }
+
+        // In a home of this run's own, never in the one ILD shares with every agent of its machine.
+        private async Task WriteConfigAsync()
+        {
+            if (_codexHome is null || adapter.RunHost.RunHomeFor(worktreePath) is null && gateway.Value is null)
+            {
+                adapter._logger.LogWarning("Codex runs without the settings of AI provider {ProviderName}: it has no home of its own for them", ctx.Provider.Name);
+                return;
+            }
+            var config = BuildConfig(
+                ctx.Provider, ctx.RunContext, ctx.NetworkMode, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, adapter._logger, ctx.NoTools);
+            await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
+            _configFile = Path.Combine(_codexHome, "config.toml");
+            await adapter.RunHost.WritePrivateFileAsync(_configFile, CodexToml.FromJson(config), ctx.Cancel);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (_configFile is null) return;
+            try { await adapter.RunHost.DeleteAsync([_configFile]); }
+            catch (Exception ex) { adapter._logger.LogWarning(ex, "Could not remove {Path}: {Reason}", _configFile, ex.Message); }
         }
 
         // The terminal UI asks on a start whether to move to a newer model; each move codex knows of is answered before it asks.
@@ -544,128 +560,78 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     }
 
     /// <summary>
-    /// Codex's MCP server settings for one launch: the <c>ild</c> server when that
-    /// tool is selected, and every provider-scoped custom server whether or not it
-    /// is (as for Copilot). The secrets of a server codex starts go into a file written by
-    /// <see cref="IldMcpServer.TryWriteConfigFile"/>, which the caller deletes once
-    /// codex exits; its codex override names only the ILD MCP server DLL and that
-    /// file. The header values of a server with an address go into
-    /// <see cref="CodexMcpServer.Environment"/>, which the caller sets for codex.
-    /// A custom server is skipped, with a warning naming it, when its name
-    /// cannot be a codex config key or, for one codex starts, there is no ILD MCP server
-    /// DLL to launch it with; a server is also skipped when its file cannot be written.
+    /// The <c>config.toml</c> of one launch: the provider's settings, without what ILD sets itself. A server codex
+    /// starts is given the egress proxy beside its own variables, as codex hands it only a few of codex's own.
     /// </summary>
-    /// <param name="environment">
-    /// Where the ILD MCP server, the agent read root and the egress proxy are
-    /// configured; the process environment by default.
-    /// </param>
-    /// <param name="mode">The execution's network mode; custom servers are given the proxy only when it is proxied.</param>
-    /// <param name="credentials">What signs the proxy credential of the custom servers; without it they are given no proxy.</param>
+    /// <param name="mode">The execution's network mode; servers are given the proxy only when it is proxied.</param>
+    /// <param name="credentials">What signs the proxy credential of the servers; without it they are given no proxy.</param>
+    internal static JsonObject BuildConfig(
+        AiProvider provider, LoopRunContext runContext, NetworkMode mode, Guid? chatSessionId = null,
+        IProcessEnvironment? environment = null, EgressCredentials? credentials = null, ILogger? logger = null, bool noTools = false)
+    {
+        environment ??= ProcessEnvironment.Current;
+        var config = LaunchSettings(provider);
+        var servers = noTools ? [] : CliSettingsJson.LaunchServers(provider.Type, config);
+        var proxyUrl = credentials is null || servers.Count == 0 ? null : AgentIsolation.ResolveLaunchProxy(
+            credentials, mode, environment.Get(AgentIsolation.EgressProxyPortEnvVar),
+            new LaunchScope(chatSessionId is null ? LaunchKind.Run : LaunchKind.Chat, chatSessionId ?? runContext.LoopRunId, provider.Id));
+        foreach (var (name, entry) in servers.ToList())
+        {
+            if (!ConfigKeyName.IsMatch(name))
+            {
+                logger?.LogWarning(
+                    "Codex runs without the custom MCP server {ServerName} of AI provider {ProviderName}: codex only takes a server name made of letters, digits, '-' and '_'.",
+                    name, provider.Name);
+                servers.Remove(name);
+            }
+            else if (proxyUrl is not null && entry is JsonObject server && server.ContainsKey("command"))
+            {
+                // Over the server's own, as the way out to the network is ILD's to set; only its own exceptions stay.
+                var env = server["env"]?.DeepClone() as JsonObject ?? [];
+                foreach (var (variable, value) in AgentIsolation.EgressProxyEnvironment(proxyUrl))
+                    if (!variable.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase) || !env.ContainsKey(variable))
+                        env[variable] = value;
+                server["env"] = env;
+            }
+        }
+        CliSettingsJson.SetServers(provider.Type, config, servers);
+        return config;
+    }
+
+    /// <summary>
+    /// The override that gives codex the <c>ild</c> server when that tool is selected; every other server is in
+    /// <see cref="BuildConfig"/>'s file. Its secrets go into a file written by
+    /// <see cref="IldMcpServer.TryWriteConfigFile"/>, which the caller deletes once codex exits; the override names only
+    /// the ILD MCP server DLL and that file.
+    /// </summary>
+    /// <param name="environment">Where the ILD MCP server and the agent read root are configured; the process environment by default.</param>
     public static IReadOnlyList<CodexMcpServer> WriteMcpServers(
-        AiProvider provider, LoopRunContext runContext, IReadOnlyList<string>? allowlist, NetworkMode mode,
-        Guid? chatSessionId = null, ILogger? logger = null, IProcessEnvironment? environment = null, EgressCredentials? credentials = null, bool noTools = false)
+        AiProvider provider, LoopRunContext runContext, IReadOnlyList<string>? allowlist,
+        Guid? chatSessionId = null, ILogger? logger = null, IProcessEnvironment? environment = null, bool noTools = false)
     {
         logger ??= NullLogger.Instance;
         environment ??= ProcessEnvironment.Current;
-        var servers = new List<CodexMcpServer>();
-        try
-        {
-            var dll = IldMcpServer.ResolveServerDll(environment);
+        var dll = IldMcpServer.ResolveServerDll(environment);
 
-            // codex waits for a server before the first model request only when it is
-            // required, so without that a slow start leaves the turn without ILD's
-            // tools; a required server that cannot start fails the run, saying why.
-            // The call timeout sits above the server's own 330 s HTTP timeout (a check wait is up to 300 s), since
-            // codex's 60 s default would cut a long call, like a clone, short.
-            var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
-            if (dll is not null
-                && selected.Ild
-                && IldMcpServer.TryWriteConfigFile(
-                    "ild-codex-mcp", runContext.LoopRunId, IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
-                    logger, environment) is { } settingsFile)
-                servers.Add(new("ild", settingsFile,
-                    $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
-                    + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}"));
+        // codex waits for a server before the first model request only when it is
+        // required, so without that a slow start leaves the turn without ILD's
+        // tools; a required server that cannot start fails the run, saying why.
+        // The call timeout sits above the server's own 330 s HTTP timeout (a check wait is up to 300 s), since
+        // codex's 60 s default would cut a long call, like a clone, short.
+        var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
+        if (dll is null
+            || !selected.Ild
+            || IldMcpServer.TryWriteConfigFile(
+                "ild-codex-mcp", runContext.LoopRunId, IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
+                logger, environment) is not { } settingsFile)
+            return [];
 
-            // The parser reserves the "ild" name, so these can never clobber it.
-            var customServers = selected.Custom;
-            if (customServers.Count == 0)
-                return servers;
-
-            var proxyUrl = credentials is null ? null : AgentIsolation.ResolveLaunchProxy(
-                credentials, mode, environment.Get(AgentIsolation.EgressProxyPortEnvVar),
-                new LaunchScope(chatSessionId is null ? LaunchKind.Run : LaunchKind.Chat, chatSessionId ?? runContext.LoopRunId, provider.Id));
-            foreach (var (index, server) in customServers.Index())
-            {
-                var named = ConfigKeyName.IsMatch(server.Name);
-                if (named && server.Url is not null)
-                {
-                    servers.Add(HttpServer(index, server));
-                    continue;
-                }
-
-                if (!named || dll is null)
-                {
-                    logger.LogWarning(
-                        "Codex runs without the custom MCP server {ServerName} of AI provider {ProviderName}: {Reason}",
-                        server.Name, provider.Name,
-                        !named
-                            ? "codex only takes a server name made of letters, digits, '-' and '_'."
-                            : "the ILD MCP server, which launches it, cannot be found.");
-                    continue;
-                }
-
-                var launch = CustomMcpServers.BuildCustomMcpEntry(server);
-                var env = proxyUrl is null
-                    ? new Dictionary<string, string>()
-                    : new Dictionary<string, string>(AgentIsolation.EgressProxyEnvironment(proxyUrl));
-                foreach (var (name, value) in server.Env)
-                    env[name] = value;
-                launch["env"] = env;
-
-                if (IldMcpServer.TryWriteConfigFile("ild-codex-mcp-server", runContext.LoopRunId, launch, logger, environment) is { } launchFile)
-                    servers.Add(new(server.Name, launchFile,
-                        $"{{{TomlLaunch(dll, ["--launch", launchFile])}}}"));
-            }
-
-            return servers;
-        }
-        catch
-        {
-            DeleteConfigFiles(servers);
-            throw;
-        }
+        return [new("ild", settingsFile,
+            $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
+            + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}")];
     }
 
-    /// <summary>Delete the files <see cref="WriteMcpServers"/> wrote, best effort.</summary>
-    public static void DeleteConfigFiles(IEnumerable<CodexMcpServer> servers)
-    {
-        foreach (var server in servers)
-        {
-            if (server.ConfigFile is null) continue;
-            try { File.Delete(server.ConfigFile); } catch { /* best effort */ }
-        }
-    }
-
-    // The override sits in codex's argv, so it names a variable for each header value rather than holding it.
-    private static CodexMcpServer HttpServer(int index, CustomMcpServer server)
-    {
-        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
-        var headers = new List<string>();
-        foreach (var (header, value) in server.Headers)
-        {
-            var variable = $"ILD_MCP_HEADER_{index}_{headers.Count}";
-            environment[variable] = value;
-            headers.Add($"{TomlString(header)}={TomlString(variable)}");
-        }
-
-        var table = $"url={TomlString(server.Url!)}";
-        if (headers.Count > 0)
-            table += $",env_http_headers={{{string.Join(",", headers)}}}";
-        return new(server.Name, null, $"{{{table}}}", environment);
-    }
-
-    /// <summary>A name codex accepts unquoted in <c>-c mcp_servers.&lt;name&gt;=…</c>.</summary>
+    /// <summary>A name codex accepts for a server.</summary>
     private static readonly Regex ConfigKeyName = new("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant);
 
     /// <summary>The <c>command=…,args=[…]</c> pair that starts the ILD MCP server at <paramref name="dll"/>, then <paramref name="extra"/>.</summary>
@@ -879,9 +845,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 }
 
 /// <summary>
-/// One MCP server for a codex launch: its name, the file holding its secrets
-/// (deleted when the launch ends; a server with an address has none), the TOML
-/// inline table codex is given, and the variables codex's environment needs for it.
+/// The <c>ild</c> server of a codex launch: its name, the file holding its secrets
+/// (deleted when the launch ends) and the TOML inline table codex is given.
 /// </summary>
-public sealed record CodexMcpServer(
-    string Name, string? ConfigFile, string Table, IReadOnlyDictionary<string, string>? Environment = null);
+public sealed record CodexMcpServer(string Name, string? ConfigFile, string Table);

@@ -36,7 +36,7 @@ public class NoAllowListTests : IDisposable
     [Fact]
     public async Task Creating_and_editing_a_provider_adds_no_network_entry()
     {
-        var dto = new AiProviderDto { Name = "p", Type = "opencode", BaseUrl = "https://llm.example.com/v1", Model = "m" };
+        var dto = new AiProviderDto { Name = "p", Type = "opencode", BaseUrl = "https://llm.example.com/v1", Settings = """{"model":"m"}""" };
         var created = Assert.IsType<CreatedAtActionResult>(await Controller().Create(dto));
         var id = Guid.Parse(created.RouteValues!["id"]!.ToString()!);
 

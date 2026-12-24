@@ -12,7 +12,7 @@ test.describe("AI providers and their agents", () => {
     await page.getByLabel("Name", { exact: true }).fill("Claude");
     await page.getByLabel("Type").selectOption("claude-code");
     await page.getByLabel("Base URL").fill("https://ai.example.com");
-    await page.getByLabel("Model (optional)").fill("opus");
+    await page.getByLabel("Settings (JSON)").fill('{"model":"opus"}');
     await page.getByLabel("First agent’s name").fill("Opus");
     await page.getByRole("button", { name: "Create" }).click();
 
@@ -22,10 +22,10 @@ test.describe("AI providers and their agents", () => {
     await card.getByRole("button", { name: "+ Add agent" }).click();
     await page.getByLabel("Name", { exact: true }).fill("Sonnet");
     await page
-      .getByRole("group", { name: "Model" })
+      .getByRole("group", { name: "Settings (JSON)" })
       .getByRole("button", { name: "Set own value" })
       .click();
-    await page.getByRole("textbox", { name: "Model" }).fill("sonnet");
+    await page.getByRole("textbox", { name: "Settings (JSON)" }).fill('{"model":"sonnet"}');
     await page.getByRole("button", { name: "Create" }).click();
     await expect(card.getByRole("group", { name: "Sonnet" })).toContainText("sonnet");
 
@@ -66,10 +66,10 @@ test.describe("AI providers and their agents", () => {
       await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
 
       await card.getByRole("button", { name: "+ Add agent" }).click();
-      const servers = page.getByRole("group", { name: "Custom MCP servers (JSON)" });
-      const toggle = servers.getByRole("button");
+      const settings = page.getByRole("group", { name: "Settings (JSON)" });
+      const toggle = settings.getByRole("button");
       const args = page.getByRole("group", { name: "Extra CLI arguments" }).getByRole("button");
-      await expect(servers.getByTestId("result-customMcpServersJson")).toHaveText("Nothing");
+      await expect(settings.getByTestId("result-settings")).toHaveText("Nothing");
       const before = [await box(toggle), await box(args)];
       await toggle.click();
       await expect(toggle).toHaveText("Use provider's");
@@ -85,9 +85,9 @@ test.describe("AI providers and their agents", () => {
 
     for (const [name, label, field, limit, long] of [
       [
-        "Custom MCP servers (JSON)",
-        "Custom MCP servers (JSON)",
-        "customMcpServersJson",
+        "Settings (JSON)",
+        "Settings (JSON)",
+        "settings",
         336,
         JSON.stringify({ docs: { command: "docs", args: Array(30).fill("--flag") } }),
       ],

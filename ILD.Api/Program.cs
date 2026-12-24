@@ -252,6 +252,11 @@ try
             if (prCommentTemplatesDropped > 0)
                 Log.Information("Dropped the unused PR comment template from {Count} loop node(s)", prCommentTemplatesDropped);
 
+            var settingsConverted = await ILD.Core.Services.Implementations.LegacySettingsConversion.ConvertAsync(
+                dbContext, scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ILD.Core.Services.Implementations.LegacySettingsConversion)));
+            if (settingsConverted > 0)
+                Log.Information("Converted the settings of {Count} AI provider(s) and agent(s) into the CLI's own JSON", settingsConverted);
+
             var networkModesRenamed = await ILD.Data.Migrations.NetworkModeMonitorMigrator.MigrateAsync(dbContext);
             if (networkModesRenamed > 0)
                 Log.Information("Renamed the stored network mode off to monitor: it logged every connection, and off now means no proxy");
@@ -266,7 +271,7 @@ try
             if (ILD.Data.Security.SecretProtector.IsEnabled)
                 Log.Information("Secret encryption-at-rest is enabled (ILD_SECRET_KEY set)");
             else
-                Log.Warning("ILD_SECRET_KEY is not set — API keys, webhook secrets and MCP server settings are stored in plaintext. Set it to enable encryption-at-rest.");
+                Log.Warning("ILD_SECRET_KEY is not set — API keys, webhook secrets and CLI settings are stored in plaintext. Set it to enable encryption-at-rest.");
 
             if (ILD.Data.Security.SessionTokenHasher.IsPeppered)
                 Log.Information("Session tokens are hashed with a keyed pepper (ILD_SESSION_TOKEN_PEPPER set)");

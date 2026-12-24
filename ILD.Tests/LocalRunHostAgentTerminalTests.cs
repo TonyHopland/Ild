@@ -22,7 +22,9 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
         catch (IOException) { return false; }
     }
 
-    private const string Child = "setsid sleep 300 < /dev/null > /dev/null 2>&1 & echo $! > child.pid.part && mv child.pid.part child.pid; ";
+    // The shell goes on only once the child is sleep, so it has left the session: a shell that exits sooner takes
+    // the terminal with it, and the hang-up ends a child that is still in it.
+    private const string Child = "setsid sleep 300 < /dev/null > /dev/null 2>&1 & until grep -qx sleep /proc/$!/comm; do sleep 0.01; done; echo $! > child.pid.part && mv child.pid.part child.pid; ";
 
     private async Task<(AgentTerminal Terminal, int Child)> OpenAsync(string script)
     {

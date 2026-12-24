@@ -144,6 +144,11 @@ public class AppDbContext : DbContext
         var converter = new ValueConverter<string?, string?>(
             v => SecretProtector.Protect(v),
             v => SecretProtector.Unprotect(v));
+        // For a provider or agent, so one value that cannot be decrypted does not take its row out: it says so, and
+        // nothing is started with it (LaunchRefusal).
+        var keeping = new ValueConverter<string?, string?>(
+            v => SecretProtector.Protect(v),
+            v => SecretProtector.UnprotectOrKeep(v));
 
         modelBuilder.Entity<RemoteProvider>(e =>
         {
@@ -153,15 +158,19 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<AiProvider>(e =>
         {
-            e.Property(a => a.ApiKey).HasConversion(converter).HasMaxLength(2048);
-            // Holds MCP servers, whose environment and headers can be secrets.
-            e.Property(a => a.Config).HasConversion(converter);
+            e.Property(a => a.ApiKey).HasConversion(keeping).HasMaxLength(2048);
+            // Settings holds MCP servers, whose environment and headers can be secrets; Config an API key.
+            e.Property(a => a.Config).HasConversion(keeping);
+            e.Property(a => a.Settings).HasConversion(keeping);
+            e.Property(a => a.Unconverted).HasConversion(keeping);
         });
 
         modelBuilder.Entity<AiAgent>(e =>
         {
-            e.Property(a => a.CustomMcpServersJson).HasConversion(converter);
-            e.Property(a => a.OpencodeConfigJson).HasConversion(converter);
+            e.Property(a => a.Settings).HasConversion(keeping);
+            e.Property(a => a.Unconverted).HasConversion(keeping);
+            e.Property(a => a.LegacyMcpServersJson).HasConversion(keeping);
+            e.Property(a => a.LegacyOpencodeConfigJson).HasConversion(keeping);
         });
 
         modelBuilder.Entity<Repository>(e =>

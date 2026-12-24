@@ -21,7 +21,7 @@ public sealed class ProvidersToAgentsTests : IDisposable
 
     private async Task<Guid> ProviderAsync(string name, bool isDefault, int age, params string[] tags)
     {
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = name, Type = "claude-code", Model = "m", Parallelism = 2, CreatedAt = At.AddDays(-age) };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = name, Type = "claude-code", LegacyModel = "m", Parallelism = 2, CreatedAt = At.AddDays(-age) };
         _db.Context.AiProviders.Add(provider);
         await _db.Context.SaveChangesAsync(Ct);
         await _db.Context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE ""AiProviders"" SET ""IsDefault"" = {isDefault} WHERE ""Id"" = {provider.Id}", Ct);
@@ -55,7 +55,7 @@ public sealed class ProvidersToAgentsTests : IDisposable
             Assert.Equal(a.Id, a.AiProviderId);
             Assert.Equal(a.AiProvider!.Name, a.Name);
             Assert.Equal(a.AiProvider.CreatedAt, a.CreatedAt);
-            Assert.Equal((null, null, null, null, null), (a.Parallelism, a.Model, a.CustomMcpServersJson, a.ExtraArgs, a.OpencodeConfigJson));
+            Assert.Equal((null, null, null, null, null), (a.Parallelism, a.LegacyModel, a.LegacyMcpServersJson, a.ExtraArgs, a.LegacyOpencodeConfigJson));
         });
         Assert.Equal(marked, Assert.Single(agents, a => a.IsDefault).Id);
         Assert.Equal(["Fast", "QA"], agents.Single(a => a.Id == marked).Tags.Select(t => t.Name).Order());

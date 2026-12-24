@@ -394,7 +394,8 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
         await CopilotLaunch.RunAsync(host, _run, WorkingDirectory, readRoot, ca, "http://ild.example:8080");
 
-        var launch = host.Execs.Last().Env;
+        // Not the last exec: the settings written for the launch are removed after it.
+        var launch = host.Execs.Last(exec => exec.Env.Count > 0).Env;
         Assert.Contains("GH_HOST=ild.example:8442", launch);
         var staged = Assert.Single(launch, c => c.StartsWith("NODE_EXTRA_CA_CERTS=", StringComparison.Ordinal))["NODE_EXTRA_CA_CERTS=".Length..];
         Assert.StartsWith(RunPaths.AgentReadDirectory + "/", staged);

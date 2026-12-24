@@ -41,7 +41,9 @@ internal static class AiAgentSeeding
     /// <summary>A second agent under the provider, sharing neither its id nor its name.</summary>
     public static async Task<AiAgent> CreateSiblingAsync(this IProviderStore store, AiProvider provider, string name, string model, params string[] tags)
     {
-        var agent = new AiAgent { Id = Guid.NewGuid(), AiProviderId = provider.Id, Name = name, Model = model, CreatedAt = DateTime.UtcNow };
+        var agent = new AiAgent { Id = Guid.NewGuid(), AiProviderId = provider.Id, Name = name, CreatedAt = DateTime.UtcNow,
+            Settings = string.IsNullOrEmpty(model) ? null : new System.Text.Json.Nodes.JsonObject { ["model"] = model }.ToJsonString(),
+        };
         await store.CreateAiAgentAsync(agent, tags);
         return agent;
     }

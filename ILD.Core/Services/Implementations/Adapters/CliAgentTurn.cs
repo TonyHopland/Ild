@@ -7,9 +7,11 @@ namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>What one launch of a CLI is started with.</summary>
 /// <param name="Environment">What the adapter sets for the launch; a null value unsets.</param>
+/// <param name="Home">The <c>HOME</c> in place of ILD's own on its machine; setting the variable there has no effect.</param>
 public sealed record AgentLaunch(
     ProcessStartInfo StartInfo,
-    IReadOnlyDictionary<string, string?>? Environment = null);
+    IReadOnlyDictionary<string, string?>? Environment = null,
+    string? Home = null);
 
 /// <summary>What a clean exit is when the output was not an event stream and was blank.</summary>
 public enum BlankOutput

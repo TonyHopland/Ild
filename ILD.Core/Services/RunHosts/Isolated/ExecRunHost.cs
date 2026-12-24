@@ -199,13 +199,17 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// <summary>
     /// Writes stdin to <c>$1</c>. A normal write (<c>$2</c> = rw) truncates and writes the file in place, so its mode and
     /// hard links stay, and refuses a symbolic link, whose target ILD cannot check from outside. A read-only write
-    /// (<c>$2</c> = ro) replaces the file with a 0444 one, and an executable one (<c>$2</c> = rx) with a 0555 one.
+    /// (<c>$2</c> = ro) replaces the file with a 0444 one, and an executable one (<c>$2</c> = rx) with a 0555 one. One for its
+    /// owner alone (<c>$2</c> = own) replaces the file and closes its folder to everyone else.
     /// </summary>
     internal const string WriteFileScript = """
         mkdir -p -- "$(dirname -- "$1")" || exit
         if [ "$2" = ro ] || [ "$2" = rx ]; then
             mode=0444; [ "$2" = rx ] && mode=0555
             rm -f -- "$1" && cat > "$1" && chmod "$mode" -- "$1"
+        elif [ "$2" = own ]; then
+            umask 077
+            rm -f -- "$1" && cat > "$1" && { chmod go-rwx -- "$(dirname -- "$1")" 2>/dev/null || :; }
         else
             [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
             cat > "$1"
@@ -1770,17 +1774,23 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: false, ct);
     }
 
+    public async Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default)
+    {
+        await using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: false, ct, ownerOnly: true);
+    }
+
     public async Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default)
     {
         await using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
         await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: true, ct);
     }
 
-    private async Task WriteFileInRunAsync(ExecOwner owner, string path, Stream content, bool readOnly, CancellationToken ct, bool executable = false)
+    private async Task WriteFileInRunAsync(ExecOwner owner, string path, Stream content, bool readOnly, CancellationToken ct, bool executable = false, bool ownerOnly = false)
     {
         var result = await ExecAsync(
             owner,
-            IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : "rw"),
+            IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : ownerOnly ? "own" : "rw"),
             content, null, ct);
         if (!result.Success) throw WriteFailed(path, result.StdErr);
     }

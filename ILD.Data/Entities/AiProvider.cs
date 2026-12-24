@@ -24,9 +24,25 @@ public class AiProvider : IHasUpdatedAt
     [MaxLength(1024)]
     public string? ApiKey { get; set; }
 
+    /// <summary>The CLI's own settings as one JSON, under its own names: the defaults of this provider's agents.</summary>
+    public string? Settings { get; set; }
+
+    /// <summary>A setting from before <see cref="Settings"/> that could not be converted into them, kept until it is saved over.</summary>
+    public string? Unconverted { get; set; }
+
+    /// <summary>The model the settings name. Filled for a launch, never stored.</summary>
+    [NotMapped]
+    public string Model { get; set; } = string.Empty;
+
+    /// <summary>On the copy made for an agent's launch: why nothing is started for it. Never stored.</summary>
+    [NotMapped]
+    public string? LaunchRefused { get; set; }
+
+    /// <summary>The model from before <see cref="Settings"/>, until the conversion reads it.</summary>
     [Required]
     [MaxLength(256)]
-    public string Model { get; set; } = string.Empty;
+    [Column("Model")]
+    public string LegacyModel { get; set; } = string.Empty;
 
     /// <summary>
     /// Max concurrent AI node executions across all this provider's agents.

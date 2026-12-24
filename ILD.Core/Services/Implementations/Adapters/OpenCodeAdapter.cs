@@ -36,20 +36,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     public override string Name => "OpenCode";
     public override string[] SupportedProviderTypes => ["opencode"];
-    private static readonly ConfigFieldDescriptor OpencodeConfigJsonField = new(
-        Name: "opencodeConfigJson",
-        Type: ConfigFieldType.Textarea,
-        Label: "Custom OpenCode config (JSON)",
-        Required: false,
-        DefaultValue: null,
-        Description: "Optional. A JSON object in opencode.json format, merged into the config ILD generates for each run, "
-            + "e.g. {\"provider\": {\"<id>\": {\"models\": {\"<model>\": {\"options\": {\"reasoningEffort\": \"high\"}}}}}, \"instructions\": [\"AGENTS.md\"]}. "
-            + "ILD owns model, small_model, permission (also inside agent.* and mode.*, along with tools there), provider.<id>.npm, provider.<id>.options.baseURL and apiKey, and mcp.ild; your values for these are ignored. "
-            + "For MCP servers of the same name, the Custom MCP servers field wins over this one. "
-            + "Invalid JSON, or JSON that is not an object, is ignored and never fails a run. "
-            + "Don't put secrets here.");
-
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, OpencodeConfigJsonField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Required;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -203,7 +190,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             var (model, configJson) = _config ??= BuildOpenCodeConfig(
                 ctx.Provider, adapter.RunFacingEnvironmentFor(ctx), ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId,
-                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value, adapter._logger);
+                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value);
             return new(
                 BuildRunProcessStartInfo(
                     BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs, interactive: ctx.Interactive),
@@ -664,7 +651,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return sb.Length > 0 ? sb.ToString().Trim() : null;
     }
 
-    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null, ILogger? logger = null)
+    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null)
     {
         var providerId = SanitizeProviderId(provider.Name);
         var modelId = provider.Model;
@@ -710,8 +697,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         };
 
         // Inject MCP server entries so agents can reach tools they otherwise
-        // couldn't: the ILD work-item API, plus any provider-scoped custom MCP
-        // servers. The opencode child process inherits its *own* config via
+        // couldn't: the ILD work-item API, beside the servers of the settings. The opencode child process inherits its *own* config via
         // OPENCODE_CONFIG_CONTENT, which means the user's
         // ~/.config/opencode/opencode.json (and any mcp entries it contains) is
         // ignored — we have to add every entry here ourselves.
@@ -721,12 +707,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         var ildMcp = selected.Ild ? BuildIldMcpEntry(runContext, chatSessionId, environment) : null;
         if (ildMcp != null)
             mcp["ild"] = ildMcp;
-
-        // Provider-scoped custom MCP servers apply to every repo this provider
-        // runs in. The parser reserves the "ild" name, so these can never clobber
-        // the entry above.
-        foreach (var server in selected.Custom)
-            mcp[server.Name] = BuildCustomMcpEntry(server);
 
         if (mcp.Count > 0)
             config["mcp"] = mcp;
@@ -739,10 +719,19 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         config["model"] = modelRef;
         config["small_model"] = modelRef;
 
-        var merged = MergeCustomConfig(
-            AiProviderConfig.Parse(provider.Config).OpencodeConfigJson,
-            JsonSerializer.SerializeToNode(config)!.AsObject(),
-            logger);
+        var user = LaunchSettings(provider);
+        // A small model left in the settings is one of this provider's server, and stands.
+        if (CliSettingsJson.Text(user["small_model"]) is { } small)
+        {
+            config.Remove("small_model");
+            if (small != modelRef)
+                ((Dictionary<string, object?>)((Dictionary<string, object?>)((Dictionary<string, object?>)config["provider"]!)[providerId]!)["models"]!)
+                    [small[(providerId.Length + 1)..]] = new Dictionary<string, object?> { ["name"] = small[(providerId.Length + 1)..] };
+        }
+        if (noTools) user.Remove("mcp");
+
+        // The provider's settings go underneath what ILD generates, so ILD's values win.
+        var merged = DeepMerge(user, JsonSerializer.SerializeToNode(config)!.AsObject());
         return (modelRef, merged.ToJsonString());
     }
 
@@ -752,58 +741,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         terminal.Start.ArgumentList.Insert(0, Standalone);
         foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT" })
             terminal.Environment[name] = null;
-    }
-
-    /// <summary>
-    /// Deep-merge the provider's custom opencode config underneath ILD's generated config: ILD's values win,
-    /// user keys ILD does not set survive at any depth. Invalid or non-object JSON is ignored, never fatal.
-    /// <c>permission</c> is ILD-only, also <c>permission</c> and <c>tools</c> inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global rules); <c>mcp.ild</c> stays reserved; an MCP entry ILD sets replaces the user's
-    /// entry of that name wholesale.
-    /// </summary>
-    private static JsonObject MergeCustomConfig(string? customJson, JsonObject ild, ILogger? logger)
-    {
-        if (customJson is null) return ild;
-        JsonObject? user;
-        try
-        {
-            user = JsonNode.Parse(customJson) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            user = null;
-        }
-        if (user is null)
-        {
-            logger?.LogWarning("The custom opencode config of the provider is not a valid JSON object, so it is ignored");
-            return ild;
-        }
-
-        RemoveKey(user, "permission");
-        // opencode applies an agent's own permissions after the global ones, so these
-        // would re-enable tools ILD denies.
-        foreach (var section in new[] { "agent", "mode" })
-            foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
-                if (entry is JsonObject agents)
-                    foreach (var (_, agent) in agents.ToList())
-                        if (agent is JsonObject agentObj)
-                        {
-                            RemoveKey(agentObj, "permission");
-                            RemoveKey(agentObj, "tools");
-                        }
-        if (user["mcp"] is JsonObject userMcp)
-        {
-            RemoveKey(userMcp, "ild");
-            if (ild["mcp"] is JsonObject ildMcp)
-                foreach (var name in ildMcp.Select(kv => kv.Key).ToList())
-                    RemoveKey(userMcp, name);
-        }
-        return DeepMerge(user, ild);
-    }
-
-    private static void RemoveKey(JsonObject obj, string key)
-    {
-        foreach (var k in obj.Select(kv => kv.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
-            obj.Remove(k);
     }
 
     internal static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
@@ -869,39 +806,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             ["command"] = new[] { command }.Concat(arguments).ToArray(),
             ["environment"] = IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
         };
-    }
-
-    /// <summary>
-    /// Format a normalized <see cref="CustomMcpServer"/> as an opencode
-    /// <c>mcp.&lt;name&gt;</c> entry:
-    /// <c>{ "type": "local", "command": [argv…], "environment": {…} }</c>, or
-    /// <c>{ "type": "remote", "url": …, "headers": {…} }</c> for a server with an address.
-    /// opencode's <c>command</c> is the full argv array, so the server's command
-    /// tokens and args are concatenated. <c>environment</c>/<c>headers</c> are omitted when empty.
-    /// </summary>
-    public static Dictionary<string, object?> BuildCustomMcpEntry(CustomMcpServer server)
-    {
-        if (server.Url is not null)
-        {
-            var remote = new Dictionary<string, object?> { ["type"] = "remote", ["url"] = server.Url };
-            if (server.Headers.Count > 0)
-                remote["headers"] = server.Headers.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-            return remote;
-        }
-
-        var command = new List<string>(server.Command);
-        command.AddRange(server.Args);
-
-        var entry = new Dictionary<string, object?>
-        {
-            ["type"] = "local",
-            ["command"] = command.ToArray(),
-        };
-
-        if (server.Env.Count > 0)
-            entry["environment"] = server.Env.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-
-        return entry;
     }
 
     internal static string SanitizeProviderId(string name)

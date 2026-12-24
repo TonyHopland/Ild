@@ -22,8 +22,8 @@ Investigated in the entities and migrations, not assumed.
 | --- | --- | --- |
 | `RemoteProviders` | `ApiKey`, `WebhookSecret` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiProviders` | `ApiKey` | `enc.v1` with `ILD_SECRET_KEY`, if set |
-| `AiProviders` | `Config` (JSON, adapter settings and MCP servers) | `enc.v1` with `ILD_SECRET_KEY`, if set |
-| `AiAgents` | `CustomMcpServersJson`, `OpencodeConfigJson` | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiProviders` | `Config` (JSON, adapter settings), `Settings` (the CLI's own settings, MCP servers among them), `Unconverted` | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiAgents` | `Settings`, `Unconverted`, and `CustomMcpServersJson`, `OpencodeConfigJson` until converted | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiAgents` | `ExtraArgs` | **plaintext** |
 | `Repositories` | `PreviewEnv` (a custom `.env`) | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `PackageFeeds` | `Pat` (#217) | `enc.v1` with `ILD_SECRET_KEY`, if set |

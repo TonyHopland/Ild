@@ -10,7 +10,7 @@ using ILD.Tests.Fakes;
 
 namespace ILD.Tests;
 
-/// <summary>A custom MCP server with an address reaches each CLI in that CLI's own format, without its header values on the command line or in the log.</summary>
+/// <summary>An MCP server with an address reaches each CLI as its settings write it, without its header values on the command line or in the log.</summary>
 [SupportedOSPlatform("linux")]
 public sealed class HttpMcpServerLaunchTests : IDisposable
 {
@@ -30,12 +30,15 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
     [InlineData("agy", $$$"""{"serverUrl":"{{{Url}}}","headers":{"Authorization":"{{{Secret}}}"}}""")]
     [InlineData("opencode", $$$"""{"type":"remote","url":"{{{Url}}}","headers":{"Authorization":"{{{Secret}}}"}}""")]
     [InlineData("pi", $$$"""{"url":"{{{Url}}}","headers":{"Authorization":"{{{Secret}}}"},"exposure":"direct"}""")]
-    [InlineData("codex", $$$"""{url="{{{Url}}}",env_http_headers={"Authorization"="ILD_MCP_HEADER_0_0"}}""")]
     public async Task A_server_with_an_address_reaches_the_launch_and_its_header_values_stay_off_the_command_line(string type, string expected)
     {
         var environment = new TestProcessEnvironment { { "HOME", _dir } };
         var (adapter, log) = Adapter(type, environment);
-        var servers = $$"""{"docs":{"url":"{{Url}}","headers":{"Authorization":"{{Secret}}"} } }""";
+        var written = JsonNode.Parse(expected)!.AsObject();
+        // Copilot's own keys are added by the launch.
+        written.Remove("tools");
+        var settings = new JsonObject();
+        CliSettingsJson.SetServers(type, settings, new JsonObject { ["docs"] = written });
         var provider = new AiProvider
         {
             Id = Guid.NewGuid(),
@@ -43,7 +46,8 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
             Type = type,
             BaseUrl = string.Empty,
             Model = "model",
-            Config = JsonSerializer.Serialize(new { binaryPath = WriteRecordingCli(), customMcpServersJson = servers }),
+            Settings = settings.ToJsonString(),
+            Config = JsonSerializer.Serialize(new { binaryPath = WriteRecordingCli() }),
         };
 
         await adapter.ExecuteAsync(new AgentExecutionContext(
@@ -56,25 +60,14 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
         var argv = File.ReadAllText(Path.Combine(_dir, "argv"));
         var env = File.ReadAllLines(Path.Combine(_dir, "env"));
         var config = File.ReadAllText(Path.Combine(_dir, "config"));
-        switch (type)
+        if (type == "opencode")
         {
-            case "codex":
-                Assert.Contains($"mcp_servers.docs={expected}", argv.Split('\0'));
-                Assert.Contains($"ILD_MCP_HEADER_0_0={Secret}", env);
-                break;
-            case "pi":
-                Assert.Contains($"""["docs",{expected}]""", config);
-                // The extension holds the header values, so it goes when the launch does.
-                var arguments = argv.Split('\0');
-                Assert.False(File.Exists(arguments[Array.IndexOf(arguments, "-e") + 1]));
-                break;
-            case "opencode":
-                var content = env.Single(line => line.StartsWith("OPENCODE_CONFIG_CONTENT=", StringComparison.Ordinal)).Split('=', 2)[1];
-                AssertJson(expected, JsonNode.Parse(content)!["mcp"]!["docs"]);
-                break;
-            default:
-                AssertJson(expected, JsonNode.Parse(config)!["mcpServers"]!["docs"]);
-                break;
+            var content = env.Single(line => line.StartsWith("OPENCODE_CONFIG_CONTENT=", StringComparison.Ordinal)).Split('=', 2)[1];
+            AssertJson(expected, JsonNode.Parse(content)!["mcp"]!["servers"]!["docs"]);
+        }
+        else
+        {
+            AssertJson(expected, JsonNode.Parse(config)!["mcpServers"]!["docs"]);
         }
 
         Assert.DoesNotContain(Secret, argv);
@@ -95,7 +88,6 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
             "copilot" => With<CopilotAdapter>(log => new CopilotAdapter(log, environment)),
             "agy" => With<AgyAdapter>(log => new AgyAdapter(log, environment)),
             "opencode" => With<OpenCodeAdapter>(log => new OpenCodeAdapter(log, environment)),
-            "codex" => With<CodexAdapter>(log => new CodexAdapter(log, environment)),
             _ => With<PiAdapter>(log => new PiAdapter(environment, log)),
         };
     }
@@ -111,7 +103,8 @@ public sealed class HttpMcpServerLaunchTests : IDisposable
             "#!/bin/sh\n" +
             $"printf '%s\\0' \"$@\" > '{_dir}/argv'\n" +
             $"env > '{_dir}/env'\n" +
-            $"for a in \"$@\" '@{_dir}/.gemini/config/mcp_config.json'; do f=\"${{a#@}}\"; [ ! -f \"$f\" ] || cat \"$f\"; done > '{_dir}/config'\n");
+            // The file that holds the server: the one Claude Code is pointed at, and each other CLI's own.
+            $"for a in \"$@\" \"$COPILOT_HOME/mcp-config.json\" \"$HOME/.gemini/config/mcp_config.json\" \"$PI_CODING_AGENT_DIR/mcp.json\"; do case \"$a\" in *.json) [ ! -f \"$a\" ] || cat \"$a\";; esac; done > '{_dir}/config'\n");
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;
     }

@@ -454,9 +454,11 @@ public class PiAdapterTests
             Assert.DoesNotContain("registerTool", ildTs);
             Assert.DoesNotContain("child_process", ildTs);
 
-            // The agent dir (and its models.json) stays tied to an absolute BaseUrl.
-            Assert.Equal(string.Empty, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
-            Assert.False(Directory.Exists(Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"))));
+            // The run has an agent dir of its own for its settings; only an absolute BaseUrl puts a models.json there.
+            var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
+            Assert.Equal(agentDir, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "settings.json")));
         }
         finally
         {
@@ -509,17 +511,13 @@ public class PiAdapterTests
             Name = "pi-test",
             Type = "pi",
             BaseUrl = string.Empty,
-            Model = "model",
-            Config = JsonSerializer.Serialize(new
-            {
-                binaryPath = WriteRecordingPi(worktreeDir),
-                customMcpServersJson = """{ "my-docs": { "command": "docs-mcp", "env": { "TOKEN": "providers" } }, ",bash,": { "command": "x" } }""",
-            }),
+            Settings = """{ "defaultModel": "model", "mcpServers": { "my-docs": { "command": "docs-mcp", "env": { "TOKEN": "providers" } }, ",bash,": { "command": "x" } } }""",
+            Config = JsonSerializer.Serialize(new { binaryPath = WriteRecordingPi(worktreeDir) }),
         };
         var agent = new AiAgent
         {
             AiProvider = provider,
-            CustomMcpServersJson = """{ "my-docs": { "env": { "TOKEN": "!agent$HOME" } } }""",
+            Settings = """{ "mcpServers": { "my-docs": { "env": { "TOKEN": "$!agent$$HOME" } } } }""",
         };
 
         try
@@ -532,7 +530,8 @@ public class PiAdapterTests
             Assert.DoesNotContain(settings.ToolNames, name => name.Contains(','));
             var ildTs = settings.IldExtensionContent!;
             Assert.Contains("pi.registerMcpServer(\"ild\", SERVER);", ildTs);
-            Assert.Contains("""["my-docs",{"command":"docs-mcp","env":{"TOKEN":"$!agent$$HOME"},"exposure":"direct"}]""", ildTs);
+            Assert.DoesNotContain("docs-mcp", ildTs);
+            Assert.Contains("""{"command":"docs-mcp","env":{"TOKEN":"$!agent$$HOME"},"exposure":"direct"}""", settings.McpJson);
             Assert.Contains("mcp__my_docs__*", settings.ToolNames);
             Assert.Contains("mcp__ild__get_workitem", settings.ToolNames);
         }
@@ -598,7 +597,7 @@ public class PiAdapterTests
             Assert.True(result.Success, result.Error);
             var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
             Assert.Equal(agentDir, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
-            Assert.True(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.True(File.Exists(Path.Combine(worktreeDir, "models-at-launch.json")));
             Assert.False(File.Exists(Path.Combine(agentDir, "extensions", "ild.ts")));
 
             Assert.Equal(
@@ -635,8 +634,9 @@ public class PiAdapterTests
 
             Assert.True(result.Success);
 
-            var agentDir = Path.Combine(Path.GetTempPath(), "ild-pi-agent", runId.ToString("N"));
-            Assert.False(Directory.Exists(agentDir));
+            var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
+            Assert.False(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "settings.json")));
         }
         finally
         {
@@ -656,6 +656,7 @@ public class PiAdapterTests
         var scriptPath = Path.Combine(worktreeDir, "pi.sh");
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json'\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-modelskey\",\"cwd\":\"$PWD\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");
@@ -689,8 +690,7 @@ public class PiAdapterTests
 
             Assert.True(result.Success);
 
-            var modelsJsonPath = Path.Combine(
-                Path.GetTempPath(), "ild-pi-agent", runId.ToString("N"), "models.json");
+            var modelsJsonPath = Path.Combine(worktreeDir, "models-at-launch.json");
             Assert.True(File.Exists(modelsJsonPath));
             var modelsJson = await File.ReadAllTextAsync(modelsJsonPath, TestContext.Current.CancellationToken);
 
@@ -908,6 +908,7 @@ public class PiAdapterTests
             "#!/bin/sh\n" +
             $"printf '%s\\n' \"$@\" > '{worktreeDir}/argv.txt'\n" +
             $"printf '%s' \"$PI_CODING_AGENT_DIR\" > '{worktreeDir}/agent-dir.txt'\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json' 2>/dev/null\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-ild\",\"cwd\":\"/w\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");

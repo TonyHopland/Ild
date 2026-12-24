@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ILD.Data.Entities;
 
@@ -24,17 +25,24 @@ public class AiAgent : IHasUpdatedAt
     /// <summary>The agent's own limit beside the provider's; null is none.</summary>
     public int? Parallelism { get; set; }
 
-    /// <summary>The longest model name a save takes, on a provider or an agent; the columns hold more.</summary>
-    public const int MaxModelLength = 128;
-
-    [MaxLength(256)]
-    public string? Model { get; set; }
-
-    public string? CustomMcpServersJson { get; set; }
+    /// <summary>What differs from the provider's settings, merged over them as a JSON Merge Patch.</summary>
+    public string? Settings { get; set; }
 
     public string? ExtraArgs { get; set; }
 
-    public string? OpencodeConfigJson { get; set; }
+    /// <summary>A setting from before <see cref="Settings"/> that could not be converted into them, kept until it is saved over.</summary>
+    public string? Unconverted { get; set; }
+
+    /// <summary>The settings from before <see cref="Settings"/>, until the conversion reads them.</summary>
+    [MaxLength(256)]
+    [Column("Model")]
+    public string? LegacyModel { get; set; }
+
+    [Column("CustomMcpServersJson")]
+    public string? LegacyMcpServersJson { get; set; }
+
+    [Column("OpencodeConfigJson")]
+    public string? LegacyOpencodeConfigJson { get; set; }
 
     public List<AiAgentTag> Tags { get; set; } = new();
 

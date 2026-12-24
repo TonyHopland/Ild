@@ -30,13 +30,13 @@ public sealed class CheckShim
 
     /// <summary>The program that replaces this process with a command: its arguments and the whole environment it gets; its exit code when it could not be started.</summary>
     public Func<string, IReadOnlyList<string>, IReadOnlyDictionary<string, string>, int> Exec { get; init; } =
-        (program, arguments, environment) => McpServerLauncher.Exec(program, arguments, environment,
+        (program, arguments, environment) => ProcessImage.Exec(program, arguments, environment,
             // A program given as a path is the repository's copy, which run.tools cannot repair.
             program.Contains('/')
                 ? $"[ild-check] {program} could not be started; reinstall the repository's dependencies"
                 : $"[ild-check] {program} is not installed in this run; declare it in run.tools in ild.config.json (read from the base branch)");
 
-    public IReadOnlyDictionary<string, string> Environment { get; init; } = McpServerLauncher.InheritedEnvironment();
+    public IReadOnlyDictionary<string, string> Environment { get; init; } = ProcessImage.InheritedEnvironment();
     public string CurrentDirectory { get; init; } = Directory.GetCurrentDirectory();
     public TextWriter Out { get; init; } = Console.Out;
     public TextWriter Error { get; init; } = Console.Error;
@@ -266,7 +266,7 @@ public sealed class CheckShim
         {
             var bin = Path.Combine(folder, "node_modules", ".bin");
             var copy = Path.Combine(bin, program);
-            if (File.Exists(copy) && McpServerLauncher.LeadsSomewhere(copy) && !SameDirectory(bin, shimDirectory))
+            if (File.Exists(copy) && ProcessImage.LeadsSomewhere(copy) && !SameDirectory(bin, shimDirectory))
                 return copy;
         }
         return null;

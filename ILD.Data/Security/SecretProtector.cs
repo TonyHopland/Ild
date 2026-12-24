@@ -5,7 +5,7 @@ namespace ILD.Data.Security;
 
 /// <summary>
 /// Transparent encryption-at-rest for sensitive entity columns (API keys, webhook
-/// secrets, MCP server and OpenCode settings). Used by EF Core value converters so plaintext never touches the
+/// secrets and CLI settings). Used by EF Core value converters so plaintext never touches the
 /// database when an encryption key is configured.
 ///
 /// <para>
@@ -106,5 +106,24 @@ public static class SecretProtector
         using var aes = new AesGcm(_key, TagSize);
         aes.Decrypt(nonce, cipher, tag, plain);
         return Encoding.UTF8.GetString(plain);
+    }
+
+    /// <summary>True for a value still in its encrypted envelope, as <see cref="UnprotectOrKeep"/> leaves one it cannot read.</summary>
+    public static bool IsSealed(string? value) => value?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// <see cref="Unprotect"/> that hands back a value it cannot read as it is stored, so its row still loads and can
+    /// say so. <see cref="Protect"/> writes such a value back unchanged.
+    /// </summary>
+    public static string? UnprotectOrKeep(string? stored)
+    {
+        try
+        {
+            return Unprotect(stored);
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidOperationException or FormatException)
+        {
+            return stored;
+        }
     }
 }

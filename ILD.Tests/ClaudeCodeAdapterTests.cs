@@ -77,16 +77,14 @@ public class ClaudeCodeAdapterTests
     {
         var worktreeDir = CreateWorktree();
         var scriptPath = WriteArgvEcho(worktreeDir);
-        var config = JsonSerializer.Serialize(new
-        {
-            binaryPath = scriptPath,
-            customMcpServersJson = """{ "docs": { "command": ["docs-mcp"] } }""",
-        });
+        var config = JsonSerializer.Serialize(new { binaryPath = scriptPath });
 
         try
         {
+            var context = BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config);
+            context.Provider.Settings = """{ "mcpServers": { "docs": { "command": "docs-mcp" } } } """;
             var result = await new ClaudeCodeAdapter().ExecuteAsync(
-                BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config) with
+                context with
                 {
                     ToolAllowlist = ["read", "ild"],
                     AdditionalAllowedDirectories = ["/data/worktrees/wi-99"],

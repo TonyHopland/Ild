@@ -1315,25 +1315,25 @@ export interface AiProvider {
   baseUrl: string;
   apiKey: string;
   hasApiKey?: boolean;
+  /** The model its settings name; blank leaves it to the CLI. */
   model: string;
+  /** The CLI's own settings as one JSON object, under the CLI's own names. */
+  settings: string | null;
+  /** What the update could not convert into {@link settings}, as it was stored. */
+  settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
   /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
   /** A run or chat turn is launched on it now, so it cannot be deleted. */
   inUse?: boolean;
   /**
-   * The non-secret "Custom MCP servers (JSON)" value extracted from the
-   * provider's config blob. Carried (rather than the whole blob, which can hold
-   * secrets) so the AI Providers form can seed the field and round-trip it on
-   * save; the server folds it back into `AiProvider.Config`.
-   */
-  customMcpServersJson?: string | null;
-  /**
    * The "Extra CLI arguments" value extracted from the provider's config blob,
-   * round-tripped like {@link customMcpServersJson}.
+   * which is never returned whole as it can hold secrets.
    */
   extraArgs?: string | null;
-  /** The "Custom OpenCode config (JSON)" value (opencode providers), round-tripped like {@link extraArgs}. */
-  opencodeConfigJson?: string | null;
   /**
    * How a run reaches this provider's model credential, from its adapter:
    * `gateway` means the agent holds only a placeholder, `read-only-copy` that it
@@ -1347,11 +1347,7 @@ export interface AiProvider {
 export type NewAiProvider = Partial<AiProvider> & { agentName?: string };
 
 /** The settings an agent can have its own value for. */
-export type AiAgentSettingName =
-  | "model"
-  | "customMcpServersJson"
-  | "extraArgs"
-  | "opencodeConfigJson";
+export type AiAgentSettingName = "settings" | "extraArgs";
 
 /** What work runs on: an entry under an {@link AiProvider}. A null setting is the provider's. */
 export interface AiAgent {
@@ -1362,14 +1358,19 @@ export interface AiAgent {
   name: string;
   isDefault: boolean;
   parallelism: number | null;
-  model: string | null;
   /** A run or chat turn is using it now, so it cannot be deleted. */
   inUse?: boolean;
   /** The model a launch ends up with; blank leaves it to the CLI. */
   effectiveModel: string;
-  customMcpServersJson: string | null;
+  /** Only what differs from the provider's {@link AiProvider.settings}. */
+  settings: string | null;
+  /** What the update could not convert into {@link settings}, as it was stored. */
+  settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
   extraArgs: string | null;
-  opencodeConfigJson: string | null;
   /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
   tags: string[];
   /**
@@ -1392,18 +1393,17 @@ export interface AiAgentInput {
   isDefault?: boolean;
   tags: string[];
   parallelism: number;
-  model: string;
-  customMcpServersJson: string;
+  /** Left out, the stored value stays; blank removes it. */
+  settings?: string;
   extraArgs: string;
-  opencodeConfigJson: string;
 }
 
 /** What an agent with some unsaved own values would launch with, merged by the server. */
 export interface AiAgentPreview {
   model: string | null;
-  customMcpServersJson: string | null;
+  settings: string | null;
+  notUsed?: string[];
   extraArgs: string | null;
-  opencodeConfigJson: string | null;
   problems: { field: AiAgentSettingName; message: string }[];
 }
 
@@ -2245,15 +2245,21 @@ export interface AgentTerminalOptions {
   unavailableReason: string | null;
 }
 
-export interface CliServerChange {
-  name: string;
+export interface CliSettingChange {
+  /** The setting's keys, joined by dots. */
+  path: string;
   change: "added" | "changed" | "removed";
-  command: string | null;
-  args: string[];
-  url: string | null;
-  /** The names of its environment variables; the server does not send their values. */
-  env: string[];
-  headers: string[];
+  /** Masked by the server when it may be secret; null for an added setting. */
+  old: string | null;
+  /** Masked likewise; null for a removed setting. */
+  new: string | null;
+}
+
+/** What a CLI wrote that is not one of its settings. */
+export interface CliNotKept {
+  name: string;
+  reason: string;
+  value: string | null;
 }
 
 /** What a CLI changed, for the operator to save or discard. */
@@ -2261,12 +2267,8 @@ export interface CliReview {
   id: string;
   /** Why nothing can be saved, such as a file that could not be read. */
   error: string | null;
-  model: { from: string; to: string } | null;
-  servers: CliServerChange[];
-  /** OpenCode config; a null value means the entry is removed. */
-  config: { path: string; value: string | null }[];
-  /** What the CLI wrote that ILD has no field for. */
-  notKept: string[];
+  changes: CliSettingChange[];
+  notKept: CliNotKept[];
   warnings: string[];
   hasChanges: boolean;
 }
