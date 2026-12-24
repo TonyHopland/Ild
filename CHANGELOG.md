@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Opening a work item shows its run's checks faster.**
 - **A work item's dependencies, blocked items and attachments take one line each, and long lists show the first five.**
 - **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields, and are converted by the update; back up first, since an older ILD cannot read the converted settings.**
 - **Configure in CLI keeps every setting you change and shows each one's old and new value.**

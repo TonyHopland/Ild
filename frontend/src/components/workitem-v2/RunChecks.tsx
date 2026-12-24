@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useNow } from "../../hooks/useNow";
 import type {
+  LoopRun,
   RunCheckExecution,
   RunCheckLogPage,
   RunCheckRequest,
@@ -21,58 +22,158 @@ function isPending(execution: RunCheckExecution): boolean {
   return execution.state === "queued" || execution.state === "running";
 }
 
+/** What tells a view that the run's checks may have changed. */
+export interface ChecksCues {
+  /** Where the run stands (see `runProgress`); absent until known. */
+  progress?: string;
+  /** The newest announced request to run checks; 0 or absent when there was none. */
+  requested?: number;
+  /** How often the hub announcing those came back, after which one may have been missed. */
+  reconnections?: number;
+}
+
+/** Changes when the run moves on: its status, or a step starting or finishing. */
+export function runProgress(run: LoopRun): string {
+  return `${run.status}|${run.nodes.length}|${run.nodes[run.nodes.length - 1]?.status ?? ""}`;
+}
+
+/** One run's checks, shared by the views showing them and gone with the last of them. */
+interface SharedChecks {
+  runId: string;
+  read: ChecksRead | null;
+  views: Set<() => void>;
+  liveViews: number;
+  cues: ChecksCues;
+  reading: boolean;
+  readAgain: boolean;
+  // Of the last view read: a failed read in between keeps it, so one failure does not stop the polling.
+  pending: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const sharedChecks = new Map<string, SharedChecks>();
+
+function joinChecks(runId: string, view: () => void): () => void {
+  let shared = sharedChecks.get(runId);
+  if (!shared) {
+    shared = {
+      runId,
+      read: null,
+      views: new Set(),
+      liveViews: 0,
+      cues: {},
+      reading: false,
+      readAgain: false,
+      pending: false,
+    };
+    sharedChecks.set(runId, shared);
+    readChecks(shared);
+  }
+  const joined = shared;
+  joined.views.add(view);
+  return () => {
+    joined.views.delete(view);
+    if (joined.views.size > 0) return;
+    clearTimeout(joined.timer);
+    sharedChecks.delete(runId);
+  };
+}
+
+/** One read at a time: asking during a read reads once more after it. */
+function readChecks(shared: SharedChecks) {
+  if (shared.reading) {
+    shared.readAgain = true;
+    return;
+  }
+  shared.reading = true;
+  clearTimeout(shared.timer);
+  shared.timer = undefined;
+  const { runId } = shared;
+  void loopRunService
+    .getChecks(runId)
+    .then(
+      (view) => {
+        shared.pending = view.executions.some(isPending);
+        const had = shared.read;
+        if (!had || !("view" in had) || !sameData(had.view, view)) shared.read = { runId, view };
+      },
+      (error: unknown) => {
+        shared.read = { runId, failed: failureMessage(error, "The checks could not be read.") };
+      },
+    )
+    .then(() => {
+      shared.reading = false;
+      if (sharedChecks.get(runId) !== shared) return;
+      shared.views.forEach((view) => view());
+      if (shared.readAgain) {
+        shared.readAgain = false;
+        readChecks(shared);
+      } else pollChecks(shared);
+    });
+}
+
+function pollChecks(shared: SharedChecks) {
+  if (shared.liveViews === 0 || !shared.pending) {
+    clearTimeout(shared.timer);
+    shared.timer = undefined;
+  } else if (!shared.reading) {
+    shared.timer ??= setTimeout(() => readChecks(shared), CHECKS_POLL_MS);
+  }
+}
+
+/** Whether `cues` say something the views of the run have not heard yet. */
+function hearCues(shared: SharedChecks, { progress, requested, reconnections }: ChecksCues) {
+  const had = shared.cues;
+  const moved = !!progress && !!had.progress && progress !== had.progress;
+  // Unlike the progress, the first of these is news already: they only count what happened since.
+  const asked = !!requested && requested > (had.requested ?? 0);
+  const reconnected = !!reconnections && reconnections > (had.reconnections ?? 0);
+  if (progress) had.progress = progress;
+  if (asked) had.requested = requested;
+  if (reconnected) had.reconnections = reconnections;
+  return moved || asked || reconnected;
+}
+
 /**
  * A run's checks as the server has them: the executions, the requests that
- * started them and the warnings at the worktree's current tree. Read again when
- * `progress` changes (the run moved on), so a check that finished meanwhile
- * shows, and with `live` every few seconds while one is queued or running. Null
- * until read; a failed read is reported as one, never as "no checks".
+ * started them and the warnings at the worktree's current tree. The views of a
+ * run share one read of them. Read again when a cue changes, so a check that
+ * finished meanwhile shows, and while a `live` view shows them every few seconds
+ * while one is queued or running. Null until read; a failed read is reported as
+ * one, never as "no checks".
  */
 export function useRunChecks(
   runId: string | null,
-  progress: string,
+  { progress, requested, reconnections }: ChecksCues = {},
   live = false,
 ): ChecksRead | null {
-  const [read, setRead] = useState<ChecksRead | null>(null);
-  // Of the last view read: a failed read in between keeps it, so one failure does not stop the polling.
-  const [pendingOf, setPendingOf] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
-  const [reads, setReads] = useState(0);
+  const subscribe = useCallback(
+    (view: () => void) => (runId ? joinChecks(runId, view) : () => {}),
+    [runId],
+  );
+  const read = useSyncExternalStore(
+    subscribe,
+    () => (runId ? sharedChecks.get(runId)?.read : null) ?? null,
+  );
+
+  // Both after the subscription above, which is what makes the run's entry.
+  useEffect(() => {
+    const shared = runId ? sharedChecks.get(runId) : undefined;
+    if (shared && hearCues(shared, { progress, requested, reconnections })) readChecks(shared);
+  }, [runId, progress, requested, reconnections]);
 
   useEffect(() => {
-    if (!runId) return;
-    let cancelled = false;
-    loopRunService.getChecks(runId).then(
-      (view) => {
-        if (cancelled) return;
-        setRead((had) =>
-          had && "view" in had && had.runId === runId && sameData(had.view, view)
-            ? had
-            : { runId, view },
-        );
-        setPendingOf(view.executions.some(isPending) ? runId : null);
-        setReads((n) => n + 1);
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        setRead({ runId, failed: failureMessage(error, "The checks could not be read.") });
-        setReads((n) => n + 1);
-      },
-    );
+    const shared = runId ? sharedChecks.get(runId) : undefined;
+    if (!shared || !live) return;
+    shared.liveViews++;
+    pollChecks(shared);
     return () => {
-      cancelled = true;
+      shared.liveViews--;
+      pollChecks(shared);
     };
-  }, [runId, progress, tick]);
+  }, [runId, live]);
 
-  const current = runId && read?.runId === runId ? read : null;
-  const pending = !!runId && pendingOf === runId;
-  useEffect(() => {
-    if (!live || !pending) return;
-    const timer = setTimeout(() => setTick((t) => t + 1), CHECKS_POLL_MS);
-    return () => clearTimeout(timer);
-  }, [live, pending, reads]);
-
-  return current;
+  return read;
 }
 
 function WarningItems({ warnings }: { warnings: RunCheckWarning[] }) {
@@ -94,7 +195,7 @@ function WarningItems({ warnings }: { warnings: RunCheckWarning[] }) {
  * otherwise look like nothing to warn about.
  */
 export function CheckWarnings({ runId }: { runId: string }) {
-  const read = useRunChecks(runId, "");
+  const read = useRunChecks(runId);
   if (!read) return null;
   const unread = "failed" in read ? read.failed : read.view.currentError;
   const warnings = "failed" in read ? [] : read.view.warnings;
@@ -323,7 +424,7 @@ export function RunChecksSection({
   progress: string;
   live?: boolean;
 }) {
-  const read = useRunChecks(runId, progress, live);
+  const read = useRunChecks(runId, { progress }, live);
   if (!read) return null;
   if ("failed" in read)
     return <div className="wiv2-run-hint">Checks could not be read: {read.failed}</div>;

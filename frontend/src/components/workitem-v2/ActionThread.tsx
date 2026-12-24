@@ -11,7 +11,7 @@ import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
 import HaltSteerControls from "./HaltSteerControls";
-import { CheckRunCard, useRunChecks } from "./RunChecks";
+import { CheckRunCard, runProgress, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import {
   OPEN_PR_AWAITING_APPROVAL,
@@ -318,8 +318,16 @@ function RunThread({
     run: detail.currentRun,
   });
   const { messages } = view;
-  // A new turn or a new request is the moment new checks can have started; the hook polls while one runs.
-  const checks = useRunChecks(runId, `${messages.length}:${view.checksRequested}`, isCurrent);
+  // A step or a request is when new checks can have started; the hook polls while one runs.
+  const checks = useRunChecks(
+    runId,
+    {
+      progress: view.run ? runProgress(view.run) : undefined,
+      requested: view.checksRequested,
+      reconnections: view.reconnections,
+    },
+    isCurrent,
+  );
   const checksView = checks && "view" in checks ? checks.view : null;
   const checkRequests = checksView?.requests ?? [];
   const turnVariables = useTurnVariables(workItem.id, messages.length);
