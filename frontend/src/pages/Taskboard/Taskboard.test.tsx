@@ -706,7 +706,7 @@ describe("Taskboard work item URL", () => {
     renderTaskboard("/taskboard/wi-1");
 
     const link = await within(await screen.findByRole("dialog")).findByRole("link", {
-      name: "Dep item",
+      name: "#wi-2 - Dep item",
     });
     fireEvent.click(link);
 

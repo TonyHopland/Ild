@@ -22,6 +22,7 @@ import MarkdownRenderer from "../MarkdownRenderer";
 import FeedbackActions from "../FeedbackActions";
 import { useSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import AttachmentList from "./AttachmentList";
+import FoldedList from "../FoldedList";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import type { WorktreePreviewAct } from "./useWorktreePreview";
 import type { BranchSyncAct } from "./useBranchSync";
@@ -1333,6 +1334,16 @@ export function PreviewPanel({
   );
 }
 
+const numberedTitle = (id: string, title: string) => `#${id} - ${title}`;
+
+function DependencyLink({ id, label }: { id: string; label: string }) {
+  return (
+    <Link to={`/taskboard/${id}`} className="wiv2-dep-link" title={label}>
+      {label}
+    </Link>
+  );
+}
+
 /**
  * Metadata block: status, repo, tags, PR, dependencies, dates.
  * Used as the persistent sidebar in the split variant and as an overview
@@ -1373,7 +1384,7 @@ export function MetaPanel({
   // has loaded nothing is claimed either way.
   const repoName =
     repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
-  // Items waiting on this one, by title when it is one of the items loaded here.
+  // Items waiting on this one, by number and title when it is one of the items loaded here.
   const blocks = (workItem.dependentIds ?? []).map((id) => ({
     id,
     title: detail.allWorkItems.find((w) => w.id === id)?.title ?? null,
@@ -1617,24 +1628,32 @@ export function MetaPanel({
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
         <span className="detail-label">Dependencies</span>
-        <div className="dependency-list">
-          {detail.dependencies.length === 0 && <span className="detail-value">None</span>}
-          {detail.dependencies.map((dep) => (
-            <span key={dep.id} className="dependency-tag">
-              <Link to={`/taskboard/${dep.id}`} className="dependency-link">
-                {dep.title}
-              </Link>
-              <button
-                type="button"
-                className="dependency-remove-btn"
-                onClick={() => void detail.handleRemoveDependency(dep.id)}
-                aria-label={`Remove dependency ${dep.title}`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
+        {detail.dependencies.length === 0 ? (
+          <span className="detail-value">None</span>
+        ) : (
+          <FoldedList items={detail.dependencies} buttonClassName="wiv2-meta-btn">
+            {(shown) => (
+              <ul className="wiv2-dep-list">
+                {shown.map((dep) => (
+                  <li key={dep.id} className="wiv2-dep-row">
+                    <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
+                    <div className="wiv2-attach-actions">
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-sm btn-secondary"
+                        onClick={() => void detail.handleRemoveDependency(dep.id)}
+                        aria-label={`Remove dependency ${dep.title}`}
+                        title="Remove"
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FoldedList>
+        )}
         {showAddDep ? (
           <div className="link-pr-form">
             <select
@@ -1649,7 +1668,7 @@ export function MetaPanel({
                 )
                 .map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.title}
+                    {numberedTitle(w.id, w.title)}
                   </option>
                 ))}
             </select>
@@ -1690,15 +1709,20 @@ export function MetaPanel({
       {blocks.length > 0 && (
         <div className="wiv2-meta-row wiv2-meta-col">
           <span className="detail-label">Blocks</span>
-          <div className="dependency-list">
-            {blocks.map((b) => (
-              <span key={b.id} className="dependency-tag">
-                <Link to={`/taskboard/${b.id}`} className="dependency-link">
-                  {b.title ?? `#${b.id}`}
-                </Link>
-              </span>
-            ))}
-          </div>
+          <FoldedList items={blocks} buttonClassName="wiv2-meta-btn">
+            {(shown) => (
+              <ul className="wiv2-dep-list">
+                {shown.map((b) => (
+                  <li key={b.id} className="wiv2-dep-row">
+                    <DependencyLink
+                      id={b.id}
+                      label={b.title === null ? `#${b.id}` : numberedTitle(b.id, b.title)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FoldedList>
         </div>
       )}
       <div className="wiv2-meta-row">

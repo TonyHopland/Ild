@@ -5,6 +5,7 @@ import { formatBytes } from "../../utils/attachments";
 import { saveBlob } from "../../utils/saveBlob";
 import Icon from "../Icon";
 import ImageLightbox from "../ImageLightbox";
+import FoldedList from "../FoldedList";
 
 interface AttachmentListProps {
   workItem: WorkItem;
@@ -108,62 +109,70 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   }
 
   return (
-    <ul className="wiv2-attach-list">
-      {attachments.map((attachment) => (
-        <li key={attachment.id} className="wiv2-attach-list-entry">
-          <div className="wiv2-attach-info">
-            <span className="wiv2-attach-name">{attachment.fileName}</span>
-            <span className="wiv2-attach-meta">
-              <span className="wiv2-attach-size">{formatBytes(attachment.sizeBytes)}</span>
-              {agentUploaded.has(attachment.id) && (
-                <span className="wiv2-attach-agent" title="Uploaded by an agent">
-                  agent
+    <FoldedList items={attachments} buttonClassName="wiv2-meta-btn">
+      {(shown) => (
+        <ul className="wiv2-attach-list">
+          {shown.map((attachment) => (
+            <li key={attachment.id} className="wiv2-attach-list-entry">
+              <div className="wiv2-attach-info">
+                <span className="wiv2-attach-name" title={attachment.fileName}>
+                  {attachment.fileName}
+                </span>
+                <span className="wiv2-attach-meta">
+                  <span className="wiv2-attach-size">{formatBytes(attachment.sizeBytes)}</span>
+                  {agentUploaded.has(attachment.id) && (
+                    <span className="wiv2-attach-agent" title="Uploaded by an agent">
+                      agent
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="wiv2-attach-actions">
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm btn-secondary"
+                  aria-label={`Download ${attachment.fileName}`}
+                  title="Download"
+                  onClick={() => void download(attachment)}
+                  disabled={busy.has(attachment.id)}
+                >
+                  <Icon name="download" />
+                </button>
+                {attachment.contentType.startsWith("image/") && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-sm btn-secondary"
+                    aria-label={`Preview ${attachment.fileName}`}
+                    title="Preview"
+                    onClick={() => void showPreview(attachment)}
+                    disabled={busy.has(attachment.id)}
+                  >
+                    <Icon name="eye" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm btn-secondary"
+                  aria-label={`Remove attachment ${attachment.fileName}`}
+                  title="Remove"
+                  onClick={() => void remove(attachment)}
+                  disabled={busy.has(attachment.id)}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+              {errors.get(attachment.id) && (
+                <span className="preview-message preview-error wiv2-attach-row-error">
+                  {errors.get(attachment.id)}
                 </span>
               )}
-            </span>
-          </div>
-          <div className="wiv2-attach-actions">
-            <button
-              type="button"
-              className="btn btn-icon btn-sm btn-secondary"
-              aria-label={`Download ${attachment.fileName}`}
-              title="Download"
-              onClick={() => void download(attachment)}
-              disabled={busy.has(attachment.id)}
-            >
-              <Icon name="download" />
-            </button>
-            {attachment.contentType.startsWith("image/") && (
-              <button
-                type="button"
-                className="btn btn-icon btn-sm btn-secondary"
-                aria-label={`Preview ${attachment.fileName}`}
-                title="Preview"
-                onClick={() => void showPreview(attachment)}
-                disabled={busy.has(attachment.id)}
-              >
-                <Icon name="eye" />
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-icon btn-sm btn-secondary"
-              aria-label={`Remove attachment ${attachment.fileName}`}
-              title="Remove"
-              onClick={() => void remove(attachment)}
-              disabled={busy.has(attachment.id)}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-          {errors.get(attachment.id) && (
-            <span className="preview-message preview-error wiv2-attach-row-error">
-              {errors.get(attachment.id)}
-            </span>
+            </li>
+          ))}
+          {preview && (
+            <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />
           )}
-        </li>
-      ))}
-      {preview && <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />}
-    </ul>
+        </ul>
+      )}
+    </FoldedList>
   );
 }

@@ -47,5 +47,9 @@ export const LongNamesNarrow: Story = {
       await expect(new Set(tops).size).toBe(1);
       await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
+    const name = within(canvasElement).getByText(`${long}.png`);
+    const lineHeight = parseFloat(getComputedStyle(name).fontSize) * 2;
+    await expect(name.getBoundingClientRect().height).toBeLessThan(lineHeight);
+    await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
   },
 };

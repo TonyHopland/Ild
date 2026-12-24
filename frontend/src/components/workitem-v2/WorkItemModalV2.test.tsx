@@ -491,11 +491,69 @@ describe("WorkItemModalV2", () => {
     await renderDialog(makeWorkItem({ dependencyIds: ["wi-2"] }));
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    const link = await within(overview).findByRole("link", { name: "Dep item" });
+    const link = await within(overview).findByRole("link", { name: "#wi-2 - Dep item" });
     expect(link.getAttribute("href")).toBe("/taskboard/wi-2");
+    expect(link.getAttribute("title")).toBe("#wi-2 - Dep item");
     expect(
       within(overview).getByRole("button", { name: "Remove dependency Dep item" }),
     ).toBeTruthy();
+  });
+
+  test("more than five dependencies fold, in order, behind Show all", async () => {
+    mockServices();
+    const items = [1, 2, 3, 4, 5, 6].map((n) =>
+      makeWorkItem({ id: `dep-${n}`, title: `Dep ${n}` }),
+    );
+    vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue(items);
+    await renderDialog(makeWorkItem({ dependencyIds: items.map((i) => i.id) }));
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    const shown = () =>
+      within(overview)
+        .getAllByRole("link", { name: /^#dep-/ })
+        .map((link) => link.textContent);
+    const all = items.map((i) => `#${i.id} - ${i.title}`);
+    const toggle = await within(overview).findByRole("button", { name: "Show all 6" });
+    expect(shown()).toEqual(all.slice(0, 5));
+    fireEvent.click(toggle);
+    expect(shown()).toEqual(all);
+    fireEvent.click(within(overview).getByRole("button", { name: "Show fewer" }));
+    expect(shown()).toEqual(all.slice(0, 5));
+  });
+
+  test("Add Dependency offers each work item by number and title", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
+      makeWorkItem({ id: "wi-9", title: "Other item" }),
+    ]);
+    await renderDialog(makeWorkItem());
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    fireEvent.click(within(overview).getByRole("button", { name: "Add Dependency" }));
+    expect(
+      await within(overview).findByRole("option", { name: "#wi-9 - Other item" }),
+    ).toBeTruthy();
+  });
+
+  test("with no dependencies the overview says None and renders no list", async () => {
+    mockServices();
+    await renderDialog(makeWorkItem());
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    const row = within(overview).getByText("Dependencies").parentElement as HTMLElement;
+    expect(within(row).getByText("None")).toBeTruthy();
+    expect(within(row).queryByRole("list")).toBeNull();
+  });
+
+  test("five dependencies have no fold button", async () => {
+    mockServices();
+    const items = [1, 2, 3, 4, 5].map((n) => makeWorkItem({ id: `dep-${n}`, title: `Dep ${n}` }));
+    vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue(items);
+    await renderDialog(makeWorkItem({ dependencyIds: items.map((i) => i.id) }));
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    await within(overview).findByRole("link", { name: "#dep-5 - Dep 5" });
+    expect(within(overview).queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
   const LOOP_ROW_CASES: Array<{
@@ -1170,7 +1228,7 @@ describe("WorkItemModalV2", () => {
     });
   });
 
-  test("items waiting on this one are listed under Blocks, by title", async () => {
+  test("items waiting on this one are listed under Blocks, by number and title", async () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
       makeWorkItem({ id: "wi-9", title: "Waiting item" }),
@@ -1179,7 +1237,7 @@ describe("WorkItemModalV2", () => {
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
     await waitFor(() => expect(within(overview).getByText("Blocks")).toBeTruthy());
-    expect(within(overview).getByRole("link", { name: "Waiting item" })).toBeTruthy();
+    expect(within(overview).getByRole("link", { name: "#wi-9 - Waiting item" })).toBeTruthy();
     // One not among the loaded items is shown by its number, not guessed at.
     expect(within(overview).getByRole("link", { name: "#wi-404" })).toBeTruthy();
   });

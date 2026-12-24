@@ -717,6 +717,22 @@
   margin-left: calc(-1 * var(--space-2));
 }
 
+.wiv2-dep-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 0.78rem;
+}
+
+.wiv2-dep-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Every PR the item ever opened, newest first — one row each, so several runs'
    PRs read as a list rather than fighting over a single line. */
 .pr-history {
@@ -818,7 +834,8 @@
 }
 
 .wiv2-attach-staged,
-.wiv2-attach-list {
+.wiv2-attach-list,
+.wiv2-dep-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -831,7 +848,8 @@
   gap: 0.25rem;
 }
 
-.wiv2-attach-list {
+.wiv2-attach-list,
+.wiv2-dep-list {
   gap: var(--space-2);
 }
 
@@ -876,6 +894,13 @@
   min-width: 0;
   word-break: break-all;
   color: #e0e0e0;
+}
+
+/* Scoped to the list: the picker's staged rows share the name class and keep wrapping. */
+.wiv2-attach-list-entry .wiv2-attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wiv2-attach-agent {
