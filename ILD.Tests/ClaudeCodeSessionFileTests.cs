@@ -433,6 +433,66 @@ public sealed class ClaudeCodeSessionFileTests : IAsyncLifetime
         Assert.Equal(expectedCost is null, log.Entries.Any(e => e.Message.Contains("cost is recorded as unknown", StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stopped_resumed_turn_records_only_what_the_session_file_gained(bool costStateWritten)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(SessionPath)!);
+        File.WriteAllText(SessionPath,
+            AssistantLine("earlier", 900, 90) + "\n" + CostStateLine(1.00m, input: 1000, output: 200, cacheRead: 0, cacheWrite: 0) + "\n");
+        var added = new List<string>
+        {
+            AssistantLine("m1", 10, 1, cacheRead: 100, cacheWrite: 20),
+            AssistantLine("m1", 10, 30, cacheRead: 100, cacheWrite: 20),
+            AssistantLine("m2", 5, 7),
+        };
+        if (costStateWritten) added.Add(CostStateLine(1.25m, input: 1050, output: 260, cacheRead: 100, cacheWrite: 20));
+        var claude = Path.Combine(_worktree, "fake-claude.sh");
+        File.WriteAllText(claude,
+            "#!/bin/sh\ncat >/dev/null\n"
+            + $"cat >> '{SessionPath}' <<'LINES'\n{string.Join("\n", added)}\nLINES\n"
+            + $"echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{SessionId}\"}}'\n"
+            + "exec sleep 600\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var result = await RunAsync(requireSuccess: false, binaryPath: claude, stop: stop);
+
+        Assert.False(result.Success);
+        Assert.Equal(
+            costStateWritten
+                ? new TokenUsage(170, 60, 0.25m, CacheReadTokens: 100, CacheWriteTokens: 20, Model: "claude-opus-5-6")
+                : new TokenUsage(135, 37, null, CacheReadTokens: 100, CacheWriteTokens: 20, Model: "claude-opus-5-6"),
+            result.Usage);
+    }
+
+    private static string AssistantLine(string id, long input, long output, long cacheRead = 0, long cacheWrite = 0)
+        => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            type = "assistant",
+            sessionId = SessionId,
+            message = new
+            {
+                id,
+                model = "claude-opus-5-6",
+                usage = new { input_tokens = input, output_tokens = output, cache_read_input_tokens = cacheRead, cache_creation_input_tokens = cacheWrite },
+            },
+        });
+
+    private static string CostStateLine(decimal cost, long input, long output, long cacheRead, long cacheWrite)
+        => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            type = "cost-state",
+            sessionId = SessionId,
+            totalCostUSD = cost,
+            modelUsage = new Dictionary<string, object>
+            {
+                ["claude-opus-5-6"] = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = cacheRead, cacheCreationInputTokens = cacheWrite, costUSD = cost },
+            },
+        });
+
     private ServiceProvider ServicesOn(RangeLimitedRunHost host)
     {
         var services = new ServiceCollection();
@@ -444,7 +504,8 @@ public sealed class ClaudeCodeSessionFileTests : IAsyncLifetime
 
     private async Task<NodeExecutionResult> RunAsync(
         bool requireSuccess = true, IServiceProvider? services = null, int? pieceBytes = null, string binaryPath = "/bin/true",
-        Microsoft.Extensions.Logging.ILogger<ClaudeCodeAdapter>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<ClaudeCodeAdapter>? logger = null,
+        CancellationTokenSource? stop = null)
     {
         var scopes = (services ?? _services).GetRequiredService<IServiceScopeFactory>();
         var adapter = pieceBytes is { } piece
@@ -462,9 +523,10 @@ public sealed class ClaudeCodeSessionFileTests : IAsyncLifetime
             Prompt: "test prompt",
             RunContext: new LoopRunContext(_runId, "wi", "t", "d", _worktree, "main", new List<string>(), null),
             ExecutionCount: 1,
-            Cancel: CancellationToken.None,
+            Cancel: stop?.Token ?? CancellationToken.None,
             SessionId: SessionId,
-            ManageSession: true));
+            ManageSession: true,
+            OnSessionId: _ => stop?.Cancel()));
 
         if (requireSuccess) Assert.True(result.Success, result.Error);
         return result;

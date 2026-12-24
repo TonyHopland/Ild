@@ -118,6 +118,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         private readonly List<string> _written = [];
         private StreamResult? _stdout;
 
+        private readonly StringBuilder _raw = new();
+
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Agy, adapter.EnvironmentVariables));
 
@@ -204,7 +206,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel);
+            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, _raw);
 
         public override StreamResult ParseStream() => _stdout!;
 
@@ -214,6 +216,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         public override bool ProviderErrorIsTheFailure => true;
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParseAgy(_stdout!.RawStdout));
+
+        public override Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct) => Task.FromResult(AdapterUsageParser.ParseAgy(_raw.ToString()));
 
         // The settings and a copy of the sign-in are plain text in the home, so they go with the turn.
         public override async ValueTask DisposeAsync()
@@ -441,9 +445,9 @@ public sealed class AgyAdapter : CliAgentAdapterBase
     /// failed turn, the provider's error; a stream that ends without one ended before its turn did.
     /// </summary>
     internal static async Task<StreamResult> ReadStreamJsonAsync(
-        StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct)
+        StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct, StringBuilder? raw = null)
     {
-        var raw = new StringBuilder();
+        raw ??= new StringBuilder();
         var deltas = new StringBuilder();
         string? sessionId = null;
         string? response = null;

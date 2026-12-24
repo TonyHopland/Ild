@@ -174,6 +174,10 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         private string? _sessionsDirectory;
         private (string SessionId, string? Path)? _rollout;
         private StreamResult? _stdout;
+        // Kept apart from _stdout, which a killed CLI leaves unset.
+        private string? _streamSessionId;
+        // How long the resumed rollout was before the launch; null when that could not be read.
+        private long? _rolloutLengthBefore;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Codex, adapter.EnvironmentVariables));
@@ -208,22 +212,27 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 || _sessionsDirectory is not null && await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ctx.Cancel) is not null;
         }
 
-        public override Task<string?> ReadSessionAsync(string? sessionId)
-            => adapter.ResumableSessionAsync(sessionId, _sessionsDirectory, ctx.Cancel);
+        public override async Task<string?> ReadSessionAsync(string? sessionId)
+        {
+            var resumable = await adapter.ResumableSessionAsync(sessionId, _sessionsDirectory, ctx.Cancel);
+            if (resumable is not null)
+                _rolloutLengthBefore = await adapter.TryReadRolloutLengthAsync(await RolloutAsync(resumable, ctx.Cancel), resumable, ctx.Cancel);
+            return resumable;
+        }
 
         // codex names its rollout files after the thread and writes them under its own home, so the file is looked for after the turn.
         public override async Task<string?> SaveSessionAsync(string sessionId)
         {
-            if (await RolloutAsync(sessionId) is { } rollout)
+            if (await RolloutAsync(sessionId, ctx.Cancel) is { } rollout)
                 await adapter.PersistSessionFileAsync(ctx, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
             return null;
         }
 
-        private async Task<string?> RolloutAsync(string sessionId)
+        private async Task<string?> RolloutAsync(string sessionId, CancellationToken ct)
         {
             if (_rollout is { } known && known.SessionId == sessionId) return known.Path;
             var path = IsSessionId(sessionId) && _sessionsDirectory is not null
-                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ctx.Cancel)
+                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ct)
                 : null;
             _rollout = (sessionId, path);
             return path;
@@ -322,7 +331,11 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadEventsAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel);
+            => _stdout = await ReadEventsAsync(stdout, ctx.ProgressCallback, sid =>
+            {
+                _streamSessionId = sid;
+                ctx.OnSessionId?.Invoke(sid);
+            }, ctx.Cancel);
 
         public override StreamResult ParseStream() => _stdout!;
 
@@ -334,9 +347,20 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
             // A new thread counts from zero; a resumed one counts on from its earlier total.
             if (!resumed) return AdapterUsageParser.ParseCodex(stdout.RawStdout, NoUsage);
-            return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!), sessionId!, ctx.Cancel) is { } totalBefore
+            return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!, ctx.Cancel), sessionId!, ctx.Cancel) is { } totalBefore
                 ? AdapterUsageParser.ParseCodex(stdout.RawStdout, totalBefore)
                 : null;
+        }
+
+        public override async Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+        {
+            var sessionId = _streamSessionId ?? ResumeSessionId;
+            if (sessionId is null || (sessionId == ResumeSessionId ? _rolloutLengthBefore : 0) is not { } from
+                || await RolloutAsync(sessionId, ct) is not { } rollout
+                || await adapter.RunHost.GetFileLengthAsync(rollout, ct) is not { } length || length < from)
+                return null;
+            return await AdapterUsageParser.ParseCodexStoppedAsync(
+                adapter.SessionLinesFromEnd(rollout, ct, from, length), adapter.SessionLinesFromEnd(rollout, ct, 0, from));
         }
     }
 
@@ -799,6 +823,21 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Could not read the codex session {SessionId}: {Reason}", sessionId, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The length of the rollout; null when there is none or it cannot be read (logged).</summary>
+    private async Task<long?> TryReadRolloutLengthAsync(string? rollout, string sessionId, CancellationToken ct)
+    {
+        if (rollout is null) return null;
+        try
+        {
+            return await RunHost.GetFileLengthAsync(rollout, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not measure the codex session {SessionId}, so this turn's usage is not recorded if it does not finish: {Reason}", sessionId, ex.Message);
             return null;
         }
     }

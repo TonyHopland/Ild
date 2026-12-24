@@ -658,8 +658,8 @@ public sealed class ChatService : IChatService
             session.DeliveredBriefings = SessionBriefings.Record(
                 session.DeliveredBriefings, SessionBriefings.LoopAuthoring, boundThisTurn);
 
-        // An interrupted turn's usage still counts: the provider billed what it ran.
-        (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, agent.Name) : null;
+        // An interrupted or failed turn's usage still counts: the provider billed what it ran.
+        (TokenUsage, string)? spent = result.Usage is { HasData: true } usage ? (usage, agent.Name) : null;
         await FinalizeAssistantAsync(session, turnId, nextSeq + 1, content, interrupted, newSessionId, ct, spent);
 
         // A stopped turn is recorded by whoever started it, which the runner tells.

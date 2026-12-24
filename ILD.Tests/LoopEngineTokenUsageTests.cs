@@ -102,6 +102,36 @@ public class LoopEngineTokenUsageTests
     }
 
     [Fact]
+    public async Task Persists_what_a_failed_node_used()
+    {
+        using var h = new LoopEngineHarness();
+        h.AddNode("s", NodeType.Start);
+        h.AddNode("a", NodeType.AI);
+        h.AddNode("c", NodeType.Cleanup);
+        h.AddEdge("s", "a", EdgeType.OnSuccess);
+        h.AddEdge("a", "c", EdgeType.OnFailure);
+
+        h.Registry.Register(new ScriptedExecutor(NodeType.Start,
+            new NodeOutcome.NodeStarting("start"),
+            new NodeOutcome.Success(EdgeType.OnSuccess, "worktree=/tmp/x")));
+        h.Registry.Register(new ScriptedExecutor(NodeType.AI,
+            new NodeOutcome.NodeStarting("ai"),
+            new NodeOutcome.Fail(EdgeType.OnFailure, "boom",
+                Usage: new TokenUsage(120, 45, 0.0150m, "Claude", Model: "claude-haiku-5-5"))));
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup,
+            new NodeOutcome.NodeStarting("cleanup"),
+            new NodeOutcome.Terminal("done")));
+
+        h.SeedRun("s");
+        await h.RunAsync();
+
+        var aiNode = h.ReloadRunNodes().Single(rn => rn.LoopNodeId == h.NodesById["a"].Id);
+        Assert.Equal((LoopRunNodeStatus.Failed, "boom"), (aiNode.Status, aiNode.Error));
+        Assert.Equal((120L, 45L, 0.0150m), (aiNode.InputTokens, aiNode.OutputTokens, aiNode.CostUsd));
+        Assert.Equal(("Claude", "claude-haiku-5-5"), (aiNode.AiProvider, aiNode.Model));
+    }
+
+    [Fact]
     public async Task Leaves_token_columns_null_when_a_node_reports_no_usage()
     {
         using var h = new LoopEngineHarness();

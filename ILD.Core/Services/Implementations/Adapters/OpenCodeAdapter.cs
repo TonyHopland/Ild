@@ -128,6 +128,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         private (string Model, string ConfigJson)? _config;
         private IReadOnlyList<string> _extraArgs = [];
         private string _stdout = string.Empty;
+        private readonly List<string> _lines = [];
         private JsonEvents _events = new(string.Empty, null, null, false);
 
         // A call without tools leaves a session nobody resumes, which is deleted afterwards. Its id
@@ -214,7 +215,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                     FireSessionId(ctx.OnSessionId, sid);
                 };
 
-            _stdout = await ReadAndStreamLinesAsync(stdout, ctx.ProgressCallback, reportSessionId, _drain?.Token ?? ctx.Cancel);
+            _stdout = await ReadAndStreamLinesAsync(stdout, ctx.ProgressCallback, reportSessionId, _drain?.Token ?? ctx.Cancel, _lines);
         }
 
         public override Task<string> ReadStderrAsync(StreamReader stderr, CancellationToken ct)
@@ -236,6 +237,9 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParseOpenCode(_stdout));
+
+        public override Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+            => Task.FromResult(AdapterUsageParser.ParseOpenCode(string.Join("\n", _lines)));
 
         public override async ValueTask DisposeAsync()
         {
@@ -825,9 +829,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         System.IO.StreamReader reader,
         Func<string, Task>? progressCallback,
         Action<string>? onSessionId,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<string>? lines = null)
     {
-        var lines = new List<string>();
+        lines ??= [];
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
             lines.Add(line);

@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Analytics counts the tokens and cost of AI steps and chat turns that did not finish, as far as the agent's CLI reported them.**
 - **A step that continues a Claude Code session now counts its sub-agents' tokens and names its models.**
 - **Configure in CLI no longer changes your own Claude Code or OpenCode settings when ILD runs on your machine.**
 - **Saving an agent no longer takes the default mark back from an agent made the default in the meantime.**

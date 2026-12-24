@@ -76,7 +76,7 @@ public abstract record NodeOutcome
     public sealed record Success(EdgeType Edge, string? Output = null, string? EdgeName = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>Node failed; engine follows the fallback (<see cref="EdgeType.OnFailure"/>) edge.</summary>
-    public sealed record Fail(EdgeType Edge, string Reason, string? Output = null, RunTermination? Termination = null) : NodeOutcome;
+    public sealed record Fail(EdgeType Edge, string Reason, string? Output = null, RunTermination? Termination = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>
     /// The AI provider interrupted the node instead of the work failing (see
@@ -92,7 +92,7 @@ public abstract record NodeOutcome
     /// as a UTC instant when it could be — nothing before it is worth
     /// attempting — and null when the provider gave no time this can trust.
     /// </summary>
-    public sealed record Interrupted(string Reason, string? Output = null, DateTime? ResetAt = null) : NodeOutcome;
+    public sealed record Interrupted(string Reason, string? Output = null, DateTime? ResetAt = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>
     /// A step of the node failed in a way that looks temporary and the node is

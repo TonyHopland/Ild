@@ -374,7 +374,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         {
             var timedOut = KillAndDescribe(process, $"{CliName} timed out");
             await turn.AfterTimeoutAsync(stdoutTask);
-            return NodeExecutionResult.Fail(timedOut);
+            return NodeExecutionResult.Fail(timedOut) with { Usage = await StoppedUsageAsync(turn, stdoutTask) };
         }
 
         string stderr;
@@ -385,7 +385,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         }
         catch (OperationCanceledException)
         {
-            return NodeExecutionResult.Fail(KillAndDescribe(process, $"{CliName} stream read timed out"));
+            var timedOut = KillAndDescribe(process, $"{CliName} stream read timed out");
+            return NodeExecutionResult.Fail(timedOut) with { Usage = await StoppedUsageAsync(turn, stdoutTask) };
         }
 
         var result = await CompleteAsync(turn, ctx, stderr, process.ExitCode);
@@ -451,7 +452,38 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         var result = Classify(
             stream, stderr, exitCode, CliName, ctx.Prompt, sessionId, Traits.SupportsSessionResume ? ctx.IncomingSessionId : null, turn.BlankOutput,
             turn.ProviderErrorIsTheFailure, turn.RawEventsExplainFailure);
-        return result.Success ? result with { Usage = await turn.UsageAsync() } : result;
+        return result with
+        {
+            Usage = result.Success
+                ? await turn.UsageAsync()
+                : await UnfinishedUsageAsync(async ct => await turn.UsageAsync() ?? await turn.StoppedUsageAsync(ct)),
+        };
+    }
+
+    private Task<TokenUsage?> StoppedUsageAsync(CliAgentTurn turn, Task stdout)
+        => UnfinishedUsageAsync(async ct =>
+        {
+            // The read of a killed CLI ends cancelled or failed; what it had kept until then is what is read.
+            await Task.WhenAny(stdout);
+            return await turn.StoppedUsageAsync(ct);
+        });
+
+    // A pause, a stop and ILD's shutdown wait for this, so it is short.
+    private static readonly TimeSpan UnfinishedUsageLimit = TimeSpan.FromSeconds(2);
+
+    /// <summary>What a turn that did not finish used; never decides how it ends.</summary>
+    private async Task<TokenUsage?> UnfinishedUsageAsync(Func<CancellationToken, Task<TokenUsage?>> read)
+    {
+        using var limit = new CancellationTokenSource(UnfinishedUsageLimit);
+        try
+        {
+            return await read(limit.Token).WaitAsync(limit.Token);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not read what the {Cli} turn used, so it is not recorded: {Reason}", CliName, ex.Message);
+            return null;
+        }
     }
 
     /// <summary>
@@ -839,8 +871,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             && path.StartsWith(home.TrimEnd('/') + "/", StringComparison.Ordinal);
 
     /// <summary>The lines of the session file at <paramref name="path"/>, last first; none when there is no regular file there.</summary>
-    protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct)
-        => SessionFileReader.ReadLinesFromEndAsync(RunHost, path, SessionPieceBytes, ct);
+    /// <param name="from">The byte the lines start at.</param>
+    /// <param name="to">The byte they end at; the file's end by default.</param>
+    protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct, long from = 0, long? to = null)
+        => SessionFileReader.ReadLinesFromEndAsync(RunHost, path, SessionPieceBytes, ct, from, to);
 
     /// <summary>
     /// Fork primitive shared by every CLI adapter: materialize a copy of the

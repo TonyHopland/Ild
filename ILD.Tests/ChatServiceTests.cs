@@ -515,7 +515,7 @@ public sealed class ChatServiceTests : IDisposable
             cts.Cancel();
             // Adapters surface a cancelled turn as a failed result after killing
             // the process; the partial streamed text is what we keep.
-            return NodeExecutionResult.Fail("interrupted");
+            return NodeExecutionResult.Fail("interrupted") with { Usage = new TokenUsage(120, 45, null) };
         });
         var svc = NewService(adapter);
         var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
@@ -527,6 +527,8 @@ public sealed class ChatServiceTests : IDisposable
             .Single();
         Assert.True(assistant.Interrupted);
         Assert.Equal("partial answer", assistant.Content);
+        var spent = Assert.Single(_db.Context.ChatUsages.AsNoTracking());
+        Assert.Equal((assistant.Id, 120L, 45L), (spent.ChatMessageId, spent.InputTokens, spent.OutputTokens));
         // That the cancelled turn also REPORTS itself interrupted is the runner's
         // job now: ChatTurnRunnerTests covers it, under the turn's own id.
     }
@@ -1719,10 +1721,9 @@ public sealed class ChatServiceTests : IDisposable
         Assert.Null(ctx.AiProviders.AsNoTracking().Single().Settings);
     }
 
-    public enum NothingToRecord { AdapterFails, AdapterThrows, AdapterCancelled, ProviderGone, NoAdapter, NoUsage, ZeroUsage }
+    public enum NothingToRecord { AdapterThrows, AdapterCancelled, ProviderGone, NoAdapter, NoUsage, ZeroUsage }
 
     [Theory]
-    [InlineData(NothingToRecord.AdapterFails)]
     [InlineData(NothingToRecord.AdapterThrows)]
     [InlineData(NothingToRecord.AdapterCancelled)]
     [InlineData(NothingToRecord.ProviderGone)]
@@ -1735,8 +1736,6 @@ public sealed class ChatServiceTests : IDisposable
         var usage = new TokenUsage(120, 30, 0.07m);
         var adapter = new FakeAdapter(_ => turn switch
         {
-            // A failure carrying usage still records nothing.
-            NothingToRecord.AdapterFails => Task.FromResult(new NodeExecutionResult(false, "out", "rate limited", Usage: usage)),
             NothingToRecord.AdapterThrows => throw new InvalidOperationException("crashed"),
             NothingToRecord.AdapterCancelled => throw new OperationCanceledException(),
             NothingToRecord.NoUsage => Task.FromResult(NodeExecutionResult.Ok("reply")),

@@ -271,14 +271,14 @@ public sealed partial class LoopEngine
             // (e.g. "claude-code timed out"). Record an interruption
             // rather than a failure, and stop without traversing the
             // OnFailure edge into another node.
-            await visit.EndNodeAsync(LoopRunNodeStatus.Interrupted, f.Output, "Run cancelled");
+            await visit.EndNodeAsync(LoopRunNodeStatus.Interrupted, f.Output, "Run cancelled", f.Usage);
             if (visit.RunNodeId is not null)
                 await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
             return ParkResult.Stop;
         }
         // Same stale-write guard as the Success branch.
         var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
-        await visit.EndNodeAsync(LoopRunNodeStatus.Failed, f.Output, f.Reason);
+        await visit.EndNodeAsync(LoopRunNodeStatus.Failed, f.Output, f.Reason, f.Usage);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Failed);
         if (visit.EventLog is not null && visit.RunNodeId is Guid endedId && f.Termination is { } ended)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.RunContainerEnded, ended.Describe(), visit.Node.Id, runNodeId: endedId));
@@ -317,7 +317,7 @@ public sealed partial class LoopEngine
         // alone. Deliberately NOT HaltRunAsync: that cancels the
         // run's CTS to kill a live agent, and there is none here.
         var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
-        await visit.EndNodeAsync(LoopRunNodeStatus.Interrupted, intr.Output, intr.Reason);
+        await visit.EndNodeAsync(LoopRunNodeStatus.Interrupted, intr.Output, intr.Reason, intr.Usage);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
         if (visit.EventLog is not null && visit.RunNodeId is Guid interruptedId)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeInterrupted, intr.Reason, visit.Node.Id, runNodeId: interruptedId));

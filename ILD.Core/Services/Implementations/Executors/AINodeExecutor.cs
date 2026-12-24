@@ -277,12 +277,12 @@ public sealed class AINodeExecutor : INodeExecutor
         if (fellBackReason is not null)
             yield return new NodeOutcome.ResumeFellBack(fellBackReason);
 
+        // Stamp the agent onto the usage so the node row records which
+        // one ran it — even when the CLI reported no tokens. Adapters
+        // leave AiProvider null; the executor owns that identity.
+        var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = agent.Name };
         if (result.Success)
         {
-            // Stamp the agent onto the usage so the node row records which
-            // one ran it — even when the CLI reported no tokens. Adapters
-            // leave AiProvider null; the executor owns that identity.
-            var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = agent.Name };
             // Parenthesised deliberately: `??` binds looser than `&&`, so the
             // unbracketed form collapsed to `cfg.UseSession` alone and could
             // bind a null placeholder or a null session id.
@@ -340,13 +340,13 @@ public sealed class AINodeExecutor : INodeExecutor
                     ? parsed
                     : (DateTime?)null;
                 yield return new NodeOutcome.Interrupted(
-                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error, result.Output), result.Output, resetAt);
+                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error, result.Output), result.Output, resetAt, usage);
                 yield break;
             }
             var error = AiFailureClassifier.IsResumeMarkerMissing(result.Error)
                 ? "The agent session could not be resumed with that answer. Send a text answer or restart the node."
                 : result.Error ?? "AI adapter failed";
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination);
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination, usage);
         }
     }
 

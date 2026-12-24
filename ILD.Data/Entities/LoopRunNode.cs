@@ -51,7 +51,7 @@ public class LoopRunNode
     public decimal? CostUsd { get; set; }
 
     // The AI agent (by name) that executed this node, stamped on
-    // every successful AI node so the analytics dashboard can attribute
+    // every AI node that ran an agent so the analytics dashboard can attribute
     // tokens/cost per agent. Null for non-AI nodes.
     public string? AiProvider { get; set; }
 
