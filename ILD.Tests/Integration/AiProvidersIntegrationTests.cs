@@ -212,7 +212,7 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
     }
 
     [Theory]
-    [InlineData("claude-code", "--model x", "Model field")]
+    [InlineData("claude-code", "--model x", "model in the settings")]
     public async Task Create_with_invalid_extraArgs_returns_400_naming_the_problem_and_saves_nothing(
         string type, string extraArgs, string? expected)
     {
