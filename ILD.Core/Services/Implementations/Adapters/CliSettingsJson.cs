@@ -155,13 +155,20 @@ public static class CliSettingsJson
         {
             permissions.Remove("disableBypassPermissionsMode");
             foreach (var rules in new[] { "deny", "ask" })
-                RemoveWhere(permissions[rules], rule => Text(rule) is { } text
-                    && (text is "mcp__*" or "mcp__ild" || text.StartsWith("mcp__ild__", StringComparison.Ordinal)));
+                RemoveWhere(permissions[rules], rule => Text(rule) is { } text && NamesIldTools(text));
         }
         if (settings["env"] is JsonObject env)
             foreach (var name in env.Select(p => p.Key).ToList())
                 if (ClaudeOwnedEnvironment.Contains(name) || ClaudeOwnedVariable.IsMatch(name))
                     env.Remove(name);
+    }
+
+    // A rule names ILD's tools as a whole, one by one, or by a pattern such as "*" or "mcp__i*".
+    private static bool NamesIldTools(string rule)
+    {
+        if (rule.StartsWith("mcp__ild__", StringComparison.Ordinal)) return true;
+        var pattern = "^" + Regex.Escape(rule).Replace("\\*", ".*") + "$";
+        return Regex.IsMatch("mcp__ild", pattern) || Regex.IsMatch("mcp__ild__x", pattern);
     }
 
     private static void RemoveWhere(JsonNode? list, Func<JsonNode?, bool> owned)

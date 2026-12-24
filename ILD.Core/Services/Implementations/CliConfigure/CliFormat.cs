@@ -118,6 +118,24 @@ public abstract class CliFormat
         public override IReadOnlyList<string> Files => [SettingsFile, LocalSettingsFile, StateFile, ProjectFile];
         public override IReadOnlyList<string> Folders => [".claude/skills", ".claude/commands", ".claude/agents", ".claude/hooks"];
 
+        // Claude Code adds up the lists of its settings files, permission rules and hooks among them.
+        private static void AddScope(JsonObject settings, JsonObject scope)
+        {
+            foreach (var (key, value) in scope)
+            {
+                if (value is JsonArray added && settings[key] is JsonArray list)
+                {
+                    foreach (var item in added)
+                        if (!list.Any(have => JsonNode.DeepEquals(have, item)))
+                            list.Add(item?.DeepClone());
+                }
+                else if (value is JsonObject nested && settings[key] is JsonObject existing)
+                    AddScope(existing, nested);
+                else
+                    settings[key] = value?.DeepClone();
+            }
+        }
+
         public override IReadOnlyDictionary<string, string> Write(CliSeed seed, CliContext context)
         {
             var settings = CliSettingsJson.WithoutServers("claude-code", seed.Settings);
@@ -136,7 +154,7 @@ public abstract class CliFormat
         public override CliSettings Read(IReadOnlyDictionary<string, string> files, CliContext context)
         {
             var settings = ReadJson(files, SettingsFile);
-            AiAgentSettings.MergePatch(settings, ReadJson(files, LocalSettingsFile));
+            AddScope(settings, ReadJson(files, LocalSettingsFile));
             // The CLI's record that its permission notice was read.
             settings.Remove("skipDangerousModePermissionPrompt");
             var state = ReadJson(files, StateFile);
@@ -288,7 +306,8 @@ public abstract class CliFormat
         }
 
         private static bool Ours(string model, CliContext context)
-            => context.ModelProvider is not { } id || model.StartsWith(id + "/", StringComparison.Ordinal);
+            // A model named without a provider is taken as this one's, as a launch takes it.
+            => context.ModelProvider is not { } id || !model.Contains('/') || model.StartsWith(id + "/", StringComparison.Ordinal);
 
         // What ILD wrote for the provider's server and its models, which is not the user's.
         private static void WithoutDeclared(JsonObject declared)

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Tomlyn;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Security;
@@ -173,6 +174,11 @@ public static class AiAgentSettings
         catch (InvalidOperationException ex)
         {
             return ex.Message;
+        }
+        catch (TomlException)
+        {
+            // Its message can quote a value, which may be a secret.
+            return "Codex's settings cannot be written as TOML.";
         }
     }
 

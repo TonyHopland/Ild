@@ -636,8 +636,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
             await RunHost.WriteFileAsync(files[2], settings.ModelsJsonContent, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.IldExtensionPath)
-        && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))
-        AgentIsolation.WriteAgentReadableFile(settings.IldExtensionPath, Encoding.UTF8.GetBytes(settings.IldExtensionContent));
+            && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))
+            AgentIsolation.WriteAgentReadableFile(settings.IldExtensionPath, Encoding.UTF8.GetBytes(settings.IldExtensionContent));
     }
 
     private static string LegacyExtensionPath(string agentDirectory) => Path.Combine(agentDirectory, "extensions", "ild.ts");

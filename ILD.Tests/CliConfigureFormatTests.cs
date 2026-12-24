@@ -178,6 +178,59 @@ public sealed class CliConfigureFormatTests
     }
 
     [Fact]
+    public void A_pick_counts_over_a_model_saved_without_its_provider()
+    {
+        var provider = Provider("opencode", """{"model":"old-model"}""");
+        var launch = Launch(provider);
+        var files = Files(launch);
+        files[".local/state/opencode/model.json"] = """{"recent":[{"providerID":"local","modelID":"new-model"}]}""";
+
+        var changes = Changes(provider, launch, files);
+        CliSave.ToProvider(changes, provider);
+
+        Assert.Equal("new-model", CliSettingsJson.Model(provider, CliSettingsJson.Parse(provider.Settings)));
+    }
+
+    [Fact]
+    public void Claude_rules_saved_for_the_folder_add_to_the_ones_already_there()
+    {
+        var provider = Provider("claude-code", """{"permissions":{"allow":["Read"],"deny":["WebFetch"]}}""");
+        var launch = Launch(provider);
+        var files = Files(launch);
+        files[".claude/settings.local.json"] = """{"permissions":{"allow":["Bash(ls)","Read"]}}""";
+
+        CliSave.ToProvider(Changes(provider, launch, files), provider);
+
+        var permissions = CliSettingsJson.Parse(provider.Settings)["permissions"]!;
+        Assert.Equal("""["Read","Bash(ls)"]""", permissions["allow"]!.ToJsonString());
+        Assert.Equal("""["WebFetch"]""", permissions["deny"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void Lists_of_tables_inside_lists_are_written_for_Codex()
+    {
+        const string settings = """{"a":[[{"b":1}],[]],"c":[{"d":[{"e":1}]}]}""";
+
+        var read = CodexToml.ToJson(CodexToml.FromJson(JsonNode.Parse(settings)!.AsObject()));
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(settings), read), read.ToJsonString());
+    }
+
+    [Fact]
+    public void A_review_masks_an_address_login_inside_a_command_line_and_in_a_warning()
+    {
+        var after = JsonNode.Parse(
+            """{"hook":"psql postgres://app:hunter2@db.example.com/x -c vacuum","mcpServers":{"a":{"command":"run --url=https://u:hunter2@example.com/?sig=hunter2"}}}""")!.AsObject();
+        var changes = new CliChanges("claude-code", [], after, []);
+        var review = new CliReview(Guid.NewGuid(), changes, new SettingsAtOpen([]), CliReview.CommandWarnings(changes, new HashSet<string>()).ToList());
+
+        var view = JsonSerializer.Serialize(review.View());
+
+        Assert.Contains("db.example.com", view);
+        Assert.DoesNotContain("hunter2", view);
+    }
+
+    [Fact]
     public void What_is_installed_is_not_kept_and_what_Codex_makes_by_itself_is_not_listed()
     {
         var provider = Provider("codex");

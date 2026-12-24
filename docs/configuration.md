@@ -163,7 +163,7 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `Cargo.toml`                                                           | rust      | `rust-toolchain.toml`'s channel, else stable                                           |
 | `pom.xml`, `build.gradle(.kts)`                                        | java      | `.java-version`, else 21                                                               |
 
-- **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the [custom MCP servers](#custom-mcp-servers-json) a provider names in every run, while a Node project's own Node comes first.
+- **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the MCP servers a provider's [settings](#settings-json) name in every run, while a Node project's own Node comes first.
 - **Chrome** is in the runner image, at `/opt/google/chrome/chrome`, for the chrome-devtools MCP server.
 - **The agents ILD has installed** go into the store ahead of time, when ILD starts and within a minute of installing or updating one, so the first run or chat does not wait for them.
 - **The first run that needs a toolchain version** installs it into the store, in a short-lived installer of the runner image that mounts only the zone it writes (and the toolchains read-only, for a repository's tools) and, like a run, has a network that reaches only ILD (an `internal` network on Docker and Podman, a NetworkPolicy to ILD's proxy port on Kubernetes). It downloads through the egress proxy, which judges it under the **Installers** scope of Settings → Network, and logs it there with the zone (`agents`, `toolchains` or `repo-<id>`). ILD ships no allow list: run installs in `monitor`, then allow the hosts the log shows for the Installers scope (Settings → Network, **Add allowed hosts from the log**) before switching to `whitelist`. A refused install names the hosts and the scope to allow them in. Later runs that need the same start without it. If an install fails, the run fails with the installer's last lines and the hosts the proxy refused it.
@@ -1324,16 +1324,23 @@ home of the run's own, so they never stay in ILD's home or reach another agent.
 
 What ILD must set itself wins over the JSON: the login, the model gateway, the egress
 proxy, ILD's own `ild` MCP server, and what an unattended run needs. Put no model key
-in the JSON; the agent never holds the real one.
+in the JSON; the agent never holds the real one. A launch is not given the entries that
+would say otherwise, such as Claude Code's `apiKeyHelper` or `env.ANTHROPIC_BASE_URL`,
+a Claude Code rule that denies the `mcp__ild` tools, or Codex's `model_provider`.
+
+Pi's own `models.json`, which a provider signing in through Pi takes from ILD's home,
+goes into a run's container or pod with its literal keys and secret headers replaced.
+A `$NAME` or `!command` value is kept.
 
 - A server named `ild` is ignored.
 - Claude Code and Antigravity are not given a server that is switched off (`disabled`,
   or `disabledMcpServers` for Claude Code).
 - Codex takes only server names made of letters, digits, `-` and `_`; another is left
   out with a warning in the ILD log. Codex hands a server only a few of its own
-  variables, so ILD adds the egress proxy variables to each server's `env`.
-- OpenCode's `permission`, and `permission` and `tools` inside `agent.*` and `mode.*`,
-  are dropped: they could switch on what a run must not have.
+  variables, so ILD adds the egress proxy variables to each server's `env`, over any
+  of the same name; a server's own `NO_PROXY` or `no_proxy` stays.
+- OpenCode's `permission`, `permissions` and `tools`, also inside `agent.*` and `mode.*`,
+  and a `providers` entry for this provider are dropped: they could switch on what a run must not have.
 - Pi servers get `exposure: "direct"` unless they say otherwise.
 - Each CLI may replace forms such as `${NAME}` or `$NAME` inside values, as its own
   documentation describes.
@@ -1349,7 +1356,9 @@ the runner image has both ([Run toolchains](#run-toolchains)).
 
 The update converts the earlier Model, Custom MCP servers and Custom OpenCode config
 fields by itself, also in a restored older backup. A value it cannot read is kept and
-shown on the provider or agent, which runs without it until its settings are saved.
+shown on the provider or agent, which runs without it until its settings are saved or
+the message is dismissed. A value `ILD_SECRET_KEY` cannot decrypt is shown the same way
+and stays as stored; its provider is converted once the right key is back.
 **An older ILD cannot read converted settings, so take a backup before updating.**
 
 ### Extra CLI arguments

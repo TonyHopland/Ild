@@ -47,11 +47,12 @@ public static class CodexToml
     {
         var table = new TomlTable();
         foreach (var (key, value) in settings)
-            table[key] = Value(value);
+            table[key] = Value(value, inList: false);
         return table;
     }
 
-    private static object Value(JsonNode? node)
+    // TOML has a form of its own for a list of tables under a key, and none inside another list.
+    private static object Value(JsonNode? node, bool inList)
     {
         switch (node)
         {
@@ -59,13 +60,13 @@ public static class CodexToml
                 return Parsed(literal);
             case JsonObject obj:
                 return Table(obj);
-            case JsonArray array when array.Count > 0 && array.All(item => item is JsonObject o && !o.ContainsKey(Literal)):
+            case JsonArray array when !inList && array.Count > 0 && array.All(item => item is JsonObject o && !o.ContainsKey(Literal)):
                 var tables = new TomlTableArray();
                 foreach (var item in array) tables.Add(Table((JsonObject)item!));
                 return tables;
             case JsonArray array:
                 var list = new TomlArray();
-                foreach (var item in array) list.Add(Value(item));
+                foreach (var item in array) list.Add(Value(item, inList: true));
                 return list;
             case JsonValue value when value.TryGetValue<string>(out var text):
                 return text;

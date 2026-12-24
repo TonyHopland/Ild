@@ -11,7 +11,7 @@ public class CliSettingsOwnershipTests
     [Theory]
     [InlineData("claude-code", """
         {"apiKeyHelper":"x","forceLoginOrgUUID":"x","allowedMcpServers":[{"serverName":"docs"}],"deniedMcpServers":[{"serverName":"ild"}],
-         "permissions":{"deny":["mcp__ild","mcp__ild__get_workitem","mcp__*"],"ask":["mcp__ild__run_checks"],"disableBypassPermissionsMode":"disable"},
+         "permissions":{"deny":["mcp__ild","mcp__ild__get_workitem","mcp__*","mcp__i*","*"],"ask":["mcp__ild__run_checks"],"disableBypassPermissionsMode":"disable"},
          "env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1","ANTHROPIC_AWS_BASE_URL":"x","CLAUDE_CODE_USE_MANTLE":"1","ANTHROPIC_BEDROCK_MANTLE_BASE_URL":"x",
                 "ANTHROPIC_UNIX_SOCKET":"x","CLAUDE_CODE_OAUTH_REFRESH_TOKEN":"x","CLAUDE_CODE_SKIP_BEDROCK_AUTH":"1","https_proxy":"x"}}
         """, """{"deniedMcpServers":[],"permissions":{"deny":[],"ask":[]},"env":{}}""")]

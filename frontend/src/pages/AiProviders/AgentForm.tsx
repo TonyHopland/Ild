@@ -78,6 +78,7 @@ export default function AgentForm({
   const [name, setName] = useState(agent?.name ?? "");
   const [tagsText, setTagsText] = useState((agent?.tags ?? []).join(", "));
   const [storedSettings] = useState(() => prettyJson(agent?.settings ?? ""));
+  const [dismissed, setDismissed] = useState(false);
   // The text typed for a setting is kept while the provider's is shown, so switching back restores it.
   const [values, setValues] = useState<Record<AiAgentSettingName, string>>({
     settings: storedSettings,
@@ -178,7 +179,7 @@ export default function AgentForm({
     };
     // Left out unless edited, so that saving something else keeps what the update could not convert.
     const edited = agent?.settings ? settings !== storedSettings : settings !== "";
-    if (edited) data.settings = settings;
+    if (edited || dismissed) data.settings = settings;
     setProblem(null);
     setSaving(true);
     try {
@@ -272,7 +273,12 @@ export default function AgentForm({
             onChange={(e) => change(field, e.target.value)}
           />
           <FieldError message={settingError(field)} />
-          {field === "settings" && <Unconverted value={agent?.settingsProblem} />}
+          {field === "settings" && (
+            <Unconverted
+              value={dismissed ? null : agent?.settingsProblem}
+              onDismiss={() => setDismissed(true)}
+            />
+          )}
           <small>{MERGE_NOTES[field]}</small>
           <span className="ap-result-label">The agent gets</span>
           <pre

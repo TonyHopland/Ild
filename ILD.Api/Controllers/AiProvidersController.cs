@@ -66,7 +66,7 @@ public class AiProvidersController : ControllerBase
     private static string? ApplyManagedConfigFields(string? configJson, AiProviderDto request)
         => AiProviderConfig.WithField(configJson, "extraArgs", request.ExtraArgs);
 
-    /// <summary>What is wrong with the settings of <paramref name="provider"/> as they would be stored.</summary>
+    /// <summary>What is wrong with <paramref name="settings"/> of a provider of <paramref name="type"/> as they would be stored.</summary>
     private static SettingProblem? SettingsProblem(string type, string? settings)
     {
         if (settings is null || SecretProtector.IsSealed(settings)) return null;

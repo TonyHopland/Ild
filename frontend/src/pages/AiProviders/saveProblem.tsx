@@ -27,8 +27,14 @@ export function FieldError({ message }: { message: string | null | undefined }) 
   ) : null;
 }
 
-/** A stored setting the update could not convert, kept for the user to redo. */
-export function Unconverted({ value }: { value: string | null | undefined }) {
+/** A stored setting the update could not convert, kept for the user to redo or dismiss. */
+export function Unconverted({
+  value,
+  onDismiss,
+}: {
+  value: string | null | undefined;
+  onDismiss: () => void;
+}) {
   return value ? (
     <div className="ap-unconverted">
       <p>
@@ -36,6 +42,10 @@ export function Unconverted({ value }: { value: string | null | undefined }) {
         settings and save.
       </p>
       <pre>{value}</pre>
+      <button type="button" className="btn btn-secondary btn-small" onClick={onDismiss}>
+        Dismiss
+      </button>
+      <small>Saving then discards it.</small>
     </div>
   ) : null;
 }

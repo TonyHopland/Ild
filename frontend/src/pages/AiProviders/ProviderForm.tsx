@@ -27,6 +27,7 @@ export default function ProviderForm({
   const [apiKey, setApiKey] = useState("");
   const [storedSettings] = useState(() => prettyJson(provider?.settings ?? ""));
   const [settings, setSettings] = useState(storedSettings);
+  const [dismissed, setDismissed] = useState(false);
   const [parallelism, setParallelism] = useState(provider?.parallelism ?? 0);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
@@ -88,7 +89,7 @@ export default function ProviderForm({
       parallelism,
     };
     // Left out unless edited, so that saving something else keeps what the update could not convert.
-    if (settings !== storedSettings) data.settings = settings;
+    if (settings !== storedSettings || dismissed) data.settings = settings;
     // A type without the field sends nothing for it, so that part of its config is
     // left untouched. An empty string clears it.
     if (configSchema.length > 0) data.extraArgs = extraArgs;
@@ -234,7 +235,10 @@ export default function ProviderForm({
           {needsModel && " Without a model here, only agents with a model of their own can run."}
         </small>
         <FieldError message={errorAt("settings")} />
-        <Unconverted value={provider?.settingsProblem} />
+        <Unconverted
+          value={dismissed ? null : provider?.settingsProblem}
+          onDismiss={() => setDismissed(true)}
+        />
       </div>
       {configSchema.length > 0 && (
         <AdapterConfigFields

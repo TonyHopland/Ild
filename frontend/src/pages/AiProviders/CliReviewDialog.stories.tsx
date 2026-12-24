@@ -78,14 +78,14 @@ export const ThingsNotKept: Story = {
       ...unchanged,
       notKept: [
         {
-          name: ".claude/skills",
-          reason: "Files installed in the CLI's home do not reach runs.",
+          name: ".claude/skills/review",
+          reason: "installed files are not copied into runs",
           value: null,
         },
         {
-          name: "provider.other.models",
-          reason: "Only this provider's models are kept.",
-          value: '{\n  "a-model": {}\n}',
+          name: "provider 'other'",
+          reason: "it belongs to another provider than the one set in ILD",
+          value: '{\n  "models": {\n    "a-model": {}\n  }\n}',
         },
       ],
     },
@@ -93,7 +93,7 @@ export const ThingsNotKept: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: "Not kept" })).toBeVisible();
-    await expect(canvas.getByText(".claude/skills")).toBeVisible();
+    await expect(canvas.getByText(".claude/skills/review")).toBeVisible();
     await expect(canvas.getByText(/a-model/)).toBeVisible();
     // Something did change, though none of it can be saved.
     await expect(canvas.queryByText("Nothing changed.")).toBeNull();

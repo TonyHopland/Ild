@@ -922,10 +922,14 @@ describe("AI Providers page", () => {
     expect(screen.getByText("Update to 0.80.2")).toBeTruthy();
   });
 
+  const laidOut =
+    '{\n  "model": "gpt-4",\n  "t": 30.0,\n  "n": 12345678901234567890,\n  "e": {},\n  "a": [\n    "x,{"\n  ]\n}';
+
   test.each([
-    ["an edited value is sent", '{"model":"gpt-5"}'],
-    ["an untouched one is left out, keeping what could not be converted", null],
-  ])("shows the stored settings laid out, and %s", async (_, typed) => {
+    ["an edited value is sent", '{"model":"gpt-5"}', false],
+    ["an untouched one is left out, keeping what could not be converted", null, false],
+    ["dismissing what could not be converted sends them as they are", null, true],
+  ])("shows the stored settings laid out, and %s", async (_, typed, dismiss) => {
     const providers = [
       {
         id: "ai-1",
@@ -934,7 +938,7 @@ describe("AI Providers page", () => {
         baseUrl: "http://pi.local",
         apiKey: "key",
         model: "gpt-4",
-        settings: '{"model":"gpt-4"}',
+        settings: '{"model":"gpt-4","t":30.0,"n":12345678901234567890,"e":{},"a":["x,{"]}',
         settingsProblem: "Custom MCP servers: {broken",
         createdAt: "2025-02-01T00:00:00Z",
       },
@@ -945,16 +949,20 @@ describe("AI Providers page", () => {
 
     fireEvent.click(screen.getByText("Edit"));
     const settings = (await screen.findByLabelText("Settings (JSON)")) as HTMLTextAreaElement;
-    expect(settings.value).toBe('{\n  "model": "gpt-4"\n}');
+    expect(settings.value).toBe(laidOut);
     expect(screen.getByText("Custom MCP servers: {broken")).toBeTruthy();
     expect(screen.getByText(/only agents with a model of their own can run/)).toBeTruthy();
     if (typed) fireEvent.change(settings, { target: { value: typed } });
+    if (dismiss) {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText("Custom MCP servers: {broken")).toBeNull();
+    }
 
     fireEvent.click(screen.getByText("Update"));
     await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
 
     const body = requests.find((r) => r.method === "PUT")!.body as { settings?: string };
-    expect(body.settings).toBe(typed ?? undefined);
+    expect(body.settings).toBe(typed ?? (dismiss ? laidOut : undefined));
   });
 
   test("edit modal renders the Extra CLI arguments field, seeds it and sends the edited value", async () => {

@@ -118,9 +118,19 @@ public sealed record CliReview(
         if (node is null) return null;
         if (secret) return Masked;
         if (node is not JsonValue value || !value.TryGetValue<string>(out var text)) return node.DeepClone();
-        if (text.Contains("://", StringComparison.Ordinal) && !text.Contains(' ')) return MaskUrl(text);
-        return text.Contains(' ') && Secret.IsMatch(text) ? Masked : text;
+        return MaskText(text);
     }
+
+    // A command line that names a secret is masked whole; an address, alone or inside one, loses its login and query.
+    private static string MaskText(string text)
+    {
+        if (!text.Any(char.IsWhiteSpace))
+            return text.Contains("://", StringComparison.Ordinal) ? MaskUrl(text) : text;
+        return Secret.IsMatch(text) ? Masked : AddressSecrets.Replace(text, Masked);
+    }
+
+    private static readonly Regex AddressSecrets = new(
+        @"(?<=://)[^\s/?#'""]*(?=@)|(?<=://[^\s?'""]*\?)[^\s'""]+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
     // The value after a flag that names a secret, or the part after = of an argument that names one.
     private static List<string> MaskArguments(IReadOnlyList<string> args)
@@ -138,11 +148,9 @@ public sealed record CliReview(
             next = false;
             var split = arg.IndexOf('=');
             if (split > 0 && Secret.IsMatch(arg[..split])) shown.Add($"{arg[..split]}={Masked}");
-            else if (arg.Contains("://", StringComparison.Ordinal)) shown.Add(MaskUrl(arg));
-            else if (arg.Contains(' ') && Secret.IsMatch(arg)) shown.Add(Masked);
             else
             {
-                shown.Add(arg);
+                shown.Add(MaskText(arg));
                 next = arg.StartsWith('-') && Secret.IsMatch(arg);
             }
         }
@@ -170,7 +178,7 @@ public sealed record CliReview(
             if (command is null || command == "npx") continue;
             var found = command.Contains('/') ? commands.Contains(command) : commands.Any(path => Path.GetFileName(path) == command);
             if (!found)
-                yield return $"Runs may not have '{command}', the command of MCP server '{name}': they use another container, so what was installed here is not there.";
+                yield return $"Runs may not have '{MaskText(command)}', the command of MCP server '{name}': they use another container, so what was installed here is not there.";
         }
     }
 }
