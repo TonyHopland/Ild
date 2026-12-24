@@ -387,7 +387,11 @@ export default function WorkItemModalV2({
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;
   const showFooter =
-    showCleanupButtons || !!moveError || workItem.status === WorkItemStatus.Backlog || !!startOffer;
+    activeTab === "overview" ||
+    showCleanupButtons ||
+    !!moveError ||
+    workItem.status === WorkItemStatus.Backlog ||
+    !!startOffer;
   // Arrow keys move between the tabs that can be opened, skipping disabled ones.
   const handleTabKeyDown = (e: React.KeyboardEvent, id: TabId) => {
     const index = enabledTabs.findIndex((t) => t.id === id);
@@ -421,22 +425,7 @@ export default function WorkItemModalV2({
       >
         <div className="wiv2-overview wiv2-overview-cols">
           <div className="wiv2-overview-main">
-            <div className="wiv2-overview-heading">
-              <span className="detail-label">Description</span>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                onClick={() => setEditMode(true)}
-                // Leaving an edit discards its staged files; an edit started
-                // on top of another write could discard them mid-upload. An
-                // edit also unmounts the Container tab, which would end the
-                // agent and start another on the way back.
-                disabled={detail.busy || agentOpen}
-                title={agentOpen ? "Close the agent in the Container tab to edit" : undefined}
-              >
-                Edit
-              </button>
-            </div>
+            <span className="detail-label">Description</span>
             <DescriptionPanel workItem={workItem} />
           </div>
           <aside className="wiv2-overview-aside">
@@ -749,6 +738,21 @@ export default function WorkItemModalV2({
                     </span>
                   )}
                   <span className="wiv2-footer-spacer" />
+                  {activeTab === "overview" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setEditMode(true)}
+                      // Leaving an edit discards its staged files; an edit started
+                      // on top of another write could discard them mid-upload. An
+                      // edit also unmounts the Container tab, which would end the
+                      // agent and start another on the way back.
+                      disabled={detail.busy || agentOpen}
+                      title={agentOpen ? "Close the agent in the Container tab to edit" : undefined}
+                    >
+                      Edit
+                    </button>
+                  )}
                   {workItem.status === WorkItemStatus.Backlog && (
                     <button
                       type="button"

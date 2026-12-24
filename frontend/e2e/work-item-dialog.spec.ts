@@ -36,17 +36,24 @@ test.describe("work item dialog, Overview", () => {
     { tag: "@phone" },
     async ({ page }) => {
       const dialog = page.getByRole("dialog", { name: "Work item details" });
+      const footer = dialog.locator(".wiv2-footer");
       const edit = dialog.getByRole("button", { name: "Edit" });
-      const move = dialog
-        .locator(".wiv2-footer")
-        .getByRole("button", { name: "Move to Work queue" });
-      await expectInside(edit, dialog.getByRole("tabpanel", { name: "Overview" }));
-      const before = await box(move);
+      const move = footer.getByRole("button", { name: "Move to Work queue" });
+      await expectInside(edit, footer);
+      const [left, before] = [await box(edit), await box(move)];
+      expect(left.y).toBe(before.y);
+      expect(left.x + left.width).toBeLessThanOrEqual(before.x);
+      await expectClearOfChat(page, footer.getByRole("button"));
 
       await dialog.getByRole("tab", { name: "History" }).click();
 
       await expect(edit).toBeHidden();
-      expect(await box(move)).toEqual(before);
+      const after = await box(move);
+      // A phone's buttons share the row, so Move takes over Edit's room there.
+      if (page.viewportSize()!.width < 768) {
+        expect(after.x + after.width).toBeCloseTo(before.x + before.width, 0);
+        expect(after.y).toBe(before.y);
+      } else expect(after).toEqual(before);
     },
   );
 
@@ -61,11 +68,20 @@ test.describe("work item dialog, Overview", () => {
       );
     await expect(dialog.locator(".wiv2-description")).toBeVisible();
     const viewed = await columns();
+    const bar = async () => {
+      const { y, height } = await box(dialog.locator(".wiv2-footer"));
+      return { y, height };
+    };
+    const edit = dialog.getByRole("button", { name: "Edit" });
+    const viewedBar = await bar();
+    const { height } = await box(edit);
 
-    await dialog.getByRole("button", { name: "Edit" }).click();
+    await edit.click();
 
     await expect(dialog.getByLabel("Title")).toBeVisible();
     expect(await columns()).toEqual(viewed);
+    expect(await bar()).toEqual(viewedBar);
+    expect((await box(dialog.getByRole("button", { name: "Update" }))).height).toBe(height);
     const [main, aside] = [".wiv2-overview-main", ".wiv2-overview-aside"].map((c) =>
       dialog.locator(`${c}:visible`),
     );
