@@ -585,14 +585,14 @@ describe("a review opened while a save is in flight", () => {
   });
 });
 
-describe("a Review link to the template that is still open", () => {
-  test("opens the review once the route has opened its template again", async () => {
+describe("a Review link to the template that was just closed", () => {
+  test("opens the review once the route has opened the template again", async () => {
     renderEditor("/loop-editor/tpl-1");
     await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
     await act(async () => {
       await navigateTo?.("/loop-editor");
     });
-    expect(onCanvas("Initialize")).toBe(true);
+    expect(screen.getByText("Select a template to view its graph")).toBeTruthy();
 
     await act(async () => {
       await navigateTo?.("/loop-editor/tpl-1?request=lp-1");

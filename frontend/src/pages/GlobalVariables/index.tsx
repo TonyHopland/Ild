@@ -23,7 +23,10 @@ const nameOf = (request: AiRequest) => String((request.payload as { name?: strin
 const existsAt = (request: AiRequest) =>
   (request.snapshot as { exists?: boolean } | null)?.exists === true;
 
-/** `onClose`, when given, adds a Close button beside New variable: the page is shown in a dialog. */
+/**
+ * `onClose`, when given, adds a Close button beside New variable: the page is shown in a dialog,
+ * which following a "Used by" link also closes.
+ */
 export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
   const [variables, setVariables] = useState<GlobalVariable[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -182,7 +185,12 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         <div className="gv-list">
           {variables.map((v) => (
             <div key={v.id} className="gv-entry">
-              <VariableRow variable={v} onEdit={() => setDialog({ variable: v })} reload={load} />
+              <VariableRow
+                variable={v}
+                onEdit={() => setDialog({ variable: v })}
+                reload={load}
+                onFollowUsedBy={onClose}
+              />
               {suggestionCards(proposals.filter((p) => sameName(nameOf(p), v.name)))}
             </div>
           ))}

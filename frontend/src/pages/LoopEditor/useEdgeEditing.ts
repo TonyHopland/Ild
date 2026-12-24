@@ -11,8 +11,10 @@ import { isGroupNode } from "../../utils/loopGraphConverter";
 import { isKeyForElsewhere } from "../../utils/keyboard";
 import { checkEdgeConstraints, buildEdge, appendEdge } from "../../utils/edgeUtils";
 import { EdgeType, type NodeType } from "../../types";
+import { useOpeningState, type Opening } from "./useOpening";
 
 interface EdgeEditingOptions {
+  opening: Opening;
   nodes: Node[];
   edges: Edge[];
   edgesRef: RefObject<Edge[]>;
@@ -27,6 +29,7 @@ interface EdgeEditingOptions {
 
 /** Connecting nodes, and selecting and deleting edges. */
 export function useEdgeEditing({
+  opening,
   nodes,
   edges,
   edgesRef,
@@ -38,10 +41,13 @@ export function useEdgeEditing({
   setShowNodeSettingsModal,
   canvasRef,
 }: EdgeEditingOptions) {
-  const [pendingConnection, setPendingConnection] = useState<Connection | null>(null);
+  const [pendingConnection, setPendingConnection] = useOpeningState<Connection | null>(
+    opening,
+    null,
+  );
   const [edgeType, setEdgeType] = useState<EdgeType>(EdgeType.OnSuccess);
   const [edgeName, setEdgeName] = useState("");
-  const [edgeError, setEdgeError] = useState<string | null>(null);
+  const [edgeError, setEdgeError] = useOpeningState<string | null>(opening, null);
 
   const onEdgesChangeCustom: OnEdgesChange = useCallback(
     (changes) => {
