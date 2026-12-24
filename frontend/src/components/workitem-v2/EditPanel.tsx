@@ -135,9 +135,7 @@ export default function EditPanel({
   const soleTypedLoop =
     !loopName && new Set(typedLoops.map((t) => t.name)).size === 1 ? typedLoops[0].name : "";
   const otherLoops = soleTypedLoop ? [] : typedLoops.filter((t) => !sameTag(t.name, loopName));
-  const baseOtherTags = baseTags
-    .filter((t) => !sameTag(t, baseLoop))
-    .join(", ");
+  const baseOtherTags = baseTags.filter((t) => !sameTag(t, baseLoop)).join(", ");
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
   // Whether the item already sets any of the folded fields, so they open shown.
   const hasAdvanced =
