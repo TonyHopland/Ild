@@ -69,8 +69,7 @@ public class AiAgentStoreDefaultEnforcementTests
 
         // Promote second to default via update.
         var loaded = (await store.GetAiAgentByIdAsync(second.Id))!;
-        loaded.IsDefault = true;
-        await store.UpdateAiAgentAsync(loaded);
+        await store.UpdateAiAgentAsync(loaded, makeDefault: true);
 
         using var verify = db.Fresh();
         var firstReloaded = await verify.AiAgents.FindAsync([first.Id], TestContext.Current.CancellationToken);
@@ -119,8 +118,7 @@ public class AiAgentStoreDefaultEnforcementTests
         {
             var otherStore = new ProviderStore(other);
             var promoted = (await otherStore.GetAiAgentByIdAsync(second.Id))!;
-            promoted.IsDefault = true;
-            await otherStore.UpdateAiAgentAsync(promoted);
+            await otherStore.UpdateAiAgentAsync(promoted, makeDefault: true);
         }
         stale.Name = "renamed";
         await store.UpdateAiAgentAsync(stale);
@@ -128,6 +126,31 @@ public class AiAgentStoreDefaultEnforcementTests
         using var verify = db.Fresh();
         var marked = Assert.Single(verify.AiAgents.Where(a => a.IsDefault));
         Assert.Equal((second.Id, "renamed"), (marked.Id, marked.Name));
+    }
+
+    [Fact]
+    public async Task A_save_read_while_the_agent_was_the_default_does_not_take_the_mark_back()
+    {
+        using var db = new TestDb();
+        var store = new ProviderStore(db.Context);
+        var first = MakeAgent("first", isDefault: true);
+        await CreateAsync(store, first);
+        var second = MakeAgent("second", isDefault: false);
+        await CreateAsync(store, second);
+        var stale = (await store.GetAiAgentByIdAsync(first.Id))!;
+
+        await using (var other = db.Fresh())
+        {
+            var otherStore = new ProviderStore(other);
+            var promoted = (await otherStore.GetAiAgentByIdAsync(second.Id))!;
+            await otherStore.UpdateAiAgentAsync(promoted, makeDefault: true);
+        }
+        stale.Name = "renamed";
+        await store.UpdateAiAgentAsync(stale);
+
+        using var verify = db.Fresh();
+        Assert.Equal(second.Id, Assert.Single(verify.AiAgents.Where(a => a.IsDefault)).Id);
+        Assert.Equal("renamed", verify.AiAgents.Single(a => a.Id == first.Id).Name);
     }
 
     // The 409 for two saves taking the default at once rests on this.
@@ -158,12 +181,10 @@ public class AiAgentStoreDefaultEnforcementTests
         await CreateAsync(store, c);
 
         var bLoaded = (await store.GetAiAgentByIdAsync(b.Id))!;
-        bLoaded.IsDefault = true;
-        await store.UpdateAiAgentAsync(bLoaded);
+        await store.UpdateAiAgentAsync(bLoaded, makeDefault: true);
 
         var cLoaded = (await store.GetAiAgentByIdAsync(c.Id))!;
-        cLoaded.IsDefault = true;
-        await store.UpdateAiAgentAsync(cLoaded);
+        await store.UpdateAiAgentAsync(cLoaded, makeDefault: true);
 
         using var verify = db.Fresh();
         var defaults = verify.AiAgents.Where(p => p.IsDefault).ToList();

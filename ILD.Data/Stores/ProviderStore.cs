@@ -45,7 +45,7 @@ public class ProviderStore : IProviderStore
         {
             _db.AiProviders.Add(provider);
             _db.AiAgents.Add(agent);
-        }, agent, tags);
+        }, agent, tags, agent.IsDefault);
 
     public Task UpdateAiProviderAsync(AiProvider provider)
     {
@@ -54,18 +54,19 @@ public class ProviderStore : IProviderStore
     }
 
     public Task CreateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
-        => SaveAsync(() => _db.AiAgents.Add(agent), agent, tags);
+        => SaveAsync(() => _db.AiAgents.Add(agent), agent, tags, agent.IsDefault);
 
-    public Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
-        => SaveAsync(() => StageAgent(agent), agent, tags);
+    public Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null, bool makeDefault = false)
+        => SaveAsync(() => StageAgent(agent, makeDefault), agent, tags, makeDefault);
 
-    // The mark is only ever written to set it: a save holding an old "not default" must
-    // not take it off an agent another save has just made the default.
-    private void StageAgent(AiAgent agent)
+    // The mark is only written when asked for: what the loaded agent says about it may
+    // be old, and saving that would undo a save that has moved the mark since.
+    private void StageAgent(AiAgent agent, bool makeDefault)
     {
         var entry = _db.Entry(agent);
         entry.State = EntityState.Modified;
-        if (!agent.IsDefault) entry.Property(a => a.IsDefault).IsModified = false;
+        if (makeDefault) agent.IsDefault = true;
+        entry.Property(a => a.IsDefault).IsModified = makeDefault;
     }
 
     /// <summary>
@@ -73,10 +74,10 @@ public class ProviderStore : IProviderStore
     /// single holder per tag, so a failed save leaves the other agents' default mark
     /// and tags where they were.
     /// </summary>
-    private async Task SaveAsync(Action stage, AiAgent agent, IReadOnlyList<string>? tags)
+    private async Task SaveAsync(Action stage, AiAgent agent, IReadOnlyList<string>? tags, bool takesDefault)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
-        if (agent.IsDefault)
+        if (takesDefault)
         {
             await _db.AiAgents
                 .Where(a => a.IsDefault && a.Id != agent.Id)

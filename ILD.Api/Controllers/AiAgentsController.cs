@@ -122,9 +122,8 @@ public class AiAgentsController : ControllerBase
         Apply(agent, request, agent.AiProvider!.Type);
         // Saving the settings is what answers a value the update could not convert.
         if (request.Settings is not null) LegacySettingsConversion.Answered(agent);
-        if (request.IsDefault == true) agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags, request.IsDefault == true)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return Ok(ToResponse(agent, agent.AiProvider!));
     }
@@ -193,9 +192,8 @@ public class AiAgentsController : ControllerBase
         var agent = await _providerStore.GetAiAgentByIdAsync(id);
         if (agent is null) return NotFound();
         if (agent.IsDefault) return Ok(ToResponse(agent, agent.AiProvider!));
-        agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, () => _providerStore.UpdateAiAgentAsync(agent, makeDefault: true)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return Ok(ToResponse(agent, agent.AiProvider!));
     }
