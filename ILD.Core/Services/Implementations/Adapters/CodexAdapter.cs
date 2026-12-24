@@ -176,8 +176,8 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         private StreamResult? _stdout;
         // Kept apart from _stdout, which a killed CLI leaves unset.
         private string? _streamSessionId;
-        // How long the resumed rollout was before the launch; null when that could not be read.
-        private long? _rolloutLengthBefore;
+        // The resumed rollout and how long it was before the launch; null when that could not be read.
+        private (string Path, long Length)? _rolloutBefore;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Codex, adapter.EnvironmentVariables));
@@ -215,24 +215,26 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override async Task<string?> ReadSessionAsync(string? sessionId)
         {
             var resumable = await adapter.ResumableSessionAsync(sessionId, _sessionsDirectory, ctx.Cancel);
-            if (resumable is not null)
-                _rolloutLengthBefore = await adapter.TryReadRolloutLengthAsync(await RolloutAsync(resumable, ctx.Cancel), resumable, ctx.Cancel);
+            // Not through RolloutAsync, whose answer is kept: the turn's rollout is looked for after the turn.
+            if (resumable is not null && await adapter.TryFindRolloutAsync(_sessionsDirectory!, resumable, ctx.Cancel) is { } rollout
+                && await adapter.TryReadRolloutLengthAsync(rollout, resumable, ctx.Cancel) is { } length)
+                _rolloutBefore = (rollout, length);
             return resumable;
         }
 
         // codex names its rollout files after the thread and writes them under its own home, so the file is looked for after the turn.
         public override async Task<string?> SaveSessionAsync(string sessionId)
         {
-            if (await RolloutAsync(sessionId, ctx.Cancel) is { } rollout)
+            if (await RolloutAsync(sessionId) is { } rollout)
                 await adapter.PersistSessionFileAsync(ctx, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
             return null;
         }
 
-        private async Task<string?> RolloutAsync(string sessionId, CancellationToken ct)
+        private async Task<string?> RolloutAsync(string sessionId, CancellationToken? limit = null)
         {
             if (_rollout is { } known && known.SessionId == sessionId) return known.Path;
             var path = IsSessionId(sessionId) && _sessionsDirectory is not null
-                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ct)
+                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, limit ?? ctx.Cancel)
                 : null;
             _rollout = (sessionId, path);
             return path;
@@ -347,7 +349,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
             // A new thread counts from zero; a resumed one counts on from its earlier total.
             if (!resumed) return AdapterUsageParser.ParseCodex(stdout.RawStdout, NoUsage);
-            return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!, ctx.Cancel), sessionId!, ctx.Cancel) is { } totalBefore
+            return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!), sessionId!, ctx.Cancel) is { } totalBefore
                 ? AdapterUsageParser.ParseCodex(stdout.RawStdout, totalBefore)
                 : null;
         }
@@ -355,8 +357,10 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override async Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
         {
             var sessionId = _streamSessionId ?? ResumeSessionId;
-            if (sessionId is null || (sessionId == ResumeSessionId ? _rolloutLengthBefore : 0) is not { } from
-                || await RolloutAsync(sessionId, ct) is not { } rollout
+            if (sessionId is null || await RolloutAsync(sessionId, ct) is not { } rollout)
+                return null;
+            // A new thread's rollout is all this turn's; a resumed one only counts if it is the file that was measured.
+            if ((sessionId != ResumeSessionId ? 0 : _rolloutBefore is { } before && before.Path == rollout ? before.Length : (long?)null) is not { } from
                 || await adapter.RunHost.GetFileLengthAsync(rollout, ct) is not { } length || length < from)
                 return null;
             return await AdapterUsageParser.ParseCodexStoppedAsync(
@@ -828,9 +832,8 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     }
 
     /// <summary>The length of the rollout; null when there is none or it cannot be read (logged).</summary>
-    private async Task<long?> TryReadRolloutLengthAsync(string? rollout, string sessionId, CancellationToken ct)
+    private async Task<long?> TryReadRolloutLengthAsync(string rollout, string sessionId, CancellationToken ct)
     {
-        if (rollout is null) return null;
         try
         {
             return await RunHost.GetFileLengthAsync(rollout, ct);

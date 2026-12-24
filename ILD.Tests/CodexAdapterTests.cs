@@ -846,6 +846,22 @@ public sealed class CodexAdapterTests : IDisposable
         Assert.Equal(newTurnCounted ? new TokenUsage(150, 15, null) : null, result.Usage);
     }
 
+    [Fact]
+    public async Task A_resumed_turn_reads_the_newest_rollout_the_thread_has_after_it()
+    {
+        const string sessionId = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+        SeedRollout(sessionId, TaskStarted, TokenCount(250, 45));
+        var script = WriteCodex(
+            Lines(ThreadStarted(sessionId), TurnStarted, AgentMessage("item_0", "Again."), TurnCompleted(400, 60)),
+            writeRollout: ($"2026/10/14/rollout-2026-10-14T10-00-00-{sessionId}.jsonl",
+                Lines(TaskStarted, TokenCount(250, 45), TaskStarted, TokenCount(400, 60)) + "\n"));
+
+        var result = await Adapter().ExecuteAsync(Context(script) with { SessionId = sessionId });
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(new TokenUsage(150, 15, null), result.Usage);
+    }
+
     // ---- helpers ----
 
     // With a gateway, as every launch of a running ILD has one: the run then has a CODEX_HOME of its own for its settings.

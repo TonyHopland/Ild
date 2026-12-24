@@ -131,6 +131,58 @@ public class LoopEngineTokenUsageTests
         Assert.Equal(("Claude", "claude-haiku-5-5"), (aiNode.AiProvider, aiNode.Model));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Persists_what_an_interrupted_node_used(bool paused)
+    {
+        var usage = new TokenUsage(120, 45, 0.0150m, "Claude", Model: "claude-haiku-5-5");
+        using var h = new LoopEngineHarness();
+        h.AddNode("a", NodeType.AI);
+        var pausedNode = new FailsWhenCancelledExecutor(usage);
+        h.Registry.Register(paused
+            ? pausedNode
+            : new ScriptedExecutor(NodeType.AI,
+                new NodeOutcome.NodeStarting("ai"),
+                new NodeOutcome.Interrupted("throttled", Usage: usage)));
+        h.SeedRun("a");
+
+        if (paused)
+        {
+            await h.LaunchAsync();
+            await pausedNode.Entered.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+            await h.Engine.HaltRunAsync(h.RunId);
+            await h.WaitUntilIdleAsync();
+        }
+        else
+        {
+            await h.RunAsync();
+        }
+
+        var aiNode = Assert.Single(h.ReloadRunNodes());
+        Assert.Equal((LoopRunNodeStatus.Interrupted, paused ? "Run cancelled" : "throttled"), (aiNode.Status, aiNode.Error));
+        Assert.Equal((120L, 45L, 0.0150m), (aiNode.InputTokens, aiNode.OutputTokens, aiNode.CostUsd));
+        Assert.Equal(("Claude", "claude-haiku-5-5"), (aiNode.AiProvider, aiNode.Model));
+    }
+
+    /// <summary>As the AI node does when its agent is killed: the cancellation comes back as a failure with what it used.</summary>
+    private sealed class FailsWhenCancelledExecutor(TokenUsage usage) : INodeExecutor
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public NodeType NodeType => NodeType.AI;
+
+        public Task Entered => _entered.Task;
+
+        public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
+        {
+            yield return new NodeOutcome.NodeStarting("ai");
+            _entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ctx.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, "timed out", Usage: usage);
+        }
+    }
+
     [Fact]
     public async Task Leaves_token_columns_null_when_a_node_reports_no_usage()
     {

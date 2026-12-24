@@ -118,7 +118,8 @@ public static class AdapterUsageParser
     /// line of <paramref name="sessionId"/> among them, what its totals gained over <paramref name="sessionBefore"/>,
     /// as <see cref="ParseClaude"/> does with a result's. Otherwise, or when the tokens of this launch cannot be told
     /// apart, the sum of the assistant messages' <c>usage</c>, each message id once, at its last line; sub-agents are not
-    /// in it. The cost is then unknown. Returns <c>null</c> when neither says anything.
+    /// in it. The cost is unknown only without such a <c>cost-state</c> line, or when its total is below the earlier one.
+    /// Returns <c>null</c> when neither says anything.
     /// </summary>
     /// <param name="addedFromEnd">The lines added since the launch, last first.</param>
     public static async Task<TokenUsage?> ParseClaudeStoppedAsync(
