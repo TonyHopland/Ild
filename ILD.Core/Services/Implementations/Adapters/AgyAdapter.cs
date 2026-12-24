@@ -437,7 +437,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         var servers = selected.Custom;
         if (selected.Ild && ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
         {
-            // Above the server's own 330 s HTTP timeout, since a check wait is up to 300 s.
+            // Matches the server's own HTTP timeout (IldClient.RequestTimeoutSeconds), above the longest check wait of 300 s.
             ild["timeoutSeconds"] = 330;
             servers["ild"] = JsonSerializer.SerializeToNode(ild);
         }
