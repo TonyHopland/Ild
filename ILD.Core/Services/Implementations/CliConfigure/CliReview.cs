@@ -211,10 +211,35 @@ public static class CliSave
             : new(AiAgentSettings.SettingsKey, $"A setting of '{owner}' could not be converted when ILD was updated. Edit it, add what you need to its settings and save first.");
     }
 
+    // Makes only the changes the CLI made, down to each one: what is stored can hold more than the CLI was given, such as
+    // another provider's entries, so an object it emptied is not removed with whatever else it holds.
+    private static void Apply(JsonObject target, JsonObject before, JsonObject after)
+    {
+        foreach (var key in before.Select(p => p.Key).Union(after.Select(p => p.Key)).ToList())
+        {
+            var (was, now) = (before[key], after[key]);
+            if (JsonNode.DeepEquals(was, now)) continue;
+            if (now is JsonObject to && was is null or JsonObject)
+            {
+                if (target[key] is not JsonObject held) target[key] = held = new JsonObject();
+                Apply(held, was as JsonObject ?? [], to);
+            }
+            else if (now is not null)
+                target[key] = now.DeepClone();
+            else if (was is JsonObject had && target[key] is JsonObject held)
+            {
+                Apply(held, had, []);
+                if (held.Count == 0) target.Remove(key);
+            }
+            else
+                target.Remove(key);
+        }
+    }
+
     public static void ToProvider(CliChanges changes, AiProvider provider)
     {
         var settings = CliSettingsJson.Parse(provider.Settings);
-        AiAgentSettings.MergePatch(settings, changes.Patch);
+        Apply(settings, changes.Before, changes.After);
         provider.Settings = CliSettingsJson.Serialize(settings);
     }
 
@@ -226,7 +251,7 @@ public static class CliSave
     {
         var provider = agent.AiProvider!;
         var wanted = AiAgentSettings.MergedSettings(provider, agent);
-        AiAgentSettings.MergePatch(wanted, changes.Patch);
+        Apply(wanted, changes.Before, changes.After);
         agent.Settings = AiAgentSettings.Diff(provider.Settings, wanted.ToJsonString());
     }
 }

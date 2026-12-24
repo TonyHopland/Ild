@@ -24,7 +24,7 @@ public sealed class AiAgentsControllerTests : IDisposable
     private static IAgentAdapterRegistry Registry()
     {
         var registry = new Mock<IAgentAdapterRegistry>();
-        registry.Setup(r => r.GetAllSupportedProviderTypes()).Returns(["claude-code", "codex"]);
+        registry.Setup(r => r.GetAllSupportedProviderTypes()).Returns(["claude-code", "codex", "opencode"]);
         return registry.Object.WithDeclaredTraits();
     }
 
@@ -265,10 +265,28 @@ public sealed class AiAgentsControllerTests : IDisposable
         var dto = ProviderDto(type: "codex");
         var refused = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), dto));
         Assert.Contains("the provider, agent 'Own'", refused);
+        // A value still waiting to be converted would be converted as the new type's.
+        await _db.Context.AiAgents.Where(a => a.Id == agent).ExecuteUpdateAsync(a => a.SetProperty(x => x.LegacyModel, "haiku"), Ct);
+        Assert.Contains("not converted: save or dismiss the message of agent 'Own'", Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), dto)));
 
         Assert.IsType<OkObjectResult>(await Agents().Update(agent, new() { Name = "Own", Settings = "" }));
         dto.Settings = "";
         Assert.IsType<OkObjectResult>(await Providers().Update(provider.ToString(), dto));
+    }
+
+    [Fact]
+    public async Task Settings_of_an_OpenCode_provider_being_renamed_are_checked_as_the_save_will_write_them()
+    {
+        var dto = ProviderDto("Local", type: "opencode");
+        dto.BaseUrl = "https://models.example.com/v1";
+        var provider = await CreateProviderAsync(dto);
+
+        var found = Body(await Providers().NotUsed(new()
+        {
+            Id = provider, Name = "Renamed", Type = "opencode", BaseUrl = dto.BaseUrl, Settings = """{"small_model":"local/tiny"}""",
+        }));
+
+        Assert.Empty(found.GetProperty("notUsed").EnumerateArray());
     }
 
     [Theory]

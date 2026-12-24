@@ -363,9 +363,12 @@ public abstract class CliFormat
             var elsewhere = false;
             if (context.ModelProvider is { } own && Text(settings["defaultProvider"]) is { } named)
             {
-                settings.Remove("defaultProvider");
-                if (named != own && Text(settings["defaultModel"]) is { } other)
+                // Another one named without a model stays, for the launch's rule to list it as not used.
+                if (named == own)
+                    settings.Remove("defaultProvider");
+                else if (Text(settings["defaultModel"]) is { } other)
                 {
+                    settings.Remove("defaultProvider");
                     Keep(others, $"model '{named}/{other}'", AnotherProvider);
                     settings.Remove("defaultModel");
                     elsewhere = true;

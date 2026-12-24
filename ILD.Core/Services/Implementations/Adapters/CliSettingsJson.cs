@@ -114,11 +114,13 @@ public static class CliSettingsJson
         + "|^CLAUDE_CODE_(USE_(BEDROCK|VERTEX|FOUNDRY|ANTHROPIC_AWS|MANTLE|GATEWAY)|SKIP_\\w+_AUTH|\\w*OAUTH\\w*)$",
         RegexOptions.CultureInvariant);
 
-    // What says where Codex reaches its model and how it signs in; a profile may set them too.
+    // What says where Codex reaches its model, how it signs in and what it may do without asking, which every launch
+    // decides with a flag; a profile may set them too.
     private static readonly string[] CodexOwnedKeys =
     [
         "model_provider", "openai_base_url", "chatgpt_base_url", "experimental_realtime_ws_base_url",
         "cli_auth_credentials_store", "forced_login_method", "forced_chatgpt_workspace_id", "preferred_auth_method",
+        "approval_policy", "sandbox_mode",
     ];
 
     /// <summary>
@@ -153,6 +155,31 @@ public static class CliSettingsJson
         if (servers.Remove("ild"))
             SetServers(providerType, copy, servers);
         return copy;
+    }
+
+    /// <summary>
+    /// <see cref="WithoutIldOwned"/> as a review saves it: what held only ILD's own entries goes with them, as left
+    /// behind it would be saved as a setting. A launch keeps it, as something may name it.
+    /// </summary>
+    public static JsonObject WithoutIldOwnedOrLeftovers(AiProvider provider, JsonObject settings)
+    {
+        var kept = WithoutIldOwned(provider, settings);
+        DropEmptied(kept, settings);
+        return kept;
+    }
+
+    private static void DropEmptied(JsonObject kept, JsonObject all)
+    {
+        foreach (var (key, value) in kept.ToList())
+        {
+            if (value is JsonObject nested && all[key] is JsonObject had)
+            {
+                DropEmptied(nested, had);
+                if (nested.Count == 0 && had.Count > 0) kept.Remove(key);
+            }
+            else if (value is JsonArray { Count: 0 } && all[key] is JsonArray { Count: > 0 })
+                kept.Remove(key);
+        }
     }
 
     /// <summary>The entries of <paramref name="settings"/> a launch is not given, by their keys joined with dots.</summary>
@@ -241,6 +268,8 @@ public static class CliSettingsJson
         if (settings["permissions"] is JsonObject permissions)
         {
             permissions.Remove("disableBypassPermissionsMode");
+            // Every launch names the permission mode with a flag.
+            permissions.Remove("defaultMode");
             // A pattern that takes more than ILD's tools stays, and nothing is started with it (LaunchRefusal).
             foreach (var list in new[] { "deny", "ask" })
                 RemoveWhere(permissions[list], rule => Text(rule) is { } text && NamesIldTools(text) && !SwitchesOffMore(text));

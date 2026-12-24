@@ -57,20 +57,9 @@ public sealed record CliChanges(string ProviderType, JsonObject Before, JsonObje
             .OrderBy(n => n.Name, StringComparer.Ordinal)
             .ToList();
 
-        return new CliChanges(provider.Type, Kept(provider, before.Settings), Kept(provider, settings), notKept);
-    }
-
-    // Without ILD's entry for its provider's server, what held only that goes too, so its absence is no change.
-    private static JsonObject Kept(AiProvider provider, JsonObject settings)
-    {
-        var kept = CliSettingsJson.WithoutIldOwned(provider, settings);
-        if (CliSettingsJson.ModelProvider(provider) is { } id && kept["provider"] is JsonObject providers && providers[id] is JsonObject own)
-        {
-            if (own["options"] is JsonObject { Count: 0 }) own.Remove("options");
-            if (own.Count == 0) providers.Remove(id);
-            if (providers.Count == 0) kept.Remove("provider");
-        }
-        return kept;
+        return new CliChanges(
+            provider.Type, CliSettingsJson.WithoutIldOwnedOrLeftovers(provider, before.Settings),
+            CliSettingsJson.WithoutIldOwnedOrLeftovers(provider, settings), notKept);
     }
 
     private static bool Same(CliNotKept? a, CliNotKept? b) => a is not null && b is not null && JsonNode.DeepEquals(a.Value, b.Value);

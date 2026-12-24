@@ -165,7 +165,7 @@ public class AiAgentsController : ControllerBase
             return BadRequest(new { error = unreadable.Message, field = unreadable.Field });
 
         var target = new CliTarget(true, id);
-        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
+        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, agent.AiProvider!.Type, SettingsAtOpen.Of(AiAgentSettings.Merge(agent, RulesOf(agent))));
         if (refusal is not null) return refusal;
 
         // Checked on a copy before the tracked agent is changed.

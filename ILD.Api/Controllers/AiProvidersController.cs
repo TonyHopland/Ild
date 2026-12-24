@@ -197,8 +197,20 @@ public class AiProvidersController : ControllerBase
     {
         // Only the stored provider has a config, which can name the model provider.
         var stored = request.Id is { } id ? await _providerStore.GetAiProviderByIdAsync(id) : null;
-        var provider = new AiProvider { Name = request.Name, Type = request.Type, BaseUrl = request.BaseUrl ?? string.Empty, Config = stored?.Config };
-        return Ok(new { notUsed = CliSettingsJson.NotUsedNames(provider, CliSettingsJson.Parse(CliSettingsJson.Stored(request.Type, request.Settings))) });
+        var provider = new AiProvider
+        {
+            // Pi's name for a provider is made from its id.
+            Id = stored?.Id ?? Guid.Empty,
+            Name = request.Name,
+            Type = request.Type,
+            BaseUrl = request.BaseUrl ?? string.Empty,
+            Config = stored?.Config,
+        };
+        var settings = CliSettingsJson.Parse(CliSettingsJson.Stored(request.Type, request.Settings));
+        // Under a new name, checked as the save will rewrite it.
+        if (stored is not null && IsOpenCodeKept(stored, provider))
+            CliSettingsJson.RenameOpenCodeProvider(settings, CliSettingsJson.ModelProvider(stored)!, CliSettingsJson.ModelProvider(provider)!);
+        return Ok(new { notUsed = CliSettingsJson.NotUsedNames(provider, settings) });
     }
 
     [HttpGet("{id}/interactive")]
@@ -253,7 +265,7 @@ public class AiProvidersController : ControllerBase
             return Refused(unreadable);
 
         var target = new CliTarget(false, id);
-        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, SettingsAtOpen.Of(p));
+        var (changes, refusal) = CliReviewResults.ToSave(reviews, target, reviewId, p.Type, SettingsAtOpen.Of(p));
         if (refusal is not null) return refusal;
 
         // Checked on a copy before the tracked provider is changed.
@@ -292,7 +304,7 @@ public class AiProvidersController : ControllerBase
         changed.Config = config;
         if (request.Settings is not null)
             changed.Settings = CliSettingsJson.Stored(request.Type, request.Settings);
-        if (await OtherTypesSettingsAsync(p, changed) is { } leftOver)
+        if (await OtherTypesSettingsAsync(p, changed, settingsSent: request.Settings is not null) is { } leftOver)
             return Refused(leftOver);
         var renamed = await RenameOpenCodeProviderAsync(p, changed);
         if ((SettingsProblem(changed.Type, changed.Settings) ?? await BrokenAgentAsync(changed)) is { } broken)
@@ -319,10 +331,20 @@ public class AiProvidersController : ControllerBase
         => new() { Id = p.Id, Name = p.Name, Type = p.Type, BaseUrl = p.BaseUrl, Config = p.Config, Settings = p.Settings };
 
     // The settings are one CLI's own, under its names: another would ignore them or read them as something else.
-    private async Task<SettingProblem?> OtherTypesSettingsAsync(AiProvider stored, AiProvider changed)
+    private async Task<SettingProblem?> OtherTypesSettingsAsync(AiProvider stored, AiProvider changed, bool settingsSent)
     {
         if (string.Equals(stored.Type, changed.Type, StringComparison.OrdinalIgnoreCase)) return null;
-        var holders = (await _providerStore.GetAiAgentsOfProviderAsync(stored.Id))
+        var agents = await _providerStore.GetAiAgentsOfProviderAsync(stored.Id);
+        // Sending the provider's settings answers what it has not converted; what is left would be converted as the new type's.
+        var waiting = agents
+            .Where(a => LegacySettingsConversion.Problem(a) is not null)
+            .Select(a => $"agent '{a.Name}'")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (!settingsSent && LegacySettingsConversion.Problem(stored) is not null) waiting.Insert(0, "the provider");
+        if (waiting.Count > 0)
+            return new("type", $"The type cannot change from {stored.Type} to {changed.Type} while settings from before the update are not converted: save or dismiss the message of {string.Join(", ", waiting)}, then change the type.");
+        var holders = agents
             .Where(a => AiAgentSettings.Own(a.Settings) is not null)
             .Select(a => $"agent '{a.Name}'")
             .Order(StringComparer.OrdinalIgnoreCase)
@@ -333,10 +355,13 @@ public class AiProvidersController : ControllerBase
             : new("type", $"The type cannot change from {stored.Type} to {changed.Type} while there are settings written for {stored.Type}: empty the settings JSON of {string.Join(", ", holders)}, then change the type and add the settings of {changed.Type}.");
     }
 
+    private static bool IsOpenCodeKept(AiProvider stored, AiProvider changed)
+        => string.Equals(changed.Type, "opencode", StringComparison.OrdinalIgnoreCase) && string.Equals(stored.Type, changed.Type, StringComparison.OrdinalIgnoreCase);
+
     // OpenCode names a model by an id made from the provider's name, so a rename rewrites what refers to the old one.
     private async Task<IReadOnlyList<(AiAgent Agent, string? Settings)>> RenameOpenCodeProviderAsync(AiProvider stored, AiProvider changed)
     {
-        if (!string.Equals(changed.Type, "opencode", StringComparison.OrdinalIgnoreCase) || !string.Equals(stored.Type, changed.Type, StringComparison.OrdinalIgnoreCase))
+        if (!IsOpenCodeKept(stored, changed))
             return [];
         var (from, to) = (CliSettingsJson.ModelProvider(stored)!, CliSettingsJson.ModelProvider(changed)!);
         if (from == to) return [];

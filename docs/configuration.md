@@ -1326,13 +1326,15 @@ What ILD must set itself wins over the JSON: the login, the model gateway, the e
 proxy, ILD's own `ild` MCP server, and what an unattended run needs. Put no model key
 in the JSON; the agent never holds the real one. A launch is not given the entries that
 would say otherwise, such as Claude Code's `apiKeyHelper` or `env.ANTHROPIC_BASE_URL`,
-a Claude Code rule that denies the `mcp__ild` tools, OpenCode's `permission`, or Codex's
-`model_provider`. Such an entry is saved as typed; the provider and agent forms name the
+a Claude Code rule that denies the `mcp__ild` tools, OpenCode's `permission`, Codex's
+`model_provider`, or what a CLI may do without asking, which every launch sets with a flag
+(Claude Code's `permissions.defaultMode`, Codex's `approval_policy` and `sandbox_mode`). Such an entry is saved as typed; the provider and agent forms name the
 ones that are not used, and **Configure in CLI** lists a change to one under **Not kept**
 instead of saving it.
 
 The settings are one CLI's own, so a provider's type changes only once neither it nor any
-of its agents has settings: empty them, change the type, then add those of the new CLI.
+of its agents has settings, or settings from before the update that are not converted:
+empty, save or dismiss them, change the type, then add those of the new CLI.
 
 Nothing is started, and the **AI Providers** page says why, for a Claude Code deny or
 ask rule that takes ILD's tools along with others (`*`, `mcp__*`), for `--settings` in

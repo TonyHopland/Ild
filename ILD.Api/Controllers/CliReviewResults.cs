@@ -18,13 +18,19 @@ internal static class CliReviewResults
         return new NoContentResult();
     }
 
-    /// <summary>The changes of the review to save, or why they cannot be: <paramref name="now"/> is what ILD holds today.</summary>
-    public static (CliChanges? Changes, IActionResult? Refusal) ToSave(CliReviewStore reviews, CliTarget target, Guid reviewId, SettingsAtOpen now)
+    /// <summary>
+    /// The changes of the review to save, or why they cannot be: <paramref name="now"/> and <paramref name="type"/> are
+    /// what ILD holds today.
+    /// </summary>
+    public static (CliChanges? Changes, IActionResult? Refusal) ToSave(
+        CliReviewStore reviews, CliTarget target, Guid reviewId, string type, SettingsAtOpen now)
     {
         if (reviews.Get(target, out _) is not { } review || review.Id != reviewId)
             return (null, new NotFoundObjectResult(new { error = "This review is no longer held. Open the CLI again." }));
         if (review.Changes is not { } changes)
             return (null, new ConflictObjectResult(new { error = review.Error }));
+        if (!string.Equals(changes.ProviderType, type, StringComparison.OrdinalIgnoreCase))
+            return (null, new ConflictObjectResult(new { error = $"These are settings of {changes.ProviderType}, and the provider is now {type}. Nothing was saved. Discard, then open the CLI again." }));
         var moved = review.Opened.ChangedSince(now, changes);
         return moved.Count == 0
             ? (changes, null)

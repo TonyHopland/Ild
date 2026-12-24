@@ -170,6 +170,21 @@ public sealed class CliConfigureSaveTests : IDisposable
     }
 
     [Fact]
+    public async Task A_review_of_another_type_is_not_saved()
+    {
+        var (provider, agent) = await SeedAsync();
+        var review = HeldForAgent(provider, agent);
+        _db.Context.ChangeTracker.Clear();
+        (await _db.Context.AiProviders.SingleAsync(Ct)).Type = "codex";
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var refused = Assert.IsType<ConflictObjectResult>(await Agents().SaveReview(agent.Id, review.Id, _reviews));
+
+        Assert.Contains("claude-code", System.Text.Json.JsonSerializer.Serialize(refused.Value));
+        Assert.Null((await StoredAsync()).Agent.Settings);
+    }
+
+    [Fact]
     public async Task Discard_saves_nothing()
     {
         var (provider, agent) = await SeedAsync();

@@ -168,6 +168,11 @@ public sealed class CliConfigureFormatTests
     [InlineData("claude-code", ".claude/settings.json", """{"env":{"ANTHROPIC_BASE_URL":"x"}}""", "env.ANTHROPIC_BASE_URL")]
     [InlineData("claude-code", ".claude.json", """{"mcpServers":{"ild":{"command":"x"}}}""", "mcpServers.ild")]
     [InlineData("codex", ".codex/config.toml", """{"model_provider":"x"}""", "model_provider")]
+    [InlineData("codex", ".codex/config.toml", """{"approval_policy":"never"}""", "approval_policy")]
+    [InlineData("codex", ".codex/config.toml", """{"sandbox_mode":"read-only"}""", "sandbox_mode")]
+    [InlineData("claude-code", ".claude/settings.json", """{"permissions":{"defaultMode":"plan"}}""", "permissions.defaultMode")]
+    [InlineData("claude-code", ".claude/settings.json", """{"permissions":{"deny":["mcp__ild"]}}""", "permissions.deny")]
+    [InlineData("pi", ".pi/agent/settings.json", """{"defaultProvider":"elsewhere"}""", "defaultProvider")]
     public void What_ILD_sets_itself_is_listed_and_not_saved(string type, string file, string added, string name)
     {
         var provider = Provider(type);
@@ -181,7 +186,21 @@ public sealed class CliConfigureFormatTests
 
         // Named as far down as the launch's rule leaves it out: a new object is left out with what it holds.
         Assert.Contains(changes.NotKept, n => name.StartsWith(n.Name, StringComparison.Ordinal) && n.Reason.Contains("ILD sets this"));
-        Assert.DoesNotContain(name.Split('.')[^1], provider.Settings ?? "");
+        // Nothing at all: no empty object or list left behind either.
+        Assert.Null(provider.Settings);
+    }
+
+    [Fact]
+    public void Emptying_its_OpenCode_provider_in_the_CLI_leaves_the_stored_others()
+    {
+        var provider = Provider("opencode", """{"provider":{"local":{"options":{"headers":{"X-Team":"a"}}},"openrouter":{"options":{"timeout":1}}}}""");
+        var launch = Launch(provider);
+        var files = Files(launch);
+        Edit(files, ".config/opencode/opencode.json", config => config["provider"]!["local"]!["options"]!.AsObject().Remove("headers"));
+
+        CliSave.ToProvider(Changes(provider, launch, files), provider);
+
+        Assert.Equal("""{"provider":{"openrouter":{"options":{"timeout":1}}}}""", provider.Settings);
     }
 
     [Theory]
