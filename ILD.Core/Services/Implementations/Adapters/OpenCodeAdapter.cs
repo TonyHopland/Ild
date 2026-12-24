@@ -739,7 +739,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     {
         // A server of its own: a cached one would not read this home's config.
         terminal.Start.ArgumentList.Insert(0, Standalone);
-        foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT" })
+        foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT" })
             terminal.Environment[name] = null;
     }
 

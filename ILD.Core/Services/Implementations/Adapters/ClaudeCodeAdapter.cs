@@ -92,6 +92,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     public override void PrepareSettingsTerminal(SettingsTerminal terminal)
     {
+        // Each of these moves part of what Claude Code keeps out of the home.
+        foreach (var name in new[] { "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR" })
+            terminal.Environment[name] = null;
         if (terminal.Gateway is not { } lease) return;
         ApplyGateway(terminal.Environment, lease, terminal.Provider);
         if (KeyToApprove(terminal.Environment) is not { } key) return;

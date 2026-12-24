@@ -60,6 +60,16 @@ public sealed class CliConfigureFormatTests
 
     private static JsonObject At(JsonObject root, string[] path) => path.Aggregate(root, (node, key) => (node[key] ??= new JsonObject()).AsObject());
 
+    [Theory]
+    [InlineData("claude-code", new[] { "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR" })]
+    [InlineData("opencode", new[] { "OPENCODE_CONFIG_DIR" })]
+    public void The_settings_terminal_does_not_inherit_a_folder_that_wins_over_its_home(string type, string[] names)
+    {
+        var environment = Launch(Provider(type)).Environment;
+
+        Assert.All(names, name => Assert.Null(Assert.Contains(name, environment)));
+    }
+
     /// <summary>What each CLI writes into its settings for itself.</summary>
     private static readonly Dictionary<string, string> WrittenByTheCli = new()
     {

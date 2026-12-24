@@ -6,6 +6,7 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,11 +25,11 @@ public sealed class CliConfigureSaveTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private AiAgentsController Agents()
+    private AiAgentsController Agents(IProviderStore? store = null)
     {
         _db.Context.ChangeTracker.Clear();
         var registry = new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits();
-        return new(registry, _db.Context, _db.Providers, new AiUsageLeases());
+        return new(registry, _db.Context, store ?? _db.Providers, new AiUsageLeases());
     }
 
     private async Task<(AiProvider Provider, AiAgent Agent)> SeedAsync()
@@ -95,12 +96,13 @@ public sealed class CliConfigureSaveTests : IDisposable
     private static void AssertJson(string expected, string? actual)
         => Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual!)), actual);
 
-    private AiProvidersController Providers()
+    private AiProvidersController Providers(IProviderStore? store = null)
     {
         _db.Context.ChangeTracker.Clear();
         var registry = new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits();
+        Mock.Get(registry).Setup(r => r.GetAllSupportedProviderTypes()).Returns(["claude-code"]);
         return new(
-            registry, _db.Context, _db.Providers, new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
+            registry, _db.Context, store ?? _db.Providers, new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
             new Mock<IManagedAgentProvisioner>().Object, new AiUsageLeases());
     }
 
@@ -182,6 +184,55 @@ public sealed class CliConfigureSaveTests : IDisposable
 
         Assert.Contains("claude-code", System.Text.Json.JsonSerializer.Serialize(refused.Value));
         Assert.Null((await StoredAsync()).Agent.Settings);
+    }
+
+    [Fact]
+    public async Task An_agent_moved_while_its_review_was_being_saved_is_told_so()
+    {
+        var (provider, agent) = await SeedAsync();
+        var other = new AiProvider { Id = Guid.NewGuid(), Name = "Other", Type = "claude-code" };
+        _db.Context.Add(other);
+        await _db.Context.SaveChangesAsync(Ct);
+        var review = HeldForAgent(provider, agent);
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAiAgentByIdAsync(agent.Id)).Returns(() => _db.Providers.GetAiAgentByIdAsync(agent.Id));
+        store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>()))
+            .Returns(async (AiAgent saved, IReadOnlyList<string>? tags, bool makeDefault) =>
+            {
+                await _db.Fresh().AiAgents.ExecuteUpdateAsync(s => s.SetProperty(a => a.AiProviderId, other.Id), Ct);
+                await _db.Providers.UpdateAiAgentAsync(saved, tags, makeDefault);
+            });
+
+        var refused = Assert.IsType<ConflictObjectResult>(await Agents(store.Object).SaveReview(agent.Id, review.Id, _reviews));
+
+        Assert.Contains("moved or deleted at the same time", System.Text.Json.JsonSerializer.Serialize(refused.Value));
+        Assert.Null((await _db.Fresh().AiAgents.SingleAsync(Ct)).Settings);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_provider_deleted_while_it_was_being_saved_is_told_so(bool byPut)
+    {
+        var (provider, _) = await SeedAsync();
+        var review = HeldForProvider(provider);
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAiProviderByIdAsync(provider.Id)).Returns(() => _db.Providers.GetAiProviderByIdAsync(provider.Id));
+        store.Setup(s => s.GetAiAgentsOfProviderAsync(provider.Id)).Returns(() => _db.Providers.GetAiAgentsOfProviderAsync(provider.Id));
+        store.Setup(s => s.UpdateAiProviderAsync(It.IsAny<AiProvider>()))
+            .Returns(async (AiProvider saved) =>
+            {
+                await _db.Fresh().AiAgents.ExecuteDeleteAsync(Ct);
+                await _db.Fresh().AiProviders.ExecuteDeleteAsync(Ct);
+                await _db.Providers.UpdateAiProviderAsync(saved);
+            });
+
+        var result = byPut
+            ? await Providers(store.Object).Update(provider.Id.ToString(), new() { Name = "Renamed", Type = provider.Type })
+            : await Providers(store.Object).SaveReview(provider.Id, review.Id, _reviews);
+
+        var refused = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Contains("deleted at the same time", System.Text.Json.JsonSerializer.Serialize(refused.Value));
     }
 
     [Fact]

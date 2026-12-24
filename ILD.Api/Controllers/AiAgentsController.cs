@@ -179,7 +179,8 @@ public class AiAgentsController : ControllerBase
             return BadRequest(new { error = problem.Message, field = problem.Field });
         agent.Settings = changed.Settings;
         agent.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiAgentAsync(agent);
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: false, tags: null, () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
+            return Conflict(new { error = conflict.Error, field = conflict.Field });
         reviews.Remove(target, reviewId);
         return Ok(ToResponse(agent, agent.AiProvider!));
     }

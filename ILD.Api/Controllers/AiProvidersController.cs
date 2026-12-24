@@ -275,7 +275,7 @@ public class AiProvidersController : ControllerBase
             return Refused(broken);
         p.Settings = changed.Settings;
         p.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiProviderAsync(p);
+        if (await SaveAsync(p) is { } conflict) return conflict;
         reviews.Remove(target, reviewId);
         return Ok(ToResponse(p));
     }
@@ -321,10 +321,24 @@ public class AiProvidersController : ControllerBase
         // Saving the settings is what answers a value the update could not convert.
         if (request.Settings is not null) LegacySettingsConversion.Answered(p);
         p.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiProviderAsync(p);
+        if (await SaveAsync(p) is { } conflict) return conflict;
         // If the type was changed to a managed agent, make sure it is installed.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
         return Ok(ToResponse(p));
+    }
+
+    // A rename writes the provider's agents too, so the row that is gone or moved can be one of theirs.
+    private async Task<ConflictObjectResult?> SaveAsync(AiProvider provider)
+    {
+        try
+        {
+            await _providerStore.UpdateAiProviderAsync(provider);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { error = "The provider or one of its agents was moved or deleted at the same time. Reload and try again." });
+        }
     }
 
     private static AiProvider Copy(AiProvider p)
