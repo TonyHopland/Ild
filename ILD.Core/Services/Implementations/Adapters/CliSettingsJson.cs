@@ -175,7 +175,11 @@ public static class CliSettingsJson
     private static bool NamesIldTools(string rule)
     {
         if (rule.StartsWith("mcp__ild__", StringComparison.Ordinal)) return true;
-        return Matches(rule, "mcp__ild") || Matches(rule, "mcp__ild__x");
+        if (Matches(rule, "mcp__ild") || Matches(rule, "mcp__ild__x")) return true;
+        // A pattern such as "mcp__*__get_*" takes only some of them, told by the names the server has.
+        return rule.Contains('*') && rule.StartsWith("mcp__", StringComparison.Ordinal)
+            && IldMcpServer.ResolveServerDll() is { } server
+            && IldMcpToolNames.Read(server).Any(tool => Matches(rule, "mcp__ild__" + tool));
     }
 
     private static void RemoveWhere(JsonNode? list, Func<JsonNode?, bool> owned)
@@ -282,7 +286,7 @@ public static class CliSettingsJson
             }
             if (node is not JsonObject obj) return;
             foreach (var (key, value) in obj.ToList())
-                if (key is "model" or "small_model" && Text(value) is { } text && text.StartsWith(from + "/", StringComparison.Ordinal))
+                if (key is "model" or "small_model" && Text(value) is { } text && text.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase))
                     obj[key] = to + text[from.Length..];
                 else
                     Rewrite(value);

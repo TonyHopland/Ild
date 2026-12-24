@@ -151,6 +151,20 @@ public sealed class LegacySettingsConversionTests : IDisposable
     }
 
     [Fact]
+    public void What_a_launch_is_refused_for_is_shown_after_the_config_is_replaced()
+    {
+        var provider = Provider("claude-code");
+        provider.Config = "enc.v1.AAAA";
+        LegacySettingsConversion.Convert(provider, []);
+
+        // As saving only the extra CLI arguments does.
+        provider.Config = AiProviderConfig.WithField(provider.Config, "extraArgs", "--effort low");
+
+        Assert.NotNull(LaunchRefusal.Of(provider));
+        Assert.Contains("Model: m", LegacySettingsConversion.Problem(provider));
+    }
+
+    [Fact]
     public void Dismissing_a_config_that_cannot_be_decrypted_discards_it()
     {
         var provider = Provider("claude-code");

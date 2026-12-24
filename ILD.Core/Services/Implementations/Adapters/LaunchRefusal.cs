@@ -24,8 +24,8 @@ public static class LaunchRefusal
         var providersArgument = NamesSettings(AiProviderConfig.Parse(provider.Config).ExtraArgs);
         if (providersArgument || NamesSettings(agent?.ExtraArgs))
             return $"The extra CLI arguments of '{Holder(provider, agent, providersArgument)}' have --settings, which would replace the settings ILD gives Claude Code, so nothing is started. Remove it, and put what it set in the settings JSON.";
-        if (BroadRule(AiAgentSettings.MergedSettings(provider, agent)) is { } rule)
-            return $"The permission rule '{rule}' of '{Holder(provider, agent, BroadRule(AiAgentSettings.MergedSettings(provider)) is not null)}' would also switch off ILD's own tools, so nothing is started. Name the tools or servers it is meant for instead.";
+        if (BroadRules(AiAgentSettings.MergedSettings(provider, agent)).FirstOrDefault() is { } rule)
+            return $"The permission rule '{rule}' of '{Holder(provider, agent, BroadRules(AiAgentSettings.MergedSettings(provider)).Contains(rule))}' would also switch off ILD's own tools, so nothing is started. Name the tools or servers it is meant for instead.";
         return null;
     }
 
@@ -49,10 +49,11 @@ public static class LaunchRefusal
     private static bool NamesSettings(string? extraArgs)
         => ExtraCliArgs.Tokenize(extraArgs).Tokens.Any(t => t == "--settings" || t.StartsWith("--settings=", StringComparison.Ordinal));
 
-    private static string? BroadRule(JsonObject settings)
-        => settings["permissions"] is not JsonObject permissions ? null
+    private static IEnumerable<string> BroadRules(JsonObject settings)
+        => settings["permissions"] is not JsonObject permissions ? []
             : new[] { "deny", "ask" }
                 .SelectMany(list => permissions[list] as JsonArray ?? [])
                 .Select(CliSettingsJson.Text)
-                .FirstOrDefault(rule => rule is not null && CliSettingsJson.SwitchesOffMore(rule));
+                .OfType<string>()
+                .Where(CliSettingsJson.SwitchesOffMore);
 }

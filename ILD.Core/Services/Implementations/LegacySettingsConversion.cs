@@ -25,6 +25,9 @@ public static class LegacySettingsConversion
 
     private const string CannotDecryptConfig = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept until the settings or extra CLI arguments are saved, which discards it.";
 
+    // What a launch is refused for is always shown, so it can be saved over or dismissed.
+    private const string NotYet = "The settings from before the update are not converted yet.";
+
     private sealed record Old(string? Model, string? Servers, string? Opencode);
 
     /// <summary>What is wrong with the provider's stored settings; null when nothing is.</summary>
@@ -32,13 +35,13 @@ public static class LegacySettingsConversion
         => IsSealed(provider) || SecretProtector.IsSealed(provider.Unconverted)
             // Extra CLI arguments are kept in the config, so saving them replaces one that cannot be read.
             ? Lines(SecretProtector.IsSealed(provider.Config) ? CannotDecryptConfig : CannotDecrypt, OldValues(provider))
-            : provider.Unconverted;
+            : provider.Unconverted ?? (HeldBack(provider) ? Lines(NotYet, OldValues(provider)) : null);
 
     /// <summary>What is wrong with the agent's stored settings; null when nothing is.</summary>
     public static string? Problem(AiAgent agent)
         => IsSealed(agent) || SecretProtector.IsSealed(agent.Unconverted)
             ? Lines(CannotDecrypt, OldValues(agent))
-            : agent.Unconverted;
+            : agent.Unconverted ?? (HeldBack(agent) ? Lines(NotYet, OldValues(agent)) : null);
 
     /// <summary>Whether values from before the update still wait to be converted, so a launch would run without them.</summary>
     public static bool HeldBack(AiProvider provider)
@@ -130,7 +133,7 @@ public static class LegacySettingsConversion
         return converted;
     }
 
-    // Shown where the settings are, so a provider that runs without what it had says so.
+    // Shown where the settings are, so what was not converted, and why, is seen there.
     private static async Task RecordFailureAsync(AppDbContext db, Guid id, string reason, ILogger logger, CancellationToken ct)
     {
         db.ChangeTracker.Clear();

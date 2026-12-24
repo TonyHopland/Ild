@@ -196,6 +196,11 @@ public sealed class CliConfigureFormatTests
     }
 
     [Fact]
+    public void Renaming_an_OpenCode_provider_follows_a_model_typed_in_another_case()
+        => Assert.Equal("""{"model":"other/x"}""",
+            CliSettingsJson.RenameOpenCodeProvider(CliSettingsJson.Parse("""{"model":"Local/x"}"""), "local", "other").ToJsonString());
+
+    [Fact]
     public void Claude_rules_saved_for_the_folder_add_to_the_ones_already_there()
     {
         var provider = Provider("claude-code", """{"permissions":{"allow":["Read"],"deny":["WebFetch"]}}""");

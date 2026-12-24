@@ -1365,8 +1365,8 @@ shown on the provider or agent, which runs without it until its settings are sav
 the message is dismissed. A value `ILD_SECRET_KEY` cannot decrypt stays as stored until
 the settings are saved (for a provider's config, also its extra CLI arguments), which
 discards it. Meanwhile its provider and agents are not converted, each shows what it had
-before, and nothing is started for those that had something; they are converted once the
-right key is back.
+before, and nothing is started for those that had something, nor for any agent of a
+provider that had; they are converted once the right key is back.
 **An older ILD cannot read converted settings, so take a backup before updating.**
 
 ### Extra CLI arguments

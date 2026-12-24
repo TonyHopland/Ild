@@ -37,6 +37,7 @@ public class CliSettingsOwnershipTests
     [InlineData("""{"extraArgs":"--settings x.json"}""", null, null, "--settings")]
     [InlineData(null, """{"permissions":{"deny":["*"]}}""", null, "rule '*'")]
     [InlineData(null, """{"permissions":{"ask":["mcp__*"]}}""", null, "rule 'mcp__*'")]
+    [InlineData(null, """{"permissions":{"deny":["mcp__*__get_*"]}}""", null, "rule 'mcp__*__get_*'")]
     [InlineData(null, "enc.v1.AAAA", null, "cannot be decrypted")]
     [InlineData("enc.v1.AAAA", null, null, "cannot be decrypted")]
     [InlineData(null, null, "enc.v1.AAAA", "API key")]
