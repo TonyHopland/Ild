@@ -64,6 +64,7 @@ import {
 } from "../../utils/loopGroups";
 import { snapshotPositions, tidyUp } from "../../utils/autoLayout";
 import { nodeStyleOf } from "../../utils/nodeStyles";
+import { isKeyForElsewhere } from "../../utils/keyboard";
 import {
   serializeForExport,
   parseImportFile,
@@ -260,6 +261,7 @@ export default function LoopEditor() {
   const [layoutUndo, setLayoutUndo] = useState<LayoutUndo | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   // What Group opened below the toolbar: the name form, or how to select nodes for it.
   const [groupPrompt, setGroupPrompt] = useState<GroupPrompt | null>(null);
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
@@ -1308,6 +1310,7 @@ export default function LoopEditor() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isKeyForElsewhere(event, canvasRef.current)) return;
       if ((event.key === "Delete" || event.code === "Delete") && selectedEdge) {
         deleteSelectedEdge();
       }
@@ -1500,10 +1503,7 @@ export default function LoopEditor() {
 
   const onCanvasKeyDown = (event: React.KeyboardEvent) => {
     // Typing in a field, such as a node's prompt, keeps its own shortcuts.
-    const typing = (event.target as HTMLElement).closest(
-      'input, textarea, [contenteditable], [role="dialog"]',
-    );
-    if (typing) return;
+    if (isKeyForElsewhere(event.nativeEvent, canvasRef.current)) return;
     if (event.key === "Escape" && groupPrompt?.kind === "message") setGroupPrompt(null);
     const modifier = event.ctrlKey || event.metaKey;
     if (modifier && event.key.toLowerCase() === "z" && !event.shiftKey && layoutUndo) {
@@ -1709,6 +1709,7 @@ export default function LoopEditor() {
           )}
 
           <div
+            ref={canvasRef}
             className="loop-canvas-container"
             tabIndex={-1}
             onDrop={onDrop}
