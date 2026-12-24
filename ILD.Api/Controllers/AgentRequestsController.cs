@@ -1,4 +1,3 @@
-using System.Data;
 using ILD.Api.Contracts;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;

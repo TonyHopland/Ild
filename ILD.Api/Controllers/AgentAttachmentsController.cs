@@ -1,4 +1,3 @@
-using System.Data;
 using ILD.Api.Contracts;
 using ILD.Api.Filters;
 using ILD.Core.Services.Attachments;

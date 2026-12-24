@@ -1,4 +1,3 @@
-using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using ILD.Api.Authentication;
