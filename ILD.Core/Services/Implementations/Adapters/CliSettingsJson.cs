@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations.Adapters;
@@ -103,39 +104,78 @@ public static class CliSettingsJson
     // The environment a launch sets itself: where the model is reached, the login, and the way out to the network.
     private static readonly string[] ClaudeOwnedEnvironment =
     [
-        "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BEDROCK_BASE_URL",
-        "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL", "ANTHROPIC_FOUNDRY_RESOURCE", "ANTHROPIC_FOUNDRY_API_KEY",
-        "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CONFIG_DIR",
-        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+        "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
         "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED",
     ];
 
-    private static readonly string[] CodexOwnedKeys =
-        ["model_provider", "chatgpt_base_url", "cli_auth_credentials_store", "forced_login_method", "preferred_auth_method"];
+    // Claude Code has a set of these per cloud it can call, so they are told by their shape.
+    private static readonly Regex ClaudeOwnedVariable = new(
+        "^ANTHROPIC_.*(BASE_URL|API_KEY|TOKEN|TOKEN_FILE|HEADERS|SOCKET|RESOURCE|WORKSPACE_ID)$"
+        + "|^CLAUDE_CODE_(USE_(BEDROCK|VERTEX|FOUNDRY|ANTHROPIC_AWS|MANTLE|GATEWAY)|SKIP_\\w+_AUTH|\\w*OAUTH\\w*)$",
+        RegexOptions.CultureInvariant);
 
-    /// <summary>A copy without what would take a launch's login, gateway or unattended run away from ILD.</summary>
+    // What says where Codex reaches its model and how it signs in; a profile may set them too.
+    private static readonly string[] CodexOwnedKeys =
+    [
+        "model_provider", "openai_base_url", "chatgpt_base_url", "experimental_realtime_ws_base_url",
+        "cli_auth_credentials_store", "forced_login_method", "forced_chatgpt_workspace_id", "preferred_auth_method",
+    ];
+
+    /// <summary>A copy without what would take a launch's login, gateway, <c>ild</c> server or unattended run away from ILD.</summary>
     public static JsonObject WithoutIldOwned(string providerType, JsonObject settings)
     {
         var copy = settings.DeepClone().AsObject();
         switch (providerType.ToLowerInvariant())
         {
             case "claude-code":
-                copy.Remove("apiKeyHelper");
-                copy.Remove("forceLoginMethod");
-                (copy["permissions"] as JsonObject)?.Remove("disableBypassPermissionsMode");
-                foreach (var name in ClaudeOwnedEnvironment)
-                    (copy["env"] as JsonObject)?.Remove(name);
+                WithoutClaudeOwned(copy);
                 break;
             case "codex":
-                foreach (var key in CodexOwnedKeys)
-                    copy.Remove(key);
-                (copy["model_providers"] as JsonObject)?.Remove(CodexAdapter.GatewayProviderId);
+                WithoutCodexOwned(copy);
+                foreach (var (_, profile) in copy["profiles"] as JsonObject ?? [])
+                    if (profile is JsonObject values)
+                        WithoutCodexOwned(values);
                 break;
         }
         var servers = Servers(providerType, copy);
         if (servers.Remove("ild"))
             SetServers(providerType, copy, servers);
         return copy;
+    }
+
+    private static void WithoutClaudeOwned(JsonObject settings)
+    {
+        settings.Remove("apiKeyHelper");
+        settings.Remove("forceLoginMethod");
+        settings.Remove("forceLoginOrgUUID");
+        // An allow list would leave ILD's own server out.
+        settings.Remove("allowedMcpServers");
+        RemoveWhere(settings["deniedMcpServers"], entry => Text((entry as JsonObject)?["serverName"]) == "ild");
+        if (settings["permissions"] is JsonObject permissions)
+        {
+            permissions.Remove("disableBypassPermissionsMode");
+            foreach (var rules in new[] { "deny", "ask" })
+                RemoveWhere(permissions[rules], rule => Text(rule) is { } text
+                    && (text is "mcp__*" or "mcp__ild" || text.StartsWith("mcp__ild__", StringComparison.Ordinal)));
+        }
+        if (settings["env"] is JsonObject env)
+            foreach (var name in env.Select(p => p.Key).ToList())
+                if (ClaudeOwnedEnvironment.Contains(name) || ClaudeOwnedVariable.IsMatch(name))
+                    env.Remove(name);
+    }
+
+    private static void RemoveWhere(JsonNode? list, Func<JsonNode?, bool> owned)
+    {
+        if (list is not JsonArray entries) return;
+        foreach (var entry in entries.Where(owned).ToList())
+            entries.Remove(entry);
+    }
+
+    private static void WithoutCodexOwned(JsonObject config)
+    {
+        foreach (var key in CodexOwnedKeys)
+            config.Remove(key);
+        (config["model_providers"] as JsonObject)?.Remove(CodexAdapter.GatewayProviderId);
     }
 
     /// <summary>

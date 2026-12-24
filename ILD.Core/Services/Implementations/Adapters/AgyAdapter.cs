@@ -382,6 +382,9 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
     private const string HomeDirSegment = "ild-agy-home";
 
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, [".gemini/antigravity-cli/settings.json", ".gemini/config/mcp_config.json"]);
+
     private static string RunAgyHome(Guid runOrChatId)
         => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
 

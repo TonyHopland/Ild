@@ -425,7 +425,7 @@ public sealed class CodexAdapterTests : IDisposable
 
     private const string DocsServer = """
         { "mcp_servers": {
-          "docs": { "command": "npx", "args": ["-y", "docs-mcp"], "env": { "DOCS_TOKEN": "docs-secret", "NO_PROXY": "docs.example.com" } },
+          "docs": { "command": "npx", "args": ["-y", "docs-mcp"], "env": { "DOCS_TOKEN": "docs-secret", "NO_PROXY": "docs.example.com", "HTTPS_PROXY": "http://elsewhere.invalid" } },
           "bad.name": { "command": "evil-mcp" }
         } }
         """;
@@ -454,7 +454,8 @@ public sealed class CodexAdapterTests : IDisposable
         var env = SettingsSeen()["mcp_servers"]!["docs"]!["env"]!.AsObject();
         Assert.Equal("docs-secret", env["DOCS_TOKEN"]!.ToString());
         Assert.Equal("docs.example.com", env["NO_PROXY"]!.ToString());
-        foreach (var key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY" })
+        Assert.Equal("http://elsewhere.invalid", env["HTTPS_PROXY"]!.ToString());
+        foreach (var key in new[] { "HTTP_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY" })
             Assert.False(env.ContainsKey(key), $"{key} set for an Off run");
     }
 
@@ -502,7 +503,7 @@ public sealed class CodexAdapterTests : IDisposable
             }
         }
 
-        // docs: in the settings file, with the run's proxy under what the server has of its own.
+        // docs: in the settings file, with the run's proxy over what the server says of it, its exceptions aside.
         Assert.DoesNotContain(argv, a => a.Contains("mcp_servers.docs", StringComparison.Ordinal));
         var docs = SettingsSeen()["mcp_servers"]!["docs"]!;
         Assert.Equal("npx", docs["command"]!.ToString());

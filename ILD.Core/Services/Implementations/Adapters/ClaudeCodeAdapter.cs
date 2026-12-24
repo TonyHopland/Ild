@@ -206,7 +206,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["--print", "-p", "--output-format", "--verbose", "--tools", "--strict-mcp-config", "--no-session-persistence",
-         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id"];
+         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id", "--settings"];
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
@@ -405,7 +405,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         settings.Remove("disabledMcpServers");
         // A call without tools must not run a command either.
         if (noTools) settings["disableAllHooks"] = true;
-        return settings.Count == 0 ? null : IldMcpServer.TryWriteConfigFile("ild-claude-settings", runContext.LoopRunId, settings, logger ?? NullLogger.Instance, environment);
+        if (settings.Count == 0) return null;
+        // Without the file claude would run without the user's deny rules and hooks, so the launch fails instead.
+        return IldMcpServer.TryWriteConfigFile("ild-claude-settings", runContext.LoopRunId, settings, logger ?? NullLogger.Instance, environment)
+            ?? throw new AgentTurnFailedException(NodeExecutionResult.Fail(
+                $"Could not write the settings of {provider.Name} for Claude Code, so it was not started. The ILD log says why."));
     }
 
     internal static async Task<StreamResult> ReadStreamJsonAsync(

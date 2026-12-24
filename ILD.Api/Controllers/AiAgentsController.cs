@@ -1,3 +1,4 @@
+using ILD.Data.Security;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
@@ -44,8 +45,8 @@ public class AiAgentsController : ControllerBase
             isDefault = a.IsDefault,
             parallelism = a.Parallelism,
             effectiveModel = AiAgentSettings.EffectiveModel(a, p),
-            settings = a.Settings,
-            settingsProblem = a.Unconverted,
+            settings = SecretProtector.IsSealed(a.Settings) ? null : a.Settings,
+            settingsProblem = LegacySettingsConversion.Problem(a),
             extraArgs = a.ExtraArgs,
             inUse = _leases.IsAgentInUse(a.Id),
             tags = a.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -118,7 +119,7 @@ public class AiAgentsController : ControllerBase
             return BadRequest(new { error = problem.Message, field = problem.Field });
         Apply(agent, request, agent.AiProvider!.Type);
         // Saving the settings is what answers a value the update could not convert.
-        if (request.Settings is not null) agent.Unconverted = null;
+        if (request.Settings is not null) LegacySettingsConversion.Answered(agent);
         if (request.IsDefault == true) agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
         if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)

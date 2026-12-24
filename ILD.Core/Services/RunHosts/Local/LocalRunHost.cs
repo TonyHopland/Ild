@@ -617,6 +617,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     internal const string CheckShimKind = "check-shim";
     internal const string LegacyPiExtensionsKind = "legacy-pi-extensions";
     internal const string PreviewDataCopyKind = "preview-data-copy";
+    internal const string AgentSettingsKind = "agent-settings";
 
     public Task<IReadOnlyList<RunLeftover>> ListLeftoversAsync(IReadOnlySet<Guid> liveIds, CancellationToken ct = default)
         => Task.FromResult(ListLeftovers(
@@ -624,7 +625,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
     /// <summary>
     /// The secret-bearing files a killed process left: MCP configs, package feed npm configs and pi
-    /// extensions written before <paramref name="startedUtc"/> (the extensions only for runs and chats not in
+    /// extensions and the settings files in agents' homes written before <paramref name="startedUtc"/> (the extensions only for runs and chats not in
     /// <paramref name="liveIds"/>), the copies of kept preview data of runs not in it made before then, and the scratch root's legacy extensions, as one leftover. A listing that
     /// fails is logged and the rest are listed; <c>ListedAll</c> is then false.
     /// </summary>
@@ -651,8 +652,39 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         List(PiExtensionKind, () => PiAdapter.StaleExtensions(agentReadRoot, liveIds, startedUtc));
         List(CheckShimKind, () => CheckShimFiles.StaleDirectories(agentReadRoot, startedUtc));
         List(PreviewDataCopyKind, () => OrphanedPreviewDataCopies(scratchRoot, liveIds, startedUtc));
+        List(AgentSettingsKind, () => StaleAgentSettings(scratchRoot, startedUtc));
         leftovers.Add(new RunLeftover(LegacyPiExtensionsKind, scratchRoot));
         return (leftovers, listedAll);
+    }
+
+    // The settings a launch writes into an agent's home, which hold the servers' secrets. The homes stay: they hold sessions.
+    private static IEnumerable<string> StaleAgentSettings(string scratchRoot, DateTime writtenBeforeUtc)
+    {
+        foreach (var (segment, files) in new[]
+        {
+            CodexAdapter.SettingsFilesInHome, CopilotAdapter.SettingsFilesInHome, AgyAdapter.SettingsFilesInHome, PiAdapter.SettingsFilesInHome,
+        })
+        {
+            var homes = new DirectoryInfo(Path.Combine(scratchRoot, segment));
+            if (!homes.Exists) continue;
+            foreach (var home in homes.EnumerateDirectories().Where(h => h.LinkTarget is null))
+                foreach (var file in files)
+                    if (WithoutLinks(home.FullName, file) is { } found && found.LastWriteTimeUtc < writtenBeforeUtc)
+                        yield return found.FullName;
+        }
+    }
+
+    // A link the agent planted on the way could name a file of the user's, which is never deleted.
+    private static FileInfo? WithoutLinks(string root, string relativePath)
+    {
+        var path = root;
+        foreach (var part in relativePath.Split('/'))
+        {
+            path = Path.Combine(path, part);
+            if (new FileInfo(path).LinkTarget is not null) return null;
+        }
+        var file = new FileInfo(path);
+        return file.Exists ? file : null;
     }
 
     public async Task<bool> DeleteLeftoverAsync(RunLeftover leftover, CancellationToken ct = default)
@@ -667,6 +699,8 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             case CheckShimKind:
                 Directory.Delete(leftover.Location, recursive: true);
                 return true;
+            case AgentSettingsKind:
+                return await AgentWritableFiles.DeleteAsync([leftover.Location], ct);
             case PreviewDataCopyKind:
                 // Never put back: a run that was not ended by ILD may have left it half-written.
                 return await AgentWritableFiles.DeleteAsync([leftover.Location], ct);

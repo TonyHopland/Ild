@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
+using ILD.Data.Security;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
@@ -134,7 +135,7 @@ public static class AiAgentSettings
     /// <summary>The first problem of each setting that has one.</summary>
     public static IEnumerable<SettingProblem> Problems(AiProvider provider, AiAgent agent, ExtraCliArgsRules rules)
     {
-        if (Own(agent.Settings) is not null && SettingsProblem(provider, agent) is { } settingsProblem)
+        if (Own(agent.Settings) is not null && !SecretProtector.IsSealed(agent.Settings) && SettingsProblem(provider, agent) is { } settingsProblem)
             yield return new(SettingsKey, settingsProblem);
 
         var defaults = AiProviderConfig.Parse(provider.Config);
@@ -145,7 +146,7 @@ public static class AiAgentSettings
     private static string? SettingsProblem(AiProvider provider, AiAgent agent)
     {
         if (CliSettingsJson.TryParse(agent.Settings) is not { } own) return "Settings must be a JSON object.";
-        if (Own(provider.Settings) is not null && CliSettingsJson.TryParse(provider.Settings) is null)
+        if (Own(provider.Settings) is not null && !SecretProtector.IsSealed(provider.Settings) && CliSettingsJson.TryParse(provider.Settings) is null)
             return "The provider's settings are not a JSON object, so nothing can be merged into them.";
         var merged = MergedSettings(provider, agent);
         var servers = CliSettingsJson.Servers(provider.Type, merged);

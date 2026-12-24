@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ILD.Data.Security;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
@@ -48,7 +49,8 @@ public sealed record AiProviderConfig
     /// </summary>
     public static string? WithField(string? configJson, string key, string? value)
     {
-        if (value is null) return configJson;
+        // A config that cannot be decrypted is only replaced by something to put in it.
+        if (value is null || string.IsNullOrWhiteSpace(value) && SecretProtector.IsSealed(configJson)) return configJson;
 
         JsonObject obj;
         try

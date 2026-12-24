@@ -597,7 +597,7 @@ public class PiAdapterTests
             Assert.True(result.Success, result.Error);
             var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
             Assert.Equal(agentDir, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
-            Assert.True(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.True(File.Exists(Path.Combine(worktreeDir, "models-at-launch.json")));
             Assert.False(File.Exists(Path.Combine(agentDir, "extensions", "ild.ts")));
 
             Assert.Equal(
@@ -656,6 +656,7 @@ public class PiAdapterTests
         var scriptPath = Path.Combine(worktreeDir, "pi.sh");
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json'\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-modelskey\",\"cwd\":\"$PWD\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");
@@ -689,8 +690,7 @@ public class PiAdapterTests
 
             Assert.True(result.Success);
 
-            var modelsJsonPath = Path.Combine(
-                Path.GetTempPath(), "ild-pi-agent", runId.ToString("N"), "models.json");
+            var modelsJsonPath = Path.Combine(worktreeDir, "models-at-launch.json");
             Assert.True(File.Exists(modelsJsonPath));
             var modelsJson = await File.ReadAllTextAsync(modelsJsonPath, TestContext.Current.CancellationToken);
 
@@ -908,6 +908,7 @@ public class PiAdapterTests
             "#!/bin/sh\n" +
             $"printf '%s\\n' \"$@\" > '{worktreeDir}/argv.txt'\n" +
             $"printf '%s' \"$PI_CODING_AGENT_DIR\" > '{worktreeDir}/agent-dir.txt'\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json' 2>/dev/null\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-ild\",\"cwd\":\"/w\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");

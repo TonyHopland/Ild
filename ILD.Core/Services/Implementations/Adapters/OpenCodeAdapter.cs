@@ -734,7 +734,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
         if (noTools) user.Remove("mcp");
 
-        var merged = MergeCustomConfig(user, JsonSerializer.SerializeToNode(config)!.AsObject());
+        var merged = MergeCustomConfig(user, JsonSerializer.SerializeToNode(config)!.AsObject(), providerId);
         return (modelRef, merged.ToJsonString());
     }
 
@@ -748,29 +748,36 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// Deep-merge the provider's settings underneath ILD's generated config: ILD's values win,
-    /// user keys ILD does not set survive at any depth.
-    /// <c>permission</c> is ILD-only, also <c>permission</c> and <c>tools</c> inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global rules); <c>mcp.ild</c> stays reserved.
+    /// user keys ILD does not set survive at any depth. What says which tools run is ILD's alone, under both of
+    /// opencode's spellings, also inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global
+    /// rules), and so is <c>mcp.ild</c>. A <c>providers</c> entry of ILD's provider replaces the one ILD writes,
+    /// gateway address and all, so it goes too.
     /// </summary>
-    private static JsonObject MergeCustomConfig(JsonObject user, JsonObject ild)
+    private static JsonObject MergeCustomConfig(JsonObject user, JsonObject ild, string providerId)
     {
-        RemoveKey(user, "permission");
-        // opencode applies an agent's own permissions after the global ones, so these
-        // would re-enable tools ILD denies.
-        foreach (var section in new[] { "agent", "mode" })
+        WithoutToolRules(user);
+        foreach (var section in new[] { "agent", "agents", "mode", "modes" })
             foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
-                if (entry is JsonObject agents)
-                    foreach (var (_, agent) in agents.ToList())
-                        if (agent is JsonObject agentObj)
-                        {
-                            RemoveKey(agentObj, "permission");
-                            RemoveKey(agentObj, "tools");
-                        }
+                foreach (var (_, agent) in (entry as JsonObject)?.ToList() ?? [])
+                    if (agent is JsonObject values)
+                        WithoutToolRules(values);
+        foreach (var (key, entry) in user.Where(kv => string.Equals(kv.Key, "providers", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            if (entry is JsonObject providers) RemoveKey(providers, providerId);
+            if (entry is not JsonObject { Count: > 0 }) user.Remove(key);
+        }
         if (user["mcp"] is JsonObject userMcp)
         {
             RemoveKey(userMcp, "ild");
             if (userMcp["servers"] is JsonObject named) RemoveKey(named, "ild");
         }
         return DeepMerge(user, ild);
+    }
+
+    private static void WithoutToolRules(JsonObject obj)
+    {
+        foreach (var key in new[] { "permission", "permissions", "tools" })
+            RemoveKey(obj, key);
     }
 
     private static void RemoveKey(JsonObject obj, string key)

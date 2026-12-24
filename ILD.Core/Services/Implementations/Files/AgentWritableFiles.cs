@@ -70,10 +70,15 @@ public static class AgentWritableFiles
     /// <summary>
     /// Replace whatever is at <paramref name="path"/> with a new file holding
     /// <paramref name="content"/>. The file is created exclusively, so it is never
-    /// written through a link planted after the old entry was cleared.
+    /// written through a link planted after the old entry was cleared. It and its folder
+    /// are their owner's alone: what is written here can hold secrets.
     /// </summary>
     public static Task WriteFileAsync(string path, string content, CancellationToken ct = default)
-        => RunCheckedAsync($"""p="$1"; {Remove} && set -C && cat > "$p" """, [path], content, ct);
+        => RunCheckedAsync(
+            $"""p="$1"; {Remove} && umask 077 && set -C && cat > "$p" && {OwnerOnlyFolder} """, [path], content, ct);
+
+    // A folder of another owner's keeps its mode: the file in it is closed whatever it is.
+    private const string OwnerOnlyFolder = """{ chmod go-rwx -- "$(dirname -- "$p")" 2>/dev/null || :; }""";
 
     /// <summary>
     /// <see cref="WriteFileAsync(string, string, CancellationToken)"/> for a file only its owner

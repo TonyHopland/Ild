@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +12,8 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>
 /// Turns the model, "Custom MCP servers" and "Custom OpenCode config" that providers and agents had before into the one
 /// JSON of the CLI's own settings, so each runs as it did. Run at every startup, so a restored backup is converted too;
-/// a converted row has nothing left to read. A value that cannot be read is moved to <c>Unconverted</c> and shown.
+/// a converted row has nothing left to read. A value that cannot be read is moved to <c>Unconverted</c> and shown, and
+/// saving a provider's or agent's settings answers it.
 /// </summary>
 public static class LegacySettingsConversion
 {
@@ -19,7 +21,37 @@ public static class LegacySettingsConversion
     private const string ServersKey = "customMcpServersJson";
     private const string OpencodeKey = "opencodeConfigJson";
 
+    private const string CannotDecrypt = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept as it is.";
+
     private sealed record Old(string? Model, string? Servers, string? Opencode);
+
+    /// <summary>What is wrong with the provider's stored settings; null when nothing is.</summary>
+    public static string? Problem(AiProvider provider)
+        => IsSealed(provider) ? CannotDecrypt : provider.Unconverted;
+
+    /// <summary>What is wrong with the agent's stored settings; null when nothing is.</summary>
+    public static string? Problem(AiAgent agent)
+        => IsSealed(agent) ? CannotDecrypt : agent.Unconverted;
+
+    private static bool IsSealed(AiProvider provider)
+        => SecretProtector.IsSealed(provider.Config) || SecretProtector.IsSealed(provider.Settings) || SecretProtector.IsSealed(provider.Unconverted);
+
+    private static bool IsSealed(AiAgent agent)
+        => SecretProtector.IsSealed(agent.Settings) || SecretProtector.IsSealed(agent.Unconverted)
+            || SecretProtector.IsSealed(agent.LegacyMcpServersJson) || SecretProtector.IsSealed(agent.LegacyOpencodeConfigJson);
+
+    /// <summary>The user saved the settings: nothing from before the update is converted over them later.</summary>
+    public static void Answered(AiProvider provider)
+    {
+        provider.Unconverted = null;
+        provider.LegacyModel = string.Empty;
+        if (ReadConfig(provider.Config) is { } config && RemoveLegacy(provider, config))
+            provider.Config = config.Count == 0 ? null : config.ToJsonString();
+    }
+
+    /// <inheritdoc cref="Answered(AiProvider)"/>
+    public static void Answered(AiAgent agent)
+        => (agent.Unconverted, agent.LegacyModel, agent.LegacyMcpServersJson, agent.LegacyOpencodeConfigJson) = (null, null, null, null);
 
     /// <summary>Converts what is left; returns how many providers and agents were rewritten.</summary>
     public static async Task<int> ConvertAsync(AppDbContext db, ILogger logger, CancellationToken ct = default)
@@ -27,40 +59,82 @@ public static class LegacySettingsConversion
         var converted = 0;
         foreach (var id in await db.AiProviders.Select(p => p.Id).ToListAsync(ct))
         {
-            var provider = await db.AiProviders.SingleAsync(p => p.Id == id, ct);
-            var agents = await db.AiAgents.Where(a => a.AiProviderId == id).ToListAsync(ct);
+            var name = id.ToString();
             try
             {
+                var provider = await db.AiProviders.SingleAsync(p => p.Id == id, ct);
+                name = provider.Name;
+                var agents = await db.AiAgents.Where(a => a.AiProviderId == id).ToListAsync(ct);
                 converted += Convert(provider, agents);
                 // The provider and its agents in one save: an agent is converted against what its provider was.
                 await db.SaveChangesAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogError(ex, "Could not convert the settings of AI provider {ProviderName}; they are left as they were", provider.Name);
+                logger.LogError(ex, "Could not convert the settings of AI provider {ProviderName}; they are left as they were", name);
+                await RecordFailureAsync(db, id, ex.Message, logger, ct);
             }
             db.ChangeTracker.Clear();
         }
         return converted;
     }
 
+    // Shown where the settings are, so a provider that runs without what it had says so.
+    private static async Task RecordFailureAsync(AppDbContext db, Guid id, string reason, ILogger logger, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        try
+        {
+            var problem = $"The settings from before the update could not be converted: {reason}";
+            var provider = await db.AiProviders.SingleAsync(p => p.Id == id, ct);
+            var config = ReadConfig(provider.Config);
+            string?[] lines =
+            [
+                problem,
+                AiAgentSettings.Own(provider.LegacyModel) is { } model ? $"Model: {model}" : null,
+                Value(config, ServersKey) is { } servers ? $"Custom MCP servers: {servers}" : null,
+                Value(config, OpencodeKey) is { } opencode ? $"Custom OpenCode config: {opencode}" : null,
+            ];
+            provider.Unconverted = string.Join("\n", lines.OfType<string>());
+            foreach (var agent in await db.AiAgents.Where(a => a.AiProviderId == id).ToListAsync(ct))
+                if (HasLegacy(agent))
+                    agent.Unconverted = problem;
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not record on AI provider {ProviderId} that its settings were not converted", id);
+        }
+    }
+
+    private static bool HasLegacy(AiAgent agent)
+        => (AiAgentSettings.Own(agent.LegacyModel) ?? AiAgentSettings.Own(agent.LegacyMcpServersJson) ?? AiAgentSettings.Own(agent.LegacyOpencodeConfigJson)) is not null;
+
     /// <summary>Converts the legacy values of <paramref name="provider"/> and its <paramref name="agents"/>.</summary>
     public static int Convert(AiProvider provider, IReadOnlyList<AiAgent> agents)
     {
-        var config = CliSettingsJson.TryParse(provider.Config);
+        // An agent is converted against what its provider was, so all wait until every value can be read.
+        if (IsSealed(provider) || agents.Any(a => HasLegacy(a) && IsSealed(a))) return 0;
+
+        var config = ReadConfig(provider.Config);
         var isPi = string.Equals(provider.Type, "pi", StringComparison.OrdinalIgnoreCase);
         var old = new Old(
             // Pi took a model from the config blob over the provider's.
             (isPi ? Value(config, ModelKey) : null) ?? AiAgentSettings.Own(provider.LegacyModel),
             Value(config, ServersKey),
             Value(config, OpencodeKey));
-        var own = agents
-            .Where(a => (AiAgentSettings.Own(a.LegacyModel) ?? AiAgentSettings.Own(a.LegacyMcpServersJson) ?? AiAgentSettings.Own(a.LegacyOpencodeConfigJson)) is not null)
+        // Anything but text was never read: it is kept and shown.
+        var unusable = (config ?? [])
+            .Where(p => IsLegacyKey(provider, p.Key) && p.Value is not null && CliSettingsJson.Text(p.Value) is null)
+            .Select(p => $"{(Is(p.Key, ServersKey) ? "Custom MCP servers" : Is(p.Key, OpencodeKey) ? "Custom OpenCode config" : "Model")}: {p.Value!.ToJsonString()}")
             .ToList();
-        if (old is { Model: null, Servers: null, Opencode: null } && own.Count == 0) return 0;
+        var own = agents.Where(HasLegacy).ToList();
+        var providerHadOld = old is not { Model: null, Servers: null, Opencode: null };
+        if (!providerHadOld && unusable.Count == 0 && own.Count == 0) return 0;
 
-        var defaults = CliSettingsJson.Parse(provider.Settings);
-        AiAgentSettings.MergePatch(defaults, Settings(provider, old));
+        var defaults = Settings(provider, old);
+        // What was saved since stays on top.
+        AiAgentSettings.MergePatch(defaults, CliSettingsJson.Parse(provider.Settings));
         var count = 0;
 
         foreach (var agent in own)
@@ -69,30 +143,59 @@ public static class LegacySettingsConversion
                 AiAgentSettings.Own(agent.LegacyModel) ?? old.Model,
                 Merged(old.Servers, agent.LegacyMcpServersJson),
                 Merged(old.Opencode, agent.LegacyOpencodeConfigJson));
-            agent.Settings = AiAgentSettings.Diff(defaults.ToJsonString(), Settings(provider, effective).ToJsonString());
+            var settings = Settings(provider, effective).ToJsonString();
+            // With nothing of the provider's to compare with, what the agent had is all its own.
+            agent.Settings ??= providerHadOld
+                ? AiAgentSettings.Diff(defaults.ToJsonString(), settings)
+                : CliSettingsJson.Serialize(CliSettingsJson.Parse(settings));
             agent.Unconverted = Unconverted(
                 provider.Type,
                 AiAgentSettings.Own(agent.LegacyMcpServersJson),
+                effective.Servers,
                 AiAgentSettings.Own(agent.LegacyOpencodeConfigJson));
             (agent.LegacyModel, agent.LegacyMcpServersJson, agent.LegacyOpencodeConfigJson) = (null, null, null);
             count++;
         }
 
-        if (old is not { Model: null, Servers: null, Opencode: null })
+        if (providerHadOld || unusable.Count > 0)
         {
             provider.Settings = CliSettingsJson.Serialize(defaults);
-            provider.Unconverted = Unconverted(provider.Type, old.Servers, old.Opencode);
-            provider.LegacyModel = string.Empty;
-            if (config is not null)
-            {
-                foreach (var key in config.Select(p => p.Key).ToList())
-                    if (Is(key, ServersKey) || Is(key, OpencodeKey) || isPi && Is(key, ModelKey))
-                        config.Remove(key);
-                provider.Config = config.Count == 0 ? null : config.ToJsonString();
-            }
+            string?[] lost = [Unconverted(provider.Type, old.Servers, old.Servers, old.Opencode), .. unusable];
+            Answered(provider);
+            provider.Unconverted = AiAgentSettings.Own(string.Join("\n", lost.OfType<string>()));
             count++;
         }
         return count;
+    }
+
+    private static bool IsLegacyKey(AiProvider provider, string key)
+        => Is(key, ServersKey) || Is(key, OpencodeKey) || Is(key, ModelKey) && string.Equals(provider.Type, "pi", StringComparison.OrdinalIgnoreCase);
+
+    private static bool RemoveLegacy(AiProvider provider, JsonObject config)
+    {
+        var keys = config.Select(p => p.Key).Where(k => IsLegacyKey(provider, k)).ToList();
+        foreach (var key in keys)
+            config.Remove(key);
+        return keys.Count > 0;
+    }
+
+    // Read as a launch read it: of a key written twice, the last one counts.
+    private static JsonObject? ReadConfig(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+            var config = new JsonObject();
+            foreach (var property in document.RootElement.EnumerateObject())
+                config[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+            return config;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool Is(string key, string name) => string.Equals(key, name, StringComparison.OrdinalIgnoreCase);
@@ -173,10 +276,10 @@ public static class LegacySettingsConversion
             obj.Remove(found);
     }
 
-    private static string? Unconverted(string providerType, string? servers, string? opencode)
+    private static string? Unconverted(string providerType, string? servers, string? mergedServers, string? opencode)
     {
         var lost = new List<string>();
-        if (servers is not null && !AllRead(servers))
+        if (servers is not null && !AllRead(servers, mergedServers))
             lost.Add($"Custom MCP servers: {servers}");
         if (opencode is not null && string.Equals(providerType, "opencode", StringComparison.OrdinalIgnoreCase)
             && CliSettingsJson.TryParse(opencode) is null)
@@ -184,11 +287,15 @@ public static class LegacySettingsConversion
         return lost.Count == 0 ? null : string.Join("\n", lost);
     }
 
+    // What a launch made of each server named is what has to read, as an agent may name only a part of one.
     // "ild" was never a server of the user's, and a null only ever took one of the provider's away.
-    private static bool AllRead(string servers)
-        => CliSettingsJson.TryParse(servers) is { } entries
-            && entries.Where(e => e.Value is not null && !Is(e.Key, "ild"))
-                .All(e => Parse(new JsonObject { [e.Key] = e.Value!.DeepClone() }.ToJsonString()).Count == 1);
+    private static bool AllRead(string servers, string? merged)
+    {
+        if (CliSettingsJson.TryParse(servers) is not { } entries) return false;
+        var all = CliSettingsJson.Parse(merged);
+        return entries.Where(e => e.Value is not null && !Is(e.Key, "ild"))
+            .All(e => all[e.Key] is { } entry && Parse(new JsonObject { [e.Key] = entry.DeepClone() }.ToJsonString()).Count == 1);
+    }
 
     private static object Entry(string type, Server server)
     {

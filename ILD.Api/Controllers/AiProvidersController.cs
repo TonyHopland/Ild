@@ -1,3 +1,5 @@
+using ILD.Core.Services.Implementations;
+using ILD.Data.Security;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.CliConfigure;
@@ -67,7 +69,7 @@ public class AiProvidersController : ControllerBase
     /// <summary>What is wrong with the settings of <paramref name="provider"/> as they would be stored.</summary>
     private static SettingProblem? SettingsProblem(string type, string? settings)
     {
-        if (settings is null) return null;
+        if (settings is null || SecretProtector.IsSealed(settings)) return null;
         if (CliSettingsJson.TryParse(settings) is not { } parsed)
             return new(AiAgentSettings.SettingsKey, "Settings must be a JSON object.");
         return AiAgentSettings.CliProblem(type, parsed) is { } problem ? new(AiAgentSettings.SettingsKey, problem) : null;
@@ -103,8 +105,8 @@ public class AiProvidersController : ControllerBase
             apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
             hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
             hasConfig = !string.IsNullOrEmpty(p.Config),
-            settings = p.Settings,
-            settingsProblem = p.Unconverted,
+            settings = SecretProtector.IsSealed(p.Settings) ? null : p.Settings,
+            settingsProblem = LegacySettingsConversion.Problem(p),
             // The config blob is never returned whole — it can embed a secret (e.g.
             // a Pi provider's apiKey, read by PiAdapter).
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
@@ -288,10 +290,10 @@ public class AiProvidersController : ControllerBase
         p.BaseUrl = request.BaseUrl;
         p.Settings = changed.Settings;
         // Saving the settings is what answers a value the update could not convert.
-        if (request.Settings is not null) p.Unconverted = null;
         if (!string.IsNullOrEmpty(request.ApiKey)) p.ApiKey = request.ApiKey;
         p.Parallelism = request.Parallelism;
         p.Config = config;
+        if (request.Settings is not null) LegacySettingsConversion.Answered(p);
         p.UpdatedAt = DateTime.UtcNow;
         await _providerStore.UpdateAiProviderAsync(p);
         // If the type was changed to a managed agent, make sure it is installed.

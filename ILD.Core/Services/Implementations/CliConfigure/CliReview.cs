@@ -184,7 +184,9 @@ public static class CliSave
     /// </summary>
     public static SettingProblem? Unreadable(AiProvider provider, AiAgent? agent = null)
     {
-        var owner = provider.Unconverted is not null ? provider.Name : agent?.Unconverted is not null ? agent.Name : null;
+        var owner = LegacySettingsConversion.Problem(provider) is not null ? provider.Name
+            : agent is not null && LegacySettingsConversion.Problem(agent) is not null ? agent.Name
+            : null;
         return owner is null
             ? null
             : new(AiAgentSettings.SettingsKey, $"A setting of '{owner}' could not be converted when ILD was updated. Edit it, add what you need to its settings and save first.");

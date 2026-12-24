@@ -261,4 +261,27 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
             try { Directory.Delete(Copy(worktree), recursive: true); } catch { /* best effort */ }
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
+
+    [Fact]
+    public async Task The_startup_sweep_removes_the_settings_left_in_agent_homes_and_never_follows_a_link()
+    {
+        var scratch = Path.Combine(_root, "scratch");
+        var home = Directory.CreateDirectory(Path.Combine(scratch, "ild-pi-agent", "run")).FullName;
+        var session = Path.Combine(home, "session.jsonl");
+        File.WriteAllText(session, "kept");
+        File.WriteAllText(Path.Combine(home, "mcp.json"), "{}");
+        var users = Directory.CreateDirectory(Path.Combine(_root, "users-own")).FullName;
+        File.WriteAllText(Path.Combine(users, "mcp_config.json"), "{}");
+        var agy = Directory.CreateDirectory(Path.Combine(scratch, "ild-agy-home", "run", ".gemini")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(agy, "config"), users);
+
+        var leftover = Assert.Single(LocalRunHost.ListLeftovers(
+                new HashSet<Guid>(), Path.Combine(_root, "agent-read"), scratch, DateTime.UtcNow.AddMinutes(1), null)
+            .Leftovers, l => l.Kind == LocalRunHost.AgentSettingsKind);
+
+        Assert.Equal(Path.Combine(home, "mcp.json"), leftover.Location);
+        Assert.True(await Host().DeleteLeftoverAsync(leftover, Ct));
+        Assert.False(File.Exists(leftover.Location));
+        Assert.True(File.Exists(session));
+    }
 }

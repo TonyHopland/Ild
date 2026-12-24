@@ -110,6 +110,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     private const string HomeDirSegment = "ild-codex-home";
 
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, ["config.toml"]);
+
     private static string RunCodexHome(Guid runOrChatId)
         => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
 
@@ -583,9 +586,11 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             }
             else if (proxyUrl is not null && entry is JsonObject server && server.ContainsKey("command"))
             {
-                var env = new JsonObject(AgentIsolation.EgressProxyEnvironment(proxyUrl).Select(p => KeyValuePair.Create<string, JsonNode?>(p.Key, p.Value)));
-                foreach (var (variable, value) in server["env"] as JsonObject ?? [])
-                    env[variable] = value?.DeepClone();
+                // Over the server's own, as the way out to the network is ILD's to set; only its own exceptions stay.
+                var env = server["env"]?.DeepClone() as JsonObject ?? [];
+                foreach (var (variable, value) in AgentIsolation.EgressProxyEnvironment(proxyUrl))
+                    if (!variable.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase) || !env.ContainsKey(variable))
+                        env[variable] = value;
                 server["env"] = env;
             }
         }
@@ -624,16 +629,6 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         return [new("ild", settingsFile,
             $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
             + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}")];
-    }
-
-    /// <summary>Delete the files <see cref="WriteMcpServers"/> wrote, best effort.</summary>
-    public static void DeleteConfigFiles(IEnumerable<CodexMcpServer> servers)
-    {
-        foreach (var server in servers)
-        {
-            if (server.ConfigFile is null) continue;
-            try { File.Delete(server.ConfigFile); } catch { /* best effort */ }
-        }
     }
 
     /// <summary>A name codex accepts for a server.</summary>

@@ -154,6 +154,9 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
     private const string HomeDirSegment = "ild-copilot-home";
 
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, ["settings.json", "mcp-config.json"]);
+
     private static string RunCopilotHome(Guid runOrChatId)
         => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
 

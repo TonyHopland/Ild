@@ -87,4 +87,48 @@ public sealed class LegacySettingsConversionTests : IDisposable
         await using var db = _db.Fresh();
         SameJson("""{"model":"n"}""", (await db.AiAgents.SingleAsync(ct)).Settings);
     }
+
+    [Fact]
+    public void An_agent_that_names_part_of_a_server_is_converted_without_a_problem()
+    {
+        var provider = Provider("claude-code");
+        var agent = new AiAgent { Id = Guid.NewGuid(), AiProvider = provider, Name = "a", LegacyMcpServersJson = """{"docs":{"env":{"A":"2"}}}""" };
+
+        LegacySettingsConversion.Convert(provider, [agent]);
+
+        Assert.Null(agent.Unconverted);
+        SameJson("""{"mcpServers":{"docs":{"env":{"A":"2"}}}}""", agent.Settings);
+    }
+
+    [Fact]
+    public void A_config_is_read_as_a_launch_read_it_and_what_was_never_read_is_kept()
+    {
+        var provider = Provider("claude-code");
+        provider.Config = """{"binaryPath":"/a","binaryPath":"/opt/cli","customMcpServersJson":{"docs":{"command":"x"}}}""";
+
+        LegacySettingsConversion.Convert(provider, []);
+
+        Assert.Equal("""Custom MCP servers: {"docs":{"command":"x"}}""", provider.Unconverted);
+        SameJson("""{"binaryPath":"/opt/cli"}""", provider.Config);
+        SameJson("""{"model":"m"}""", provider.Settings);
+    }
+
+    [Fact]
+    public async Task A_value_that_cannot_be_decrypted_is_kept_and_shown()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = Provider("claude-code");
+        // Not an envelope any key opens.
+        provider.Config = "enc.v1.AAAA";
+        _db.Context.AiProviders.Add(provider);
+        await _db.Context.SaveChangesAsync(ct);
+        _db.Context.ChangeTracker.Clear();
+
+        Assert.Equal(0, await LegacySettingsConversion.ConvertAsync(_db.Context, NullLogger.Instance, ct));
+
+        await using var db = _db.Fresh();
+        var stored = await db.AiProviders.SingleAsync(ct);
+        Assert.Equal(("enc.v1.AAAA", "m"), (stored.Config, stored.LegacyModel));
+        Assert.Contains("cannot be decrypted", LegacySettingsConversion.Problem(stored));
+    }
 }

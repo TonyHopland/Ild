@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -57,6 +58,41 @@ public sealed class PiAdapter : CliAgentAdapterBase
         try { return path is not null && File.Exists(path) ? File.ReadAllText(path) : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    // The literal keys of a models.json. "$NAME" and "!command" only say where to get one, and are kept.
+    private static string? WithoutKeys(string? modelsJson)
+    {
+        if (modelsJson is null) return null;
+        try
+        {
+            var root = JsonNode.Parse(modelsJson, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            Strip(root);
+            return root?.ToJsonString();
+        }
+        // What cannot be read may hold a key anywhere, so none of it is passed on.
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return null;
+        }
+
+        static void Strip(JsonNode? node)
+        {
+            if (node is JsonArray array)
+                foreach (var item in array)
+                    Strip(item);
+            if (node is not JsonObject obj) return;
+            foreach (var (name, value) in obj.ToList())
+                if (value is JsonValue text && text.TryGetValue<string>(out var literal) && SecretName.IsMatch(name)
+                    && !literal.StartsWith('$') && !literal.StartsWith('!'))
+                    // Not removed: pi refuses a provider with models and no apiKey.
+                    obj[name] = "removed-by-ild";
+                else
+                    Strip(value);
+        }
+    }
+
+    private static readonly Regex SecretName = new(
+        "^(api[-_]?key|authorization|cookie)$|token|secret|[-_]key$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     protected override string CliName => "pi";
     protected override string StartHelp => "install or update Pi from the AI Provider page, or make sure the pi binary is on PATH.";
@@ -570,8 +606,13 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return sb.ToString();
     }
 
+    private static readonly string[] SettingsFileNames = ["settings.json", "mcp.json", "models.json"];
+
+    /// <summary>Where the agent directories are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (AgentDirSegment, SettingsFileNames);
+
     private static string[] SettingsFiles(string agentDirectory)
-        => [Path.Combine(agentDirectory, "settings.json"), Path.Combine(agentDirectory, "mcp.json")];
+        => SettingsFileNames.Select(name => Path.Combine(agentDirectory, name)).ToArray();
 
     private async Task PrepareRuntimeFilesAsync(PiAdapterSettings settings, CancellationToken ct)
     {
@@ -592,8 +633,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
-            await RunHost.WriteFileAsync(
-                Path.Combine(settings.AgentDirectory, "models.json"), settings.ModelsJsonContent, ct);
+            await RunHost.WriteFileAsync(files[2], settings.ModelsJsonContent, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.IldExtensionPath)
         && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))
@@ -733,6 +773,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
         {
             readOnlyAuthJson = ReadStoredLogin(environment);
             modelsJsonContent = ReadUserAgentFile(environment, "models.json");
+            // On ILD's machine the agent can read the file itself; a run elsewhere is not handed the keys in it.
+            if (runHome is not null)
+                modelsJsonContent = WithoutKeys(modelsJsonContent);
         }
 
         model = StripProviderPrefix(model, providerName);
