@@ -69,9 +69,10 @@ export default function EditPanel({
 
   const [title, setTitle] = useState(baseTitle);
   const [description, setDescription] = useState(baseDescription);
-  // Every tag the item had, until the Tags field is edited: from then on tagsText holds only the other tags,
-  // with the loop pinned in loopChoice. The loop is read out of the list against the templates, which may load
-  // after the form.
+  // The item's tags, used until the Tags field is edited; picking a loop takes the old and new loop's tags out
+  // and pins the pick in loopChoice. Once the field is edited, tagsText holds only the other tags, with the loop
+  // pinned in loopChoice. Until then the loop is read out of the list against the templates, which may load after
+  // the form.
   const [itemTags, setItemTags] = useState(baseTags);
   const [tagsText, setTagsText] = useState<string | null>(null);
   const [loopChoice, setLoopChoice] = useState<string | null>(null);
