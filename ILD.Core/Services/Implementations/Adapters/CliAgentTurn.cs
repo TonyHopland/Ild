@@ -178,8 +178,14 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// </summary>
     public virtual bool ProviderErrorIsTheFailure => false;
 
-    /// <summary>What a turn that succeeded used; null when the CLI does not say.</summary>
+    /// <summary>What a turn whose CLI ended by itself reported using, whether it succeeded or failed; null when it does not say.</summary>
     public virtual Task<TokenUsage?> UsageAsync() => Task.FromResult<TokenUsage?>(null);
+
+    /// <summary>
+    /// What a turn that did not finish had used until then, from what the CLI reported before its end; null when that is nothing.
+    /// Called once the standard output is no longer read. <paramref name="ct"/> limits the read: the turn's own token may be cancelled.
+    /// </summary>
+    public virtual Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct) => Task.FromResult<TokenUsage?>(null);
 
     /// <summary>Releases what the turn holds besides its <see cref="Files"/>. Runs however the turn ended, and must not throw.</summary>
     public virtual ValueTask DisposeAsync() => ValueTask.CompletedTask;

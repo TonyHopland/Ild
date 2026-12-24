@@ -50,9 +50,9 @@ public class LoopRunNode
 
     public decimal? CostUsd { get; set; }
 
-    // The AI agent (by name) that executed this node, stamped on
-    // every successful AI node so the analytics dashboard can attribute
-    // tokens/cost per agent. Null for non-AI nodes.
+    // The AI agent (by name) of this node, stamped once it was called, however
+    // that ended, so the analytics dashboard can attribute tokens/cost per
+    // agent. Null for non-AI nodes.
     public string? AiProvider { get; set; }
 
     // Cache parts of InputTokens, the turns the visit took (a woken session has several) and the

@@ -118,6 +118,10 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         private ClaudeSessionTotals? _sessionBefore = ClaudeSessionTotals.None;
         private StreamResult? _stdout;
         private string? _approvedKey;
+        // Kept apart from _stdout, which a killed CLI leaves unset.
+        private string? _streamSessionId;
+        // How long the session file was before the launch; null when that could not be read.
+        private long? _lengthBefore = 0;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.ClaudeCode, adapter.EnvironmentVariables));
@@ -152,7 +156,10 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override async Task<string?> ReadSessionAsync(string? sessionId)
         {
             if (!string.IsNullOrWhiteSpace(sessionId))
+            {
                 _sessionBefore = await adapter.ReadSessionBeforeAsync(sessionId, worktreePath, ctx.Cancel);
+                _lengthBefore = await adapter.ReadSessionLengthAsync(sessionId, worktreePath, ctx.Cancel);
+            }
             return sessionId;
         }
 
@@ -196,7 +203,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
+            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, sid =>
+            {
+                _streamSessionId = sid;
+                ctx.OnSessionId?.Invoke(sid);
+            }, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
 
         public override StreamResult ParseStream() => _stdout!;
 
@@ -204,6 +215,18 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override Task<TokenUsage?> UsageAsync()
             => Task.FromResult(AdapterUsageParser.ParseClaude(
                 _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionBefore : ClaudeSessionTotals.None));
+
+        // Only what the session file gained is read, so it must be the file that was measured before the launch.
+        public override async Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+        {
+            var sessionId = _streamSessionId ?? ResumeSessionId;
+            if (sessionId is null || (ResumeSessionId is not null && sessionId != ResumeSessionId)
+                || _sessionBefore is null || _lengthBefore is not { } from
+                || adapter.SessionFilePath(worktreePath, sessionId) is not { } path
+                || await adapter.RunHost.GetFileLengthAsync(path, ct) is not { } length || length < from)
+                return null;
+            return await AdapterUsageParser.ParseClaudeStoppedAsync(adapter.SessionLinesFromEnd(path, ct, from, length), sessionId, _sessionBefore);
+        }
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
@@ -743,6 +766,23 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Could not read the cost of Claude session {SessionId}, so this turn's cost is recorded as unknown: {Reason}", sessionId, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The length of the session's transcript, zero when it has none; null when it cannot be read (logged).</summary>
+    private async Task<long?> ReadSessionLengthAsync(string sessionId, string worktreePath, CancellationToken ct)
+    {
+        var path = SessionFilePath(worktreePath, sessionId);
+        if (path is null) return null;
+
+        try
+        {
+            return await RunHost.GetFileLengthAsync(path, ct) ?? 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not measure Claude session {SessionId}, so this turn's usage is not recorded if it does not finish: {Reason}", sessionId, ex.Message);
             return null;
         }
     }

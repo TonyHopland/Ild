@@ -128,6 +128,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         private readonly string _sessionDirectory;
         private string? _sessionPath;
         private StreamResult? _stdout;
+        private readonly StringBuilder _raw = new();
 
         public Turn(PiAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         {
@@ -213,11 +214,13 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await PiAdapter.ReadStdoutAsync(stdout, _ctx.ProgressCallback, _ctx.OnSessionId, _ctx.Cancel);
+            => _stdout = await PiAdapter.ReadStdoutAsync(stdout, _ctx.ProgressCallback, _ctx.OnSessionId, _ctx.Cancel, _raw);
 
         public override StreamResult ParseStream() => _stdout!;
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParsePi(_stdout!.RawStdout));
+
+        public override Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct) => Task.FromResult(AdapterUsageParser.ParsePi(_raw.ToString()));
     }
 
     /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
@@ -406,9 +409,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return psi;
     }
 
-    internal static async Task<StreamResult> ReadStdoutAsync(StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct)
+    /// <param name="raw">Where the output is kept as it is read, for a caller that needs it when the read is cancelled.</param>
+    internal static async Task<StreamResult> ReadStdoutAsync(
+        StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct, StringBuilder? raw = null)
     {
-        var raw = new StringBuilder();
+        raw ??= new StringBuilder();
         var content = new StringBuilder();
         string? sessionId = null;
         string? completedAssistantText = null;

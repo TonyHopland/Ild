@@ -436,6 +436,8 @@ public class AINodeExecutorTests
         var outcome = await LastOutcomeAsync(TwoRuleConfig, NodeExecutionResult.Fail("adapter blew up"));
 
         var fail = Assert.IsType<NodeOutcome.Fail>(outcome);
+        // A failed step is attributed to its agent, which the node row records.
+        Assert.NotNull(fail.Usage?.AiProvider);
         Assert.Equal(EdgeType.OnFailure, fail.Edge);
     }
 

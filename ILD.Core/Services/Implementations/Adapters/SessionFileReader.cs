@@ -10,17 +10,21 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// </summary>
 internal static class SessionFileReader
 {
-    /// <summary>The lines of the file, last first; none when there is no file. Stop enumerating to stop reading.</summary>
+    /// <summary>
+    /// The lines of the file between <paramref name="from"/> and <paramref name="to"/> (its end by default), last first;
+    /// none when there is no file. Stop enumerating to stop reading.
+    /// </summary>
     public static async IAsyncEnumerable<string> ReadLinesFromEndAsync(
-        IRunFiles files, string path, int pieceBytes, [EnumeratorCancellation] CancellationToken ct = default)
+        IRunFiles files, string path, int pieceBytes, [EnumeratorCancellation] CancellationToken ct = default,
+        long from = 0, long? to = null)
     {
-        if (await files.GetFileLengthAsync(path, ct) is not { } position) yield break;
+        if ((to ?? await files.GetFileLengthAsync(path, ct)) is not { } position) yield break;
 
         // The parts of the line being put together, its end first.
         var parts = new List<byte[]>();
-        while (position > 0)
+        while (position > from)
         {
-            var piece = new byte[Math.Min(pieceBytes, position)];
+            var piece = new byte[Math.Min(pieceBytes, position - from)];
             position -= piece.Length;
             await ReadPieceAsync(files, path, position, piece, ct);
 
