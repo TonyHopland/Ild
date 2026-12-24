@@ -31,6 +31,9 @@ public class CheckNodeExecutorTests
         public readonly Dictionary<string, CheckExecution> Executions = new();
         public readonly Dictionary<string, CheckSummary> Summaries = new();
         public readonly HashSet<string> Changed = new();
+        public readonly Dictionary<string, string> DefinitionErrors = new();
+        /// <summary>The tree the worktree holds for a check, asked at every read.</summary>
+        public Func<string, string> TreeOf = _ => Tree;
         public readonly List<string> Started = [];
         public readonly List<EventLog> Events = [];
         public readonly Dictionary<Guid, string> Logs = [];
@@ -40,7 +43,10 @@ public class CheckNodeExecutorTests
         public Fixture(params string[] defined)
         {
             Checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(defined);
-            Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Tree);
+            Checks.Setup(c => c.ReadCurrentAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid _, IReadOnlyList<string>? names, CancellationToken _) => (names ?? defined)
+                    .Select(name => new CheckCurrentTree(name, TreeOf(name), Changed.Contains(name), DefinitionErrors.GetValueOrDefault(name)))
+                    .ToList());
             Checks.Setup(c => c.NextFinishAsync(It.IsAny<Guid>())).Returns(() => Finished.Task);
             Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, string name, int _, CancellationToken _) =>
@@ -53,8 +59,6 @@ public class CheckNodeExecutorTests
                     (IReadOnlyList<CheckExecution>)Executions.Values.Where(e => name is null || e.Check == name).ToList());
             Checks.Setup(c => c.GetSummaryAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, string name, string _, CancellationToken _) => Summaries.GetValueOrDefault(name) ?? new CheckSummary(0, 0, []));
-            Checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid _, string name, CancellationToken _) => Changed.Contains(name));
             Checks.Setup(c => c.ReadLogAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, Guid id, CancellationToken _) => Logs.GetValueOrDefault(id));
             EventStore.Setup(e => e.GetByRunIdAfterAsync(It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyCollection<EventType>>()))
@@ -244,8 +248,7 @@ public class CheckNodeExecutorTests
         var fixture = new Fixture("unit", "lint")
             .Ended("unit", CheckExecutionState.Passed)
             .Ended("lint", CheckExecutionState.Passed);
-        fixture.Checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new CheckUnavailableException("The base branch is not known to the worktree."));
+        fixture.DefinitionErrors["unit"] = "The base branch is not known to the worktree.";
 
         var output = Succeeded(await RunAsync(fixture)).Output!;
 
@@ -270,8 +273,7 @@ public class CheckNodeExecutorTests
     public async Task Results_that_cannot_be_read_once_the_checks_end_fail_the_node_with_the_reason()
     {
         var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
-        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new CheckUnavailableException("The run's container cannot be reached."));
+        fixture.TreeOf = _ => throw new CheckUnavailableException("The run's container cannot be reached.");
 
         var fail = Failed(await RunAsync(fixture));
 
@@ -284,8 +286,7 @@ public class CheckNodeExecutorTests
         var fixture = new Fixture("lint", "unit").Ended("lint", CheckExecutionState.Passed);
         fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CheckUnavailableException("Check 'unit' has no command."));
-        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "lint", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new CheckUnavailableException("The run's container cannot be reached."));
+        fixture.TreeOf = _ => throw new CheckUnavailableException("The run's container cannot be reached.");
 
         var fail = Failed(await RunAsync(fixture));
 
@@ -509,8 +510,7 @@ public class CheckNodeExecutorTests
         fixture.Executions["lint"].Error = "Check 'lint' was not reported: add scratch.tmp to .gitignore.";
         // The tree moves on every read: lint's attempts are never at the tree the worktree holds.
         var reads = 0;
-        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "lint", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => $"moved-{++reads}");
+        fixture.TreeOf = name => name == "lint" ? $"moved-{++reads}" : Tree;
 
         var outcomes = await RunAsync(fixture);
 
@@ -713,8 +713,7 @@ public class CheckNodeExecutorTests
         if (reason == HumanFeedbackReasons.ChecksWithoutResult)
         {
             var reads = 0;
-            fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => $"moved-{++reads}");
+            fixture.TreeOf = _ => $"moved-{++reads}";
         }
         using var h = new LoopEngineHarness(configure: services => services
             .AddSingleton(fixture.Checks.Object)

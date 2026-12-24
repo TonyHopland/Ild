@@ -26,12 +26,15 @@ public class LoopRunChecksControllerTests
     public LoopRunChecksControllerTests()
     {
         _runs.Setup(r => r.GetByIdAsync(RunId)).ReturnsAsync(new LoopRun { Id = RunId });
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>())).ReturnsAsync(["unit"]);
-        _checks.Setup(c => c.CurrentTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(Tree);
+        CurrentTree(definitionChanged: false);
         _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckSummary(0, 0, []));
         _store.Setup(s => s.ListWithResultsAsync(RunId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.IsAny<IReadOnlyCollection<EventType>>())).ReturnsAsync([]);
     }
+
+    private void CurrentTree(bool definitionChanged)
+        => _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CheckCurrentTree("unit", Tree, definitionChanged, null)]);
 
     private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
 
@@ -74,7 +77,7 @@ public class LoopRunChecksControllerTests
         Executions(Row(CheckExecutionState.Passed));
         _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CheckSummary(5, 4, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 5, 1)]));
-        _checks.Setup(c => c.DefinitionChangedAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        CurrentTree(definitionChanged: true);
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 
@@ -88,7 +91,7 @@ public class LoopRunChecksControllerTests
     public async Task Says_why_when_the_current_tree_cannot_be_read_instead_of_listing_no_warnings()
     {
         Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+        _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CheckUnavailableException("The run has no worktree to run a check in."));
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
@@ -117,7 +120,7 @@ public class LoopRunChecksControllerTests
     public async Task A_fault_reading_the_current_tree_is_not_reported_as_the_tree_being_unreadable()
     {
         Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+        _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Collection was modified; enumeration operation may not execute."));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Controller().Get(RunId.ToString(), CancellationToken.None));
@@ -268,7 +271,7 @@ public class LoopRunChecksControllerTests
         Executions(Row(CheckExecutionState.Passed));
         _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CheckSummary(2, 1, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 2, 1)]));
-        _checks.Setup(c => c.DefinitionChangedAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        CurrentTree(definitionChanged: true);
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 

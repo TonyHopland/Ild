@@ -76,15 +76,13 @@ public static class CheckNodeResults
         IRunChecks checks, Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default)
     {
         var results = new List<CheckNodeResult>();
-        foreach (var name in names ?? await checks.ListChecksAsync(runId, ct))
+        foreach (var (name, tree, changed, definitionError) in await checks.ReadCurrentAsync(runId, names, ct))
         {
-            var tree = await checks.CurrentTreeHashAsync(runId, name, ct);
             var atTree = (await checks.ListAsync(runId, name, ct))
                 .Where(e => e.TreeHash == tree && e.SupersededById is null)
                 .OrderByDescending(e => e.StartedAt)
                 .ToList();
             var latest = atTree.FirstOrDefault(e => !IsStopped(e)) ?? atTree.FirstOrDefault();
-            var (changed, definitionError) = await DefinitionChangedAsync(checks, runId, name, ct);
             if (latest is null)
             {
                 results.Add(new CheckNodeResult(name, CheckResultFields.NotRun, tree, "", [], [], changed, definitionError));
@@ -104,13 +102,6 @@ public static class CheckNodeResults
 
     private static bool IsStopped(CheckExecution execution)
         => execution.State == CheckExecutionState.Cancelled && execution.Error is null;
-
-    /// <summary>A failed comparison is that check's warning: it must not cost the node the results of the checks that did run.</summary>
-    private static async Task<(bool Changed, string? Error)> DefinitionChangedAsync(IRunChecks checks, Guid runId, string name, CancellationToken ct)
-    {
-        try { return (await checks.DefinitionChangedAsync(runId, name, ct), null); }
-        catch (CheckUnavailableException ex) { return (false, ex.Message); }
-    }
 
     /// <summary>The tests that failed in every attempt.</summary>
     public static List<string> FailedTests(CheckSummary summary)

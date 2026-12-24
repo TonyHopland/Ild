@@ -69,12 +69,15 @@ public interface IRunChecks
     Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the check's definition in the run's worktree differs from the one in <c>ild.config.json</c> on
-    /// <c>origin/&lt;base&gt;</c>, the base being the run's base branch (or the repository's default). A check the base does
-    /// not define counts as changed, and so does every check when the base has no config file.
+    /// What each of <paramref name="names"/> (every check when null) is now, read together with as many commands as one
+    /// check takes: the tree hash of <see cref="CurrentTreeHashAsync"/>, and whether its definition in the run's worktree
+    /// differs from the one in <c>ild.config.json</c> on <c>origin/&lt;base&gt;</c>, the base being the run's base branch (or
+    /// the repository's default). A check the base does not define counts as changed, and so does every check when the
+    /// base has no config file. A base that is not known to the worktree, or whose config cannot be read, is each check's
+    /// <see cref="CheckCurrentTree.DefinitionError"/>.
     /// </summary>
-    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the base branch is not known to the worktree or its config cannot be read.</exception>
-    Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default);
+    /// <exception cref="CheckUnavailableException">A check is not defined or is invalid, or the worktree could not be hashed.</exception>
+    Task<IReadOnlyList<CheckCurrentTree>> ReadCurrentAsync(Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default);
 
     /// <summary>The trees the run has run its checks at (of one check when <paramref name="check"/> is set), each labelled <c>current</c> and <c>base</c> where it is the tree of the worktree now or of the base branch.</summary>
     Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default);
@@ -114,6 +117,9 @@ public interface IRunChecks
 /// stored result and nothing was started for it; <see cref="Joined"/> when it was already running.
 /// </summary>
 public sealed record CheckStart(IReadOnlyList<CheckExecution> Executions, string TreeHash, bool Cached, bool Joined);
+
+/// <summary>One check at the worktree as it is, <see cref="Check"/> named as it was asked for.</summary>
+public sealed record CheckCurrentTree(string Check, string TreeHash, bool DefinitionChanged, string? DefinitionError);
 
 /// <summary>A tree a check was run at: its latest attempt, and how the finished attempts at the latest definition did.</summary>
 public sealed record CheckTestedTree(
