@@ -4,6 +4,19 @@ using ILD.Data.DTOs;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
+/// <summary>One model's token counts in a Claude <c>modelUsage</c>.</summary>
+public readonly record struct ClaudeModelTokens(long Input, long Output, long CacheRead, long CacheWrite);
+
+/// <summary>
+/// What a Claude session had reached before a launch: its cost, and its tokens per model id, null when
+/// they are not known.
+/// </summary>
+public sealed record ClaudeSessionTotals(decimal CostUsd, IReadOnlyDictionary<string, ClaudeModelTokens>? Models)
+{
+    /// <summary>A session with nothing earlier to subtract.</summary>
+    public static ClaudeSessionTotals None { get; } = new(0m, null);
+}
+
 /// <summary>
 /// Extracts token/cost accounting from the JSON event streams the CLI agent
 /// adapters already read. Each supported CLI reports usage in its own shape:
@@ -34,23 +47,29 @@ public static class AdapterUsageParser
     /// leaves out. It is summed over its model ids, which are also the model. This was confirmed on
     /// the real streams in <c>Fixtures/claude-streams</c> (see its README): the last <c>modelUsage</c>
     /// equals the sum of the per-turn <c>usage</c> objects, plus the sub-agent's tokens in
-    /// <c>background-subagent</c>. No capture of a resumed launch exists, so <see cref="SpansEarlierLaunches"/>
-    /// guards against <c>modelUsage</c> carrying the session's earlier launches.
-    /// Without a usable <c>modelUsage</c>, the tokens are the sum of the <c>usage</c> objects.
+    /// <c>background-subagent</c>.
+    /// </para>
+    /// <para>
+    /// On a continued session <c>modelUsage</c> can count the earlier launches too. It does when its cost
+    /// is at least as close to the session's total as to the launch's, and the launch's tokens are then
+    /// what each model gained over <see cref="ClaudeSessionTotals.Models"/>; the model is those that
+    /// gained. Without the earlier models, a <c>modelUsage</c> that <see cref="SpansEarlierLaunches"/>
+    /// is not used. Without a usable <c>modelUsage</c>, or when a model's count is lower than before,
+    /// the tokens are the sum of the <c>usage</c> objects.
     /// </para>
     /// <para>
     /// <c>total_cost_usd</c> is a running total, so the last <c>result</c> holds the whole launch's.
     /// It is also the session's running total: on <c>--resume</c> Claude restores the cost it
-    /// recorded in the transcript (see <see cref="ParseClaudeSessionCostBeforeAsync"/>) and counts on
-    /// from it, so what the run cost is that total minus <paramref name="sessionCostBefore"/>.
+    /// recorded in the transcript (see <see cref="ParseClaudeSessionTotalsBeforeAsync"/>) and counts on
+    /// from it, so what the run cost is that total minus the earlier one.
     /// When the total is below the earlier one Claude did not count on from it, so the tokens are
-    /// kept and the cost is unknown. A null <paramref name="sessionCostBefore"/> means it could not be
+    /// kept and the cost is unknown. A null <paramref name="sessionBefore"/> means it could not be
     /// read: the cost is unknown, and the tokens are the sum of the <c>usage</c> objects, since nothing
     /// then shows whether <c>modelUsage</c> counts the earlier launches.
     /// </para>
     /// Returns <c>null</c> when no result reported usage or a cost.
     /// </summary>
-    public static TokenUsage? ParseClaude(string? rawStdout, decimal? sessionCostBefore)
+    public static TokenUsage? ParseClaude(string? rawStdout, ClaudeSessionTotals? sessionBefore)
     {
         long input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
         int turns = 0;
@@ -75,23 +94,53 @@ public static class AdapterUsageParser
         });
 
         if (turns == 0) return null;
-        var launchCost = total >= sessionCostBefore ? total - sessionCostBefore : null;
+        var launchCost = total >= sessionBefore?.CostUsd ? total - sessionBefore.CostUsd : null;
 
-        // modelUsage counts the whole launch and the sub-agents the main agent ran, which `usage` leaves
-        // out. It is used unless its cost shows it carries the session's earlier launches too.
+        // modelUsage counts the sub-agents the main agent ran, which `usage` leaves out.
         string? model = null;
-        if (sessionCostBefore is { } before && models is { } m && m.Input + m.Output + m.CacheRead + m.CacheWrite > 0
-            && !SpansEarlierLaunches(m.CostUsd, launchCost, before))
+        if (sessionBefore is not null && models is { } reported
+            && LaunchModelUsage(reported, sessionBefore, total, launchCost) is { } launch
+            && launch.Values.Any(t => t != default))
         {
-            input = m.Input + m.CacheRead + m.CacheWrite;
-            output = m.Output;
-            cacheRead = m.CacheRead;
-            cacheWrite = m.CacheWrite;
-            model = m.Model;
+            cacheRead = launch.Values.Sum(t => t.CacheRead);
+            cacheWrite = launch.Values.Sum(t => t.CacheWrite);
+            input = launch.Values.Sum(t => t.Input) + cacheRead + cacheWrite;
+            output = launch.Values.Sum(t => t.Output);
+            model = ModelIds.Join(launch.Keys);
         }
 
         if (input == 0 && output == 0 && total is null) return null;
         return new TokenUsage(input, output, launchCost, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite, Turns: turns, Model: model);
+    }
+
+    /// <summary>This launch's part of <paramref name="reported"/>, per model id; null when it cannot be told apart.</summary>
+    private static IReadOnlyDictionary<string, ClaudeModelTokens>? LaunchModelUsage(
+        ModelTotals reported, ClaudeSessionTotals before, decimal? total, decimal? launchCost)
+    {
+        if (before.Models is { } earlier && total is { } sessionCost && launchCost is { } spent)
+            return Math.Abs(reported.CostUsd - sessionCost) <= Math.Abs(reported.CostUsd - spent)
+                ? GainedSince(reported.Models, earlier)
+                : reported.Models;
+
+        return SpansEarlierLaunches(reported.CostUsd, launchCost, before.CostUsd) ? null : reported.Models;
+    }
+
+    /// <summary>What each model gained over <paramref name="earlier"/>; null when a count is lower than it was.</summary>
+    private static Dictionary<string, ClaudeModelTokens>? GainedSince(
+        IReadOnlyDictionary<string, ClaudeModelTokens> session, IReadOnlyDictionary<string, ClaudeModelTokens> earlier)
+    {
+        if (earlier.Keys.Any(id => !session.ContainsKey(id))) return null;
+
+        var gained = new Dictionary<string, ClaudeModelTokens>();
+        foreach (var (id, now) in session)
+        {
+            var before = earlier.GetValueOrDefault(id);
+            var delta = new ClaudeModelTokens(now.Input - before.Input, now.Output - before.Output,
+                now.CacheRead - before.CacheRead, now.CacheWrite - before.CacheWrite);
+            if (delta.Input < 0 || delta.Output < 0 || delta.CacheRead < 0 || delta.CacheWrite < 0) return null;
+            if (delta != default) gained.Add(id, delta);
+        }
+        return gained;
     }
 
     /// <summary>Rounding slack, in USD and as a fraction of the launch's cost, between <c>modelUsage</c>'s cost and the launch's.</summary>
@@ -107,37 +156,36 @@ public static class AdapterUsageParser
            && sessionCostBefore > 0
            && modelCostUsd - spent > Math.Max(ModelCostToleranceUsd, spent * ModelCostToleranceFraction);
 
-    private readonly record struct ModelTotals(long Input, long Output, long CacheRead, long CacheWrite, decimal CostUsd, string? Model);
+    private readonly record struct ModelTotals(IReadOnlyDictionary<string, ClaudeModelTokens> Models, decimal CostUsd);
 
-    /// <summary>The <c>modelUsage</c> of a Claude <c>result</c>, summed over its model ids; null when it names none.</summary>
+    /// <summary>The <c>modelUsage</c> of a Claude <c>result</c>; null when it names no model.</summary>
     private static ModelTotals? ReadModelTotals(JsonElement modelUsage)
     {
-        long input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
+        var models = new Dictionary<string, ClaudeModelTokens>();
         var cost = 0m;
-        var names = new List<string>();
         foreach (var entry in modelUsage.EnumerateObject())
         {
             if (entry.Value.ValueKind != JsonValueKind.Object) continue;
-            names.Add(entry.Name);
-            input += SumLongs(entry.Value, "inputTokens");
-            output += SumLongs(entry.Value, "outputTokens");
-            cacheRead += SumLongs(entry.Value, "cacheReadInputTokens");
-            cacheWrite += SumLongs(entry.Value, "cacheCreationInputTokens");
+            models[entry.Name] = new ClaudeModelTokens(
+                SumLongs(entry.Value, "inputTokens"),
+                SumLongs(entry.Value, "outputTokens"),
+                SumLongs(entry.Value, "cacheReadInputTokens"),
+                SumLongs(entry.Value, "cacheCreationInputTokens"));
             if (entry.Value.TryGetProperty("costUSD", out var c) && TryGetDecimal(c, out var modelCost))
                 cost += modelCost;
         }
-        return names.Count == 0 ? null : new ModelTotals(input, output, cacheRead, cacheWrite, cost, ModelIds.Join(names));
+        return models.Count == 0 ? null : new ModelTotals(models, cost);
     }
 
     /// <summary>
-    /// The cost a Claude session had reached, read from its transcript before a run
-    /// resumes it: the <c>totalCostUSD</c> of the last valid <c>cost-state</c> line
-    /// of <paramref name="sessionId"/>, which Claude appends after every run and
-    /// restores on <c>--resume</c>. Zero when there is none, as Claude then restores
+    /// The totals a Claude session had reached, read from its transcript before a run
+    /// resumes it: the <c>totalCostUSD</c> and <c>modelUsage</c> of the last <c>cost-state</c> line
+    /// of <paramref name="sessionId"/> with a valid cost, which Claude appends after every run and
+    /// restores on <c>--resume</c>. <see cref="ClaudeSessionTotals.None"/> when there is none, as Claude then restores
     /// nothing; so should Claude change this ledger, its totals are recorded as they are.
     /// </summary>
     /// <param name="linesFromEnd">The transcript's lines, last first; read no further than the answer.</param>
-    public static async Task<decimal> ParseClaudeSessionCostBeforeAsync(IAsyncEnumerable<string> linesFromEnd, string sessionId)
+    public static async Task<ClaudeSessionTotals> ParseClaudeSessionTotalsBeforeAsync(IAsyncEnumerable<string> linesFromEnd, string sessionId)
     {
         await foreach (var line in linesFromEnd)
         {
@@ -148,9 +196,37 @@ public static class AdapterUsageParser
                 && root.TryGetProperty("totalCostUSD", out var total)
                 && TryGetDecimal(total, out var cost)
                 && cost >= 0)
-                return cost;
+                return new ClaudeSessionTotals(cost, ReadEarlierModels(root));
         }
-        return 0m;
+        return ClaudeSessionTotals.None;
+    }
+
+    /// <summary>
+    /// The <c>modelUsage</c> of a <c>cost-state</c> line; null unless it names a model and every count is
+    /// there, since a count read as zero would be counted again as this launch's.
+    /// </summary>
+    private static Dictionary<string, ClaudeModelTokens>? ReadEarlierModels(JsonElement costState)
+    {
+        if (ObjectProperty(costState, "modelUsage") is not { } modelUsage) return null;
+
+        var models = new Dictionary<string, ClaudeModelTokens>();
+        foreach (var entry in modelUsage.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Object
+                || Count(entry.Value, "inputTokens") is not { } input
+                || Count(entry.Value, "outputTokens") is not { } output
+                || Count(entry.Value, "cacheReadInputTokens") is not { } cacheRead
+                || Count(entry.Value, "cacheCreationInputTokens") is not { } cacheWrite)
+                return null;
+            models[entry.Name] = new ClaudeModelTokens(input, output, cacheRead, cacheWrite);
+        }
+        return models.Count == 0 ? null : models;
+
+        static long? Count(JsonElement entry, string name)
+            => entry.TryGetProperty(name, out var value)
+               && value.ValueKind == JsonValueKind.Number
+               && value.TryGetInt64(out var n)
+               && n >= 0 ? n : null;
     }
 
     /// <summary>

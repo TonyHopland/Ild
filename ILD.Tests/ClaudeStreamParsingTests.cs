@@ -107,7 +107,7 @@ public class ClaudeStreamParsingTests
                 "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"sess-abc\",\"is_error\":false,\"result\":\"Hello, world.\",\"total_cost_usd\":0.5,\"usage\":{\"input_tokens\":100,\"cache_creation_input_tokens\":5,\"cache_read_input_tokens\":50,\"output_tokens\":40}}"),
             null, null, TestContext.Current.CancellationToken);
 
-        var usage = AdapterUsageParser.ParseClaude(output.RawStdout, 0m);
+        var usage = AdapterUsageParser.ParseClaude(output.RawStdout, ClaudeSessionTotals.None);
 
         Assert.Equal("Hello, world.", output.Text);
         Assert.Equal("sess-abc", output.SessionId);

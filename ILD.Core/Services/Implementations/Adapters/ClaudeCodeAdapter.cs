@@ -115,7 +115,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     {
         private string? _mcpConfigPath;
         private string? _settingsPath;
-        private decimal? _sessionCostBefore = 0m;
+        private ClaudeSessionTotals? _sessionBefore = ClaudeSessionTotals.None;
         private StreamResult? _stdout;
         private string? _approvedKey;
 
@@ -152,7 +152,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override async Task<string?> ReadSessionAsync(string? sessionId)
         {
             if (!string.IsNullOrWhiteSpace(sessionId))
-                _sessionCostBefore = await adapter.ReadSessionCostBeforeAsync(sessionId, worktreePath, ctx.Cancel);
+                _sessionBefore = await adapter.ReadSessionBeforeAsync(sessionId, worktreePath, ctx.Cancel);
             return sessionId;
         }
 
@@ -200,10 +200,10 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
         public override StreamResult ParseStream() => _stdout!;
 
-        // The earlier total only counts when Claude answered on the session it was asked to resume.
+        // The earlier totals only count when Claude answered on the session it was asked to resume.
         public override Task<TokenUsage?> UsageAsync()
             => Task.FromResult(AdapterUsageParser.ParseClaude(
-                _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionCostBefore : 0m));
+                _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionBefore : ClaudeSessionTotals.None));
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
@@ -730,15 +730,15 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    /// <summary>The cost the session's transcript says it reached, zero when it has none; null when it cannot be read (logged).</summary>
-    private async Task<decimal?> ReadSessionCostBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
+    /// <summary>The totals the session's transcript says it reached, none when it has none; null when they cannot be read (logged).</summary>
+    private async Task<ClaudeSessionTotals?> ReadSessionBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
     {
         var path = SessionFilePath(worktreePath, sessionId);
         if (path is null) return null;
 
         try
         {
-            return await AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(SessionLinesFromEnd(path, ct), sessionId);
+            return await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(SessionLinesFromEnd(path, ct), sessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
