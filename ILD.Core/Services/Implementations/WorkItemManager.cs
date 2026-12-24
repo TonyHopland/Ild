@@ -46,14 +46,13 @@ public class WorkItemManager : IWorkItemManager
     private readonly IAgentAttachmentStore _agentAttachments;
     private readonly IIssueLinkService _issueLinks;
     private readonly IRequestEvents _requestEvents;
-    private readonly IWorkItemDefaultsWriter _defaultsWriter;
-    private readonly WorkItemPermissionCutoff _carryOverCutoff;
 
     private readonly IWorkItemChangeFeed _changeFeed;
     private readonly IRunChecks _runChecks;
     private readonly ILoopTemplateResolver _loopResolver;
     private readonly ILoopTemplateStore _templates;
     private readonly AgentTerminalHolds _terminals;
+    private readonly WorkItemPermissionDefaults _permissions;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -90,8 +89,6 @@ public class WorkItemManager : IWorkItemManager
         _loopResolver = loopResolver;
         _templates = templates;
         _terminals = terminals;
-        _defaultsWriter = defaultsWriter;
-        _carryOverCutoff = carryOverCutoff;
         _issueLinks = issueLinks;
         _requestEvents = requestEvents;
         _runChecks = runChecks;
@@ -116,6 +113,7 @@ public class WorkItemManager : IWorkItemManager
         _logger = logger ?? NullLogger<WorkItemManager>.Instance;
         _repositoryHolds = repositoryHolds;
         _finishedRunCleaner = finishedRunCleaner;
+        _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
     }
 
     /// <summary>
@@ -284,7 +282,7 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
-            Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await DefaultPermissionsAsync(repositoryId) },
+            Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId) },
             IdempotencyKey = idempotencyKey,
         };
         RemoteWorkItem serverWi;
@@ -330,119 +328,34 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
     {
-        var defaults = new PermissionDefaults();
+        var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var view = await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
             (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults);
-        SendDefaults(opts, defaults);
+        _permissions.SendDefaults(opts, defaults);
         return view;
     }
 
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
         WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests,
-        PermissionDefaults defaults)
+        WorkItemPermissionDefaults.PermissionDefaults defaults)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
         view.PendingRequestCount = pendingRequests;
-        view.Permissions ??= await ReadAsDefaultsAsync(remote, defaults);
+        view.Permissions ??= await _permissions.ReadAsDefaultsAsync(remote, defaults);
         if (view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
     }
 
-    /// <summary>The permissions a new item of <paramref name="repositoryId"/> starts with: the repository's defaults, or the table's when it has none (ADR-0047).</summary>
-    private async Task<RemoteWorkItemPermissions> DefaultPermissionsAsync(Guid? repositoryId, PermissionDefaults? cache = null)
-    {
-        var key = repositoryId ?? Guid.Empty;
-        if (cache is null || !cache.ByRepository.TryGetValue(key, out var defaults))
-        {
-            var repo = repositoryId is { } id ? await _providerStore.GetRepositoryByIdAsync(id) : null;
-            defaults = repo?.DefaultWorkItemPermissions ?? WorkItemPermissions.Defaults();
-            if (cache is not null) cache.ByRepository[key] = defaults;
-        }
-        return WorkItemPermissionMapping.ToRemote(defaults);
-    }
+    public Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions)
+        => _permissions.SetPermissionsAsync(actor, workItemId, permissions);
 
-    /// <summary>
-    /// What an item with no permissions reads as: its repository's defaults. An item that existed before the permissions
-    /// arrived keeps its old tags as permissions (<c>AutoMerge</c> gives Merge = Allow, <c>HIL</c> gives Open PR = Ask);
-    /// on any later item the tags grant nothing (ADR-0047).
-    /// </summary>
-    private async Task<RemoteWorkItemPermissions> InitialPermissionsAsync(RemoteWorkItem remote, PermissionDefaults? cache = null)
-    {
-        var permissions = await DefaultPermissionsAsync(remote.RepositoryId, cache);
-        if (remote.CreatedAt >= await _carryOverCutoff.GetAsync()) return permissions;
-        if (remote.Tags.Contains("AutoMerge", StringComparer.OrdinalIgnoreCase)) permissions.Merge = RemoteWorkItemPermissionState.Allow;
-        if (remote.Tags.Contains("HIL", StringComparer.OrdinalIgnoreCase)) permissions.OpenPr = RemoteWorkItemPermissionState.Ask;
-        return permissions;
-    }
-
-    /// <summary>The permissions a view without a block shows, noted in <paramref name="defaults"/> to be written to the server afterwards.</summary>
-    private async Task<RemoteWorkItemPermissions> ReadAsDefaultsAsync(RemoteWorkItem remote, PermissionDefaults defaults)
-    {
-        var permissions = await InitialPermissionsAsync(remote, defaults);
-        if (remote.Ild is null)
-            defaults.Missing.Add(new RemoteIldDefault(remote.Id, new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions }));
-        return permissions;
-    }
-
-    /// <summary>Hands the items a read found without a block to the background writer: a read does not write (ADR-0047).</summary>
-    private void SendDefaults(WorkItemServerOptions opts, PermissionDefaults defaults)
-    {
-        if (defaults.Missing.Count > 0)
-            _defaultsWriter.Enqueue(opts, WorkItemActor.System(_instance.Username, "default permissions"), defaults.Missing);
-    }
-
-    /// <summary>What one read learns about permissions: each repository's defaults looked up once, and the items found without a block.</summary>
-    private sealed class PermissionDefaults
-    {
-        public Dictionary<Guid, WorkItemPermissions> ByRepository { get; } = [];
-        public List<RemoteIldDefault> Missing { get; } = [];
-    }
-
-    public async Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions)
-    {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        var remote = await _server.GetAsync(opts, workItemId);
-        if (remote == null) return null;
-
-        var existing = remote.Ild;
-        var written = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
-        {
-            Ild = new RemoteIldBlock
-            {
-                Version = Math.Max(existing?.Version ?? 0, RemoteIldBlock.CurrentVersion),
-                // The keys this version does not know stay, in the permissions as in the block (ADR-0049).
-                Permissions = new RemoteWorkItemPermissions
-                {
-                    OpenPr = permissions.OpenPr, Merge = permissions.Merge, PrComments = permissions.PrComments,
-                    IssueComments = permissions.IssueComments, CreateWorkItems = permissions.CreateWorkItems,
-                    Extra = existing?.Permissions?.Extra,
-                },
-                Extra = existing?.Extra,
-            },
-            ExpectedIld = existing,
-            ExpectNoIld = existing == null,
-        }, actor);
-        if (written == null) return null;
-        await _notifier.WorkItemStateChangedAsync(written.Id, written.Status, written.Status);
-        return written.Ild?.Permissions;
-    }
-
-    public async Task<bool> IsMergeAllowedAsync(string workItemId)
-    {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        var remote = await _server.GetAsync(opts, workItemId);
-        if (remote == null) return false;
-        if (remote.Ild?.Permissions is { } stored) return stored.Merge == RemoteWorkItemPermissionState.Allow;
-        var defaults = new PermissionDefaults();
-        var permissions = await ReadAsDefaultsAsync(remote, defaults);
-        SendDefaults(opts, defaults);
-        return permissions.Merge == RemoteWorkItemPermissionState.Allow;
-    }
+    public Task<bool> IsMergeAllowedAsync(string workItemId)
+        => _permissions.IsMergeAllowedAsync(workItemId);
 
     public async Task<IReadOnlyList<WorkItemView>> ListAsync(
         RemoteWorkItemStatus? status,
@@ -488,11 +401,11 @@ public class WorkItemManager : IWorkItemManager
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(pageIds);
         var pendingRequests = await PendingRequestsAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
-        var defaults = new PermissionDefaults();
+        var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
                 statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults));
-        SendDefaults(opts, defaults);
+        _permissions.SendDefaults(opts, defaults);
         return new WorkItemPage(views, matching.Count);
     }
 
@@ -1159,7 +1072,6 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-
     /// <summary>
     /// A human declaring the item finished — dragging it to the Done column, or
     /// picking Done from the status menu. The run behind it is finished too, not
@@ -1425,7 +1337,7 @@ public class WorkItemManager : IWorkItemManager
         var ids = remotes.Select(w => w.Id).ToList();
         var runsByWorkItem = await RunsByWorkItemAsync(ids);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(ids);
-        var defaults = new PermissionDefaults();
+        var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var views = new List<WorkItemView>(remotes.Count);
         foreach (var remote in remotes)
         {
@@ -1434,7 +1346,7 @@ public class WorkItemManager : IWorkItemManager
             var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
                 _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty),
                 statusReasons.GetValueOrDefault(remote.Id));
-            view.Permissions ??= await InitialPermissionsAsync(remote, defaults);
+            view.Permissions ??= await _permissions.InitialPermissionsAsync(remote, defaults);
             views.Add(view);
         }
         return views;
