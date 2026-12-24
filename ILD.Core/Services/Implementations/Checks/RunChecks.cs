@@ -285,7 +285,7 @@ public sealed class RunChecks : IRunChecks
                 if (tree.Key == current) labels.Add("current");
                 if (tree.Key == baseHash) labels.Add("base");
                 var latest = tree.OrderByDescending(e => e.StartedAt).First();
-                var finished = AtLatestDefinition(tree.Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList());
+                var finished = CheckResultAnalysis.AtLatestDefinition(tree.Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList());
                 tested.Add(new CheckTestedTree(
                     name, tree.Key, labels, latest.Id, latest.State, finished.Count,
                     finished.Count(e => e.State == CheckExecutionState.Passed), tree.Max(e => e.EndedAt ?? e.StartedAt)));
@@ -371,28 +371,21 @@ public sealed class RunChecks : IRunChecks
     public async Task<CheckSummary> GetSummaryAsync(Guid runId, string check, string treeHash, CancellationToken ct = default)
     {
         using var scope = _scopes.CreateScope();
-        var executions = await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().ListWithResultsAsync(runId, check, treeHash, ct);
-        return CheckResultAnalysis.Summarize(AtLatestDefinition(executions));
+        var executions = await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().ListSummarizedAsync(runId, check, treeHash, ct);
+        return CheckResultAnalysis.SummarizeLatestDefinition(executions);
     }
 
     public async Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default)
     {
         using var scope = _scopes.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>();
-        var from = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, fromHash, ct));
-        var to = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, toHash, ct));
+        var from = CheckResultAnalysis.AtLatestDefinition(await store.ListWithResultsAsync(runId, check, fromHash, ct));
+        var to = CheckResultAnalysis.AtLatestDefinition(await store.ListWithResultsAsync(runId, check, toHash, ct));
         if (from.Count == 0)
             throw new CheckNotTestedException(check, fromHash);
         if (to.Count == 0)
             throw new CheckNotTestedException(check, toHash);
         return CheckResultAnalysis.Compare(CheckResultAnalysis.Summarize(from), CheckResultAnalysis.Summarize(to));
-    }
-
-    /// <summary>The executions at the definition hash of the latest finished one: attempts at an older definition of the check are not attempts at this one.</summary>
-    private static List<CheckExecution> AtLatestDefinition(IReadOnlyList<CheckExecution> executions)
-    {
-        var latest = executions.OrderByDescending(e => e.EndedAt).FirstOrDefault()?.DefinitionHash;
-        return executions.Where(e => e.DefinitionHash == latest).ToList();
     }
 
     public Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default)

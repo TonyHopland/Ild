@@ -1140,6 +1140,8 @@ many days have passed and its work item is Done, never while the item is still
 in play; its worktree went when it ended), the window is
 read on every pass, so a change in Settings takes effect on the next sweep
 without a restart, and a sweep that removed anything refreshes an open log view.
+Well before that, shortly after a run is over for good, the stored results of its
+passed and skipped tests are removed; the counts, failures and flaky tests stay.
 
 Under `dotnet run` nothing keeps an agent behind the proxy: a client that ignores
 `HTTP(S)_PROXY` connects directly, and with `ILD_NETWORK_PROXY_PORT` unset there is

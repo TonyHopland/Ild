@@ -51,6 +51,7 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         execution.ExitCode = exitCode;
         execution.EndedAt = DateTime.UtcNow;
         execution.ReportError = reportError;
+        SetCounts(execution, CountsOf(results ?? []));
         foreach (var result in results ?? [])
         {
             result.Id = Guid.NewGuid();
@@ -67,6 +68,7 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
             // The report is a bonus: the check's own result is saved without it.
             foreach (var entry in db.ChangeTracker.Entries<CheckTestResult>().Where(e => e.State == EntityState.Added).ToList())
                 entry.State = EntityState.Detached;
+            SetCounts(execution, default);
             execution.ReportError = $"Could not store the test report: {ex.InnerException?.Message ?? ex.Message}";
             await db.SaveChangesAsync(ct);
         }
@@ -108,6 +110,110 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
                 && (c.State == CheckExecutionState.Passed || c.State == CheckExecutionState.Failed))
             .OrderBy(c => c.DefinitionHash).ThenBy(c => c.Attempt)
             .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<CheckExecution>> ListSummarizedAsync(Guid loopRunId, string? check = null, string? treeHash = null, CancellationToken ct = default)
+    {
+        var executions = await db.CheckExecutions.AsNoTracking()
+            .Where(c => c.LoopRunId == loopRunId && (check == null || c.Check == check) && (treeHash == null || c.TreeHash == treeHash))
+            .OrderBy(c => c.StartedAt)
+            .ToListAsync(ct);
+        var finished = executions.Where(c => c.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList();
+
+        var uncounted = finished.Where(c => c.PassedTests is null).ToList();
+        if (uncounted.Count > 0)
+        {
+            var counts = await CountStoredAsync(uncounted.Select(c => c.Id).ToList(), ct);
+            foreach (var execution in uncounted)
+                SetCounts(execution, counts.GetValueOrDefault(execution.Id));
+        }
+
+        var withFailures = finished.Where(c => c.FailedTests > 0).Select(c => c.Id).ToList();
+        if (withFailures.Count == 0)
+            return executions;
+        var results = await db.CheckTestResults.AsNoTracking()
+            .Where(r => withFailures.Contains(r.CheckExecutionId) && r.Outcome == CheckTestOutcome.Failed)
+            .ToListAsync(ct);
+
+        var failed = results.ToLookup(r => r.CheckExecutionId);
+        foreach (var attempts in finished.GroupBy(c => (c.Check, c.TreeHash, c.DefinitionHash)).Where(g => g.Count() > 1))
+        {
+            var ids = attempts.Select(c => c.Id).ToList();
+            var names = ids.SelectMany(id => failed[id]).Select(r => r.Name).Distinct().ToList();
+            if (names.Count == 0) continue;
+            results.AddRange(await db.CheckTestResults.AsNoTracking()
+                .Where(r => ids.Contains(r.CheckExecutionId) && r.Outcome == CheckTestOutcome.Passed && names.Contains(r.Name))
+                .ToListAsync(ct));
+        }
+
+        var byExecution = results.ToLookup(r => r.CheckExecutionId);
+        foreach (var execution in finished)
+            execution.TestResults = byExecution[execution.Id].ToList();
+        return executions;
+    }
+
+    public async Task<IReadOnlyList<UntrimmedCheckExecution>> ListUntrimmedAsync(CancellationToken ct = default)
+        => await db.CheckExecutions
+            .Where(c => !c.TestsTrimmed
+                && (c.State == CheckExecutionState.Passed || c.State == CheckExecutionState.Failed)
+                && (c.LoopRun!.Status == LoopRunStatus.Completed
+                    || c.LoopRun.Status == LoopRunStatus.Cancelled
+                    || c.LoopRun.Status == LoopRunStatus.Failed)
+                && !db.CheckExecutions.Any(o => o.LoopRunId == c.LoopRunId
+                    && (o.State == CheckExecutionState.Queued || o.State == CheckExecutionState.Running)))
+            .Select(c => new UntrimmedCheckExecution(c.Id, c.LoopRunId, c.LoopRun!.Status, c.LoopRun.WorkItemId))
+            .ToListAsync(ct);
+
+    public async Task TrimTestResultsAsync(Guid id, LoopRunStatus runStatus, CancellationToken ct = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var execution = await db.CheckExecutions.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id && !c.TestsTrimmed && c.LoopRun!.Status == runStatus, ct);
+        if (execution is null)
+            return;
+        if (execution.PassedTests is null)
+            SetCounts(execution, (await CountStoredAsync([id], ct)).GetValueOrDefault(id));
+
+        var failedAtKey = db.CheckTestResults
+            .Where(f => f.Outcome == CheckTestOutcome.Failed
+                && f.CheckExecution!.LoopRunId == execution.LoopRunId && f.CheckExecution.Check == execution.Check
+                && f.CheckExecution.TreeHash == execution.TreeHash && f.CheckExecution.DefinitionHash == execution.DefinitionHash)
+            .Select(f => f.Name);
+        await db.CheckTestResults
+            .Where(r => r.CheckExecutionId == id && r.Outcome != CheckTestOutcome.Failed
+                && !(r.Outcome == CheckTestOutcome.Passed && failedAtKey.Contains(r.Name)))
+            .ExecuteDeleteAsync(ct);
+        await db.CheckExecutions.Where(c => c.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.PassedTests, execution.PassedTests)
+            .SetProperty(c => c.FailedTests, execution.FailedTests)
+            .SetProperty(c => c.SkippedTests, execution.SkippedTests)
+            .SetProperty(c => c.TestsTrimmed, true), ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private readonly record struct TestCounts(int Passed, int Failed, int Skipped);
+
+    private static void SetCounts(CheckExecution execution, TestCounts counts)
+        => (execution.PassedTests, execution.FailedTests, execution.SkippedTests) = (counts.Passed, counts.Failed, counts.Skipped);
+
+    private static TestCounts CountsOf(IReadOnlyList<CheckTestResult> results)
+        => new(
+            results.Count(r => r.Outcome == CheckTestOutcome.Passed),
+            results.Count(r => r.Outcome == CheckTestOutcome.Failed),
+            results.Count(r => r.Outcome == CheckTestOutcome.Skipped));
+
+    private async Task<Dictionary<Guid, TestCounts>> CountStoredAsync(IReadOnlyList<Guid> executionIds, CancellationToken ct)
+    {
+        var rows = await db.CheckTestResults
+            .Where(r => executionIds.Contains(r.CheckExecutionId))
+            .GroupBy(r => new { r.CheckExecutionId, r.Outcome })
+            .Select(g => new { g.Key.CheckExecutionId, g.Key.Outcome, Count = g.Count() })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.CheckExecutionId).ToDictionary(g => g.Key, g =>
+        {
+            int Of(CheckTestOutcome outcome) => g.Where(r => r.Outcome == outcome).Sum(r => r.Count);
+            return new TestCounts(Of(CheckTestOutcome.Passed), Of(CheckTestOutcome.Failed), Of(CheckTestOutcome.Skipped));
+        });
+    }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
         => await db.CheckExecutions.Where(c => c.Id == id).ExecuteDeleteAsync(ct);

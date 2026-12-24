@@ -71,14 +71,18 @@ public static class CheckNodeResults
     /// The result of each of <paramref name="names"/> (every check when null) at the tree the worktree holds now, whatever
     /// ran there before: its latest attempt there, passing over one that was stopped (cancelled with no reason given),
     /// which holds no result, when an earlier one does. Nothing is run: a check with no attempt there is <see cref="CheckResultFields.NotRun"/>.
+    /// A caller that has read the run's executions with <c>ICheckExecutionStore.ListSummarizedAsync</c> passes them as
+    /// <paramref name="executions"/>, so they are not read again.
     /// </summary>
     public static async Task<IReadOnlyList<CheckNodeResult>> ReadAsync(
-        IRunChecks checks, Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default)
+        IRunChecks checks, Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default,
+        IReadOnlyList<CheckExecution>? executions = null)
     {
         var results = new List<CheckNodeResult>();
         foreach (var (name, tree, changed, definitionError) in await checks.ReadCurrentAsync(runId, names, ct))
         {
-            var atTree = (await checks.ListAsync(runId, name, ct))
+            var own = executions?.Where(e => e.Check == name) ?? await checks.ListAsync(runId, name, ct);
+            var atTree = own
                 .Where(e => e.TreeHash == tree && e.SupersededById is null)
                 .OrderByDescending(e => e.StartedAt)
                 .ToList();
@@ -89,7 +93,9 @@ public static class CheckNodeResults
                 continue;
             }
 
-            var summary = await checks.GetSummaryAsync(runId, name, tree, ct);
+            var summary = executions is null
+                ? await checks.GetSummaryAsync(runId, name, tree, ct)
+                : CheckResultAnalysis.SummarizeLatestDefinition(executions.Where(e => e.Check == name && e.TreeHash == tree));
             results.Add(new CheckNodeResult(
                 name, StatusOf(latest), tree,
                 summary.Attempts > 0 ? summary.Description : "",
