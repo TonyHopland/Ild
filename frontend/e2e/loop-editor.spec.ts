@@ -454,6 +454,24 @@ test.describe("loop editor", () => {
     await expect(line(page, "e-plan")).toBeAttached();
   });
 
+  test("Delete in node search keeps the selected connection", async ({ page }) => {
+    await page.goto("/loop-editor/tmpl-1");
+    await clickLine(page, "e-plan");
+    await expect(page.locator(".edge-delete-panel")).toBeVisible();
+
+    await page.keyboard.press("ControlOrMeta+f");
+    await page.keyboard.type("Plan");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Delete");
+    await expect(page.getByRole("searchbox", { name: "Find a node" })).toHaveValue("lan");
+    await expect(line(page, "e-plan")).toBeAttached();
+    await expect(page.locator(".edge-delete-panel")).toBeVisible();
+
+    await page.locator(".loop-canvas-container").focus();
+    await page.keyboard.press("Delete");
+    await expect(line(page, "e-plan")).toHaveCount(0);
+  });
+
   test("deleting a node removes every connection to a collapsed group", async ({
     server,
     page,
