@@ -664,9 +664,9 @@ async function edit(name: string) {
   await waitFor(() => expect(nodeShown("Boot Up")).toBe(true));
 }
 
-async function editedLoopA(opts?: Parameters<typeof setup>[1]) {
+async function editedLoopA() {
   setCurrentChatSessionId("s1");
-  const calls = setup([loopA, loopB], opts);
+  const calls = setup([loopA, loopB]);
   await openLoop("Loop A", "Initialize");
   await edit("Loop A");
   return calls;
