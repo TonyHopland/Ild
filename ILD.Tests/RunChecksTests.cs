@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Checks;
@@ -859,7 +861,46 @@ public class RunChecksTests : IDisposable
         var checks = new RunChecks(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance);
 
         Assert.Same(cause, (await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.CurrentTreeHashAsync(run, "all", Ct))).InnerException);
-        Assert.Same(cause, (await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.DefinitionChangedAsync(run, "all", Ct))).InnerException);
+        Assert.Same(cause, (await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.ReadCurrentAsync(run, ["all"], Ct))).InnerException);
+    }
+
+    private async Task<CheckCurrentTree> CurrentAsync(RunChecks checks, Guid run, string check)
+        => Assert.Single(await checks.ReadCurrentAsync(run, [check], Ct));
+
+    [Fact]
+    public async Task Reading_every_check_takes_as_many_commands_as_reading_one_and_gives_the_same_trees()
+    {
+        var run = NewRun();
+        Git("update-ref", "refs/remotes/origin/main", "HEAD");
+        EditConfig(c => c["checks"]!["scoped-docs"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "command": "true", "paths": ["docs/**", "src/**"] }"""));
+        Edit("src/code.txt", "changed\n");
+        var commands = _services.GetRunCommands();
+        var files = _services.GetRunFiles();
+        var (ran, opened) = (0, 0);
+        var checks = ServiceWith(
+            new() { [nameof(IRunFiles.OpenFileForReadAsync)] = args => { opened++; return files.OpenFileForReadAsync((string)args[0]!, (CancellationToken)args[1]!); } },
+            commands: Overriding(commands, new()
+            {
+                [nameof(IRunCommands.RunToolAsync)] = args =>
+                {
+                    ran++;
+                    return commands.RunToolAsync((string)args[0]!, (string)args[1]!, (IReadOnlyList<string>)args[2]!, (RunToolStreams?)args[3], (CancellationToken)args[4]!);
+                },
+            }));
+
+        await checks.ReadCurrentAsync(run, ["scoped"], Ct);
+        var one = (ran, opened);
+        (ran, opened) = (0, 0);
+        var all = await checks.ReadCurrentAsync(run, ct: Ct);
+
+        Assert.Equal(one, (ran, opened));
+        // The hash of a check with paths is of its entries as git lists them, which is what stored results are under.
+        Git("add", "-A");
+        string HashOf(params string[] paths)
+            => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(GitOutput(["ls-files", "-s", "--", .. paths]))));
+        Assert.Equal(HashOf(":(glob)src/**"), all.Single(c => c.Check == "scoped").TreeHash);
+        Assert.Equal(HashOf(":(glob)docs/**", ":(glob)src/**"), all.Single(c => c.Check == "scoped-docs").TreeHash);
+        Assert.Equal(GitOutput("write-tree").Trim(), all.Single(c => c.Check == "all").TreeHash);
     }
 
     private void EditConfig(Action<System.Text.Json.Nodes.JsonObject> edit)
@@ -880,7 +921,7 @@ public class RunChecksTests : IDisposable
         Edit("src/code.txt", "changed\n");
         EditConfig(c => c["checks"]!["scoped"]!["command"] = "true");
 
-        Assert.False(await checks.DefinitionChangedAsync(run, "all", Ct));
+        Assert.False((await CurrentAsync(checks, run, "all")).DefinitionChanged);
     }
 
     [Fact]
@@ -895,9 +936,9 @@ public class RunChecksTests : IDisposable
             c["checks"]!["added"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "command": "true" }""");
         });
 
-        Assert.True(await checks.DefinitionChangedAsync(run, "scoped", Ct));
-        Assert.True(await checks.DefinitionChangedAsync(run, "added", Ct));
-        Assert.False(await checks.DefinitionChangedAsync(run, "all", Ct));
+        Assert.True((await CurrentAsync(checks, run, "scoped")).DefinitionChanged);
+        Assert.True((await CurrentAsync(checks, run, "added")).DefinitionChanged);
+        Assert.False((await CurrentAsync(checks, run, "all")).DefinitionChanged);
     }
 
     [Fact]
@@ -910,7 +951,7 @@ public class RunChecksTests : IDisposable
         Git("update-ref", "refs/remotes/origin/main", "HEAD");
         Git("reset", "--quiet", "--soft", "HEAD~1");
 
-        Assert.True(await checks.DefinitionChangedAsync(run, "all", Ct));
+        Assert.True((await CurrentAsync(checks, run, "all")).DefinitionChanged);
     }
 
     [Fact]
@@ -918,9 +959,12 @@ public class RunChecksTests : IDisposable
     {
         var run = NewRun();
 
-        var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+        var both = await Service().ReadCurrentAsync(run, ["all", "Scoped"], Ct);
 
-        Assert.Contains("not known", ex.Message);
+        Assert.All(both, c => Assert.False(c.DefinitionChanged));
+        Assert.Equal(["all", "Scoped"], both.Select(c => c.Check));
+        Assert.Contains("not known", both[0].DefinitionError);
+        Assert.Contains("'scoped'", both[1].DefinitionError);
     }
 
     [Fact]
@@ -929,7 +973,9 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         Directory.Delete(Path.Combine(_worktree, ".git"), recursive: true);
 
-        await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+        var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().ReadCurrentAsync(run, ["all", "scoped"], Ct));
+
+        Assert.Contains("'all'", ex.Message);
     }
 
     [Fact]

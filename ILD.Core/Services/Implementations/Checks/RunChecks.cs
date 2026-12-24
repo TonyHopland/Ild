@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -29,8 +30,9 @@ public sealed class RunChecks : IRunChecks
 
     // Hashes the worktree as it is, uncommitted changes included, without touching its index or branch: a copy of
     // the index outside the worktree takes `git add -A`. With a base ref ($2) it hashes that commit's tree instead,
-    // from a temporary index seeded by `git read-tree`. The first line is the tree. Without paths that is the hash;
-    // with paths, the entries (mode, object, path) under them follow, which are hashed by the caller.
+    // from a temporary index seeded by `git read-tree`. The first line is the tree, which is the hash of a check without
+    // paths. Each check with paths follows as arguments, the number of its pathspecs and then those, and adds a line:
+    // the SHA-256 of the entries (mode, object, path) under them.
     private const string TreeHashScript = """
         cd -- "$1" || exit 1
         base=$2
@@ -46,7 +48,19 @@ public sealed class RunChecks : IRunChecks
           git add -A || exit 1
         fi
         git write-tree || exit 1
-        [ "$#" -eq 0 ] || git ls-files -s -- "$@"
+        while [ "$#" -gt 0 ]; do
+          n=$1
+          shift
+          (
+            i=0
+            while [ "$i" -lt "$n" ]; do set -- "$@" "$1"; shift; i=$((i+1)); done
+            shift $(($# - n))
+            git ls-files -s -- "$@"
+          ) > "$d/list" || exit 1
+          shift "$n"
+          h=$(sha256sum < "$d/list") || exit 1
+          echo "${h%% *}"
+        done
         """;
 
     // One line per entry that differs between two trees ($2, $3), under the paths after them.
@@ -203,23 +217,43 @@ public sealed class RunChecks : IRunChecks
         git show "$2:./$3"
         """;
 
-    public async Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CheckCurrentTree>> ReadCurrentAsync(Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default)
     {
-        var setup = await PrepareAsync(runId, check, ct);
+        if (names is { Count: 0 })
+            return [];
+        var (run, checks) = await LoadChecksAsync(runId, ct);
+        names ??= checks.Keys.ToList();
+        if (names.Count == 0)
+            return [];
         using var scope = _scopes.CreateScope();
+        var sp = scope.ServiceProvider;
+        var repositoryId = await RunRepository.IdOfAsync(run, sp.GetRequiredService<IWorkItemManager>());
+        var setups = names.Select(name => SetupOf(run, checks, name, repositoryId)).ToList();
+        var commands = sp.GetRunCommands();
+        var trees = await ReadTreesAsync(commands, setups, null, ct);
+        var (onBase, baseError) = await ReadBaseDefinitionsAsync(commands, setups[0], ct);
+        return setups.Select((setup, i) => new CheckCurrentTree(
+            names[i], trees[i].Hash,
+            onBase is not null && (!onBase.TryGetValue(setup.Check, out var baseConfig) || DefinitionHashOf(baseConfig) != setup.DefinitionHash),
+            baseError?.Invoke(setup.Check))).ToList();
+    }
+
+    /// <summary>The checks <c>origin/&lt;base&gt;</c> defines for the run, or, when they cannot be read, why, as said of one check.</summary>
+    private async Task<(IReadOnlyDictionary<string, CheckConfig>? Definitions, Func<string, string>? Error)> ReadBaseDefinitionsAsync(
+        IRunCommands commands, Setup setup, CancellationToken ct)
+    {
         var baseRef = await BaseRefAsync(setup);
-        var result = await ReachRunAsync(() => scope.ServiceProvider.GetRunCommands().RunToolAsync(
-            setup.Worktree, "/bin/sh",
-            ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), baseRef, PreviewConfigLoader.ConfigFileName], null, ct));
+        RunHostOutput result;
+        try { result = await RunScriptAsync(commands, setup.Worktree, BaseConfigScript, [baseRef, PreviewConfigLoader.ConfigFileName], ct); }
+        catch (CheckUnavailableException ex) { return (null, _ => ex.Message); }
         if (result.ExitCode == 3)
-            throw new CheckUnavailableException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
+            return (null, check => $"The base branch is not known to the worktree, so check '{check}' cannot be compared with it.");
         // A base without the config file defines no checks, so every check is new.
         if (result.ExitCode == 4)
-            return true;
+            return (PreviewConfigLoader.ReadDefinitions(string.Empty), null);
         if (!result.Success)
-            throw new CheckUnavailableException($"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
-        var onBase = PreviewConfigLoader.ReadDefinitions(result.StdOut);
-        return !onBase.TryGetValue(setup.Check, out var baseConfig) || DefinitionHashOf(baseConfig) != setup.DefinitionHash;
+            return (null, _ => $"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
+        return (PreviewConfigLoader.ReadDefinitions(result.StdOut), null);
     }
 
     /// <summary><c>origin/&lt;base&gt;</c> for the run: its base branch, or its repository's default.</summary>
@@ -461,15 +495,18 @@ public sealed class RunChecks : IRunChecks
     {
         var (run, checks) = await LoadChecksAsync(runId, ct);
         using var scope = _scopes.CreateScope();
-        var sp = scope.ServiceProvider;
+        var repositoryId = await RunRepository.IdOfAsync(run, scope.ServiceProvider.GetRequiredService<IWorkItemManager>());
+        return SetupOf(run, checks, check, repositoryId);
+    }
+
+    private static Setup SetupOf(LoopRun run, IReadOnlyDictionary<string, CheckConfig> checks, string check, Guid? repositoryId)
+    {
         var name = checks.Keys.FirstOrDefault(k => string.Equals(k, check, StringComparison.OrdinalIgnoreCase))
             ?? throw new CheckUnavailableException(
                 $"Check '{check}' is not defined in {PreviewConfigLoader.ConfigFileName}." +
                 (checks.Count == 0 ? " It defines no checks." : $" It defines: {string.Join(", ", checks.Keys)}."));
         var config = checks[name];
-        return new Setup(
-            runId, run.WorktreePath!, name, config, DefinitionHashOf(config),
-            await RunRepository.IdOfAsync(run, sp.GetRequiredService<IWorkItemManager>()), run);
+        return new Setup(run.Id, run.WorktreePath!, name, config, DefinitionHashOf(config), repositoryId, run);
     }
 
     private static string DefinitionHashOf(CheckConfig config)
@@ -482,13 +519,22 @@ public sealed class RunChecks : IRunChecks
     }
 
     private static async Task<TreeReading> ReadTreeAsync(IRunCommands commands, Setup setup, CancellationToken ct, string? baseRef = null)
+        => (await ReadTreesAsync(commands, [setup], baseRef, ct))[0];
+
+    /// <summary>The worktree, or with <paramref name="baseRef"/> that commit, read by one command for all of <paramref name="setups"/>: a reading each.</summary>
+    private static async Task<TreeReading[]> ReadTreesAsync(IRunCommands commands, IReadOnlyList<Setup> setups, string? baseRef, CancellationToken ct)
     {
-        var output = await RunTreeScriptAsync(commands, setup, TreeHashScript, [baseRef ?? string.Empty], ct);
-        var end = output.IndexOf('\n');
-        var tree = output[..end].Trim();
-        return new TreeReading(
-            setup.Config.Paths is { Count: > 0 } ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(output[(end + 1)..]))) : tree,
-            tree);
+        var scoped = setups.Where(s => s.Config.Paths is { Count: > 0 }).ToList();
+        var result = await RunScriptAsync(
+            commands, setups[0].Worktree, TreeHashScript,
+            [baseRef ?? string.Empty, .. scoped.SelectMany(s => (string[])[s.Config.Paths!.Count.ToString(CultureInfo.InvariantCulture), .. Pathspecs(s)])], ct);
+        var lines = result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        // The lines printed say how far the script got: to the tree, and then one check with paths after another.
+        if (!result.Success)
+            throw Unhashable(lines.Length == 0 ? setups[0] : scoped[lines.Length - 1], result);
+        var tree = lines[0].Trim();
+        var next = 1;
+        return setups.Select(s => new TreeReading(s.Config.Paths is { Count: > 0 } ? lines[next++].Trim() : tree, tree)).ToArray();
     }
 
     /// <summary>The entries under the check's paths that differ between the two readings, as raw diff lines: mode, object and path.</summary>
@@ -499,12 +545,22 @@ public sealed class RunChecks : IRunChecks
     private static async Task<string> RunTreeScriptAsync(
         IRunCommands commands, Setup setup, string script, IEnumerable<string> arguments, CancellationToken ct)
     {
-        List<string> all = ["-c", script, "sh", Path.GetFullPath(setup.Worktree), .. arguments, .. (setup.Config.Paths ?? []).Select(p => $":(glob){p}")];
-        var result = await ReachRunAsync(() => commands.RunToolAsync(setup.Worktree, "/bin/sh", all, null, ct));
-        if (!result.Success)
-            throw new CheckUnavailableException($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
-        return result.StdOut;
+        var result = await RunScriptAsync(commands, setup.Worktree, script, [.. arguments, .. Pathspecs(setup)], ct);
+        return result.Success ? result.StdOut : throw Unhashable(setup, result);
     }
+
+    /// <summary>Runs a script with the worktree as its first argument and <paramref name="arguments"/> after it.</summary>
+    private static Task<RunHostOutput> RunScriptAsync(
+        IRunCommands commands, string worktree, string script, IEnumerable<string> arguments, CancellationToken ct)
+    {
+        List<string> all = ["-c", script, "sh", Path.GetFullPath(worktree), .. arguments];
+        return ReachRunAsync(() => commands.RunToolAsync(worktree, "/bin/sh", all, null, ct));
+    }
+
+    private static IEnumerable<string> Pathspecs(Setup setup) => (setup.Config.Paths ?? []).Select(p => $":(glob){p}");
+
+    private static CheckUnavailableException Unhashable(Setup setup, RunHostOutput result)
+        => new($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
 
     /// <summary>Counts, into <paramref name="changed"/>, the files that differ between two readings, to name them if the check is given up on. False when they could not be listed.</summary>
     private async Task<bool> CountChangesAsync(

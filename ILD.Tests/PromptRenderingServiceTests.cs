@@ -256,12 +256,14 @@ public class PromptRenderingServiceTests
         Assert.Equal("review|review", await run.RenderAsync("{{Var.phase}}|{{Var.Phase}}"));
     }
 
+    private static void ReadsAt(Mock<IRunChecks> checks, string tree)
+        => checks.Setup(c => c.ReadCurrentAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CheckCurrentTree("unit", tree, true, null)]);
+
     private static Mock<IRunChecks> ChecksAt(string tree, CheckExecutionState state)
     {
         var checks = new Mock<IRunChecks>();
-        checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["unit"]);
-        checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(tree);
-        checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        ReadsAt(checks, tree);
         checks.Setup(c => c.ListAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             // Only what was tested at the current tree is rendered; an earlier tree's result is not.
@@ -287,7 +289,7 @@ public class PromptRenderingServiceTests
     public async Task A_check_with_no_result_at_the_current_tree_renders_as_not_run_there()
     {
         var checks = ChecksAt("now", CheckExecutionState.Passed);
-        checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync("edited-since");
+        ReadsAt(checks, "edited-since");
         using var run = new Run(checks.Object);
 
         var result = await run.RenderAsync("{{Checks.unit.Status}}|{{Checks.Status}}");
@@ -310,7 +312,7 @@ public class PromptRenderingServiceTests
     public async Task Check_placeholders_render_as_unavailable_when_the_checks_cannot_be_read()
     {
         var checks = new Mock<IRunChecks>();
-        checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new CheckUnavailableException("The run has no worktree to run a check in."));
+        checks.Setup(c => c.ReadCurrentAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>())).ThrowsAsync(new CheckUnavailableException("The run has no worktree to run a check in."));
         using var run = new Run(checks.Object);
 
         Assert.Equal($"[{CheckNodeResults.Unavailable}] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
