@@ -17,7 +17,7 @@ namespace ILD.Core.Services.Implementations.Executors;
 /// of the checks and the flaky tests and changed definitions as warnings; a warning alone never fails the node, nor does
 /// a repository that defines no checks. Otherwise it takes <c>on_failure</c>, its output only the checks that failed,
 /// each with the end of its log. A result stored for the tree is reused, so a loop that comes back with nothing changed
-/// does not run the suites again; and when the same checks fail again at the same trees as at this node's last visit,
+/// does not run the suites again; and when the same checks fail again at the same trees as at this node's last visit that ended,
 /// it stops for a person instead of sending the run round again with the same input.
 /// </summary>
 public sealed class CheckNodeExecutor : INodeExecutor
@@ -140,12 +140,25 @@ public sealed class CheckNodeExecutor : INodeExecutor
         }
     }
 
-    /// <summary>The last request this node made at an earlier visit, read before this visit makes any; null when there is none or it cannot be read.</summary>
+    /// <summary>
+    /// The last request this node made at an earlier visit that ended, read before this visit makes any; null when there is none
+    /// or it cannot be read. A visit cut off before its end (by a restart, say) is run again and is not an earlier one.
+    /// </summary>
     private static async Task<CheckRequest?> PreviousVisitAsync(NodeExecutionContext ctx, ILogger logger)
     {
-        var events = await ctx.Services.GetRequiredService<IEventLogStore>()
-            .GetByRunIdAfterAsync(ctx.Run.Id, 0, long.MaxValue, [EventType.ChecksRequested]);
-        var last = events.Where(e => e.NodeId == ctx.Node.Id).MaxBy(e => e.Id);
+        var events = await ctx.Services.GetRequiredService<IEventLogStore>().GetByRunIdAfterAsync(
+            ctx.Run.Id, 0, long.MaxValue,
+            [EventType.NodeStarted, EventType.ChecksRequested, EventType.NodeCompleted, EventType.NodeFailed, EventType.HumanFeedbackRequested]);
+        EventLog? pending = null, last = null;
+        foreach (var e in events.Where(e => e.NodeId == ctx.Node.Id).OrderBy(e => e.Id))
+        {
+            if (e.EventType == EventType.NodeStarted)
+                pending = null;
+            else if (e.EventType == EventType.ChecksRequested)
+                pending = e;
+            else
+                last = pending ?? last;
+        }
         if (last is null)
             return null;
         try

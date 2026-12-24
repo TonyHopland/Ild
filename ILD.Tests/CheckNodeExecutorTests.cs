@@ -544,15 +544,24 @@ public class CheckNodeExecutorTests
         Assert.DoesNotContain(CheckResultFields.NotRun, output);
     }
 
-    /// <summary>The request a Check node recorded at an earlier visit, as the event log holds it.</summary>
+    private static void Logged(Fixture fixture, Guid nodeId, EventType type, string data = "")
+        => fixture.Events.Add(new EventLog { Id = fixture.Events.Count + 1, EventType = type, NodeId = nodeId, Data = data });
+
+    /// <summary>A visit of a Check node that recorded its request and was cut off before it ended, as the event log holds it.</summary>
+    private static void InterruptedVisit(Fixture fixture, Guid nodeId, params (string Check, string Tree, CheckExecution Execution)[] checks)
+    {
+        Logged(fixture, nodeId, EventType.NodeStarted);
+        Logged(fixture, nodeId, EventType.ChecksRequested, JsonSerializer.Serialize(
+            new CheckRequest(CheckRequest.Node, checks.Select(c => new CheckRequestEntry(c.Check, c.Tree, false, false, [c.Execution.Id])).ToList()),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    }
+
+    /// <summary>An earlier visit of a Check node that ended, as the event log holds it.</summary>
     private static void PreviousVisit(Fixture fixture, Guid nodeId, params (string Check, string Tree, CheckExecution Execution)[] checks)
-        => fixture.Events.Add(new EventLog
-        {
-            Id = fixture.Events.Count + 1, EventType = EventType.ChecksRequested, NodeId = nodeId,
-            Data = JsonSerializer.Serialize(
-                new CheckRequest(CheckRequest.Node, checks.Select(c => new CheckRequestEntry(c.Check, c.Tree, false, false, [c.Execution.Id])).ToList()),
-                new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-        });
+    {
+        InterruptedVisit(fixture, nodeId, checks);
+        Logged(fixture, nodeId, EventType.NodeFailed);
+    }
 
     private static LoopNode CheckNode() => new() { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = "{}" };
 
@@ -572,6 +581,62 @@ public class CheckNodeExecutorTests
         Assert.Contains("The same checks (unit) failed again at the same tree", wait.Output);
         Assert.Contains("- unit: failed", wait.Output);
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
+    }
+
+    [Fact]
+    public async Task A_visit_cut_off_after_the_last_one_that_ended_neither_counts_nor_hides_it()
+    {
+        var node = CheckNode();
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Failed);
+        PreviousVisit(fixture, node.Id, ("unit", Tree, fixture.Executions["unit"]));
+        var cutOff = Attempt(fixture, "unit", CheckExecutionState.Failed, 600, tree: "older");
+        InterruptedVisit(fixture, node.Id, ("unit", "older", cutOff));
+        // This visit's own start, which the engine logs before the node looks back.
+        Logged(fixture, node.Id, EventType.NodeStarted);
+
+        var outcomes = await RunAsync(fixture, node: node);
+
+        Assert.Equal(HumanFeedbackReasons.ChecksFailingUnchanged, Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]).Reason);
+    }
+
+    [Fact]
+    public async Task A_first_visit_cut_off_by_a_restart_after_a_check_failed_follows_on_failure_when_run_again()
+    {
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Failed)
+            .Ended("lint", CheckExecutionState.Running);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Checks.Setup(c => c.NextFinishAsync(It.IsAny<Guid>())).Returns(() =>
+        {
+            waiting.TrySetResult();
+            return fixture.Finished.Task;
+        });
+        using var h = new LoopEngineHarness(configure: services => services
+            .AddSingleton(fixture.Checks.Object)
+            .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
+            .AddSingleton<TimeProvider>(new FakeTimeProvider()));
+        h.AddNode("check", NodeType.Check, "Run checks");
+        h.AddNode("fix", NodeType.AI);
+        h.AddEdge("check", "fix", EdgeType.OnFailure);
+        var fix = new ScriptedExecutor(NodeType.AI,
+            new NodeOutcome.NodeStarting("fix"), new NodeOutcome.WaitingAction(HumanFeedbackReasons.NodeFailed, "stop here"));
+        h.Registry.Register(fix);
+        h.Registry.Register(new CheckNodeExecutor());
+        h.SeedRun("check");
+
+        await h.LaunchAsync();
+        await waiting.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
+
+        Assert.Equal(LoopRunNodeStatus.Interrupted, Assert.Single(h.ReloadRunNodes()).Status);
+        Assert.Equal(LoopRunStatus.Running, h.ReloadRun().Status);
+
+        fixture.Executions["lint"].State = CheckExecutionState.Passed;
+        fixture.Summaries["lint"] = new CheckSummary(1, 1, []);
+        await h.RunAsync();
+
+        Assert.NotEqual(HumanFeedbackReasons.ChecksFailingUnchanged, h.ReloadRun().HumanFeedbackReason);
+        Assert.Equal(1, fix.Invocations);
     }
 
     [Fact]
