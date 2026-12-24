@@ -372,7 +372,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (cursor, _) = await WaitAsync(client, id, null, 0);
         var signal = host.Factory.Services.GetRequiredService<IWorkItemChangeFeed>();
 
-        // One at a time, each seen to be open before the next starts, so each is open before the next starts.
+        // One at a time, each seen to be open before the next starts, so the call after the loop is the sixth.
         var open = new List<Task<HttpResponseMessage>>();
         for (var n = 1; n <= WorkItemChangeWatcher.MaxOpenWaitsPerGrant; n++)
         {
