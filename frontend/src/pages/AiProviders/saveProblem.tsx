@@ -44,7 +44,7 @@ export function Unconverted({
       <pre>{value}</pre>
       <button type="button" className="btn btn-secondary btn-small" onClick={onDismiss}>
         Dismiss
-      </button>
+      </button>{" "}
       <small>Saving then discards it.</small>
     </div>
   ) : null;
