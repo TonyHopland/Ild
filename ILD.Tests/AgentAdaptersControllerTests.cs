@@ -65,6 +65,8 @@ public class AgentAdaptersControllerTests
         Assert.Equal("Codex", listed["codex"].DisplayName);
         Assert.Equal("Antigravity", listed["agy"].DisplayName);
 
+        Assert.Equal(["opencode"], listed.Values.Where(a => !a.CanSignIn).Select(a => a.Type));
+
         // The BYO-endpoint types sign in with a Base URL and API key, not through a CLI.
         Assert.Null(listed["opencode"].CliAuth);
         Assert.Null(listed["pi"].CliAuth);

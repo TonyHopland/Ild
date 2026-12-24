@@ -187,7 +187,7 @@ export default function ProviderForm({
       {takesLongLivedToken && (
         <div className="ap-cli-note">
           A Claude subscription is used through a long-lived token that ILD keeps and the agent
-          never sees. Save the provider, then use <strong>Open terminal</strong>: it runs{" "}
+          never sees. Save the provider, then use <strong>Sign in</strong>: it runs{" "}
           <code>claude setup-token</code> and saves the token it prints. A provider that was signed
           in before has to do this once. If ILD cannot find the token, paste it below.
         </div>
@@ -196,15 +196,14 @@ export default function ProviderForm({
         <div className="ap-cli-note">
           Antigravity runs on a Gemini API key that ILD keeps and the agent never sees. Create one
           in Google AI Studio and paste it below. Or leave the key blank, save the provider and use{" "}
-          <strong>Open terminal</strong> to sign in with your Google account: runs then use a copy
-          of that sign-in. Set no model, or give <code>model</code> an id from{" "}
-          <code>agy models</code>.
+          <strong>Sign in</strong> to sign in with your Google account: runs then use a copy of that
+          sign-in. Set no model, or give <code>model</code> an id from <code>agy models</code>.
         </div>
       )}
       {cliAuth && !takesLongLivedToken && !takesGeminiKey ? (
         <div className="ap-cli-note">
           This provider type authenticates via the locally-installed {cliAuth.cliName} CLI. The
-          first time you set it up, save the provider and then use <strong>Open terminal</strong> to
+          first time you set it up, save the provider and then use <strong>Sign in</strong> to
           launch the {cliAuth.cliName} TUI. Inside it,{" "}
           <Markdown allowedElements={["code", "strong"]} unwrapDisallowed>
             {cliAuth.signInStep}

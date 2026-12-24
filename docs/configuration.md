@@ -189,7 +189,7 @@ The built-in manifest address is a Cloud Run endpoint the vendor's own installer
 
 A manifest names only the newest build, so **Update** installs that one, automatic updates skip Antigravity (there is no release date to hold a build back by), and **Roll back** returns to the previous install ILD kept, without downloading. A run in a container or pod of its own reads the manifest on that machine, so it gets the build for that machine's architecture and C library. The version ILD holds is used when that machine already has it, or the manifest still names it; the manifest names only the newest build, so otherwise the run gets that one and the installer's log says so. This is weaker than for the npm agents, whose runs always get the exact version ILD selected: a rollback or hold of Antigravity reaches a run only while the held version is still installed there or still offered. With the release server unreachable, a run host that already has Antigravity uses the newest install it has, with a warning, and one that has none fails with a message saying so.
 
-**Signing in.** With no Gemini API key on the provider, a run uses the Google sign-in made in the provider terminal. ILD keeps the two files the CLI wrote (`~/.gemini/antigravity-cli/antigravity-oauth-token` and `~/.config/antigravity/credential-user-scope`) where only it can read them, writes a copy into the run's home as plain text for the turn, and deletes the copy when the turn ends. Anything the agent runs in that turn can read it meanwhile, which is why a Gemini API key, which never reaches the run, is the safer choice. A token the CLI refreshes during the turn is not saved back.
+**Signing in.** With no Gemini API key on the provider, a run uses the Google sign-in made with the provider's **Sign in** button. ILD keeps the two files the CLI wrote (`~/.gemini/antigravity-cli/antigravity-oauth-token` and `~/.config/antigravity/credential-user-scope`) where only it can read them, writes a copy into the run's home as plain text for the turn, and deletes the copy when the turn ends. Anything the agent runs in that turn can read it meanwhile, which is why a Gemini API key, which never reaches the run, is the safer choice. A token the CLI refreshes during the turn is not saved back.
 
 ## Agent telemetry
 
@@ -1031,7 +1031,7 @@ connect directly the same way.
   an `off` process runs, as above); a preview service
   follows the new mode once it is started again. Changes between `monitor`, `whitelist` and
   `blacklist`, and list edits, apply to the next connection. Previews, Cmd nodes
-  and the provider terminal follow the mode when they start; git run for the
+  and the **Sign in** terminal follow the mode when they start; git run for the
   agent, chat repository clones and writes to agent-visible files never use the
   proxy.
 
@@ -1262,7 +1262,7 @@ Known limits:
 - `npm config set` and `npm login` fail in a process that has feeds, because the
   npm user config it is given is read-only. The agent's own `~/.npmrc` is not
   read in those processes.
-- Chat sessions and the AI provider login terminal get no feeds.
+- Chat sessions and the **Sign in** terminal get no feeds.
 
 ## AI provider configuration
 
@@ -1408,13 +1408,15 @@ one-letter flag counts with its value attached too (`-mgpt-5`).
 
 The arguments are added, after ILD's own flags and before the prompt, to every
 launch of the agent: loop AI nodes, chat turns and the agent terminal that **Open agent** opens on a
-run. The provider's terminal on the
-AI Providers page opens the CLI with them too (and with none of a run's flags),
-shows `Launched with: …` above the CLI's output, and keeps the CLI's error output
-and exit code on screen if it rejects them — so open the terminal after saving to
-check that the CLI accepts them. The terminal has only the provider's
-arguments, so an agent's own are not checked there. Helper calls such as OpenCode's session
-export/import and the install and version checks don't get them.
+run. **Configure in CLI** on the AI Providers page opens the CLI with them too
+(and with none of a run's flags): the provider's button with the provider's
+arguments, an agent's with the ones the agent ends up with. It keeps the CLI's
+error output and exit code on screen if it rejects them, so use it after saving
+to check that the CLI accepts them. The **Sign in** terminal gets the provider's
+arguments as well and shows `Launched with: …` above the CLI's output, except
+for Claude, where it runs `claude setup-token` instead. Helper calls such as
+OpenCode's session export/import and the install and version checks don't get
+them.
 A changed value applies to the next launch.
 
 **Don't put secrets here**: the arguments are visible in the process list. Use the
@@ -1422,4 +1424,4 @@ provider's API key or environment settings instead.
 
 A stored value that can't be split (e.g. one saved by an older version or edited
 in the database) never fails a run: the agent launches without the extra
-arguments and a warning is logged, and the terminal says they were ignored.
+arguments and a warning is logged, and the **Sign in** terminal says they were ignored.

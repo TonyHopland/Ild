@@ -27,9 +27,9 @@ export default function ProviderTerminal({ providerId, providerName, onClose }: 
       buildWsUrl={(cols, rows) =>
         terminalSocketUrl(`/aiproviders/${providerId}/interactive`, cols, rows)
       }
-      title={providerName}
+      title={`Sign in to ${providerName}`}
       errorHint="Connection error. Check that the provider binary is installed and on PATH."
-      ariaLabel={`Interactive terminal for ${providerName}`}
+      ariaLabel={`Sign in to ${providerName}`}
       onClose={onClose}
     />
   );

@@ -58,6 +58,7 @@ function adapterList(types: string[]) {
     modelSupport: DECLARED_MODEL_SUPPORT[type] ?? "Unsupported",
     displayName: DECLARED_DISPLAY_NAME[type] ?? type,
     cliAuth: DECLARED_CLI_AUTH[type] ?? null,
+    canSignIn: type !== "opencode",
   }));
 }
 
@@ -571,6 +572,26 @@ async function openAgentsPopover() {
 }
 
 describe("AI Providers page", () => {
+  test("offers Sign in only on a provider whose type has a sign-in", async () => {
+    serveProviders({
+      providers: ["opencode", "pi"].map((type) => ({
+        id: `ai-${type}`,
+        name: type,
+        type,
+        apiKey: "",
+        model: "",
+        createdAt: "2025-01-01T00:00:00Z",
+      })),
+    });
+    renderProviders();
+
+    const pi = within(await screen.findByRole("region", { name: "pi" }));
+    const openCode = within(screen.getByRole("region", { name: "opencode" }));
+    expect(await pi.findByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(openCode.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(openCode.getByRole("button", { name: "Configure in CLI" })).toBeTruthy();
+  });
+
   test("?new=provider opens the new provider form, and closing it clears the query", async () => {
     vi.stubGlobal(
       "fetch",
@@ -1042,7 +1063,7 @@ describe("AI Providers page", () => {
     );
 
     await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-    expect(screen.getByText("(not set: open the terminal)")).toBeTruthy();
+    expect(screen.getByText("(not set: use Sign in)")).toBeTruthy();
 
     fireEvent.click(screen.getByText("Edit"));
     const token = await screen.findByLabelText("Long-lived token (from claude setup-token)");
@@ -1159,7 +1180,7 @@ describe("a Codex provider", () => {
         (element.textContent ?? "").includes("Codex") &&
         (element.textContent ?? "").includes("Sign in with Device Code"),
     );
-    expect(note.textContent).toContain("Open terminal");
+    expect(note.textContent).toContain("Sign in");
     expect(note.textContent).not.toContain("GitHub Copilot");
     expect(within(note).getByText("Sign in with Device Code").tagName).toBe("STRONG");
 
@@ -1207,7 +1228,7 @@ describe("an Antigravity provider", () => {
       screen.getByText((_, element) =>
         element?.className === "ap-cli-note"
           ? (element.textContent ?? "").includes("Google AI Studio") &&
-            (element.textContent ?? "").includes("Open terminal")
+            (element.textContent ?? "").includes("use Sign in")
           : false,
       ),
     ).toBeTruthy();
@@ -1256,6 +1277,7 @@ describe("a provider type whose adapter says its CLI signs in", () => {
             modelSupport: "Optional",
             displayName: "Acme",
             cliAuth: { cliName: "Acme CLI", signInStep: "run `/auth` and pick **Device login**" },
+            canSignIn: true,
           },
         ],
         onWrite: () => providers[0],
@@ -1307,7 +1329,13 @@ describe("a provider type whose adapter says its CLI signs in", () => {
       routingFetch({
         providers,
         adapters: [
-          { type: "copilot", modelSupport: "Optional", displayName: "Copilot", cliAuth: null },
+          {
+            type: "copilot",
+            modelSupport: "Optional",
+            displayName: "Copilot",
+            cliAuth: null,
+            canSignIn: true,
+          },
         ],
         onWrite: () => providers[0],
         requests,

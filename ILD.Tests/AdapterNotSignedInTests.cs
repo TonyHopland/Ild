@@ -61,9 +61,9 @@ public class AdapterNotSignedInTests
         };
 
     [Theory]
-    [InlineData("claude-code", "Sonnet isn't signed in. Open its terminal under AI Providers to sign in.")]
-    [InlineData("codex", "Sonnet isn't signed in. Open its terminal under AI Providers to sign in.")]
-    [InlineData("copilot", "Sonnet isn't signed in. Open its terminal under AI Providers to sign in.")]
+    [InlineData("claude-code", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
+    [InlineData("codex", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
+    [InlineData("copilot", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
     public async Task A_provider_without_a_login_ends_at_once_with_the_message_and_starts_nothing(string type, string message)
     {
         using var worktree = new TempDirectory();

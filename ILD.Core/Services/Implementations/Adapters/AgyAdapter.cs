@@ -194,7 +194,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             if (_hasKey || _hasLogin)
                 ApplyCredential(environment, _hasKey, gateway.Value);
             else if (gateway.Value is not null)
-                throw Failed("[agy-error] this provider has no Gemini API key and no Google sign-in: save a key on the AI Provider page, or use Open terminal to sign in.");
+                throw Failed("[agy-error] this provider has no Gemini API key and no Google sign-in: save a key on the AI Provider page, or use Sign in there.");
 
             var psi = BuildRunProcessStartInfo(
                 BinaryPath, worktreePath, ctx.Prompt, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model,

@@ -280,7 +280,13 @@ export class FakeServer {
       problems: [],
     }));
     this.get("/AgentAdapters", () => [
-      { type: "claude-code", modelSupport: "Optional", displayName: "Claude Code", cliAuth: null },
+      {
+        type: "claude-code",
+        modelSupport: "Optional",
+        displayName: "Claude Code",
+        cliAuth: null,
+        canSignIn: true,
+      },
     ]);
     this.get("/AgentAdapters/*/config-schema", () => [
       { name: "extraArgs", label: "Extra CLI arguments", type: "Textarea", required: false },

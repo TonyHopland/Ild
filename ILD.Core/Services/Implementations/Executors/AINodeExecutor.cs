@@ -380,7 +380,7 @@ public sealed class AINodeExecutor : INodeExecutor
         if (ProviderSignIn.IsNotSignedIn(adapterError))
             return $"{adapterError!.Trim()} Then press Resume to run this node again.";
         if (ProviderSignIn.IsNotSignedIn(output))
-            return "The provider was signed out while this node ran — sign in under AI Providers (its terminal or its API key), then press Resume to run this node again.";
+            return "The provider was signed out while this node ran — sign in under AI Providers (its Sign in button or its API key), then press Resume to run this node again.";
         var message = string.IsNullOrWhiteSpace(sessionId)
             ? "Provider throttled before the session started — Resume will restart this node from the beginning."
             : "Provider throttled this AI node — Resume will continue the same agent session where it left off.";

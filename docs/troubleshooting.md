@@ -59,4 +59,4 @@ The button on a work item's **Container** tab (which also holds the terminal and
 
 **A chat or an AI step says a provider "isn't signed in"**
 
-ILD holds no login for that provider, so it did not start the agent. Open the provider's terminal under AI Providers and sign in (Claude, Codex, Copilot), or add its API key (Antigravity, OpenCode, Pi), then send the message again or press Resume on the parked step. If the login goes while an agent runs, the gateway answers 403 with the same message and the step parks the same way.
+ILD holds no login for that provider, so it did not start the agent. Use the provider's **Sign in** button under AI Providers (Claude, Codex, Copilot), or add its API key (Antigravity, OpenCode, Pi), then send the message again or press Resume on the parked step. If the login goes while an agent runs, the gateway answers 403 with the same message and the step parks the same way.
