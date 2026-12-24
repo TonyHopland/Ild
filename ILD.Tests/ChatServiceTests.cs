@@ -238,11 +238,20 @@ public sealed class ChatServiceTests : IDisposable
         var svc = new ChatServiceBuilder(_db) { Providers = store.Object, Notifier = _notifier, Options = Options }.Build();
         var chat = await svc.StartAsync("alice", provider.Id, false, ct);
 
-        await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", ct);
+        await _db.Context.ChatSessions.ExecuteUpdateAsync(s => s.SetProperty(c => c.CurrentSessionId, "agent-session"), ct);
+        _db.Context.ChangeTracker.Clear();
+        var turnId = Guid.NewGuid();
+        var firingId = await SeedRunningFiringAsync(chat.Id, turnId);
+
+        await svc.ExecuteTurnAsync(chat.Id, turnId, "hello", ct);
 
         var last = _notifier.Appended[^1].Message;
         Assert.Equal(("assistant", false), (last.Role, last.Interrupted));
         Assert.Equal("[chat-error] The chat's agent could not be started: read failed", last.Content);
+        Assert.Equal("agent-session", ReadSession(chat.Id).CurrentSessionId);
+        using var verify = _db.Fresh();
+        var firing = verify.ChatScheduleFirings.AsNoTracking().Single(f => f.Id == firingId);
+        Assert.Equal((ChatScheduleFiringOutcome.Failed, "The chat's agent could not be started: read failed"), (firing.Outcome, firing.Reason));
     }
 
     private static IAgentAdapterRegistry RegistryFor(IAgentAdapter adapter)
