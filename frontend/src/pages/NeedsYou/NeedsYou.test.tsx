@@ -380,7 +380,7 @@ describe("the keys on the Needs you page", () => {
     render(
       <MemoryRouter initialEntries={["/needs-you?item=parked:wi-1"]}>
         <NeedsYou />
-        <MenuButton label="Admin" items={[{ id: "a", label: "Settings", onSelect() {} }]} />
+        <MenuButton label="Account" items={[{ id: "a", label: "Settings", onSelect() {} }]} />
         <div role="dialog" aria-label="Elsewhere" />
         <LocationProbe />
       </MemoryRouter>,
@@ -394,12 +394,12 @@ describe("the keys on the Needs you page", () => {
     };
 
     press(screen.getByRole("dialog", { name: "Elsewhere" }));
-    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
     expect(screen.getByRole("menu")).toBeTruthy();
     press(window);
 
     // With the menu closed the same keys work, so it was the menu that held them back.
-    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
     fireEvent.keyDown(window, { key: "1" });
     await waitFor(() => expect(posts).toBe(1));
     fireEvent.keyDown(window, { key: "j" });
