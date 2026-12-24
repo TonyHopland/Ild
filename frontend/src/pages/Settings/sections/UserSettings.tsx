@@ -13,6 +13,7 @@ import {
   usePreference,
   usePreferencesLoaded,
 } from "../../../utils/userPreferences";
+import FoldedList from "../../../components/FoldedList";
 import { NumericSettingField, SettingRow, Switch } from "../controls";
 
 /**
@@ -42,9 +43,6 @@ export function describeDevice(userAgent: string | null | undefined): string {
   return browser ?? platform ?? userAgent.slice(0, 40);
 }
 
-/** How many signed-in devices show before "Show all". */
-const SESSIONS_SHOWN = 5;
-
 /** Who you are signed in as, on what, and the preferences that follow you around. */
 export default function UserSettings() {
   const { user } = useAuth();
@@ -54,7 +52,6 @@ export default function UserSettings() {
   const notificationsEnabled = usePreference(PreferenceKeys.NotificationsEnabled) !== "false";
   const [sessions, setSessions] = useState<UserSession[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
-  const [showAllSessions, setShowAllSessions] = useState(false);
 
   const refreshSessions = useCallback(async () => {
     try {
@@ -100,7 +97,6 @@ export default function UserSettings() {
   // Every sign-in adds a row, so the list starts at this device and the most
   // recent others, with the rest a click away.
   const ordered = [...sessions.filter((s) => s.isCurrent), ...sessions.filter((s) => !s.isCurrent)];
-  const shownSessions = showAllSessions ? ordered : ordered.slice(0, SESSIONS_SHOWN);
 
   return (
     <>
@@ -166,41 +162,36 @@ export default function UserSettings() {
           </button>
         </div>
         {sessionsError && <div className="settings-error">{sessionsError}</div>}
-        <ul className="settings-sessions">
-          {shownSessions.map((session) => (
-            <li key={session.id} className="settings-session">
-              <div>
-                <span className="settings-row-label" title={session.userAgent ?? undefined}>
-                  {describeDevice(session.userAgent)}
-                </span>
-                {session.isCurrent && <span className="settings-badge">This device</span>}
-                <div className="settings-row-help">
-                  Last active {new Date(session.lastSeenAt).toLocaleString()}
-                  {session.createdFromIp ? ` · ${session.createdFromIp}` : ""}
-                </div>
-              </div>
-              {!session.isCurrent && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => void revokeSession(session.id)}
-                  aria-label={`Sign out ${describeDevice(session.userAgent)}`}
-                >
-                  Sign out
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-        {sessions.length > SESSIONS_SHOWN && (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost settings-sessions-more"
-            onClick={() => setShowAllSessions((v) => !v)}
-          >
-            {showAllSessions ? "Show fewer" : `Show all ${sessions.length} devices`}
-          </button>
-        )}
+        <FoldedList items={ordered} noun="devices">
+          {(shownSessions) => (
+            <ul className="settings-sessions">
+              {shownSessions.map((session) => (
+                <li key={session.id} className="settings-session">
+                  <div>
+                    <span className="settings-row-label" title={session.userAgent ?? undefined}>
+                      {describeDevice(session.userAgent)}
+                    </span>
+                    {session.isCurrent && <span className="settings-badge">This device</span>}
+                    <div className="settings-row-help">
+                      Last active {new Date(session.lastSeenAt).toLocaleString()}
+                      {session.createdFromIp ? ` · ${session.createdFromIp}` : ""}
+                    </div>
+                  </div>
+                  {!session.isCurrent && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => void revokeSession(session.id)}
+                      aria-label={`Sign out ${describeDevice(session.userAgent)}`}
+                    >
+                      Sign out
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </FoldedList>
       </section>
 
       <section className="settings-card">
