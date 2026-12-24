@@ -30,7 +30,6 @@ public class WorkItemManager : IWorkItemManager
     private readonly IWorkItemNotifier _notifier;
     private readonly IWorkItemServerClient _server;
     private readonly IWorkItemServerOptionsResolver _options;
-    private readonly ILoopEngine _engine;
     private readonly IRunReclaimer _runReclaimer;
     private readonly IRemoteProvider _remoteProvider;
     private readonly ILogger<WorkItemManager> _logger;
@@ -47,6 +46,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly WorkItemDependencies _dependencies;
     private readonly WorkItemTransitions _transitions;
     private readonly WorkItemBranches _branches;
+    private readonly WorkItemAnswers _answers;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -93,7 +93,6 @@ public class WorkItemManager : IWorkItemManager
         _server = server;
         _options = options;
         _notifier = notifier;
-        _engine = engine;
         _runReclaimer = runReclaimer;
         _remoteProvider = remoteProvider;
         _logger = logger ?? NullLogger<WorkItemManager>.Instance;
@@ -102,6 +101,7 @@ public class WorkItemManager : IWorkItemManager
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, _logger, _reader, _permissions);
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, _logger, _reader, _dependencies);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, _logger, _reader);
+        _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
     }
 
     // ──────────────────────────────────────────────────────────────────
@@ -455,88 +455,22 @@ public class WorkItemManager : IWorkItemManager
     // ──────────────────────────────────────────────────────────────────
 
     public Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Approval(input), expectedRunNodeId, answeredBy);
+        => _answers.SubmitHumanFeedbackInputAsync(workItemId, runId, input, answeredBy, expectedRunNodeId);
 
     public Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Rejection(input), expectedRunNodeId, answeredBy);
+        => _answers.RejectHumanFeedbackAsync(workItemId, runId, input, answeredBy, expectedRunNodeId);
 
     public Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
-        => SubmitHumanFeedbackEdgeAsync(workItemId, runId, "Respond", input, answeredBy, expectedRunNodeId);
+        => _answers.SubmitHumanFeedbackRespondAsync(workItemId, runId, input, answeredBy, expectedRunNodeId);
 
     public Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null)
-        => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Edge(edgeName, input), expectedRunNodeId, answeredBy);
+        => _answers.SubmitHumanFeedbackEdgeAsync(workItemId, runId, edgeName, input, answeredBy, expectedRunNodeId);
 
     public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
-        => DeliverHumanFeedbackAsync(workItemId, runId, output switch
-        {
-            nameof(EdgeType.OnSuccess) => HumanAnswer.Approval(input),
-            nameof(EdgeType.OnFailure) => HumanAnswer.Rejection(input),
-            _ => HumanAnswer.Edge(output, input),
-        }, runNodeId, answeredBy, decidesOpenPrRequest);
+        => _answers.SubmitHumanFeedbackAnswerAsync(workItemId, runId, runNodeId, output, input, answeredBy, decidesOpenPrRequest);
 
-    /// <summary>Why a chat or a grant is told no at the AI step limit: the stop is the operator's to answer (ADR-0018).</summary>
     public static string StepLimitReason(LoopRun run)
-        => $"The run reached the AI step limit ({run.AiTraversalCount} steps without a person answering); only the operator can continue it.";
-
-    /// <summary>What each answer button hands the engine: the node's signal, the feedback logged and the edge named.</summary>
-    private readonly record struct HumanAnswer(NodeSignal Signal, string Feedback, string? EdgeName)
-    {
-        /// <summary>The output of the node this answer takes: its role name, or the edge it names.</summary>
-        public string Output => EdgeName ?? (Signal.Type == ExternalActionResultType.Success ? nameof(EdgeType.OnSuccess) : nameof(EdgeType.OnFailure));
-
-        public static HumanAnswer Approval(string input) => new(NodeSignal.Success(input), input, null);
-
-        public static HumanAnswer Rejection(string? input) => new(
-            NodeSignal.Reject(NodeSignal.RejectedByUser, input),
-            string.IsNullOrEmpty(input) ? "rejected by user" : $"rejected by user: {input}",
-            null);
-
-        public static HumanAnswer Edge(string edgeName, string input) => new(NodeSignal.Custom(edgeName, input), input, edgeName);
-    }
-
-    /// <summary>
-    /// Hand an answer to the node it answers, which only the work item's active
-    /// run can have, and only while that run waits on a person. The answer names
-    /// the run the person was looking at, so one sent to a run that has since
-    /// ended or been replaced is refused rather than landing on another. When
-    /// <paramref name="expectedRunNodeId"/> is given, only that execution of the
-    /// node may be the one waiting: an answer to one visit never lands on a later one.
-    /// </summary>
-    private async Task<bool> DeliverHumanFeedbackAsync(
-        string workItemId, Guid runId, HumanAnswer answer, Guid? expectedRunNodeId = null, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
-    {
-        if (await _reader.GetWorkItemAsync(workItemId) is null) return false;
-
-        var active = await _loopRunStore.GetActiveByWorkItemAsync(workItemId)
-            ?? throw new HumanFeedbackRefusedException("This work item has no run waiting for an answer.");
-        if (active.Id != runId)
-            throw new HumanFeedbackRefusedException("The run this answer is for is no longer the work item's current run.");
-        if (active.Status != LoopRunStatus.WaitingHuman)
-            throw new HumanFeedbackRefusedException("The run is busy, not waiting for an answer.");
-        if (active.IsHalted)
-            throw new HumanFeedbackRefusedException(active.HaltReason == HaltReason.MaxAiTraversals && answeredBy is { Kind: RemoteWorkItemActorKind.Chat or RemoteWorkItemActorKind.ExternalAgent }
-                ? StepLimitReason(active)
-                : "The run is halted, not waiting for an answer; resume it instead.");
-        if (active.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval)
-        {
-            // Only a person answers the run directly (ADR-0048): a chat or a grant decides the open-PR request, which then delivers the answer.
-            if (!decidesOpenPrRequest && answeredBy is { Kind: not RemoteWorkItemActorKind.Human })
-                throw new HumanFeedbackRefusedException("Only a person can decide whether the pull request is opened.");
-            if (answer.EdgeName is not null)
-                throw new HumanFeedbackRefusedException("The pull request can only be approved or rejected.");
-        }
-        var waiting = ParkedNode.WaitingVisit(await _loopRunStore.GetRunNodesAsync(runId), active.CurrentNodeId)
-            ?? throw new HumanFeedbackRefusedException("The run has no question waiting for an answer.");
-        if (expectedRunNodeId is { } expected && waiting.Id != expected)
-            throw new HumanFeedbackRefusedException("The question this answer is for is no longer open.");
-        // A chat or a grant is held to the outputs the node answers with (at the ask to open the pull request: a yes, and a no only when on_rejected is wired);
-        // a person's own answer in the UI is not checked here.
-        if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human }
-            && await ParkedNode.NotConnectedReasonAsync(_loopRunStore, active, answer.Output) is { } notConnected)
-            throw new HumanFeedbackRefusedException(notConnected);
-        await _engine.DeliverHumanFeedbackAsync(runId, waiting.Id, answer.Signal, answer.Feedback, answer.EdgeName, answeredBy);
-        return true;
-    }
+        => WorkItemAnswers.StepLimitReason(run);
 
     public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, string? pinnedHeadSha = null)
         => MergeAsync(mergedBy, workItemId, deleteBranch, requireParked: false, pinnedHeadSha);
@@ -760,21 +694,21 @@ public class WorkItemManager : IWorkItemManager
 
         var reason = PrNodeEdges.Describe(edge, fresh, null, workItemId);
         string output;
-        HumanAnswer answer;
+        WorkItemAnswers.HumanAnswer answer;
         if (wired.Names.Contains(edge))
         {
             output = edge;
-            answer = HumanAnswer.Edge(edge, reason);
+            answer = WorkItemAnswers.HumanAnswer.Edge(edge, reason);
         }
         else
         {
             var success = edge == LoopOutputs.OnMerged;
             output = success ? nameof(EdgeType.OnSuccess) : nameof(EdgeType.OnFailure);
-            answer = (success ? HumanAnswer.Approval(reason) : HumanAnswer.Rejection(reason))
+            answer = (success ? WorkItemAnswers.HumanAnswer.Approval(reason) : WorkItemAnswers.HumanAnswer.Rejection(reason))
                 with { EdgeName = $"{edge} (not wired) → {output}" };
         }
 
-        try { await DeliverHumanFeedbackAsync(workItemId, runId, answer, answeredBy: mergedBy); }
+        try { await _answers.DeliverHumanFeedbackAsync(workItemId, runId, answer, answeredBy: mergedBy); }
         catch (RunClosedException) { }
         catch (HumanFeedbackRefusedException) { }
         catch (RunBeingRemovedException) { }
