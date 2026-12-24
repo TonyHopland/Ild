@@ -505,9 +505,6 @@ describe("WorkItemModalV2", () => {
       makeWorkItem({ id: `dep-${n}`, title: `Dep ${n}` }),
     );
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue(items);
-    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
-      makeWorkItem({ id: "wi-9", title: "Other item" }),
-    ]);
     await renderDialog(makeWorkItem({ dependencyIds: items.map((i) => i.id) }));
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
@@ -522,9 +519,30 @@ describe("WorkItemModalV2", () => {
     expect(shown()).toEqual(all);
     fireEvent.click(within(overview).getByRole("button", { name: "Show fewer" }));
     expect(shown()).toEqual(all.slice(0, 5));
+  });
 
+  test("Add Dependency offers each work item by number and title", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
+      makeWorkItem({ id: "wi-9", title: "Other item" }),
+    ]);
+    await renderDialog(makeWorkItem());
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
     fireEvent.click(within(overview).getByRole("button", { name: "Add Dependency" }));
-    expect(within(overview).getByRole("option", { name: "#wi-9 - Other item" })).toBeTruthy();
+    expect(
+      await within(overview).findByRole("option", { name: "#wi-9 - Other item" }),
+    ).toBeTruthy();
+  });
+
+  test("with no dependencies the overview says None and renders no list", async () => {
+    mockServices();
+    await renderDialog(makeWorkItem());
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    const row = within(overview).getByText("Dependencies").parentElement as HTMLElement;
+    expect(within(row).getByText("None")).toBeTruthy();
+    expect(within(row).queryByRole("list")).toBeNull();
   });
 
   test("five dependencies have no fold button", async () => {
@@ -1210,7 +1228,7 @@ describe("WorkItemModalV2", () => {
     });
   });
 
-  test("items waiting on this one are listed under Blocks, by title", async () => {
+  test("items waiting on this one are listed under Blocks, by number and title", async () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
       makeWorkItem({ id: "wi-9", title: "Waiting item" }),

@@ -1384,7 +1384,7 @@ export function MetaPanel({
   // has loaded nothing is claimed either way.
   const repoName =
     repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
-  // Items waiting on this one, by title when it is one of the items loaded here.
+  // Items waiting on this one, by number and title when it is one of the items loaded here.
   const blocks = (workItem.dependentIds ?? []).map((id) => ({
     id,
     title: detail.allWorkItems.find((w) => w.id === id)?.title ?? null,
@@ -1628,29 +1628,32 @@ export function MetaPanel({
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
         <span className="detail-label">Dependencies</span>
-        {detail.dependencies.length === 0 && <span className="detail-value">None</span>}
-        <FoldedList items={detail.dependencies} buttonClassName="wiv2-meta-btn">
-          {(shown) => (
-            <ul className="wiv2-dep-list">
-              {shown.map((dep) => (
-                <li key={dep.id} className="wiv2-dep-row">
-                  <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
-                  <div className="wiv2-attach-actions">
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-sm btn-secondary"
-                      onClick={() => void detail.handleRemoveDependency(dep.id)}
-                      aria-label={`Remove dependency ${dep.title}`}
-                      title="Remove"
-                    >
-                      <Icon name="close" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </FoldedList>
+        {detail.dependencies.length === 0 ? (
+          <span className="detail-value">None</span>
+        ) : (
+          <FoldedList items={detail.dependencies} buttonClassName="wiv2-meta-btn">
+            {(shown) => (
+              <ul className="wiv2-dep-list">
+                {shown.map((dep) => (
+                  <li key={dep.id} className="wiv2-dep-row">
+                    <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
+                    <div className="wiv2-attach-actions">
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-sm btn-secondary"
+                        onClick={() => void detail.handleRemoveDependency(dep.id)}
+                        aria-label={`Remove dependency ${dep.title}`}
+                        title="Remove"
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FoldedList>
+        )}
         {showAddDep ? (
           <div className="link-pr-form">
             <select
