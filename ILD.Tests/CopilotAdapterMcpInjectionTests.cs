@@ -59,6 +59,7 @@ public class CopilotAdapterMcpInjectionTests : IDisposable
         Assert.Equal("test-token", env.GetProperty("ILD_API_TOKEN").GetString());
         Assert.Equal(runId.ToString(), env.GetProperty("ILD_LOOP_RUN_ID").GetString());
         Assert.False(env.TryGetProperty("ILD_CHAT_SESSION_ID", out _));
+        Assert.Equal(330_000, ild.GetProperty("timeout").GetInt32());
     }
 
     [Fact]

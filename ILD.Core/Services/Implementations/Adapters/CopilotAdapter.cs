@@ -464,6 +464,8 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     {
         entry.TryAdd("type", "local");
         entry["tools"] = new[] { "*" };
+        // Milliseconds; matches the server's own HTTP timeout (IldClient.RequestTimeoutSeconds), above the longest check wait of 300 s.
+        entry["timeout"] = 330_000;
         return entry;
     }
 

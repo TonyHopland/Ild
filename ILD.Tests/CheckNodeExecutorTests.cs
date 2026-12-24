@@ -75,7 +75,10 @@ public class CheckNodeExecutorTests
     {
         node ??= new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
         run ??= new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(r => r.GetRunNodesAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         var services = new ServiceCollection()
+            .AddSingleton(runs.Object)
             .AddSingleton(fixture.Checks.Object)
             .AddSingleton(fixture.EventStore.Object)
             .AddSingleton(events ?? Mock.Of<IEventLogService>())
@@ -752,6 +755,14 @@ public class CheckNodeExecutorTests
         var visited = h.ReloadRunNodes();
         Assert.Contains(visited, n => n.LoopNodeId == h.NodesById[approve ? "approved" : "fix"].Id && n.StartedAt > waiting.StartedAt);
         var answered = approve ? LoopRunNodeStatus.Succeeded : LoopRunNodeStatus.Failed;
+        var answeredOutput = visited.Single(n => n.Id == waiting.Id).Output;
+        if (!approve && reason == HumanFeedbackReasons.ChecksFailingUnchanged)
+        {
+            Assert.StartsWith("carry on\n\n", answeredOutput);
+            Assert.Contains("- unit:", answeredOutput);
+        }
+        else
+            Assert.Equal("carry on", answeredOutput);
         Assert.Equal(answered, visited.Single(n => n.Id == waiting.Id).Status);
         if (approve)
         {

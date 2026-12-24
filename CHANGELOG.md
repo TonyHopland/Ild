@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
+- **Claude Code providers and agents with `--settings` in their extra CLI arguments are refused; put those settings in the settings JSON instead.**
 
 ### Removed
 
@@ -57,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Sending a run on to fix checks that failed again unchanged passes on the failure report along with your note.**
 - **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
 - **Analytics counts the tokens and cost of AI steps and chat turns that did not finish, as far as the agent's CLI reported them.**
 - **A step that continues a Claude Code session now counts its sub-agents' tokens and names its models.**

@@ -809,6 +809,8 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             ["type"] = "local",
             ["command"] = new[] { command }.Concat(arguments).ToArray(),
             ["environment"] = IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
+            // Milliseconds; matches the server's own HTTP timeout (IldClient.RequestTimeoutSeconds), above the longest check wait of 300 s.
+            ["timeout"] = 330_000,
         };
     }
 
