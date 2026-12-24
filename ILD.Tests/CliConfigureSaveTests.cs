@@ -100,6 +100,7 @@ public sealed class CliConfigureSaveTests : IDisposable
     {
         _db.Context.ChangeTracker.Clear();
         var registry = new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits();
+        Mock.Get(registry).Setup(r => r.GetAllSupportedProviderTypes()).Returns(["claude-code"]);
         return new(
             registry, _db.Context, store ?? _db.Providers, new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
             new Mock<IManagedAgentProvisioner>().Object, new AiUsageLeases());
@@ -208,8 +209,10 @@ public sealed class CliConfigureSaveTests : IDisposable
         Assert.Null((await _db.Fresh().AiAgents.SingleAsync(Ct)).Settings);
     }
 
-    [Fact]
-    public async Task A_provider_deleted_while_its_review_was_being_saved_is_told_so()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_provider_deleted_while_it_was_being_saved_is_told_so(bool byPut)
     {
         var (provider, _) = await SeedAsync();
         var review = HeldForProvider(provider);
@@ -224,8 +227,11 @@ public sealed class CliConfigureSaveTests : IDisposable
                 await _db.Providers.UpdateAiProviderAsync(saved);
             });
 
-        var refused = Assert.IsType<ConflictObjectResult>(await Providers(store.Object).SaveReview(provider.Id, review.Id, _reviews));
+        var result = byPut
+            ? await Providers(store.Object).Update(provider.Id.ToString(), new() { Name = "Renamed", Type = provider.Type })
+            : await Providers(store.Object).SaveReview(provider.Id, review.Id, _reviews);
 
+        var refused = Assert.IsType<ConflictObjectResult>(result);
         Assert.Contains("deleted at the same time", System.Text.Json.JsonSerializer.Serialize(refused.Value));
     }
 
