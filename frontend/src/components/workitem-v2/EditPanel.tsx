@@ -55,7 +55,8 @@ export default function EditPanel({
   // Baselines double as the create-form defaults and the dirty-check reference.
   const baseTitle = workItem?.title ?? "";
   const baseDescription = workItem?.description ?? "";
-  const baseTags = workItem ? parseTags(workItem).join(", ") : "";
+  // A list, never joined text: a tag, a loop's name included, may contain a comma.
+  const baseTags = workItem ? parseTags(workItem) : [];
   const baseRepositoryId = workItem?.repositoryId ?? "";
   const baseAiProviderOverride = workItem?.aiProviderOverride ?? AiProviderOverrideMode.None;
   const baseAiProviderOverrideId = workItem?.aiProviderOverrideId ?? "";
@@ -68,10 +69,11 @@ export default function EditPanel({
 
   const [title, setTitle] = useState(baseTitle);
   const [description, setDescription] = useState(baseDescription);
-  // Every tag the item had, until the Tags field is edited: from then on only the other tags, with the loop
-  // pinned in loopChoice. The loop is read out of them against the templates, which may load after the form.
-  const [tags, setTags] = useState(baseTags);
-  const [tagsEdited, setTagsEdited] = useState(false);
+  // Every tag the item had, until the Tags field is edited: from then on tagsText holds only the other tags,
+  // with the loop pinned in loopChoice. The loop is read out of the list against the templates, which may load
+  // after the form.
+  const [itemTags, setItemTags] = useState(baseTags);
+  const [tagsText, setTagsText] = useState<string | null>(null);
   const [loopChoice, setLoopChoice] = useState<string | null>(null);
   // Whether the person picked a loop, as opposed to the form preselecting one: only a pick is an edit.
   const [loopTouched, setLoopTouched] = useState(false);
@@ -107,15 +109,11 @@ export default function EditPanel({
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   const templates = pickableTemplates(detail.templates);
-  const baseLoop =
-    splitTags(baseTags)
-      .map((t) => loopNamedBy(t, templates))
-      .find(Boolean)?.name ?? "";
-  const tagsLoop = tagsEdited
-    ? undefined
-    : splitTags(tags)
-        .map((t) => loopNamedBy(t, templates))
-        .find(Boolean)?.name;
+  const baseLoop = baseTags.map((t) => loopNamedBy(t, templates)).find(Boolean)?.name ?? "";
+  const tagsLoop =
+    tagsText === null
+      ? itemTags.map((t) => loopNamedBy(t, templates)).find(Boolean)?.name
+      : undefined;
   // What the person picked, else what the item's tags already name, else what the repository's recent items use.
   const loopName =
     loopChoice ??
@@ -124,22 +122,20 @@ export default function EditPanel({
       ? (recentLoop ?? (templates.length === 1 ? templates[0].name : null))
       : null) ??
     "";
-  const otherTags = tagsEdited
-    ? tags
-    : splitTags(tags)
-        .filter((t) => !sameTag(t, loopName))
-        .join(", ");
+  const otherTagList =
+    tagsText === null ? itemTags.filter((t) => !sameTag(t, loopName)) : splitTags(tagsText);
+  const otherTags = tagsText ?? otherTagList.join(", ");
   // An item already queued or about to run cannot be left without a loop; any other may be saved without one.
   const queued =
     workItem?.status === WorkItemStatus.WorkQueue || workItem?.status === WorkItemStatus.Ready;
-  const typedLoops = splitTags(otherTags)
+  const typedLoops = otherTagList
     .map((t) => loopNamedBy(t, templates))
     .filter((t): t is NonNullable<typeof t> => !!t);
   // With no loop chosen, the one loop the field names is the one the item would run, so it becomes the choice.
   const soleTypedLoop =
     !loopName && new Set(typedLoops.map((t) => t.name)).size === 1 ? typedLoops[0].name : "";
   const otherLoops = soleTypedLoop ? [] : typedLoops.filter((t) => !sameTag(t.name, loopName));
-  const baseOtherTags = splitTags(baseTags)
+  const baseOtherTags = baseTags
     .filter((t) => !sameTag(t, baseLoop))
     .join(", ");
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
@@ -240,7 +236,7 @@ export default function EditPanel({
 
   // A loop preselected after the Tags field was edited takes its name out of the field, as a picked one does.
   useEffect(() => {
-    if (tagsEdited) setTags((typed) => withoutTag(typed, loopName));
+    setTagsText((typed) => (typed === null ? null : withoutTag(typed, loopName)));
     // Only when the loop changes: typing its name is left alone until the field is left.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loopName]);
@@ -346,8 +342,8 @@ export default function EditPanel({
 
     // The loop's tag is what makes the engine run it; the rest are for filtering.
     const parsedTags = chosenLoop
-      ? [chosenLoop, ...splitTags(withoutTag(otherTags, chosenLoop))]
-      : splitTags(otherTags);
+      ? [chosenLoop, ...otherTagList.filter((t) => !sameTag(t, chosenLoop))]
+      : otherTagList;
 
     const data = {
       title,
@@ -520,8 +516,13 @@ export default function EditPanel({
                   value={loopName}
                   onChange={(name) => {
                     // The old loop's tag leaves with the choice, and so does the new one's if it was typed as a tag.
-                    setTags(withoutTag(otherTags, name));
-                    setTagsEdited(true);
+                    if (tagsText === null) {
+                      setItemTags(
+                        itemTags.filter((t) => !sameTag(t, loopName) && !sameTag(t, name)),
+                      );
+                    } else {
+                      setTagsText(withoutTag(tagsText, name));
+                    }
                     setLoopChoice(name);
                     setLoopTouched(true);
                     setLoopError(null);
@@ -611,16 +612,16 @@ export default function EditPanel({
                 <div
                   onBlur={() => {
                     // Typed while it was still being written, so it is taken out once the field is left.
+                    if (tagsText === null) return;
                     const loop = loopName || soleTypedLoop;
-                    const kept = withoutTag(otherTags, loop);
-                    if (kept === otherTags) return;
+                    const kept = withoutTag(tagsText, loop);
+                    if (kept === tagsText) return;
                     if (!loopName) {
                       setLoopTouched(true);
                       setLoopError(null);
                     }
                     setLoopChoice(loop);
-                    setTags(kept);
-                    setTagsEdited(true);
+                    setTagsText(kept);
                   }}
                 >
                   <TagAutocomplete
@@ -629,8 +630,7 @@ export default function EditPanel({
                     onChange={(text) => {
                       // Pin the loop first: it was read out of the tags that are about to be replaced.
                       setLoopChoice(loopName || null);
-                      setTags(text);
-                      setTagsEdited(true);
+                      setTagsText(text);
                     }}
                     options={knownTags}
                     placeholder="e.g. frontend, urgent"
