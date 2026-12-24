@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A step that continues a Claude Code session now counts its sub-agents' tokens and names its models.**
 - **Configure in CLI no longer changes your own Claude Code or OpenCode settings when ILD runs on your machine.**
 - **Saving an agent no longer takes the default mark back from an agent made the default in the meantime.**
 - **A chat turn that is stopped or fails while starting its agent now ends as interrupted or with an error.**

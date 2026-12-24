@@ -16,7 +16,7 @@ public class AdapterUsageParserTests
             "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}",
             "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"s1\",\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":100,\"cache_read_input_tokens\":50,\"cache_creation_input_tokens\":5,\"output_tokens\":40}}");
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, 0m);
+        var usage = AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None);
 
         Assert.NotNull(usage);
         // input = 100 + 50 + 5 (cache fields fold into input); result event wins
@@ -118,15 +118,15 @@ public class AdapterUsageParserTests
             "not json at all",
             "{\"type\":\"result\",\"subtype\":\"success\"}");
 
-        Assert.Null(AdapterUsageParser.ParseClaude(stdout, 0m));
+        Assert.Null(AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None));
     }
 
     [Fact]
     public void Returns_null_for_empty_input()
     {
-        Assert.Null(AdapterUsageParser.ParseClaude(null, 0m));
-        Assert.Null(AdapterUsageParser.ParseClaude("", 0m));
-        Assert.Null(AdapterUsageParser.ParseClaude("   ", 0m));
+        Assert.Null(AdapterUsageParser.ParseClaude(null, ClaudeSessionTotals.None));
+        Assert.Null(AdapterUsageParser.ParseClaude("", ClaudeSessionTotals.None));
+        Assert.Null(AdapterUsageParser.ParseClaude("   ", ClaudeSessionTotals.None));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class AdapterUsageParserTests
             "{\"type\":\"result\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}",
             "{\"type\":\"result\",\"usage\":{\"input_tokens\":500,\"output_tokens\":250}}");
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, 0m);
+        var usage = AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None);
 
         Assert.NotNull(usage);
         Assert.Equal(502, usage!.InputTokens);
@@ -151,7 +151,7 @@ public class AdapterUsageParserTests
     {
         var result = ReadFixtureStdout("background-subagent");
 
-        var usage = AdapterUsageParser.ParseClaude(result, 0m)!;
+        var usage = AdapterUsageParser.ParseClaude(result, ClaudeSessionTotals.None)!;
 
         Assert.Equal(352, usage.OutputTokens);
         Assert.Equal(12 + 95179 + 31357, usage.InputTokens);
@@ -168,7 +168,7 @@ public class AdapterUsageParserTests
         var stdout = string.Join('\n',
             "{\"type\":\"result\",\"total_cost_usd\":5.0,\"usage\":{\"input_tokens\":10,\"output_tokens\":4},\"modelUsage\":{\"m\":{\"inputTokens\":900,\"outputTokens\":400,\"costUSD\":5.0}}}");
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, 3m)!;
+        var usage = AdapterUsageParser.ParseClaude(stdout, Earlier(3m))!;
 
         Assert.Equal(10, usage.InputTokens);
         Assert.Equal(4, usage.OutputTokens);
@@ -182,10 +182,56 @@ public class AdapterUsageParserTests
     {
         var stdout = "{\"type\":\"result\",\"total_cost_usd\":5.0,\"modelUsage\":{\"a\":{\"inputTokens\":9,\"outputTokens\":4,\"costUSD\":1.5},\"b\":{\"outputTokens\":6,\"costUSD\":0.5}}}";
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, 3m)!;
+        var usage = AdapterUsageParser.ParseClaude(stdout, Earlier(3m))!;
 
         Assert.Equal(10, usage.OutputTokens);
         Assert.Equal(new[] { "a", "b" }, ModelIds.Split(usage.Model));
+    }
+
+    private static string ModelTokens(string id, long input, long output, long cacheRead, long cacheWrite, string costUsd)
+        => $"\"{id}\":{{\"inputTokens\":{input},\"outputTokens\":{output},\"cacheReadInputTokens\":{cacheRead},\"cacheCreationInputTokens\":{cacheWrite},\"costUSD\":{costUsd}}}";
+
+    [Fact]
+    public async Task Claude_continued_session_records_what_each_model_gained_with_sub_agents()
+    {
+        // "idle" did not run in this launch, "sub" is a sub-agent's model, which `usage` leaves out.
+        var before = await TotalsBefore(
+            "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":3.0,\"modelUsage\":{"
+            + ModelTokens("main", 100, 200, 3000, 400, "2.5") + "," + ModelTokens("idle", 7, 8, 9, 10, "0.5") + "}}", "s1");
+        var stdout = "{\"type\":\"result\",\"total_cost_usd\":5.0,\"usage\":{\"input_tokens\":10,\"output_tokens\":4},\"modelUsage\":{"
+            + ModelTokens("main", 110, 250, 3600, 470, "3.5") + "," + ModelTokens("idle", 7, 8, 9, 10, "0.5") + ","
+            + ModelTokens("sub", 5, 30, 800, 90, "1.0") + "}}";
+
+        var usage = AdapterUsageParser.ParseClaude(stdout, before)!;
+
+        Assert.Equal(15 + 1400 + 160, usage.InputTokens);
+        Assert.Equal(80, usage.OutputTokens);
+        Assert.Equal(1400, usage.CacheReadTokens);
+        Assert.Equal(160, usage.CacheWriteTokens);
+        Assert.Equal(new[] { "main", "sub" }, ModelIds.Split(usage.Model));
+        Assert.Equal(2.0m, usage.CostUsd);
+    }
+
+    [Theory]
+    // A count that is missing.
+    [InlineData("{\"m\":{\"inputTokens\":1,\"outputTokens\":1,\"cacheReadInputTokens\":1}}")]
+    // A count above the session's new total.
+    [InlineData("{\"m\":{\"inputTokens\":901,\"outputTokens\":1,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}")]
+    // A model the session's new totals no longer have.
+    [InlineData("{\"gone\":{\"inputTokens\":1,\"outputTokens\":1,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}")]
+    public async Task Claude_continued_session_with_unusable_earlier_model_usage_records_the_usage_objects(string earlier)
+    {
+        var before = await TotalsBefore(
+            $"{{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":3.0,\"modelUsage\":{earlier}}}", "s1");
+        var stdout = "{\"type\":\"result\",\"total_cost_usd\":5.0,\"usage\":{\"input_tokens\":10,\"output_tokens\":4},\"modelUsage\":{"
+            + ModelTokens("m", 900, 400, 0, 0, "5.0") + "}}";
+
+        var usage = AdapterUsageParser.ParseClaude(stdout, before)!;
+
+        Assert.Equal(10, usage.InputTokens);
+        Assert.Equal(4, usage.OutputTokens);
+        Assert.Null(usage.Model);
+        Assert.Equal(2.0m, usage.CostUsd);
     }
 
     [Theory]
@@ -199,8 +245,8 @@ public class AdapterUsageParserTests
         var stdout = ReadFixtureStdout(fixture);
         var withoutModelUsage = stdout.Replace("\"modelUsage\":", "\"unread\":", StringComparison.Ordinal);
 
-        var fromModelUsage = AdapterUsageParser.ParseClaude(stdout, 0m)!;
-        var fromUsageSum = AdapterUsageParser.ParseClaude(withoutModelUsage, 0m)!;
+        var fromModelUsage = AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None)!;
+        var fromUsageSum = AdapterUsageParser.ParseClaude(withoutModelUsage, ClaudeSessionTotals.None)!;
 
         Assert.Equal(2, fromModelUsage.Turns);
         Assert.Equal("claude-haiku-5-5", fromModelUsage.Model);
@@ -217,8 +263,8 @@ public class AdapterUsageParserTests
         var stdout = ReadFixtureStdout("background-subagent");
         var withoutModelUsage = stdout.Replace("\"modelUsage\":", "\"unread\":", StringComparison.Ordinal);
 
-        var withSubAgent = AdapterUsageParser.ParseClaude(stdout, 0m)!;
-        var mainAgentOnly = AdapterUsageParser.ParseClaude(withoutModelUsage, 0m)!;
+        var withSubAgent = AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None)!;
+        var mainAgentOnly = AdapterUsageParser.ParseClaude(withoutModelUsage, ClaudeSessionTotals.None)!;
 
         Assert.True(withSubAgent.OutputTokens > mainAgentOnly.OutputTokens);
         Assert.True(withSubAgent.InputTokens > mainAgentOnly.InputTokens);
@@ -235,7 +281,7 @@ public class AdapterUsageParserTests
             "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}],\"cost\":4.5}}",
             "{\"type\":\"result\",\"subtype\":\"success\",\"costUSD\":3.25,\"modelUsage\":{\"m\":{\"costUSD\":2.5}},\"usage\":{\"input_tokens\":100,\"output_tokens\":40}}");
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, 0m);
+        var usage = AdapterUsageParser.ParseClaude(stdout, ClaudeSessionTotals.None);
 
         Assert.NotNull(usage);
         Assert.Equal(100, usage!.InputTokens);
@@ -296,7 +342,7 @@ public class AdapterUsageParserTests
             throw new InvalidOperationException("read past the answer");
         }
 
-        Assert.Equal(3.50m, await AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(FromEnd().ToAsyncEnumerable(), "s1"));
+        Assert.Equal(3.50m, (await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(FromEnd().ToAsyncEnumerable(), "s1")).CostUsd);
     }
 
     [Fact]
@@ -345,13 +391,18 @@ public class AdapterUsageParserTests
     private static string CodexTokenCount(long input, long output)
         => $"{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":{{\"total_token_usage\":{{\"input_tokens\":{input},\"output_tokens\":{output}}}}}}}}}";
 
-    private static Task<decimal> CostBefore(string transcript, string sessionId)
-        => AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(transcript.Split('\n').Reverse().ToAsyncEnumerable(), sessionId);
+    private static async Task<decimal> CostBefore(string transcript, string sessionId)
+        => (await TotalsBefore(transcript, sessionId)).CostUsd;
+
+    private static Task<ClaudeSessionTotals> TotalsBefore(string transcript, string sessionId)
+        => AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(transcript.Split('\n').Reverse().ToAsyncEnumerable(), sessionId);
+
+    private static ClaudeSessionTotals Earlier(decimal costUsd) => new(costUsd, null);
 
     [Fact]
     public void Claude_new_session_records_the_streams_total_and_its_result_tokens()
     {
-        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "0.0123"), 0m);
+        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "0.0123"), ClaudeSessionTotals.None);
 
         Assert.NotNull(usage);
         Assert.Equal(155, usage!.InputTokens);
@@ -363,7 +414,7 @@ public class AdapterUsageParserTests
     public void Claude_resumed_session_records_what_this_invocation_added_to_the_cumulative_total()
     {
         // WI-270's Q&A run: a one-letter answer took the session from 3.50 to 3.56.
-        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "3.56"), 3.50m);
+        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "3.56"), Earlier(3.50m));
 
         Assert.NotNull(usage);
         Assert.Equal(0.06m, usage!.CostUsd);
@@ -374,7 +425,7 @@ public class AdapterUsageParserTests
     [Fact]
     public void Claude_total_below_the_earlier_total_keeps_the_tokens_with_an_unknown_cost()
     {
-        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "3.00"), 3.50m);
+        var usage = AdapterUsageParser.ParseClaude(ClaudeResultStream("s1", "3.00"), Earlier(3.50m));
 
         Assert.NotNull(usage);
         Assert.Null(usage!.CostUsd);
@@ -385,11 +436,11 @@ public class AdapterUsageParserTests
     [Fact]
     public void Claude_stream_without_a_cost_keeps_its_tokens_and_one_without_usage_records_none()
     {
-        Assert.Null(AdapterUsageParser.ParseClaude(null, 3.50m));
-        Assert.Null(AdapterUsageParser.ParseClaude("{\"type\":\"result\",\"subtype\":\"success\"}", 3.50m));
+        Assert.Null(AdapterUsageParser.ParseClaude(null, Earlier(3.50m)));
+        Assert.Null(AdapterUsageParser.ParseClaude("{\"type\":\"result\",\"subtype\":\"success\"}", Earlier(3.50m)));
 
         var noCost = AdapterUsageParser.ParseClaude(
-            "{\"type\":\"result\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}", 3.50m);
+            "{\"type\":\"result\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}", Earlier(3.50m));
         Assert.NotNull(noCost);
         Assert.Equal(10, noCost!.InputTokens);
         Assert.Null(noCost.CostUsd);
