@@ -530,7 +530,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
     /// <summary>The settings a launch of <paramref name="provider"/> is given: the CLI's own, without what ILD sets itself.</summary>
     internal static JsonObject LaunchSettings(AiProvider provider)
-        => CliSettingsJson.WithoutIldOwned(provider.Type, CliSettingsJson.Parse(provider.Settings));
+        => CliSettingsJson.WithoutIldOwned(provider, CliSettingsJson.Parse(provider.Settings));
 
     public virtual CredentialPath? CredentialPathFor(AiProvider provider) => null;
 

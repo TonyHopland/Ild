@@ -720,21 +720,18 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         config["small_model"] = modelRef;
 
         var user = LaunchSettings(provider);
-        // A small model of the user's own stands when it is one of this provider's server.
-        if (CliSettingsJson.Text(user["small_model"]) is { } small && small.StartsWith(providerId + "/", StringComparison.Ordinal))
+        // A small model left in the settings is one of this provider's server, and stands.
+        if (CliSettingsJson.Text(user["small_model"]) is { } small)
         {
             config.Remove("small_model");
             if (small != modelRef)
                 ((Dictionary<string, object?>)((Dictionary<string, object?>)((Dictionary<string, object?>)config["provider"]!)[providerId]!)["models"]!)
                     [small[(providerId.Length + 1)..]] = new Dictionary<string, object?> { ["name"] = small[(providerId.Length + 1)..] };
         }
-        else
-        {
-            user.Remove("small_model");
-        }
         if (noTools) user.Remove("mcp");
 
-        var merged = MergeCustomConfig(user, JsonSerializer.SerializeToNode(config)!.AsObject(), providerId);
+        // The provider's settings go underneath what ILD generates, so ILD's values win.
+        var merged = DeepMerge(user, JsonSerializer.SerializeToNode(config)!.AsObject());
         return (modelRef, merged.ToJsonString());
     }
 
@@ -744,46 +741,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         terminal.Start.ArgumentList.Insert(0, Standalone);
         foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT" })
             terminal.Environment[name] = null;
-    }
-
-    /// <summary>
-    /// Deep-merge the provider's settings underneath ILD's generated config: ILD's values win,
-    /// user keys ILD does not set survive at any depth. What says which tools run is ILD's alone, under both of
-    /// opencode's spellings, also inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global
-    /// rules), and so is <c>mcp.ild</c>. A <c>providers</c> entry of ILD's provider replaces the one ILD writes,
-    /// gateway address and all, so it goes too.
-    /// </summary>
-    private static JsonObject MergeCustomConfig(JsonObject user, JsonObject ild, string providerId)
-    {
-        WithoutToolRules(user);
-        foreach (var section in new[] { "agent", "agents", "mode", "modes" })
-            foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
-                foreach (var (_, agent) in (entry as JsonObject)?.ToList() ?? [])
-                    if (agent is JsonObject values)
-                        WithoutToolRules(values);
-        foreach (var (key, entry) in user.Where(kv => string.Equals(kv.Key, "providers", StringComparison.OrdinalIgnoreCase)).ToList())
-        {
-            if (entry is JsonObject providers) RemoveKey(providers, providerId);
-            if (entry is not JsonObject { Count: > 0 }) user.Remove(key);
-        }
-        if (user["mcp"] is JsonObject userMcp)
-        {
-            RemoveKey(userMcp, "ild");
-            if (userMcp["servers"] is JsonObject named) RemoveKey(named, "ild");
-        }
-        return DeepMerge(user, ild);
-    }
-
-    private static void WithoutToolRules(JsonObject obj)
-    {
-        foreach (var key in new[] { "permission", "permissions", "tools" })
-            RemoveKey(obj, key);
-    }
-
-    private static void RemoveKey(JsonObject obj, string key)
-    {
-        foreach (var k in obj.Select(kv => kv.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
-            obj.Remove(k);
     }
 
     internal static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)

@@ -94,7 +94,6 @@ public abstract class CliFormat
         foreach (var entries in named.OfType<JsonObject>())
             foreach (var (name, entry) in entries)
                 servers[name] = entry?.DeepClone();
-        servers.Remove("ild");
         return servers;
     }
 
@@ -288,8 +287,6 @@ public abstract class CliFormat
                 Prune(providers, context.ModelProvider);
                 if (providers.Count == 0) config.Remove("provider");
             }
-            (config["mcp"] as JsonObject)?["servers"]?.AsObject().Remove("ild");
-
             var saved = Text(config["model"]);
             var elsewhere = saved is not null && !Ours(saved, context);
             if (elsewhere)
@@ -311,17 +308,9 @@ public abstract class CliFormat
         private static bool Ours(string model, CliContext context)
             => context.ModelProvider is not { } id || model.StartsWith(id + "/", StringComparison.OrdinalIgnoreCase);
 
-        // What ILD wrote for the provider's server and its models, which is not the user's.
+        // The models ILD listed for the provider's server, which are not the user's.
         private static void WithoutDeclared(JsonObject declared)
         {
-            declared.Remove("npm");
-            declared.Remove("name");
-            if (declared["options"] is JsonObject options)
-            {
-                options.Remove("baseURL");
-                options.Remove("apiKey");
-                if (options.Count == 0) declared.Remove("options");
-            }
             if (declared["models"] is not JsonObject models) return;
             foreach (var (name, model) in models.ToList())
                 if (model is JsonObject { Count: 1 } entry && Text(entry["name"]) == name)

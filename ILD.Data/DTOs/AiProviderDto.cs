@@ -2,6 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ILD.Data.DTOs;
 
+/// <summary>Unsaved settings, to see which entries no launch would be given.</summary>
+public class AiProviderNotUsedDto
+{
+    /// <summary>The stored provider they are for; null for a new one.</summary>
+    public Guid? Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Type { get; set; } = string.Empty;
+
+    public string? BaseUrl { get; set; }
+
+    public string? Settings { get; set; }
+}
+
 public class AiProviderDto
 {
     public string Id { get; set; } = string.Empty;

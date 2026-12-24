@@ -260,6 +260,7 @@ export class FakeServer {
       this.agents.push(this.agentOf(created, { id, name: agentName }));
       return created;
     });
+    this.post("/aiproviders/not-used", () => ({ notUsed: [] }));
     this.get("/aiagents", ({ url }) => slice(this.agents, url));
     this.post("/aiagents", ({ body }) => {
       const provider = this.providers.find((p) => p.id === body.aiProviderId)!;

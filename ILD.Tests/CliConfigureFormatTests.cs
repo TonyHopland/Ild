@@ -162,6 +162,29 @@ public sealed class CliConfigureFormatTests
     }
 
     [Theory]
+    [InlineData("opencode", ".config/opencode/opencode.json", """{"permission":{"bash":"allow"}}""", "permission")]
+    [InlineData("opencode", ".config/opencode/opencode.json", """{"provider":{"local":{"options":{"baseURL":"https://other.example.com"}}}}""", "provider.local.options.baseURL")]
+    [InlineData("claude-code", ".claude/settings.json", """{"apiKeyHelper":"x"}""", "apiKeyHelper")]
+    [InlineData("claude-code", ".claude/settings.json", """{"env":{"ANTHROPIC_BASE_URL":"x"}}""", "env.ANTHROPIC_BASE_URL")]
+    [InlineData("claude-code", ".claude.json", """{"mcpServers":{"ild":{"command":"x"}}}""", "mcpServers.ild")]
+    [InlineData("codex", ".codex/config.toml", """{"model_provider":"x"}""", "model_provider")]
+    public void What_ILD_sets_itself_is_listed_and_not_saved(string type, string file, string added, string name)
+    {
+        var provider = Provider(type);
+        var launch = Launch(provider);
+        var files = Files(launch);
+        if (!files.ContainsKey(file)) files[file] = file.EndsWith(".toml", StringComparison.Ordinal) ? "" : "{}";
+        Edit(files, file, content => AiAgentSettings.MergePatch(content, CliSettingsJson.Parse(added)));
+
+        var changes = Changes(provider, launch, files);
+        CliSave.ToProvider(changes, provider);
+
+        // Named as far down as the launch's rule leaves it out: a new object is left out with what it holds.
+        Assert.Contains(changes.NotKept, n => name.StartsWith(n.Name, StringComparison.Ordinal) && n.Reason.Contains("ILD sets this"));
+        Assert.DoesNotContain(name.Split('.')[^1], provider.Settings ?? "");
+    }
+
+    [Theory]
     [InlineData("opencode", ".config/opencode/opencode.json", """{"model":"elsewhere/other"}""")]
     [InlineData("pi", ".pi/agent/settings.json", """{"defaultProvider":"elsewhere","defaultModel":"other"}""")]
     public void A_model_picked_from_another_provider_leaves_the_saved_one(string type, string file, string content)

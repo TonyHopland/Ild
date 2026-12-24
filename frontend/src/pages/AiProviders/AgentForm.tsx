@@ -12,7 +12,7 @@ import { agentLabel } from "../../utils/agentLabel";
 import { sameTag } from "../../utils/providerTags";
 import { prettyJson } from "./adapters";
 import FormDialog from "./FormDialog";
-import { FieldError, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
+import { FieldError, NotUsed, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
 
 /** How long typing pauses before the server is asked what the agent would get. */
 const PREVIEW_DELAY_MS = 300;
@@ -274,6 +274,10 @@ export default function AgentForm({
           />
           <FieldError message={settingError(field)} />
           {field === "settings" && <FieldError message={agent?.launchProblem} />}
+          {field === "settings" && (
+            // The last answer, or what the stored agent has until there is one.
+            <NotUsed entries={preview ? preview.notUsed : agent?.notUsed} />
+          )}
           {field === "settings" && (
             <Unconverted
               value={dismissed ? null : agent?.settingsProblem}

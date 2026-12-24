@@ -254,6 +254,23 @@ public sealed class AiAgentsControllerTests : IDisposable
             (await StoredAsync()).Select(a => (a.Id, a.Name, a.IsDefault, a.Tags.Count)));
     }
 
+    [Fact]
+    public async Task A_providers_type_changes_only_once_no_settings_of_the_old_CLI_are_left()
+    {
+        var provider = await CreateProviderAsync(ProviderDto(settings: """{"model":"opus","apiKeyHelper":"x"}"""));
+        var agent = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Own", Settings = """{"model":"haiku"}""" });
+        // What a launch leaves out is named, and saved all the same.
+        Assert.Equal("apiKeyHelper", Body(await Providers().GetById(provider.ToString())).GetProperty("notUsed")[0].GetString());
+
+        var dto = ProviderDto(type: "codex");
+        var refused = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), dto));
+        Assert.Contains("the provider, agent 'Own'", refused);
+
+        Assert.IsType<OkObjectResult>(await Agents().Update(agent, new() { Name = "Own", Settings = "" }));
+        dto.Settings = "";
+        Assert.IsType<OkObjectResult>(await Providers().Update(provider.ToString(), dto));
+    }
+
     [Theory]
     [InlineData("Opus", "Opus")]
     [InlineData(" ", "Claude")]

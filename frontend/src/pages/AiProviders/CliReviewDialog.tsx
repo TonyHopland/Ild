@@ -82,7 +82,7 @@ export default function CliReviewDialog({
           {review.notKept.length > 0 && (
             <section>
               <h3>Not kept</h3>
-              <p>These are not settings, so they are not saved:</p>
+              <p>These are not saved:</p>
               <ul>
                 {review.notKept.map((entry) => (
                   <li key={entry.name}>

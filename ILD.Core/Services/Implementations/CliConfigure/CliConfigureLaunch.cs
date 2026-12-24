@@ -45,7 +45,7 @@ public sealed record CliConfigureLaunch(
         var home = request.Home.TrimEnd('/');
         var format = CliFormat.For(type);
         var absoluteUrl = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
-        var settings = CliSettingsJson.WithoutIldOwned(type, CliSettingsJson.Parse(provider.Settings));
+        var settings = CliSettingsJson.WithoutIldOwned(provider, CliSettingsJson.Parse(provider.Settings));
         var model = AiAgentSettings.Own(CliSettingsJson.Model(provider, settings));
         var context = new CliContext(home, CliSettingsJson.ModelProvider(provider));
 

@@ -647,7 +647,7 @@ export default function AiProviders() {
           font-size: 0.8rem;
           color: #f59e0b;
         }
-        .ap-unconverted p { margin: 0 0 0.25rem; }
+        .ap-unconverted p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
         .ap-unconverted pre {
           margin: 0;
           white-space: pre-wrap;

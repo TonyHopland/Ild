@@ -121,9 +121,13 @@ public static class CliSettingsJson
         "cli_auth_credentials_store", "forced_login_method", "forced_chatgpt_workspace_id", "preferred_auth_method",
     ];
 
-    /// <summary>A copy without what would take a launch's login, gateway, <c>ild</c> server or unattended run away from ILD.</summary>
-    public static JsonObject WithoutIldOwned(string providerType, JsonObject settings)
+    /// <summary>
+    /// A copy without what would take a launch's login, gateway, <c>ild</c> server or unattended run away from ILD.
+    /// What this leaves out is what a user is told is not used (<see cref="NotUsed"/>).
+    /// </summary>
+    public static JsonObject WithoutIldOwned(AiProvider provider, JsonObject settings)
     {
+        var providerType = provider.Type;
         var copy = settings.DeepClone().AsObject();
         switch (providerType.ToLowerInvariant())
         {
@@ -136,11 +140,94 @@ public static class CliSettingsJson
                     if (profile is JsonObject values)
                         WithoutCodexOwned(values);
                 break;
+            case "opencode":
+                WithoutOpenCodeOwned(copy, ModelProvider(provider)!);
+                break;
+            // Written over with the provider a launch reaches the model at.
+            case "pi":
+                if (ModelProvider(provider) is { } id && Text(copy["defaultProvider"]) != id)
+                    copy.Remove("defaultProvider");
+                break;
         }
         var servers = Servers(providerType, copy);
         if (servers.Remove("ild"))
             SetServers(providerType, copy, servers);
         return copy;
+    }
+
+    /// <summary>The entries of <paramref name="settings"/> a launch is not given, by their keys joined with dots.</summary>
+    public static IReadOnlyList<(string Name, JsonNode? Value)> NotUsed(AiProvider provider, JsonObject settings)
+    {
+        var found = new List<(string, JsonNode?)>();
+        Compare(settings, WithoutIldOwned(provider, settings), "");
+        return found;
+
+        void Compare(JsonObject all, JsonObject kept, string prefix)
+        {
+            foreach (var (key, value) in all)
+            {
+                if (!kept.TryGetPropertyValue(key, out var left))
+                    found.Add((prefix + key, value?.DeepClone()));
+                else if (value is JsonObject nested && left is JsonObject same)
+                    Compare(nested, same, $"{prefix}{key}.");
+                else if (value is JsonArray list && left is JsonArray rest
+                    && list.Where(item => !rest.Any(have => JsonNode.DeepEquals(have, item))).ToList() is { Count: > 0 } gone)
+                    found.Add((prefix + key, new JsonArray(gone.Select(item => item?.DeepClone()).ToArray())));
+            }
+        }
+    }
+
+    /// <summary><see cref="NotUsed"/> as a form names it: an entry of a list is named beside the list.</summary>
+    public static IReadOnlyList<string> NotUsedNames(AiProvider provider, JsonObject settings)
+        => NotUsed(provider, settings)
+            .Select(n => n.Value is JsonArray list ? $"{n.Name} ({string.Join(", ", list.Select(i => Text(i) ?? i?.ToJsonString()))})" : n.Name)
+            .ToList();
+
+    // What says which tools run is ILD's alone, under both of OpenCode's spellings, also inside agent.* and mode.*
+    // (OpenCode applies those after the global rules). The rest is what ILD writes for the provider's server.
+    private static void WithoutOpenCodeOwned(JsonObject config, string providerId)
+    {
+        WithoutToolRules(config);
+        foreach (var section in new[] { "agent", "agents", "mode", "modes" })
+            foreach (var (_, entry) in config.Where(kv => Is(kv.Key, section)).ToList())
+                foreach (var (_, agent) in (entry as JsonObject)?.ToList() ?? [])
+                    if (agent is JsonObject values)
+                        WithoutToolRules(values);
+        // A "providers" entry of ILD's provider replaces the one ILD writes, gateway address and all.
+        foreach (var (key, entry) in config.Where(kv => Is(kv.Key, "providers")).ToList())
+        {
+            if (entry is JsonObject providers) RemoveKey(providers, providerId);
+            if (entry is not JsonObject { Count: > 0 }) config.Remove(key);
+        }
+        if ((config["provider"] as JsonObject)?[providerId] is JsonObject declared)
+        {
+            declared.Remove("npm");
+            declared.Remove("name");
+            (declared["options"] as JsonObject)?.Remove("baseURL");
+            (declared["options"] as JsonObject)?.Remove("apiKey");
+        }
+        // A small model of the user's own stands only when it is one of this provider's server.
+        if (config["small_model"] is { } small && Text(small)?.StartsWith(providerId + "/", StringComparison.Ordinal) != true)
+            config.Remove("small_model");
+        if (config["mcp"] is JsonObject mcp)
+        {
+            RemoveKey(mcp, "ild");
+            if (mcp["servers"] is JsonObject named) RemoveKey(named, "ild");
+        }
+    }
+
+    private static void WithoutToolRules(JsonObject obj)
+    {
+        foreach (var key in new[] { "permission", "permissions", "tools" })
+            RemoveKey(obj, key);
+    }
+
+    private static bool Is(string key, string name) => string.Equals(key, name, StringComparison.OrdinalIgnoreCase);
+
+    private static void RemoveKey(JsonObject obj, string key)
+    {
+        foreach (var found in obj.Select(kv => kv.Key).Where(k => Is(k, key)).ToList())
+            obj.Remove(found);
     }
 
     private static void WithoutClaudeOwned(JsonObject settings)

@@ -27,6 +27,15 @@ export function FieldError({ message }: { message: string | null | undefined }) 
   ) : null;
 }
 
+/** Entries of the settings JSON that no launch is given. They are saved as typed. */
+export function NotUsed({ entries }: { entries: string[] | undefined }) {
+  return entries?.length ? (
+    <div className="ap-unconverted">
+      <p>Not used, as ILD sets these itself for every launch: {entries.join(", ")}</p>
+    </div>
+  ) : null;
+}
+
 /** A stored setting that is not used, kept for the user to redo or dismiss. */
 export function Unconverted({
   value,

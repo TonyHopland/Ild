@@ -22,6 +22,8 @@ public sealed record CliSettings(
 /// <summary>What the CLI's terminal changed, against what it was given.</summary>
 public sealed record CliChanges(string ProviderType, JsonObject Before, JsonObject After, IReadOnlyList<CliNotKept> NotKept)
 {
+    private const string SetByIld = "ILD sets this itself for every launch";
+
     /// <summary>The changes as a JSON Merge Patch (RFC 7396).</summary>
     public JsonObject Patch => AiAgentSettings.Patch(Before, After);
 
@@ -44,13 +46,31 @@ public sealed record CliChanges(string ProviderType, JsonObject Before, JsonObje
             CliSettingsJson.SetModel(provider, settings, picked);
         }
 
+        // What a launch would not be given is not saved, and is listed when the CLI changed it.
+        var owned = CliSettingsJson.NotUsed(provider, before.Settings).ToDictionary(n => n.Name, n => n.Value);
         var notKept = before.Others.Keys.Union(after.Others.Keys)
             .Where(key => !Same(before.Others.GetValueOrDefault(key), after.Others.GetValueOrDefault(key)))
-            .Order(StringComparer.Ordinal)
             .Select(key => after.Others.GetValueOrDefault(key) ?? before.Others[key])
+            .Concat(CliSettingsJson.NotUsed(provider, settings)
+                .Where(n => !owned.TryGetValue(n.Name, out var old) || !JsonNode.DeepEquals(old, n.Value))
+                .Select(n => new CliNotKept(n.Name, SetByIld, n.Value)))
+            .OrderBy(n => n.Name, StringComparer.Ordinal)
             .ToList();
 
-        return new CliChanges(provider.Type, before.Settings, settings, notKept);
+        return new CliChanges(provider.Type, Kept(provider, before.Settings), Kept(provider, settings), notKept);
+    }
+
+    // Without ILD's entry for its provider's server, what held only that goes too, so its absence is no change.
+    private static JsonObject Kept(AiProvider provider, JsonObject settings)
+    {
+        var kept = CliSettingsJson.WithoutIldOwned(provider, settings);
+        if (CliSettingsJson.ModelProvider(provider) is { } id && kept["provider"] is JsonObject providers && providers[id] is JsonObject own)
+        {
+            if (own["options"] is JsonObject { Count: 0 }) own.Remove("options");
+            if (own.Count == 0) providers.Remove(id);
+            if (providers.Count == 0) kept.Remove("provider");
+        }
+        return kept;
     }
 
     private static bool Same(CliNotKept? a, CliNotKept? b) => a is not null && b is not null && JsonNode.DeepEquals(a.Value, b.Value);

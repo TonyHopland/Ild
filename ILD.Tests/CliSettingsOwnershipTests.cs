@@ -28,7 +28,7 @@ public class CliSettingsOwnershipTests
         """, """{"profile":"p","profiles":{"p":{"model_providers":{},"model":"m"}}}""")]
     public void A_launch_is_not_given_what_would_take_it_away_from_ILD(string type, string settings, string? left)
     {
-        var given = CliSettingsJson.WithoutIldOwned(type, CliSettingsJson.Parse(settings));
+        var given = CliSettingsJson.WithoutIldOwned(new AiProvider { Name = "p", Type = type }, CliSettingsJson.Parse(settings));
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(left ?? settings), given), given.ToJsonString());
     }

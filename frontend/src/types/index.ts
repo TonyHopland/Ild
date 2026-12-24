@@ -1323,6 +1323,8 @@ export interface AiProvider {
   settingsProblem?: string | null;
   /** Why nothing is started with these settings. */
   launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
   /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
   /** A run or chat turn is launched on it now, so it cannot be deleted. */
@@ -1366,6 +1368,8 @@ export interface AiAgent {
   settingsProblem?: string | null;
   /** Why nothing is started with these settings. */
   launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
   extraArgs: string | null;
   /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
   tags: string[];
@@ -1398,6 +1402,7 @@ export interface AiAgentInput {
 export interface AiAgentPreview {
   model: string | null;
   settings: string | null;
+  notUsed?: string[];
   extraArgs: string | null;
   problems: { field: AiAgentSettingName; message: string }[];
 }

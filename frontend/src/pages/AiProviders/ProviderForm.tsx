@@ -5,7 +5,9 @@ import { agentAdapterService, aiProviderService } from "../../services/auth";
 import AdapterConfigFields from "../../components/AdapterConfigFields";
 import { adapterFor, isAntigravity, prettyJson } from "./adapters";
 import FormDialog from "./FormDialog";
-import { FieldError, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
+import { FieldError, NotUsed, saveProblem, Unconverted, type SaveProblem } from "./saveProblem";
+
+const NOT_USED_DELAY_MS = 300;
 
 export default function ProviderForm({
   provider,
@@ -28,11 +30,33 @@ export default function ProviderForm({
   const [storedSettings] = useState(() => prettyJson(provider?.settings ?? ""));
   const [settings, setSettings] = useState(storedSettings);
   const [dismissed, setDismissed] = useState(false);
+  const [notUsed, setNotUsed] = useState(provider?.notUsed);
   const [parallelism, setParallelism] = useState(provider?.parallelism ?? 0);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const [configSchema, setConfigSchema] = useState<ConfigFieldDescriptor[]>([]);
   const [extraArgs, setExtraArgs] = useState(provider?.extraArgs ?? "");
+
+  useEffect(() => {
+    if (!type || !settings.trim()) {
+      setNotUsed([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => {
+      aiProviderService
+        .notUsed({ id: provider?.id, name, type, baseUrl, settings })
+        .then((found) => {
+          if (!stale) setNotUsed(found.notUsed);
+        })
+        // The note is a help: without an answer the form is as usable.
+        .catch(() => {});
+    }, NOT_USED_DELAY_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [provider?.id, name, type, baseUrl, settings]);
 
   // Only the fields the save path persists, so what renders is always what gets saved.
   useEffect(() => {
@@ -236,6 +260,7 @@ export default function ProviderForm({
         </small>
         <FieldError message={errorAt("settings")} />
         <FieldError message={provider?.launchProblem} />
+        <NotUsed entries={notUsed} />
         <Unconverted
           value={dismissed ? null : provider?.settingsProblem}
           onDismiss={() => setDismissed(true)}

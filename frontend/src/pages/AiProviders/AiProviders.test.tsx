@@ -428,6 +428,11 @@ function routingFetch(options: {
     if (method === "GET" && url.includes("managedagents")) return ok(agents);
     if (method === "GET" && url.includes("aiproviders")) return ok(providers);
     if (method === "GET" && url.includes("/aiagents")) return ok([]);
+    // What the server answers for unsaved settings: here, one entry whenever its key is in them.
+    if (url.endsWith("/aiproviders/not-used"))
+      return ok({
+        notUsed: String(body.settings).includes("apiKeyHelper") ? ["apiKeyHelper"] : [],
+      });
     if (method === "POST" || method === "PUT") return ok(onWrite?.(url, init!) ?? {}, writeStatus);
     return ok(null);
   });
@@ -952,6 +957,11 @@ describe("AI Providers page", () => {
     expect(settings.value).toBe(laidOut);
     expect(screen.getByText("Custom MCP servers: {broken")).toBeTruthy();
     expect(screen.getByText(/only agents with a model of their own can run/)).toBeTruthy();
+    // An entry ILD sets itself is named as it is typed, and nothing stops the save.
+    fireEvent.change(settings, { target: { value: '{"apiKeyHelper":"x"}' } });
+    expect(await screen.findByText(/ILD sets these itself.*apiKeyHelper/)).toBeTruthy();
+    fireEvent.change(settings, { target: { value: laidOut } });
+    await waitFor(() => expect(screen.queryByText(/ILD sets these itself/)).toBeNull());
     if (typed) fireEvent.change(settings, { target: { value: typed } });
     if (dismiss) {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));

@@ -106,6 +106,7 @@ public class AiProvidersController : ControllerBase
             hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
             hasConfig = !string.IsNullOrEmpty(p.Config),
             settings = SecretProtector.IsSealed(p.Settings) ? null : p.Settings,
+            notUsed = CliSettingsJson.NotUsedNames(p, CliSettingsJson.Parse(p.Settings)),
             settingsProblem = LegacySettingsConversion.Problem(p),
             launchProblem = LaunchRefusal.Of(p),
             // The config blob is never returned whole — it can embed a secret (e.g.
@@ -188,6 +189,16 @@ public class AiProvidersController : ControllerBase
         // first run doesn't fail on a missing CLI.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
         return CreatedAtAction(nameof(GetById), new { id = p.Id }, ToResponse(p));
+    }
+
+    /// <summary>The entries of these unsaved settings no launch would be given, by the launch's own rule.</summary>
+    [HttpPost("not-used")]
+    public async Task<IActionResult> NotUsed([FromBody] AiProviderNotUsedDto request)
+    {
+        // Only the stored provider has a config, which can name the model provider.
+        var stored = request.Id is { } id ? await _providerStore.GetAiProviderByIdAsync(id) : null;
+        var provider = new AiProvider { Name = request.Name, Type = request.Type, BaseUrl = request.BaseUrl ?? string.Empty, Config = stored?.Config };
+        return Ok(new { notUsed = CliSettingsJson.NotUsedNames(provider, CliSettingsJson.Parse(CliSettingsJson.Stored(request.Type, request.Settings))) });
     }
 
     [HttpGet("{id}/interactive")]
@@ -281,6 +292,8 @@ public class AiProvidersController : ControllerBase
         changed.Config = config;
         if (request.Settings is not null)
             changed.Settings = CliSettingsJson.Stored(request.Type, request.Settings);
+        if (await OtherTypesSettingsAsync(p, changed) is { } leftOver)
+            return Refused(leftOver);
         var renamed = await RenameOpenCodeProviderAsync(p, changed);
         if ((SettingsProblem(changed.Type, changed.Settings) ?? await BrokenAgentAsync(changed)) is { } broken)
             return Refused(broken);
@@ -304,6 +317,21 @@ public class AiProvidersController : ControllerBase
 
     private static AiProvider Copy(AiProvider p)
         => new() { Id = p.Id, Name = p.Name, Type = p.Type, BaseUrl = p.BaseUrl, Config = p.Config, Settings = p.Settings };
+
+    // The settings are one CLI's own, under its names: another would ignore them or read them as something else.
+    private async Task<SettingProblem?> OtherTypesSettingsAsync(AiProvider stored, AiProvider changed)
+    {
+        if (string.Equals(stored.Type, changed.Type, StringComparison.OrdinalIgnoreCase)) return null;
+        var holders = (await _providerStore.GetAiAgentsOfProviderAsync(stored.Id))
+            .Where(a => AiAgentSettings.Own(a.Settings) is not null)
+            .Select(a => $"agent '{a.Name}'")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (changed.Settings is not null) holders.Insert(0, "the provider");
+        return holders.Count == 0
+            ? null
+            : new("type", $"The type cannot change from {stored.Type} to {changed.Type} while there are settings written for {stored.Type}: empty the settings JSON of {string.Join(", ", holders)}, then change the type and add the settings of {changed.Type}.");
+    }
 
     // OpenCode names a model by an id made from the provider's name, so a rename rewrites what refers to the old one.
     private async Task<IReadOnlyList<(AiAgent Agent, string? Settings)>> RenameOpenCodeProviderAsync(AiProvider stored, AiProvider changed)

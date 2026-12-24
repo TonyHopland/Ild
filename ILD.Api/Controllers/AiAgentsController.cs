@@ -46,6 +46,7 @@ public class AiAgentsController : ControllerBase
             parallelism = a.Parallelism,
             effectiveModel = AiAgentSettings.EffectiveModel(a, p),
             settings = SecretProtector.IsSealed(a.Settings) ? null : a.Settings,
+            notUsed = CliSettingsJson.NotUsedNames(p, AiAgentSettings.MergedSettings(p, a)),
             settingsProblem = LegacySettingsConversion.Problem(a),
             launchProblem = LaunchRefusal.Of(p, a),
             extraArgs = a.ExtraArgs,
@@ -222,6 +223,7 @@ public class AiAgentsController : ControllerBase
         {
             model = merged.Model,
             settings = unread is null ? merged.Settings : null,
+            notUsed = CliSettingsJson.NotUsedNames(provider, AiAgentSettings.MergedSettings(provider, agent)),
             extraArgs = AiProviderConfig.Parse(merged.Config).ExtraArgs,
             problems = problems.Select(p => new { field = p.Field, message = p.Message }),
         });
