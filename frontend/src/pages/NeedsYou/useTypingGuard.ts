@@ -6,7 +6,8 @@ const TEXT_FIELD =
 /**
  * Keeps the keys a person is still typing from acting as shortcuts when the page removes the field they
  * were typing in: until they focus or click something else, or press Escape, such a key is prevented,
- * which the page's shortcuts take as not theirs.
+ * which the page's shortcuts take as not theirs. A field removed while read-only is not guarded: its text
+ * was sent, so no later key is meant for it. A refused answer makes its field writable again.
  */
 export function useTypingGuard(): void {
   useEffect(() => {
@@ -18,7 +19,12 @@ export function useTypingGuard(): void {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") field = null;
-      else if (field && !field.isConnected && document.activeElement === document.body) {
+      else if (
+        field &&
+        !field.isConnected &&
+        !field.matches("[readonly]") &&
+        document.activeElement === document.body
+      ) {
         if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
       } else if (isField(e.target)) field = e.target;
     };

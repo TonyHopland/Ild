@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import NeedsYou from "./index";
+import { setSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import MenuButton from "../../components/MenuButton";
 import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
@@ -715,14 +716,19 @@ describe("a key meant for the text box the page replaced", () => {
   });
 
   /** Types in the first item's box, and returns how to change what the server lists. */
-  async function typing() {
+  async function typing(config?: Record<string, unknown>) {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
-    stageParkedNode().getRun.mockImplementation(async (id) => parkedRun("n-parked", { id }));
+    stageParkedNode({ type: NodeType.Human, config }).getRun.mockImplementation(async (id) =>
+      parkedRun("n-parked", { id }),
+    );
     let items = [waiting("wi-1", "2026-10-01T09:00:00Z"), waiting("wi-2", "2026-10-01T08:00:00Z")];
     const posted: string[] = [];
     stubFetch((call) => {
-      if (call.method === "POST") posted.push(call.path);
+      if (call.method === "POST") {
+        posted.push(call.path);
+        return reply(200, {});
+      }
       if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
       return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
         ? reply(200, [])
@@ -763,6 +769,22 @@ describe("a key meant for the text box the page replaced", () => {
 
     await act(async () => {});
     expect(posted).toEqual([]);
+  });
+
+  test("answers the next item once the text was sent from the box with Enter", async () => {
+    setSubmitDefaultOnEnter(true);
+    onTestFinished(() => setSubmitDefaultOnEnter(false));
+    const { posted, list } = await typing({ outputs: [{ name: "OnSuccess", default: true }] });
+    await screen.findByText("⏎");
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await waitFor(() => expect(posted).toHaveLength(1));
+
+    await list([waiting("wi-2", "2026-10-01T08:00:00Z")]);
+    await screen.findByRole("heading", { level: 2, name: /Item wi-2/ });
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.keyDown(document.activeElement!, { key: "1" });
+
+    await waitFor(() => expect(posted[1]).toBe("/api/v1/workitems/wi-2/human-feedback/input"));
   });
 
   test.each([
