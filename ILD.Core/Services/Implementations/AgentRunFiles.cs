@@ -13,9 +13,10 @@ namespace ILD.Core.Services.Implementations;
 /// reclaimed or deleted, and at startup, for what a killed process left behind.
 /// The files are:
 /// <list type="bullet">
+///   <item>the run's own Codex, Copilot and agy homes and pi agent directory, which hold the CLI's settings;</item>
 ///   <item>pi's ILD extension, <c>AgentReadRoot/ild-pi-ext/&lt;id&gt;/ild.ts</c>;</item>
-///   <item>the MCP configs handed to Copilot and Claude Code, and the ILD MCP
-///   settings and custom-server launch files handed to Codex,
+///   <item>the MCP configs handed to Copilot and Claude Code, the settings file
+///   handed to Claude Code and the ILD MCP settings handed to Codex,
 ///   <c>AgentReadRoot/ild-mcp-config/*-&lt;id&gt;-*.json</c>, which a turn also
 ///   deletes when its CLI exits, and the copy of the gateway certificate Copilot trusts,
 ///   <c>ild-copilot-ca-&lt;id&gt;-*.pem</c> beside them, and the stored session opencode imports,

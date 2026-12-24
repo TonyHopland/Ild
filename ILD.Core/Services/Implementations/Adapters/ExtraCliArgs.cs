@@ -125,7 +125,7 @@ public static class ExtraCliArgs
     /// <summary>
     /// The save-time check for a provider whose type declares <paramref name="rules"/>:
     /// the value must split, and may not contain a bare <c>--</c> (it would move the
-    /// prompt), the model flag (the Model field owns it), a flag ILD already sets
+    /// prompt), the model flag (the settings own it), a flag ILD already sets
     /// for that adapter or would be undone by, or a config override of a key ILD
     /// sets. Returns the message to show, or null when the value is fine.
     /// </summary>
@@ -150,7 +150,7 @@ public static class ExtraCliArgs
                 continue;
             }
             if (IsFlag(token, "--model", attached) || (rules.ModelHasShortFlag && IsFlag(token, "-m", attached)))
-                return "Extra CLI arguments: --model is not allowed here. Set the model with the Model field instead.";
+                return "Extra CLI arguments: --model is not allowed here. Set the model in the settings instead.";
             if (rules.ReservedFlags.FirstOrDefault(flag => IsFlag(token, flag, attached)) is { } owned)
                 return $"Extra CLI arguments: {owned} is not allowed, because {rules.ReservedFlagReasons?.GetValueOrDefault(owned) ?? "ILD already sets it for this provider"}.";
         }

@@ -358,7 +358,7 @@ Kubernetes settings. If you raise the drain, raise the grace period with it.
 
 ## Secret encryption at rest
 
-Provider API keys, webhook secrets, and the settings of AI providers and agents that hold MCP servers (whose environment and headers can be secrets) and OpenCode config are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
+Provider API keys, webhook secrets, and the settings JSON of AI providers and agents (which can hold secrets) are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
 
 Behaviour is backwards-compatible so you can adopt it on an existing database without a data migration:
 
@@ -1264,183 +1264,93 @@ Known limits:
 
 ## AI provider configuration
 
-A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own model, custom MCP servers, custom OpenCode config, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). The **AI Providers** page lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). The **AI Providers** page lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
 | Setting | An agent's own value |
 | --- | --- |
-| Model | Replaces the provider's |
-| Custom MCP servers, OpenCode config | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
+| Settings (JSON) | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
 | Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`, and a short flag equals its long form (`-p` and `--profile` on Codex); Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
 | Parallel limit | Applies beside the provider's, which counts all its agents together; a launch needs room under both |
 
-Each AI provider stores a free-form JSON config blob (`AiProvider.Config`) that
-tunes the adapter it runs. Fields are schema-driven — every adapter advertises
-its own set — and apply to **every repository** that provider's agents run in,
-because the config lives in ILD, not in a target repo. An agent's own values are
-laid over it as described above.
+A provider's and an agent's settings apply to **every repository** that provider's agents run in,
+because they live in ILD, not in a target repo.
 
-### Custom MCP servers (JSON)
+### Settings (JSON)
 
-Every agent CLI type — **OpenCode**, **Claude Code**, **GitHub Copilot**, **Codex**, **Pi** and
-**Antigravity** — has a `customMcpServersJson`
-field that attaches arbitrary [MCP](https://modelcontextprotocol.io) servers to
-the agent, on top of the built-in `ild` server. This lets you create provider
-variants that differ only by the tools they carry — e.g. a plain **OpenCode**
-provider and an **OpenCode w/chrome** provider whose agents can drive a headless
-browser for debugging and screenshots.
+Each provider and agent has one JSON object with **the CLI's own settings, under the
+CLI's own names**: the model, MCP servers, and anything else that CLI reads, such as
+hooks, permissions or every option of a server. ILD keeps no list of allowed names.
+**Configure in CLI** is the easy way to fill it; it can also be edited by hand on the
+**AI Providers** page. It is stored encrypted when `ILD_SECRET_KEY` is set.
 
-Set it on the **AI Providers** page: create or edit a provider or agent and fill in the **Custom MCP servers (JSON)** field. The value is stored
-on the provider (`AiProvider.Config`) and applies to every run that uses it. It
-is _not_ a per-loop-node setting — the Loop Editor's node settings do not carry
-provider config.
+| CLI type (version)       | The JSON is what the CLI calls                                                | Model          | MCP servers under |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------- | ----------------- |
+| Claude Code (2.1.356)    | `settings.json`, with the servers of its MCP config                           | `model`        | `mcpServers`      |
+| Codex (0.180.0)          | `config.toml`, written as JSON                                                | `model`        | `mcp_servers`     |
+| GitHub Copilot (1.0.129) | `settings.json`, with the servers of `mcp-config.json`                        | `model`        | `mcpServers`      |
+| OpenCode (2.6.7)         | `opencode.json`                                                               | `model`, as `<provider>/<model>` | `mcp.servers` |
+| Pi (1.11.0)              | `settings.json`, with the servers of `mcp.json`                               | `defaultModel` | `mcpServers`      |
+| Antigravity (1.6.3)      | `antigravity-cli/settings.json`, with the servers of `config/mcp_config.json` | `model`        | `mcpServers`      |
 
-The value is a JSON object mapping a server name to its definition:
+For OpenCode, `<provider>` is the provider's name in lowercase, with spaces and dots
+turned into `-`; ILD renames it in the settings when the provider is renamed.
 
-```json
-{
-  "chrome-devtools": {
-    "command": "npx",
-    "args": [
-      "-y",
-      "chrome-devtools-mcp@latest",
-      "--headless",
-      "--isolated",
-      "--chrome-arg=--no-sandbox",
-      "--chrome-arg=--disable-setuid-sandbox"
-    ]
-  }
-}
-```
-
-- `command` may be a single string or an array of argv tokens.
-- `args` (optional array) is appended after `command`.
-- `env` (optional object) becomes the server process's environment.
-
-A server reached over HTTP (streamable HTTP) has an address instead of a command:
+A Claude Code provider with a model and two servers:
 
 ```json
 {
-  "docs": {
-    "url": "https://mcp.example.com/mcp",
-    "headers": { "Authorization": "Bearer <token>" }
-  }
-}
-```
-
-- `url` is an absolute `http` or `https` address, and `headers` (optional object) is sent
-  with each request. A server with a `command` is started, and `url` and `headers` are ignored.
-- Legacy SSE servers (`"type": "sse"`) and OAuth sign-in are not supported.
-- Put a secret in `headers`, not in the address: Codex takes the address on its command line,
-  where other processes can read it. ILD keeps header values off the command line and out of its log.
-- To replace a provider's command server with an address on an agent, also set
-  `"command": null`, since the two values are merged.
-- A run's [network limits](#agent-network-limits) apply to these addresses as to any other.
-
-Each CLI takes such a server in its own format (checked against the versions named):
-
-| CLI type (version)       | What it is given                                    | Replaced in a header value                                          |
-| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------- |
-| Claude Code (2.1.356)    | `type: "http"`, `url`, `headers`                    | `${NAME}` and `${NAME:-default}`, by that variable                  |
-| OpenCode (2.6.7)         | `type: "remote"`, `url`, `headers`                  | `{env:NAME}` by that variable, `{file:path}` by that file's content |
-| Pi (1.11.0)              | `url`, `headers`                                    | none: ILD escapes the `$` and `!` Pi would resolve                  |
-| GitHub Copilot (1.0.129) | `type: "http"`, `url`, `headers`, `tools: ["*"]`    | `$NAME`, `${NAME}` and `${NAME:-default}`, by that variable         |
-| Codex (0.180.0)          | `url`, `env_http_headers` naming variables ILD sets | none                                                                |
-| Antigravity (1.6.3)      | `serverUrl`, `headers`                              | none                                                                |
-
-Each CLI but Pi was sent `${NAME}`, `$NAME`, `{env:NAME}`, `{file:path}`, `!command`, `$(command)`
-and `${NAME:-default}`, and a form not listed for it arrived as written; Pi was sent `!`, `$NAME`
-and `${NAME}`, which arrived as written. A secret that contains a listed form is altered on the
-way, without a warning.
-
-Each adapter translates a command server into its own native shape (OpenCode's
-`{ "type": "local", "command": [...], "environment": {...} }`, Claude Code's
-`{ "command": ..., "args": [...], "env": {...} }` and Copilot's
-`{ "type": "local", "command": ..., "args": [...], "env": {...}, "tools": ["*"] }`)
-and merges it alongside the `ild` entry. The name `ild` is reserved and any
-custom server using it is ignored, so it can never clobber the built-in server.
-The custom servers are injected even when the `ild` tool is disabled for the
-node.
-
-Invalid or partially-malformed JSON is ignored and **never fails an AI node
-run** — the parser fails open, keeping whatever well-formed servers it can and
-skipping the rest.
-
-**GitHub Copilot** receives the servers through `--additional-mcp-config`, for
-that run only. Its **ILD** tool box is its only tool switch: the built-in `ild`
-server is attached when it is ticked, which it is by default for new loop steps
-and chats. Unlike the other providers, an explicit selection without `ild` — an
-empty list, or one like `["read"]` whose keys Copilot does not honour — turns ILD
-off rather than falling back to the defaults, so Copilot loop steps and chats
-saved before Copilot had an ILD box stay without ILD until you tick it.
-
-**Codex** takes each server as a `-c mcp_servers.<name>=…` override for that run
-only, and its **ILD** tool box works exactly like Copilot's. Codex hands an MCP
-server only a few variables of its own environment and would show a server's
-arguments in its process list, so ILD keeps both out of it: each custom server
-with a command is started through a small ILD launcher that reads the server's
-command, arguments and `env` from a short-lived file the agent can read but not
-change, adds the egress proxy variables for the provider (so an `npx` server
-downloads through the proxy; the server's own `env` wins on a conflict), and then
-becomes the server. A server with an address has no launcher and no file: Codex
-connects to it itself, header values go in Codex's environment, and the override
-holds only the address and the variable names. The built-in `ild` server reads its
-URL and token from a file like the launcher's; if it cannot start, the Codex run
-fails rather than going on without ILD's tools. Codex only accepts a server name
-made of letters, digits, `-` and `_`: a server named otherwise is skipped with a
-warning in the ILD log, and the run goes on without it.
-
-The **Pi** adapter reaches its servers through Pi's own MCP
-support: a generated, read-only extension registers them for the run, and their
-tools appear to Pi as `mcp__<server>__<tool>`, with `-` in the server name written
-as `_`. As for Codex, Pi only accepts a server name made of letters, digits, `-`
-and `_`: a server named otherwise is skipped, and so is one whose name differs from
-an earlier one only in `-` and `_`.
-
-> The `chrome-devtools` example above requires Chrome and Node/npm where the agent
-> runs. In a run's container or pod, the runner image has Chrome and the run has
-> the agents' Node on `PATH` ([Run toolchains](#run-toolchains)); under
-> `dotnet run`, they must be on your machine. `--no-sandbox` is required because
-> agents run as a non-root user.
-
-### Custom OpenCode config (JSON)
-
-The **OpenCode** adapter also exposes an `opencodeConfigJson` field: an
-`opencode.json` fragment that ILD merges into the config it generates for each
-run. Use it for what ILD does not set itself, such as model options, `instructions`
-or agents. The user's own `~/.config/opencode/opencode.json` is still not read:
-only this field and the generated config reach opencode.
-
-```json
-{
-  "instructions": ["AGENTS.md"],
-  "provider": {
-    "my-provider": {
-      "models": {
-        "my-model": { "options": { "reasoningEffort": "high" } }
-      }
+  "model": "opus",
+  "permissions": { "defaultMode": "plan" },
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--chrome-arg=--no-sandbox"]
+    },
+    "docs": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
     }
   }
 }
 ```
 
-The provider key is the provider's name in lowercase, with spaces and dots turned into `-`.
+Every launch (runs, chats, **Open agent** and **Configure in CLI**) writes the merged
+settings into the CLI's own files, or its own variable for OpenCode, and removes them
+when the launch ends. On ILD's own machine a CLI that reads them from its home gets a
+home of the run's own, so they never stay in ILD's home or reach another agent.
 
-- Objects are merged deeply, so `provider.<id>.models.<model>.options` and other
-  keys beside what ILD sets are kept. Arrays and scalars are replaced.
-- ILD wins on `model`, `small_model`, `provider.<id>.npm`,
-  `provider.<id>.options.baseURL` and `apiKey` (the model gateway URL and token),
-  and `mcp.ild`.
-- `permission` is ILD-only: your `permission` key is dropped, so the field cannot
-  switch on `webfetch`, `websearch`, `execute`, `external_directory` or `task`, or
-  weaken a run without tools. `permission` and `tools` inside `agent.*` and
-  `mode.*` are ignored too, because opencode applies those after the global rules;
-  other agent settings such as `prompt` are kept.
-- `mcp` entries are allowed. A same-named entry from **Custom MCP servers (JSON)**
-  replaces yours; `ild` is reserved.
-- Invalid JSON, or JSON that is not an object, is ignored with a warning in the
-  ILD log and never fails a run. Don't put secrets here.
+What ILD must set itself wins over the JSON: the login, the model gateway, the egress
+proxy, ILD's own `ild` MCP server, and what an unattended run needs. Put no model key
+in the JSON; the agent never holds the real one.
+
+- A server named `ild` is ignored.
+- Claude Code and Antigravity are not given a server that is switched off (`disabled`,
+  or `disabledMcpServers` for Claude Code).
+- Codex takes only server names made of letters, digits, `-` and `_`; another is left
+  out with a warning in the ILD log. Codex hands a server only a few of its own
+  variables, so ILD adds the egress proxy variables to each server's `env`.
+- OpenCode's `permission`, and `permission` and `tools` inside `agent.*` and `mode.*`,
+  are dropped: they could switch on what a run must not have.
+- Pi servers get `exposure: "direct"` unless they say otherwise.
+- Each CLI may replace forms such as `${NAME}` or `$NAME` inside values, as its own
+  documentation describes.
+- **GitHub Copilot** and **Codex** use the **ILD** tool box as their only tool switch: the
+  built-in `ild` server is attached when it is ticked, which it is by default for new loop
+  steps and chats. An explicit selection without `ild` turns ILD off.
+
+A run's [network limits](#agent-network-limits) apply to a server's address as to any
+other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs;
+the runner image has both ([Run toolchains](#run-toolchains)).
+
+#### Settings from before this version
+
+The update converts the earlier Model, Custom MCP servers and Custom OpenCode config
+fields by itself, also in a restored older backup. A value it cannot read is kept and
+shown on the provider or agent, which runs without it until its settings are saved.
+**An older ILD cannot read converted settings, so take a backup before updating.**
 
 ### Extra CLI arguments
 
@@ -1459,7 +1369,7 @@ backslash makes the next character literal. Nothing is expanded, so `$HOME`,
 
 Saving is refused, with a message naming the problem, when the value has an
 unbalanced quote, a bare `--`, the model flag (`--model`, `--model=…`, and `-m`
-for OpenCode and Codex — set the model with the **Model** field instead), or any
+for OpenCode and Codex — set the model in the settings JSON instead), or any
 other flag ILD already sets for that CLI, headless or in an agent terminal (for
 example `--print` or `--resume` for Claude Code; `--standalone` for OpenCode).
 Codex also refuses `-C`/`--cd`, which would move it out of the
