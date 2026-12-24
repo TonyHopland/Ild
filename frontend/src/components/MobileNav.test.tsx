@@ -146,6 +146,10 @@ describe("the phone tab bar", () => {
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
 
     fireEvent.click(more);
+    fireEvent.click(screen.getByRole("link", { name: "tester" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+
+    fireEvent.click(more);
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(logout).toHaveBeenCalled();
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
