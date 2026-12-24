@@ -58,7 +58,7 @@ describe("a page that crashes", () => {
     expect(screen.getByRole("alert").textContent).toContain("page blew up");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     const nav = within(screen.getByRole("navigation"));
-    expect(nav.getAllByRole("link")).toHaveLength(5);
+    expect(nav.getAllByRole("link")).toHaveLength(6);
 
     fireEvent.click(nav.getByRole("link", { name: "Taskboard" }));
     expect(screen.queryByRole("alert")).toBeNull();

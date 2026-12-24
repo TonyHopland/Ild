@@ -45,34 +45,33 @@ describe("Header nav items", () => {
       "Chat",
       "Loop Editor",
       "Analytics",
+      "Settings",
     ]);
   });
 });
 
-describe("Header Admin menu", () => {
-  test.each(["/settings/ild", "/settings/repositories", "/settings/ai-providers"])(
-    "the Admin button is marked as the open tab on %s",
+describe("Header Settings tab and user menu", () => {
+  test.each(["/settings", "/settings/repositories", "/settings/ai-providers", "/settings/user"])(
+    "the Settings tab, not the user button, is marked as open on %s",
     (path) => {
       renderHeader(path);
-      expect(screen.getByRole("button", { name: "Admin" }).className).toContain("active");
+      expect(screen.getByRole("link", { name: "Settings" }).className).toContain("active");
+      expect(screen.getByRole("button", { name: "test" }).className).not.toContain("active");
     },
   );
 
-  test("the Admin button is not marked on an everyday page", () => {
+  test("the Settings tab is not marked on another page", () => {
     renderHeader("/chat");
-    expect(screen.getByRole("button", { name: "Admin" }).className).not.toContain("active");
+    expect(screen.getByRole("link", { name: "Settings" }).className).not.toContain("active");
   });
 
-  test("opens with who is signed in, the admin pages and Log out", () => {
+  test("the username opens User settings and Log out", () => {
     const logout = renderHeader();
 
-    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
-    const menu = within(screen.getByRole("menu", { name: "Admin" }));
-    expect(menu.getByText("Signed in as test")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "test" }));
+    const menu = within(screen.getByRole("menu", { name: "User" }));
     expect(menu.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Settings",
-      "Repositories",
-      "AI Providers",
+      "User settings",
       "Log out",
     ]);
 
@@ -80,12 +79,12 @@ describe("Header Admin menu", () => {
     expect(logout).toHaveBeenCalled();
   });
 
-  test("an admin page is reached through the menu", () => {
+  test("User settings opens the user's section of Settings", () => {
     renderHeader();
 
-    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Repositories" }));
-    expect(screen.getByTestId("where").textContent).toBe("/settings/repositories");
+    fireEvent.click(screen.getByRole("button", { name: "test" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "User settings" }));
+    expect(screen.getByTestId("where").textContent).toBe("/settings/user");
   });
 });
 

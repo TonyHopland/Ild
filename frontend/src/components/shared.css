@@ -958,12 +958,6 @@
   color: var(--danger-text);
 }
 
-.menu-heading {
-  padding: 6px 10px;
-  color: var(--text-muted, #a0a0b0);
-  font-size: var(--fs-sm);
-}
-
 .menu-separator {
   width: 100%;
   margin: 4px 0;

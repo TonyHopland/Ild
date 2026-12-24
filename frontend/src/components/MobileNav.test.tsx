@@ -139,12 +139,8 @@ describe("the phone tab bar", () => {
     fireEvent.click(more);
 
     const menu = within(screen.getByRole("dialog", { name: "Menu" }));
-    expect(menu.getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Settings",
-      "Repositories",
-      "AI Providers",
-    ]);
-    expect(menu.getByText("tester")).toBeTruthy();
+    expect(menu.getAllByRole("link").map((l) => l.textContent)).toEqual(["Settings", "tester"]);
+    expect(menu.getByRole("link", { name: "tester" }).getAttribute("href")).toBe("/settings/user");
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();

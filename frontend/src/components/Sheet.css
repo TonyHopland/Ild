@@ -79,15 +79,6 @@
   color: var(--text-2);
 }
 
-.sheet-row-static {
-  cursor: default;
-  color: var(--text-2);
-}
-
-.sheet-row-static:hover {
-  background: none;
-}
-
 .sheet-rule {
   margin: 8px 0;
   border: 0;

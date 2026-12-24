@@ -1,7 +1,7 @@
 import type { Locator, Page } from "playwright/test";
 import { workItem } from "../src/test-fixtures/runs";
 import { WorkItemStatus } from "../src/types";
-import { ADMIN_ITEMS, NAV_ITEMS, ROUTES } from "../src/utils/constants";
+import { NAV_ITEMS, ROUTES } from "../src/utils/constants";
 import { expect, test } from "./support/app";
 
 const heading = (name: string) => (page: Page) => page.getByRole("heading", { name }).first();
@@ -33,6 +33,7 @@ const PAGES: Record<string, ((page: Page) => Locator)[]> = {
   [ROUTES.REPOSITORIES]: [heading("Repositories"), text("ild-web")],
   [ROUTES.AI_PROVIDERS]: [heading("AI Providers"), text("Example provider")],
   [ROUTES.GLOBAL_VARIABLES]: [heading("Global variables")],
+  [ROUTES.USER_SETTINGS]: [heading("User"), heading("Profile")],
   "/settings/work-item-server": [heading("WorkItem Server"), heading("Connection")],
 };
 
@@ -55,18 +56,22 @@ test.describe("navigation", () => {
     });
   }
 
-  for (const { label, path } of ADMIN_ITEMS) {
-    test(`Admin > ${label} opens its page`, async ({ page }) => {
-      await page.goto(ROUTES.TASKBOARD);
-      await page.getByRole("button", { name: "Admin" }).click();
-      await page.getByRole("menuitem", { name: label }).click();
-      await expect(page).toHaveURL(path);
-      await expectPage(page, path);
-    });
-  }
+  test("User settings in the username menu opens its page", async ({ server, page }) => {
+    server.on("GET", "/auth/sessions", () => []);
+    await page.goto(ROUTES.TASKBOARD);
+    await page.getByRole("button", { name: "operator" }).click();
+    await page.getByRole("menuitem", { name: "User settings" }).click();
+    await expect(page).toHaveURL(ROUTES.USER_SETTINGS);
+    await expectPage(page, ROUTES.USER_SETTINGS);
+  });
 
-  test("the Settings sections outside the tabs and the Admin menu open", async ({ page }) => {
-    for (const path of [ROUTES.GLOBAL_VARIABLES, "/settings/work-item-server"]) {
+  test("the Settings sections outside the tabs open", async ({ page }) => {
+    for (const path of [
+      ROUTES.REPOSITORIES,
+      ROUTES.AI_PROVIDERS,
+      ROUTES.GLOBAL_VARIABLES,
+      "/settings/work-item-server",
+    ]) {
       await page.goto(path);
       await expectPage(page, path);
     }
