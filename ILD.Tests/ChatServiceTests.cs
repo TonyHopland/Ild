@@ -195,6 +195,56 @@ public sealed class ChatServiceTests : IDisposable
         Assert.False(leases.IsAgentInUse(provider.Id));
     }
 
+    [Fact]
+    public async Task A_turn_stopped_while_it_waits_for_its_agent_is_recorded_as_interrupted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = await SeedProviderAsync();
+        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")));
+        var leases = new AiUsageLeases();
+        var svc = new ChatServiceBuilder(_db)
+        {
+            Registry = RegistryFor(adapter),
+            Notifier = _notifier,
+            Options = Options,
+            Leases = leases,
+        }.Build();
+        var chat = await svc.StartAsync("alice", provider.Id, false, ct);
+        await _db.Context.ChatSessions.ExecuteUpdateAsync(s => s.SetProperty(c => c.CurrentSessionId, "agent-session"), ct);
+        _db.Context.ChangeTracker.Clear();
+        using var reserved = leases.TryReserveAgent(provider.Id);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var turn = svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", stop.Token);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && _notifier.Appended.Count == 0;) await Task.Delay(10, ct);
+        Assert.False(turn.IsCompleted);
+        await stop.CancelAsync();
+        await turn;
+
+        var last = _notifier.Appended[^1].Message;
+        Assert.Equal(("assistant", true, ""), (last.Role, last.Interrupted, last.Content));
+        Assert.Null(adapter.LastContext);
+        Assert.Equal("agent-session", ReadSession(chat.Id).CurrentSessionId);
+    }
+
+    [Fact]
+    public async Task A_turn_whose_agent_cannot_be_started_is_recorded_as_a_chat_error()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = await SeedProviderAsync();
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAiAgentByIdAsync(provider.Id)).Returns(() => _db.Providers.GetAiAgentByIdAsync(provider.Id));
+        store.Setup(s => s.ReadAiAgentAsync(provider.Id)).ThrowsAsync(new InvalidOperationException("read failed"));
+        var svc = new ChatServiceBuilder(_db) { Providers = store.Object, Notifier = _notifier, Options = Options }.Build();
+        var chat = await svc.StartAsync("alice", provider.Id, false, ct);
+
+        await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", ct);
+
+        var last = _notifier.Appended[^1].Message;
+        Assert.Equal(("assistant", false), (last.Role, last.Interrupted));
+        Assert.Equal("[chat-error] The chat's agent could not be started: read failed", last.Content);
+    }
+
     private static IAgentAdapterRegistry RegistryFor(IAgentAdapter adapter)
         => Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();

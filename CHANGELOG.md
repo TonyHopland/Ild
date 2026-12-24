@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving an agent no longer takes the default mark back from an agent made the default in the meantime.**
+- **A chat turn that is stopped or fails while starting its agent now ends as interrupted or with an error.**
 - **Editing a work item keeps its loop when the loop's name contains a comma.**
 - **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
 - **A terminal no longer cuts off the bottom line of a full-screen CLI.**
