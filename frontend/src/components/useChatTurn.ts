@@ -31,7 +31,7 @@ export function useChatTurn() {
   // that what it was asked about has moved on. Monotonic on purpose: a turn value
   // that left and came back is still a later epoch. A read applying its own
   // answer deliberately does not move it; reads are ordered against each other
-  // below, and moving the epoch here would let one read silence a newer one.
+  // in useChatSession, and moving the epoch here would let one read silence a newer one.
   const epochRef = useRef(0);
   // The send currently in flight and the chat it was sent to, or null when there is
   // none. Until it comes back the server may not have registered its turn yet, so
