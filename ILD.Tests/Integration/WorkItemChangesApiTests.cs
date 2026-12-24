@@ -9,6 +9,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests.Integration;
@@ -51,11 +52,21 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: services =>
+        private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-changes-tests", Guid.NewGuid().ToString("N"));
+
+        public Host()
         {
-            services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>();
-            services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
-        });
+            // Waits woken together read at the same time, which one shared SqliteConnection does not survive.
+            var database = SqliteDatabaseFile.Create(_root);
+            Factory = new ApiFactory(configureServices: services =>
+            {
+                SqliteDatabaseFile.Use(services, database);
+                services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>();
+                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+            });
+        }
+
+        public ApiFactory Factory { get; }
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -75,7 +86,12 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
             RepositoryId = repository.Id;
         }
 
-        public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await Factory.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(_root, recursive: true); } catch { }
+        }
     }
 
     private sealed record Issued(Guid Id, string Token);
@@ -356,7 +372,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (cursor, _) = await WaitAsync(client, id, null, 0);
         var signal = host.Factory.Services.GetRequiredService<IWorkItemChangeFeed>();
 
-        // One at a time, each seen to be open before the next starts, so the requests never compete for the database.
+        // One at a time, each seen to be open before the next starts, so each is open before the next starts.
         var open = new List<Task<HttpResponseMessage>>();
         for (var n = 1; n <= WorkItemChangeWatcher.MaxOpenWaitsPerGrant; n++)
         {
