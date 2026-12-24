@@ -4,7 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { makeAgent } from "../test-fixtures/aiAgents";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import ChatSettings from "./ChatSettings";
-import { ChatStart } from "./ChatWorkspace";
+import { ChatStart } from "./ChatStart";
 import "./ChatBubble.css";
 
 const agent = (id: string, name: string, isDefault = false) => makeAgent({ id, name, isDefault });

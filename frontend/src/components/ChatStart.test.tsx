@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { ChatStart } from "./ChatWorkspace";
+import { ChatStart } from "./ChatStart";
 
 afterEach(cleanup);
 

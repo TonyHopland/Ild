@@ -5,7 +5,7 @@ import { workItemService } from "../services/auth";
 import type { ChatListedItem, WorkItem } from "../types";
 import { WorkItemStatus } from "../types";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
-import { ChatPanelStage } from "./ChatWorkspace";
+import { ChatPanelStage } from "./ChatPanelStage";
 import "./ChatBubble.css";
 
 const listed = (count: number, prefix: string): ChatListedItem[] =>
