@@ -1180,7 +1180,7 @@ describe("a Codex provider", () => {
         (element.textContent ?? "").includes("Codex") &&
         (element.textContent ?? "").includes("Sign in with Device Code"),
     );
-    expect(note.textContent).toContain("Sign in");
+    expect(note.textContent).toContain("then use Sign in to");
     expect(note.textContent).not.toContain("GitHub Copilot");
     expect(within(note).getByText("Sign in with Device Code").tagName).toBe("STRONG");
 
