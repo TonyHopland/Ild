@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -84,9 +85,9 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
                 new RequestPayloads.OpenPr(run.Id, "b", "main", "t", "d").ToJson(), null, RequesterKinds.Run, run.Id, null, RunNodeId: visit.Id), Ct)).Request!;
     }
 
-    private AgentController ControllerFor(AgentTokenSource source, Guid id)
+    private AgentControllers ControllerFor(AgentTokenSource source, Guid id)
         => new(_manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager.Object), AgentSessions.Actors(_db, _manager.Object))
+            AgentSessions.Resolver(_db, _manager.Object), AgentSessions.Actors(_db, _manager.Object))
         {
             ControllerContext = new ControllerContext
             {
@@ -94,7 +95,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
             },
         };
 
-    private async Task<AgentController> ChatAsync(ActorPermissionState manageRuns, bool overrides = false, ActorScope scope = ActorScope.All)
+    private async Task<AgentControllers> ChatAsync(ActorPermissionState manageRuns, bool overrides = false, ActorScope scope = ActorScope.All)
     {
         var chat = new ChatSession
         {
@@ -107,7 +108,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         return ControllerFor(AgentTokenSource.Chat, chat.Id);
     }
 
-    private async Task<AgentController> GrantAsync(ActorPermissionState manageRuns)
+    private async Task<AgentControllers> GrantAsync(ActorPermissionState manageRuns)
     {
         var grant = new ExternalAgentGrant
         {
@@ -119,8 +120,8 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         return ControllerFor(AgentTokenSource.Grant, grant.Id);
     }
 
-    private Task<IActionResult> SendBackAsync(AgentController c) => c.HumanFeedbackReject(Item, new() { RunId = _run, Input = "fix the test" });
-    private Task<IActionResult> ApproveAsync(AgentController c) => c.HumanFeedbackInput(Item, new() { RunId = _run, Input = "go" });
+    private Task<IActionResult> SendBackAsync(AgentControllers c) => c.RunControl.HumanFeedbackReject(Item, new() { RunId = _run, Input = "fix the test" });
+    private Task<IActionResult> ApproveAsync(AgentControllers c) => c.RunControl.HumanFeedbackInput(Item, new() { RunId = _run, Input = "go" });
 
     private async Task<Request> StoredAsync(Guid id) => await _db.Context.Requests.AsNoTracking().SingleAsync(r => r.Id == id, Ct);
 
@@ -139,9 +140,9 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         });
     }
 
-    private async Task<JsonElement?> AwaitingAnswerAsync(AgentController agent)
+    private async Task<JsonElement?> AwaitingAnswerAsync(AgentControllers agent)
     {
-        var ok = Assert.IsType<OkObjectResult>(await agent.GetWorkItem(Item, new Mock<IRunConversationService>().Object));
+        var ok = Assert.IsType<OkObjectResult>(await agent.WorkItems.GetWorkItem(Item, new Mock<IRunConversationService>().Object));
         var json = JsonSerializer.SerializeToElement(ok.Value, JsonSerializerOptions.Web).GetProperty("awaitingAnswer");
         return json.ValueKind == JsonValueKind.Null ? null : json;
     }
@@ -178,7 +179,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     {
         await ParkAsync();
 
-        var result = await (await ChatAsync(ActorPermissionState.Allow)).HumanFeedbackEdge(Item, new() { RunId = _run, Name = "OnFailure", Input = "fix" });
+        var result = await (await ChatAsync(ActorPermissionState.Allow)).RunControl.HumanFeedbackEdge(Item, new() { RunId = _run, Name = "OnFailure", Input = "fix" });
 
         Assert.Equal(200, StatusOf(result));
         Assert.Equal(RequestStates.Rejected, (await StoredAsync(_asked.Id)).State);

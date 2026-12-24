@@ -10,7 +10,7 @@ namespace ILD.McpServer.Tools;
 /// <c>{text, truncated, omittedBytes}</c>: when truncated, the text ends in a marker saying how much more there was.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentWorktreeController</c>) they call.
 /// </summary>
 [McpServerToolType]
 public sealed class WorktreeTools

@@ -166,7 +166,7 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
     }
 
     /// <summary>
-    /// The other side of the fallback policy: the opt-out on AgentController has
+    /// The other side of the fallback policy: the opt-out on AgentControllerBase has
     /// to actually admit the agent, or ILD's MCP server is locked out of every
     /// tool at once. These are the paths behind the read-only tools, requested
     /// exactly as <c>ILD.McpServer</c>'s <c>IldClient</c> sends them — the launch's

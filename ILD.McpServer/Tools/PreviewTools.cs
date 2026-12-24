@@ -16,7 +16,7 @@ namespace ILD.McpServer.Tools;
 /// which itself requires the work item to have an active worktree.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentPreviewController</c>) they call.
 /// </summary>
 [McpServerToolType]
 public sealed class PreviewTools

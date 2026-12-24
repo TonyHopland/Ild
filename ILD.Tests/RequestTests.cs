@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -227,9 +228,9 @@ public sealed class RequestTests : IDisposable
         await _service.RejectAsync(mine.Id, "not yet", TestActors.Human, Ct);
 
         var controller = AgentAs(AgentTokenSource.Grant, grant);
-        var listed = Json(Assert.IsType<OkObjectResult>(await controller.ListOwnRequests(_store, cancellationToken: Ct)).Value);
-        var read = Assert.IsType<OkObjectResult>(await controller.GetOwnRequest(mine.Id, _store, Ct));
-        var someoneElses = await AgentAs(AgentTokenSource.Grant, await SeedGrantAsync()).GetOwnRequest(mine.Id, _store, Ct);
+        var listed = Json(Assert.IsType<OkObjectResult>(await controller.Requests.ListOwnRequests(_store, cancellationToken: Ct)).Value);
+        var read = Assert.IsType<OkObjectResult>(await controller.Requests.GetOwnRequest(mine.Id, _store, Ct));
+        var someoneElses = await AgentAs(AgentTokenSource.Grant, await SeedGrantAsync()).Requests.GetOwnRequest(mine.Id, _store, Ct);
 
         var row = Assert.Single(listed.EnumerateArray());
         Assert.Equal(("rejected", "not yet"), (row.GetProperty("state").GetString(), row.GetProperty("reason").GetString()));
@@ -1121,12 +1122,12 @@ public sealed class RequestTests : IDisposable
 
     private static JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value);
 
-    private AgentController AgentAs(AgentTokenSource source, Guid id)
+    private AgentControllers AgentAs(AgentTokenSource source, Guid id)
     {
         var sessions = AgentSessions.Resolver(_db, _manager.Object);
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, AgentSessions.Actors(_db, _manager.Object));
+            sessions, AgentSessions.Actors(_db, _manager.Object));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(source, id) },
@@ -1172,7 +1173,7 @@ public sealed class RequestTests : IDisposable
         var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.ReadPullRequestHeadAsync(Item)).ReturnsAsync(new PullRequestHeadRead("https://example.test/pr/1", "abc", null));
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         var accepted = Assert.IsAssignableFrom<ObjectResult>(result);
         Assert.Equal(202, accepted.StatusCode);
@@ -1191,7 +1192,7 @@ public sealed class RequestTests : IDisposable
         ItemWith(WorkItemPermissionState.Allow, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true)).ReturnsAsync(new MergePullRequestResult(true, null, true, null));
 
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -1204,7 +1205,7 @@ public sealed class RequestTests : IDisposable
         var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
 
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -1219,12 +1220,12 @@ public sealed class RequestTests : IDisposable
         var agent = AgentAs(AgentTokenSource.Run, run);
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Allow, run);
-        var allowed = Assert.IsType<OkObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
+        var allowed = Assert.IsType<OkObjectResult>(await agent.Issues.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
         Assert.Equal("https://example.test/c/9", Json(allowed.Value).GetProperty("url").GetString());
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
-        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
+        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.Issues.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
         Assert.Equal(202, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);

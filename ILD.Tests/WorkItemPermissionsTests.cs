@@ -537,11 +537,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
     // ── Agents ──────────────────────────────────────────────────────────
 
-    private AgentController Agent()
+    private AgentControllers Agent()
     {
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager), AgentSessions.Actors(_db, _manager));
+            AgentSessions.Resolver(_db, _manager), AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
@@ -560,7 +560,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var request = JsonSerializer.Deserialize<AgentWorkItemCreateRequest>(
             $$"""{"title":"mine","repositoryId":"{{_repository.Id}}",{{Smuggled}} }""", Web)!;
 
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(request, Mock.Of<IRequestAsker>()));
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(request, Mock.Of<IRequestAsker>()));
 
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
@@ -569,12 +569,12 @@ public sealed class WorkItemPermissionsTests : IDisposable
     [Fact]
     public async Task An_agent_that_sends_permissions_on_update_leaves_its_own_items_permissions_alone()
     {
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, Mock.Of<IRequestAsker>()));
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"renamed",{{Smuggled}} }""", Web)!;
 
-        Assert.IsNotType<ForbidResult>(await Agent().UpdateWorkItem(id, request, new Mock<IWorkItemEditRequestService>().Object, Ct));
+        Assert.IsNotType<ForbidResult>(await Agent().WorkItems.UpdateWorkItem(id, request, new Mock<IWorkItemEditRequestService>().Object, Ct));
 
         Assert.Equal("renamed", (await _manager.GetWorkItemAsync(id))!.Title);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
@@ -591,7 +591,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance);
 
-        await Agent().UpdateWorkItem(id, request, asking, Ct);
+        await Agent().WorkItems.UpdateWorkItem(id, request, asking, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
 
         var pending = Assert.Single(await store.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
@@ -606,7 +606,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
 
-        var ok = Assert.IsType<OkObjectResult>(await Agent().GetWorkItem(id, new Mock<IRunConversationService>().Object));
+        var ok = Assert.IsType<OkObjectResult>(await Agent().WorkItems.GetWorkItem(id, new Mock<IRunConversationService>().Object));
 
         var permissions = JsonSerializer.SerializeToElement(ok.Value, Web).GetProperty("permissions");
         Assert.Equal("allow", permissions.GetProperty("openPr").GetString());

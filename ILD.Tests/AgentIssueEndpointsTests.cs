@@ -84,11 +84,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Id = id, WorkItemId = workItemId, LoopTemplateVersionId = versionId, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
     };
 
-    private AgentController As(Guid runId)
+    private AgentControllers As(Guid runId)
     {
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, AgentSessions.Actors(_db, _manager));
+            _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, runId) },
@@ -101,7 +101,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
-        var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).CreateWorkItem(
+        var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>()));
         return Json(result.Value).GetProperty("id").GetString()!;
     }
@@ -123,7 +123,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        var result = await As(_runId).Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("has no linked issue", ErrorOf(result));
@@ -137,7 +137,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var result = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
@@ -152,8 +152,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
-        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var refused = await As(_runId).Issues.CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var accepted = await As(_runId).Issues.CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
@@ -169,7 +169,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var someoneElses = await MakeItemAsync(Issue);
         var calls = _http.Calls.Count;
 
-        var result = await As(_runId).GetIssue(_tracker, workItemId: someoneElses, cancellationToken: Ct);
+        var result = await As(_runId).Issues.GetIssue(_tracker, workItemId: someoneElses, cancellationToken: Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Equal(calls, _http.Calls.Count);
@@ -196,8 +196,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             ],
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
-        var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var read = await controller.Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        var proposed = await controller.Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         // Outside its scope the comment is not posted: it is asked for, and a person decides.
@@ -212,10 +212,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             () => """{"number":12,"title":"Crash","body":"b","state":"open","html_url":"https://github.com/o/tracker/issues/12","user":{"login":"alice"},"labels":[{"name":"bug"}]}""");
         _http.MapMethod(HttpMethod.Get, u => u.Contains("/issues/12/comments?", StringComparison.Ordinal), () => "[]");
 
-        var read = await As(_runId).GetIssue(_tracker, issueUrl: Issue, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
-        var noRepository = await As(_runId).GetIssue(_tracker, issueUrl: Issue, cancellationToken: Ct);
-        var both = await As(_runId).GetIssue(_tracker, workItemId: "WI-1", issueUrl: Issue, cancellationToken: Ct);
-        var elsewhere = await As(_runId).GetIssue(_tracker, issueUrl: "https://other.test/o/tracker/issues/12", repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var read = await As(_runId).Issues.GetIssue(_tracker, issueUrl: Issue, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var noRepository = await As(_runId).Issues.GetIssue(_tracker, issueUrl: Issue, cancellationToken: Ct);
+        var both = await As(_runId).Issues.GetIssue(_tracker, workItemId: "WI-1", issueUrl: Issue, cancellationToken: Ct);
+        var elsewhere = await As(_runId).Issues.GetIssue(_tracker, issueUrl: "https://other.test/o/tracker/issues/12", repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
 
         Assert.Equal("Crash", Json(Assert.IsType<OkObjectResult>(read).Value).GetProperty("title").GetString());
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(noRepository).StatusCode);
@@ -237,18 +237,18 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     [InlineData("https://github.com/o/tracker/pull/12")]
     public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
     {
-        var created = await As(_runId).CreateWorkItem(
+        var created = await As(_runId).WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>());
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(created).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(created));
 
         var own = await RunOwnedItemAsync();
-        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
+        var updated = await As(_runId).WorkItems.UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(updated).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(updated));
 
         var other = await MakeItemAsync();
-        var proposed = await As(_runId).UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
+        var proposed = await As(_runId).WorkItems.UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
@@ -260,10 +260,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await RunOwnedItemAsync(Issue);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
+        Assert.IsType<OkObjectResult>(await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
         Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
+        Assert.IsType<OkObjectResult>(await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 
@@ -272,7 +272,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await MakeItemAsync();
 
-        var result = await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
+        var result = await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
 
         Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);

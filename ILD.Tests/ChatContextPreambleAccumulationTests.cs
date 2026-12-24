@@ -421,8 +421,8 @@ public sealed class ChatContextPreambleAccumulationTests : IDisposable
         Assert.Equal("GetLoopAuthoringGuide", mcpTool.Name);
 
         // ...and the agent API actually routes it.
-        var route = typeof(AgentController)
-            .GetMethod(nameof(AgentController.GetLoopAuthoringGuide))!
+        var route = typeof(AgentCurrentLoopController)
+            .GetMethod(nameof(AgentCurrentLoopController.GetLoopAuthoringGuide))!
             .CustomAttributes
             .Single(a => a.AttributeType.Name == "HttpGetAttribute");
         Assert.Equal("loop-authoring-guide", route.ConstructorArguments[0].Value);

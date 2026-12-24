@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Interfaces;
@@ -50,7 +51,7 @@ public sealed class OneToolPerActionTests : IDisposable
         CreateWorkItems = state, EditWorkItems = state, ManageRuns = state, Scope = ActorScope.All,
     };
 
-    private async Task<AgentController> AsGrantAsync(ActorPermissionState state)
+    private async Task<AgentControllers> AsGrantAsync(ActorPermissionState state)
     {
         var grant = new ExternalAgentGrant
         {
@@ -62,7 +63,7 @@ public sealed class OneToolPerActionTests : IDisposable
         return AgentAs(AgentTokenSource.Grant, grant.Id);
     }
 
-    private async Task<AgentController> AsChatAsync(ActorPermissionState state)
+    private async Task<AgentControllers> AsChatAsync(ActorPermissionState state)
     {
         var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = Permissions(state) };
         _db.Context.ChatSessions.Add(chat);
@@ -70,7 +71,7 @@ public sealed class OneToolPerActionTests : IDisposable
         return AgentAs(AgentTokenSource.Chat, chat.Id);
     }
 
-    private async Task<AgentController> AsRunAsync()
+    private async Task<AgentControllers> AsRunAsync()
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
@@ -84,12 +85,12 @@ public sealed class OneToolPerActionTests : IDisposable
         return AgentAs(AgentTokenSource.Run, run.Id);
     }
 
-    private AgentController AgentAs(AgentTokenSource source, Guid id)
+    private AgentControllers AgentAs(AgentTokenSource source, Guid id)
     {
         var services = new ServiceCollection().AddSingleton(_answers.Object).BuildServiceProvider();
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager.Object),
+            AgentSessions.Resolver(_db, _manager.Object),
             AgentSessions.Actors(_db, _manager.Object));
         controller.ControllerContext = new ControllerContext
         {
@@ -120,7 +121,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [InlineData(true, ActorPermissionState.Allow)]
     public async Task Setting_a_global_variable_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(bool chat, ActorPermissionState state)
     {
-        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
+        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).Variables.SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Equal(RequestKinds.GlobalVariable, Json(result).GetProperty("kind").GetString());
@@ -131,7 +132,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task A_run_asks_to_set_a_global_variable_even_though_the_tool_is_the_same()
     {
-        var result = await (await AsRunAsync()).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
+        var result = await (await AsRunAsync()).Variables.SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
     }
@@ -149,7 +150,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [InlineData(true, ActorPermissionState.Allow)]
     public async Task Changing_a_loop_template_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(bool chat, ActorPermissionState state)
     {
-        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
+        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).LoopTemplates.ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Contains("nothing was saved", Json(result).GetProperty("note").GetString());
@@ -159,7 +160,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task A_run_asks_to_change_a_loop_template_even_though_the_tool_is_the_same()
     {
-        var result = await (await AsRunAsync()).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
+        var result = await (await AsRunAsync()).LoopTemplates.ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
     }
@@ -171,7 +172,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task Answering_a_waiting_run_is_refused_under_Off_and_delivers_nothing()
     {
-        var result = await (await AsGrantAsync(ActorPermissionState.Off)).HumanFeedbackInput(Item, Answer());
+        var result = await (await AsGrantAsync(ActorPermissionState.Off)).RunControl.HumanFeedbackInput(Item, Answer());
 
         Assert.Equal(403, StatusOf(result));
         _answers.VerifyNoOtherCalls();
@@ -181,7 +182,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task Answering_a_waiting_run_under_Ask_creates_a_request_and_delivers_nothing()
     {
-        var result = await (await AsGrantAsync(ActorPermissionState.Ask)).HumanFeedbackInput(Item, Answer());
+        var result = await (await AsGrantAsync(ActorPermissionState.Ask)).RunControl.HumanFeedbackInput(Item, Answer());
 
         Assert.Equal(202, StatusOf(result));
         _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -193,8 +194,8 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var agent = await AsGrantAsync(ActorPermissionState.Ask);
 
-        await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes", Rationale = "The spec says so." });
-        await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
+        await agent.RunControl.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes", Rationale = "The spec says so." });
+        await agent.RunControl.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
 
         _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", "The spec says so.", It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
         _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", It.Is<string>(r => r.Contains("human feedback tools")), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -203,7 +204,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task Answering_a_waiting_run_under_Allow_delivers_the_answer_and_creates_no_request()
     {
-        var result = await (await AsGrantAsync(ActorPermissionState.Allow)).HumanFeedbackInput(Item, Answer());
+        var result = await (await AsGrantAsync(ActorPermissionState.Allow)).RunControl.HumanFeedbackInput(Item, Answer());
 
         Assert.IsType<OkResult>(result);
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), "yes", It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Once);
@@ -213,7 +214,7 @@ public sealed class OneToolPerActionTests : IDisposable
     [Fact]
     public async Task A_run_that_answers_always_creates_a_request()
     {
-        var result = await (await AsRunAsync()).HumanFeedbackInput(Item, Answer());
+        var result = await (await AsRunAsync()).RunControl.HumanFeedbackInput(Item, Answer());
 
         Assert.Equal(202, StatusOf(result));
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<Guid?>()), Times.Never);
@@ -227,9 +228,9 @@ public sealed class OneToolPerActionTests : IDisposable
         _answers.Setup(a => a.AskAsync(Item, It.Is<Guid>(r => r != named), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HumanInputRequestResult(HumanInputRequestOutcome.OtherRun));
 
-        var missing = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { Input = "yes" });
-        var late = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
-        var current = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = named, Input = "yes" });
+        var missing = await agent.RunControl.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { Input = "yes" });
+        var late = await agent.RunControl.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
+        var current = await agent.RunControl.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = named, Input = "yes" });
 
         Assert.Equal((400, 409, 202), (StatusOf(missing), StatusOf(late), StatusOf(current)));
         _answers.Verify(a => a.AskAsync(Item, named, "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
