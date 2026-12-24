@@ -529,9 +529,10 @@ public sealed class RunChecks : IRunChecks
             commands, setups[0].Worktree, TreeHashScript,
             [baseRef ?? string.Empty, .. scoped.SelectMany(s => (string[])[s.Config.Paths!.Count.ToString(CultureInfo.InvariantCulture), .. Pathspecs(s)])], ct);
         var lines = result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        // The lines printed say how far the script got: to the tree, and then one check with paths after another.
+        // The lines printed say how far the script got: to the tree, and then one check with paths after another. A
+        // lost connection can fail a script that printed them all, which no one check is to blame for.
         if (!result.Success)
-            throw Unhashable(lines.Length == 0 ? setups[0] : scoped[lines.Length - 1], result);
+            throw Unhashable(scoped.ElementAtOrDefault(lines.Length - 1) ?? setups[0], result);
         var tree = lines[0].Trim();
         var next = 1;
         return setups.Select(s => new TreeReading(s.Config.Paths is { Count: > 0 } ? lines[next++].Trim() : tree, tree)).ToArray();

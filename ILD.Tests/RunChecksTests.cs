@@ -903,6 +903,20 @@ public class RunChecksTests : IDisposable
         Assert.Equal(GitOutput("write-tree").Trim(), all.Single(c => c.Check == "all").TreeHash);
     }
 
+    [Fact]
+    public async Task A_tree_command_that_fails_after_printing_everything_is_a_check_that_cannot_be_read()
+    {
+        var run = NewRun();
+        var checks = ServiceWith(commands: Overriding(_services.GetRunCommands(), new()
+        {
+            [nameof(IRunCommands.RunToolAsync)] = _ => Task.FromResult(new RunHostOutput(-1, "0123\n", "connection ended")),
+        }));
+
+        var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.ReadCurrentAsync(run, ["all"], Ct));
+
+        Assert.Contains("connection ended", ex.Message);
+    }
+
     private void EditConfig(Action<System.Text.Json.Nodes.JsonObject> edit)
     {
         var path = Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName);
