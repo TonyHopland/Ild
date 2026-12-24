@@ -77,6 +77,7 @@ const meta = {
         modelSupport: "Optional" as AdapterModelSupport,
         displayName: "Claude Code",
         cliAuth: null,
+        canSignIn: true,
       },
     ]);
     spyOn(agentAdapterService, "getConfigSchema").mockResolvedValue([

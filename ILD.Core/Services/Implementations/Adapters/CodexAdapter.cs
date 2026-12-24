@@ -152,7 +152,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     protected override string CliName => "codex";
     protected override string StartHelp
-        => "install or update Codex from the AI Provider page (or make sure the codex CLI is on PATH), and make sure you are signed in (open the provider terminal and sign in with ChatGPT).";
+        => "install or update Codex from the AI Provider page (or make sure the codex CLI is on PATH), and make sure you are signed in (use Sign in on the AI Providers page and sign in with ChatGPT).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

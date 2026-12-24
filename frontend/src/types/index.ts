@@ -1434,6 +1434,7 @@ export interface AgentAdapterDescriptor {
   displayName: string;
   /** Null for a type that connects with a Base URL and API key. */
   cliAuth: CliAuth | null;
+  canSignIn: boolean;
 }
 
 export interface AiToolDefinition {

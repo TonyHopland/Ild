@@ -18,7 +18,7 @@ public static partial class ProviderSignIn
         var name = string.IsNullOrWhiteSpace(provider.Name) ? "This provider" : provider.Name.Trim();
         var wayOut = GatewayRoutes.RouteFor(provider.Type) switch
         {
-            GatewayRoutes.Anthropic or GatewayRoutes.ChatGpt or GatewayRoutes.GitHub => "Open its terminal under AI Providers to sign in.",
+            GatewayRoutes.Anthropic or GatewayRoutes.ChatGpt or GatewayRoutes.GitHub => "Use its Sign in button under AI Providers.",
             _ => "Add its API key under AI Providers.",
         };
         return $"{name} isn't signed in. {wayOut}";
@@ -32,7 +32,7 @@ public static partial class ProviderSignIn
         => !string.IsNullOrEmpty(text) && SignInMarker().IsMatch(text);
 
     /// <summary>The part of the message every provider shares, for what reads the message back (the failure classifier).</summary>
-    public const string MarkerPattern = @"isn't signed in\. (?:Open its terminal|Add its API key) under AI Providers";
+    public const string MarkerPattern = @"isn't signed in\. (?:Use its Sign in button|Add its API key) under AI Providers";
 
     [GeneratedRegex(MarkerPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
     private static partial Regex SignInMarker();

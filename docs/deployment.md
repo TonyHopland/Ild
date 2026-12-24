@@ -69,7 +69,7 @@ ILD does not start otherwise. After that upgrade:
 
 - Runs and chats made before it can be read and deleted but not run again: a new turn,
   a resume, a retry or a terminal on one is refused. Start a new one.
-- Open the terminal of each Claude subscription provider once.
+- Use **Sign in** on each Claude subscription provider once.
 - The old `ild-tools` volume is never mounted again and can be deleted; the
   [toolchain store](configuration.md#run-toolchains) installs into new volumes.
 - On Kubernetes, apply the RBAC and create the tools claim from

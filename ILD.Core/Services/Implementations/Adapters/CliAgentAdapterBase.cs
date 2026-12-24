@@ -96,7 +96,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         Description: "Optional. Added to every launch of this provider's agent, e.g. --effort high. "
             + "Words are split like a shell command line: quotes group words, and nothing is expanded. "
             + "Set the model in the settings JSON, not here; other flags ILD already sets can't be used either. "
-            + "Open the provider terminal after saving to check that the CLI accepts them. "
+            + "Use Configure in CLI after saving to check that the CLI accepts them. "
             + "Don't put secrets here: the arguments are visible in the process list. "
             + "Use the API key or environment settings for secrets.");
 

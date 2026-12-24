@@ -28,7 +28,9 @@ public class AgentAdaptersController : ControllerBase
             .Select(type =>
             {
                 var traits = _registry.GetTraits(type);
-                return new AgentAdapterDescriptor(type, _registry.GetModelSupport(type), traits.DisplayName, traits.CliAuth);
+                // What a provider with no key and no URL would use says whether ILD keeps a login of the CLI's own.
+                var canSignIn = _registry.GetCredentialPath(new AiProvider { Type = type }) is not null;
+                return new AgentAdapterDescriptor(type, _registry.GetModelSupport(type), traits.DisplayName, traits.CliAuth, canSignIn);
             })
             .ToArray();
         return Ok(adapters);

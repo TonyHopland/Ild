@@ -285,12 +285,12 @@ public sealed class InteractiveProviderSessionService
 
     /// <summary>
     /// Actionable message shown in the terminal when the resolved CLI can't be
-    /// launched: for a managed agent point the user at this page's Install
-    /// button; otherwise flag the misconfigured <c>binaryPath</c>.
+    /// launched: for a managed agent point the user at the AI Providers
+    /// page's "Installed agent CLIs"; otherwise flag the misconfigured <c>binaryPath</c>.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
         => ManagedAgentCatalog.Find(provider.Type) is { } managed
-            ? $"{managed.DisplayName} isn't installed. Use this provider's \"Install\" button on the AI Provider page, then reopen the terminal."
+            ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" on the AI Providers page, then try again."
             : $"'{binaryPath}' was not found. Configure a valid binaryPath for this provider.";
 
     /// <summary>

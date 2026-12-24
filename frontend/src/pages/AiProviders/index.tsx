@@ -235,13 +235,15 @@ export default function AiProviders() {
                   >
                     Edit
                   </button>
-                  <button
-                    className="btn btn-secondary btn-small"
-                    onClick={() => setTerminalProvider(provider)}
-                    title="Open an interactive terminal session with this provider"
-                  >
-                    Open terminal
-                  </button>
+                  {adapterFor(adapters, provider.type)?.canSignIn && (
+                    <button
+                      className="btn btn-secondary btn-small"
+                      onClick={() => setTerminalProvider(provider)}
+                      title="Sign this provider in. Change its settings with Configure in CLI."
+                    >
+                      Sign in
+                    </button>
+                  )}
                   <button
                     className="btn btn-secondary btn-small"
                     onClick={() =>
@@ -293,7 +295,7 @@ export default function AiProviders() {
                   <span>
                     <span className="repo-label">Long-lived token</span>
                     <span className={`repo-value${provider.hasApiKey ? " repo-masked" : ""}`}>
-                      {provider.hasApiKey ? "••••••••" : "(not set: open the terminal)"}
+                      {provider.hasApiKey ? "••••••••" : "(not set: use Sign in)"}
                     </span>
                   </span>
                 )}

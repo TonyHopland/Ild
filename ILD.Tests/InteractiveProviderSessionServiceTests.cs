@@ -244,13 +244,13 @@ public class InteractiveProviderSessionServiceTests
     }
 
     [Fact]
-    public void BuildUnavailableMessage_points_managed_agent_to_install_button()
+    public void BuildUnavailableMessage_points_managed_agent_to_the_installed_clis()
     {
         var provider = new AiProvider { Type = "pi" };
         var message = InteractiveProviderSessionService.BuildUnavailableMessage(provider, "pi");
 
         Assert.Contains("Pi isn't installed", message);
-        Assert.Contains("AI Provider page", message);
+        Assert.Contains("\"Installed agent CLIs\" on the AI Providers page", message);
     }
 
     [Fact]
