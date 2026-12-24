@@ -23,8 +23,9 @@ public sealed record CheckTestSummary(string Name, CheckTestStatus Status, int R
 
 /// <summary>
 /// The attempts at one key: <see cref="PassedAttempts"/> of <see cref="Attempts"/> passed. <see cref="Tests"/> holds the
-/// tests that ran, by name. <see cref="Passed"/>, <see cref="Failed"/> and <see cref="Skipped"/> count every result of the
-/// latest finished attempt, so tests that share a name count each.
+/// tests that ran, by name; in a summary of <c>ICheckExecutionStore.ListSummarizedAsync</c> only those that failed in at
+/// least one attempt. <see cref="Passed"/>, <see cref="Failed"/> and <see cref="Skipped"/> count every result of the
+/// latest finished attempt, whatever <see cref="Tests"/> holds, so tests that share a name count each.
 /// </summary>
 public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyList<CheckTestSummary> Tests, int Passed = 0, int Failed = 0, int Skipped = 0)
 {

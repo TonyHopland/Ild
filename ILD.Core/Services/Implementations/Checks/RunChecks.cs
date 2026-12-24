@@ -385,6 +385,9 @@ public sealed class RunChecks : IRunChecks
             throw new CheckNotTestedException(check, fromHash);
         if (to.Count == 0)
             throw new CheckNotTestedException(check, toHash);
+        if (from.Concat(to).Any(e => e.TestsTrimmed))
+            throw new CheckUnavailableException(
+                $"Check '{check}' cannot be compared between these trees: the results of its passed tests were removed after the run ended.");
         return CheckResultAnalysis.Compare(CheckResultAnalysis.Summarize(from), CheckResultAnalysis.Summarize(to));
     }
 

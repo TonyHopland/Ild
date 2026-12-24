@@ -35,11 +35,11 @@ public sealed class CheckResultTrimmingTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private Guid Run(LoopRunStatus status, string? workItemId = null, int minute = 0)
+    private Guid Run(LoopRunStatus status, string? workItemId = null, int minute = 0, Guid? id = null)
     {
         var run = new LoopRun
         {
-            Id = Guid.NewGuid(), WorkItemId = workItemId ?? Guid.NewGuid().ToString(), LoopTemplateVersionId = _version.Id,
+            Id = id ?? Guid.NewGuid(), WorkItemId = workItemId ?? Guid.NewGuid().ToString(), LoopTemplateVersionId = _version.Id,
             Status = status, RecoveryPolicy = RecoveryPolicy.AutoResume, StartedAt = new DateTime(2025, 1, 1, 0, minute, 0, DateTimeKind.Utc),
         };
         _db.Context.LoopRuns.Add(run);
@@ -108,18 +108,21 @@ public sealed class CheckResultTrimmingTests : IDisposable
     [Fact]
     public async Task The_trimmer_leaves_runs_that_are_active_or_can_be_retried()
     {
+        // First by id and by age, so that the trimmer comes to it before the others.
+        var timingOut = Run(LoopRunStatus.Failed, "timing-out", id: new Guid("00000000-0000-0000-0000-000000000001"));
         var active = Run(LoopRunStatus.Running);
         var retryable = Run(LoopRunStatus.Failed, "in-play", minute: 2);
         var superseded = Run(LoopRunStatus.Failed, "in-play", minute: 1);
         var completed = Run(LoopRunStatus.Completed);
         var checking = Run(LoopRunStatus.Cancelled);
-        foreach (var run in new[] { active, retryable, superseded, completed, checking })
+        foreach (var run in new[] { timingOut, active, retryable, superseded, completed, checking })
             await Attempt(run, ("Steady", CheckTestOutcome.Passed));
         await _store.QueueAsync(checking, "unit", "tree", "definition", Ct);
 
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.GetWorkItemAsync("in-play"))
             .ReturnsAsync(new WorkItemView { Id = "in-play", Status = RemoteWorkItemStatus.HumanFeedback });
+        workItems.Setup(w => w.GetWorkItemAsync("timing-out")).ThrowsAsync(new TaskCanceledException("The request timed out."));
         var services = new ServiceCollection();
         services.AddScoped<ICheckExecutionStore>(_ => new CheckExecutionStore(_db.Fresh()));
         services.AddScoped<ILoopRunStore>(_ => new LoopRunStore(_db.Fresh()));
@@ -129,10 +132,28 @@ public sealed class CheckResultTrimmingTests : IDisposable
         await new CheckResultTrimmer(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<CheckResultTrimmer>.Instance)
             .TrimOnceAsync(Ct);
 
-        foreach (var kept in new[] { active, retryable, checking })
+        foreach (var kept in new[] { timingOut, active, retryable, checking })
             Assert.Single(await StoredAsync(kept));
         foreach (var trimmed in new[] { superseded, completed })
             Assert.Empty(await StoredAsync(trimmed));
+    }
+
+    [Fact]
+    public async Task A_comparison_with_a_trimmed_tree_is_refused()
+    {
+        var run = Run(LoopRunStatus.Completed);
+        await FlakyRun(run);
+        var services = new ServiceCollection();
+        services.AddScoped<ICheckExecutionStore>(_ => new CheckExecutionStore(_db.Fresh()));
+        using var provider = services.BuildServiceProvider();
+        var checks = new RunChecks(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance);
+        await checks.CompareAsync(run, "unit", "tree", "tree", Ct);
+
+        foreach (var execution in await _store.ListUntrimmedAsync(Ct))
+            await _store.TrimTestResultsAsync(execution.Id, execution.RunStatus, Ct);
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.CompareAsync(run, "unit", "tree", "tree", Ct));
+        Assert.Contains("removed", error.Message);
     }
 
     [Fact]

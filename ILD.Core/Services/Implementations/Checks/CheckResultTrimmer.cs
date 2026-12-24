@@ -62,7 +62,7 @@ public sealed class CheckResultTrimmer(IServiceScopeFactory scopes, ILogger<Chec
                 foreach (var execution in run)
                     await store.TrimTestResultsAsync(execution.Id, status, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.LogWarning(ex, "Trimming the check results of run {RunId} failed; the next pass tries again", runId);
             }

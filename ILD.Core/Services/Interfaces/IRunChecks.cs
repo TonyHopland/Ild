@@ -85,7 +85,7 @@ public interface IRunChecks
     /// <summary>Every attempt of the run's checks, oldest first; of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid runId, string? check = null, CancellationToken ct = default);
 
-    /// <summary>How the attempts at the tree did (<c>passed 4/5</c>) and each test across them, flaky ones included, at the check's latest definition there.</summary>
+    /// <summary>How the attempts at the tree did (<c>passed 4/5</c>) at the check's latest definition there, with the tests that failed in at least one of them, flaky ones included; a test that never failed is not listed, though the counts cover it.</summary>
     Task<CheckSummary> GetSummaryAsync(Guid runId, string check, string treeHash, CancellationToken ct = default);
 
     /// <summary>
@@ -93,6 +93,7 @@ public interface IRunChecks
     /// check was run at. A test fails at a tree when it failed in every attempt there.
     /// </summary>
     /// <exception cref="CheckNotTestedException">The check has no finished execution at one of the trees.</exception>
+    /// <exception cref="CheckUnavailableException">The run is over and the passed results at one of the trees were removed.</exception>
     Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default);
 
     /// <summary>The log of an execution of the run, readable while it runs; null when there is none.</summary>
