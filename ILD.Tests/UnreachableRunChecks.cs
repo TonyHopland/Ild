@@ -29,7 +29,7 @@ internal static class UnreachableRunChecks
         var store = new Mock<ICheckExecutionStore>();
         store.Setup(s => s.ListAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, string? check, CancellationToken _) => (IReadOnlyList<CheckExecution>)executions.Where(e => check is null || e.Check == check).ToList());
-        store.Setup(s => s.ListWithResultsAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        store.Setup(s => s.ListSummarizedAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<CheckExecution>)[]);
         var files = new Mock<IRunFiles>();
         files.Setup(f => f.OpenFileForReadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);

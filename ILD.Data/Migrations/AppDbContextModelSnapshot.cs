@@ -842,11 +842,20 @@ namespace ILD.Data.Migrations
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("FailedTests")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("LoopRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("PassedTests")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ReportError")
                         .HasColumnType("text");
+
+                    b.Property<int?>("SkippedTests")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone");
@@ -858,6 +867,9 @@ namespace ILD.Data.Migrations
 
                     b.Property<Guid?>("SupersededById")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("TestsTrimmed")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("TreeHash")
                         .IsRequired()

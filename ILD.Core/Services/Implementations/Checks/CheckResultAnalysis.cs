@@ -23,8 +23,9 @@ public sealed record CheckTestSummary(string Name, CheckTestStatus Status, int R
 
 /// <summary>
 /// The attempts at one key: <see cref="PassedAttempts"/> of <see cref="Attempts"/> passed. <see cref="Tests"/> holds the
-/// tests that ran, by name. <see cref="Passed"/>, <see cref="Failed"/> and <see cref="Skipped"/> count every result of the
-/// latest finished attempt, so tests that share a name count each.
+/// tests that ran, by name; in a summary of <c>ICheckExecutionStore.ListSummarizedAsync</c> only those that failed in at
+/// least one attempt. <see cref="Passed"/>, <see cref="Failed"/> and <see cref="Skipped"/> count every result of the
+/// latest finished attempt, whatever <see cref="Tests"/> holds, so tests that share a name count each.
 /// </summary>
 public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyList<CheckTestSummary> Tests, int Passed = 0, int Failed = 0, int Skipped = 0)
 {
@@ -50,6 +51,7 @@ public static class CheckResultAnalysis
 {
     /// <summary>
     /// The summary of executions at one (check, tree hash, definition hash) with their <see cref="CheckExecution.TestResults"/>.
+    /// The counts are the latest execution's columns, or its results where it has none.
     /// Only Passed and Failed executions count. A test that appears twice in one attempt fails that attempt if any of them failed.
     /// </summary>
     public static CheckSummary Summarize(IEnumerable<CheckExecution> executions)
@@ -74,14 +76,29 @@ public static class CheckResultAnalysis
                 e.Value.Failed))
             .OrderBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
-        var latest = finished.OrderByDescending(e => e.EndedAt).ThenByDescending(e => e.Attempt).FirstOrDefault()?.TestResults ?? [];
+        var latest = finished.OrderByDescending(e => e.EndedAt).ThenByDescending(e => e.Attempt).FirstOrDefault();
+        int Count(int? stored, CheckTestOutcome outcome) => stored ?? latest?.TestResults.Count(t => t.Outcome == outcome) ?? 0;
         return new CheckSummary(
             finished.Count,
             finished.Count(e => e.State == CheckExecutionState.Passed),
             tests,
-            latest.Count(t => t.Outcome == CheckTestOutcome.Passed),
-            latest.Count(t => t.Outcome == CheckTestOutcome.Failed),
-            latest.Count(t => t.Outcome == CheckTestOutcome.Skipped));
+            Count(latest?.PassedTests, CheckTestOutcome.Passed),
+            Count(latest?.FailedTests, CheckTestOutcome.Failed),
+            Count(latest?.SkippedTests, CheckTestOutcome.Skipped));
+    }
+
+    /// <summary>The summary of the finished executions among those at one (check, tree hash), at the latest definition.</summary>
+    public static CheckSummary SummarizeLatestDefinition(IEnumerable<CheckExecution> executions)
+        => Summarize(AtLatestDefinition(executions
+            .Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed)
+            .OrderBy(e => e.DefinitionHash, StringComparer.Ordinal).ThenBy(e => e.Attempt)
+            .ToList()));
+
+    /// <summary>The executions at the definition hash of the latest finished one: attempts at an older definition of the check are not attempts at this one.</summary>
+    internal static List<CheckExecution> AtLatestDefinition(IReadOnlyList<CheckExecution> executions)
+    {
+        var latest = executions.OrderByDescending(e => e.EndedAt).FirstOrDefault()?.DefinitionHash;
+        return executions.Where(e => e.DefinitionHash == latest).ToList();
     }
 
     /// <summary>

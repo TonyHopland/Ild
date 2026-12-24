@@ -33,9 +33,28 @@ public interface ICheckExecutionStore
     /// <summary>The finished (Passed or Failed) executions at the tree hash with their test results, by definition hash then attempt.</summary>
     Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default);
 
+    /// <summary>
+    /// The run's executions, oldest first, of one check and tree when given, with their test counts and only the results
+    /// that say what failed: the failed ones, and the passed ones of a test that failed in another attempt at the same
+    /// check, tree and definition.
+    /// </summary>
+    Task<IReadOnlyList<CheckExecution>> ListSummarizedAsync(Guid loopRunId, string? check = null, string? treeHash = null, CancellationToken ct = default);
+
+    /// <summary>The finished executions not yet trimmed of runs that are Completed, Cancelled or Failed and have no check queued or running.</summary>
+    Task<IReadOnlyList<UntrimmedCheckExecution>> ListUntrimmedAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores the execution's test counts where they are missing and removes the results <see cref="ListSummarizedAsync"/>
+    /// never returns, in one transaction; nothing happens unless its run is still in <paramref name="runStatus"/>.
+    /// </summary>
+    Task TrimTestResultsAsync(Guid id, LoopRunStatus runStatus, CancellationToken ct = default);
+
     /// <summary>Removes an execution that belongs to no tree.</summary>
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>Marks every Queued or Running execution Cancelled, of one run or (without a run) of all: what a process that ended left behind.</summary>
     Task<int> CancelUnfinishedAsync(Guid? loopRunId = null, CancellationToken ct = default);
 }
+
+/// <summary>A finished execution whose results are all still stored, with what its run was when it was listed.</summary>
+public sealed record UntrimmedCheckExecution(Guid Id, Guid LoopRunId, LoopRunStatus RunStatus, string WorkItemId);

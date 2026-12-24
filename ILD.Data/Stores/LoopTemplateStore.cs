@@ -25,6 +25,7 @@ public class LoopTemplateStore : ILoopTemplateStore
             .Include(v => v.LoopTemplate)
             .Include(v => v.Nodes)
                 .ThenInclude(n => n.OutgoingEdges)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(v => v.Id == versionId);
         if (version == null) return null;
         var nodes = version.Nodes.ToList();

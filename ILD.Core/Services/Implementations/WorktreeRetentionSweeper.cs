@@ -154,7 +154,7 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
         return await _cleaner.RemoveLocalStateAsync(runId, allowFailed: true);
     }
 
-    private static async Task<bool> IsInPlayAsync(IWorkItemManager workItems, string workItemId, Dictionary<string, bool> itemInPlay)
+    internal static async Task<bool> IsInPlayAsync(IWorkItemManager workItems, string workItemId, Dictionary<string, bool> itemInPlay)
     {
         if (!itemInPlay.TryGetValue(workItemId, out var inPlay))
         {
