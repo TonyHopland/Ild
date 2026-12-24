@@ -1222,7 +1222,7 @@ describe("WorkItemModalV2", () => {
     }
   });
 
-  test("a finished item without a PR says so, and Edit is in the Overview with no footer", async () => {
+  test("a finished item without a PR says so, and Edit is in the footer on the Overview only", async () => {
     mockServices();
     await renderDialog(
       makeWorkItem({ status: WorkItemStatus.Done, prUrl: null, pullRequests: [] }),
@@ -1231,12 +1231,17 @@ describe("WorkItemModalV2", () => {
     expect(prLinksInOverview()).toEqual([]);
     expect(screen.getByText("No PR linked")).toBeTruthy();
     const editButton = screen.getByRole("button", { name: "Edit" });
-    expect(editButton.closest("#wiv2-panel-overview")).not.toBeNull();
-    expect(document.querySelector(".wiv2-footer")).toBeNull();
+    expect(editButton.closest(".wiv2-footer")).not.toBeNull();
+    expect(editButton.closest("#wiv2-panel-overview")).toBeNull();
     expect(document.querySelector(".wiv2-header")!.textContent).not.toContain("Edit");
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Close" }).closest(".wiv2-header")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(document.querySelector(".wiv2-footer")).toBeNull();
   });
 
   test("Delete is shown inside the edit view and confirming it deletes the item", async () => {
