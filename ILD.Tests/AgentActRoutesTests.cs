@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -39,7 +40,7 @@ public sealed class AgentActRoutesTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<AgentController> GrantAsync(Action<ActorPermissions> set)
+    private async Task<AgentControllers> GrantAsync(Action<ActorPermissions> set)
     {
         var permissions = ActorPermissions.AllOff();
         set(permissions);
@@ -53,7 +54,7 @@ public sealed class AgentActRoutesTests : IDisposable
         return Controller(AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Grant, _grant));
     }
 
-    private async Task<AgentController> ChatAsync(Action<ActorPermissions> set)
+    private async Task<AgentControllers> ChatAsync(Action<ActorPermissions> set)
     {
         var permissions = ActorPermissions.AllOff();
         set(permissions);
@@ -64,9 +65,9 @@ public sealed class AgentActRoutesTests : IDisposable
         return Controller(AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Chat, chat.Id));
     }
 
-    private AgentController Controller(System.Security.Claims.ClaimsPrincipal user) => new(
+    private AgentControllers Controller(System.Security.Claims.ClaimsPrincipal user) => new(
         _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, _preview.Object,
-        new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager.Object),
+        AgentSessions.Resolver(_db, _manager.Object),
         AgentSessions.Actors(_db, _manager.Object))
     {
         ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = user } },
@@ -86,12 +87,12 @@ public sealed class AgentActRoutesTests : IDisposable
     {
         var actor = chatNotGrant ? await ChatAsync(p => p.Scope = ActorScope.All) : await GrantAsync(p => p.Scope = ActorScope.All);
 
-        Assert.Equal(403, StatusOf(await actor.PullBranch(Mine, Ct)));
-        Assert.Equal(403, StatusOf(await actor.StartPreview(Mine, null)));
-        Assert.Equal(403, StatusOf(await actor.StopPreview(Mine)));
-        Assert.Equal(403, StatusOf(await actor.StartPreviewService(Mine, "web", null)));
-        Assert.Equal(403, StatusOf(await actor.StopPreviewService(Mine, "web")));
-        Assert.Equal(403, StatusOf(await actor.UpdatePreviewServiceConfig(Mine, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })));
+        Assert.Equal(403, StatusOf(await actor.Worktree.PullBranch(Mine, Ct)));
+        Assert.Equal(403, StatusOf(await actor.Preview.StartPreview(Mine, null)));
+        Assert.Equal(403, StatusOf(await actor.Preview.StopPreview(Mine)));
+        Assert.Equal(403, StatusOf(await actor.Preview.StartPreviewService(Mine, "web", null)));
+        Assert.Equal(403, StatusOf(await actor.Preview.StopPreviewService(Mine, "web")));
+        Assert.Equal(403, StatusOf(await actor.Preview.UpdatePreviewServiceConfig(Mine, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })));
         Assert.Empty(_preview.Invocations);
         _manager.Verify(m => m.PullBranchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -102,7 +103,7 @@ public sealed class AgentActRoutesTests : IDisposable
         StopsPreviews();
         var chat = await ChatAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
 
-        Assert.Equal(200, StatusOf(await chat.StopPreview(Other)));
+        Assert.Equal(200, StatusOf(await chat.Preview.StopPreview(Other)));
         _preview.Verify(p => p.StopAsync(Other), Times.Once);
     }
 
@@ -112,9 +113,9 @@ public sealed class AgentActRoutesTests : IDisposable
         StopsPreviews();
         var chat = await ChatAsync(p => { p.ManageRuns = ActorPermissionState.Ask; p.Scope = ActorScope.Selected; });
 
-        Assert.Equal(200, StatusOf(await chat.StopPreview(Listed)));
-        Assert.Equal(403, StatusOf(await chat.StopPreview(Other)));
-        Assert.Equal(403, StatusOf(await chat.PullBranch(Other, Ct)));
+        Assert.Equal(200, StatusOf(await chat.Preview.StopPreview(Listed)));
+        Assert.Equal(403, StatusOf(await chat.Preview.StopPreview(Other)));
+        Assert.Equal(403, StatusOf(await chat.Worktree.PullBranch(Other, Ct)));
         _preview.Verify(p => p.StopAsync(Other), Times.Never);
     }
 
@@ -126,9 +127,9 @@ public sealed class AgentActRoutesTests : IDisposable
         StopsPreviews();
         var grant = await GrantAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Selected; });
 
-        Assert.Equal(200, StatusOf(await grant.StopPreview(Mine)));
-        Assert.Equal(200, StatusOf(await grant.StopPreview(Listed)));
-        Assert.Equal(403, StatusOf(await grant.StopPreview(Other)));
+        Assert.Equal(200, StatusOf(await grant.Preview.StopPreview(Mine)));
+        Assert.Equal(200, StatusOf(await grant.Preview.StopPreview(Listed)));
+        Assert.Equal(403, StatusOf(await grant.Preview.StopPreview(Other)));
         _preview.Verify(p => p.StopAsync(Other), Times.Never);
     }
 
@@ -138,8 +139,8 @@ public sealed class AgentActRoutesTests : IDisposable
         StopsPreviews();
         var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
 
-        Assert.Equal(200, StatusOf(await grant.StopPreview(Mine)));
-        Assert.Equal(403, StatusOf(await grant.StopPreview(Listed)));
+        Assert.Equal(200, StatusOf(await grant.Preview.StopPreview(Mine)));
+        Assert.Equal(403, StatusOf(await grant.Preview.StopPreview(Listed)));
     }
 
     [Theory]
@@ -152,7 +153,7 @@ public sealed class AgentActRoutesTests : IDisposable
         reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, null, _grant)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
         var grant = await GrantAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Own; });
 
-        var result = await grant.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
+        var result = await grant.PrReview.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
 
         Assert.Equal(200, StatusOf(result));
         reviews.Verify(r => r.WithdrawAsync(Other, "w1", null, null, _grant), Times.Once);
@@ -171,14 +172,14 @@ public sealed class AgentActRoutesTests : IDisposable
             .ReturnsAsync(new PullBranchResult(PullBranchOutcome.Updated, "b", "ok", []));
     }
 
-    private static async Task<int[]> ActsOnAsync(AgentController actor, string id) =>
+    private static async Task<int[]> ActsOnAsync(AgentControllers actor, string id) =>
     [
-        StatusOf(await actor.PullBranch(id, Ct)),
-        StatusOf(await actor.StartPreview(id, null)),
-        StatusOf(await actor.StopPreview(id)),
-        StatusOf(await actor.StartPreviewService(id, "web", null)),
-        StatusOf(await actor.StopPreviewService(id, "web")),
-        StatusOf(await actor.UpdatePreviewServiceConfig(id, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })),
+        StatusOf(await actor.Worktree.PullBranch(id, Ct)),
+        StatusOf(await actor.Preview.StartPreview(id, null)),
+        StatusOf(await actor.Preview.StopPreview(id)),
+        StatusOf(await actor.Preview.StartPreviewService(id, "web", null)),
+        StatusOf(await actor.Preview.StopPreviewService(id, "web")),
+        StatusOf(await actor.Preview.UpdatePreviewServiceConfig(id, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })),
     ];
 
     [Theory]
@@ -218,7 +219,7 @@ public sealed class AgentActRoutesTests : IDisposable
         var chatId = _db.Context.ChatSessions.Single().Id;
         reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, chatId, null)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
 
-        var result = await chat.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
+        var result = await chat.PrReview.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
 
         Assert.Equal(200, StatusOf(result));
         reviews.Verify(r => r.WithdrawAsync(Other, "w1", null, chatId, null), Times.Once);
@@ -245,14 +246,14 @@ public sealed class AgentActRoutesTests : IDisposable
         digests.Setup(d => d.GetAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(Digest());
         var grant = await GrantAsync(p => p.Scope = ActorScope.Selected);
 
-        Assert.IsType<OkObjectResult>(await grant.GetLoopRun(listed.ToString(), digests.Object, Ct, fullText: true));
-        Assert.Equal(403, StatusOf(await grant.GetLoopRun(other.ToString(), digests.Object, Ct)));
+        Assert.IsType<OkObjectResult>(await grant.LoopRuns.GetLoopRun(listed.ToString(), digests.Object, Ct, fullText: true));
+        Assert.Equal(403, StatusOf(await grant.LoopRuns.GetLoopRun(other.ToString(), digests.Object, Ct)));
         digests.Verify(d => d.GetAsync(other, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         digests.Verify(d => d.GetAsync(listed, true, It.IsAny<CancellationToken>()), Times.Once);
 
-        Assert.IsType<OkObjectResult>(await grant.ListLoopRuns(Listed));
-        Assert.Equal(403, StatusOf(await grant.ListLoopRuns(Other)));
-        Assert.Equal(403, StatusOf(await grant.ListLoopRuns()));
+        Assert.IsType<OkObjectResult>(await grant.LoopRuns.ListLoopRuns(Listed));
+        Assert.Equal(403, StatusOf(await grant.LoopRuns.ListLoopRuns(Other)));
+        Assert.Equal(403, StatusOf(await grant.LoopRuns.ListLoopRuns()));
     }
 
     [Fact]
@@ -263,7 +264,7 @@ public sealed class AgentActRoutesTests : IDisposable
         digests.Setup(d => d.GetAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(Digest());
         var chat = await ChatAsync(p => p.Scope = ActorScope.Own);
 
-        Assert.IsType<OkObjectResult>(await chat.GetLoopRun(other.ToString(), digests.Object, Ct, fullText: true));
+        Assert.IsType<OkObjectResult>(await chat.LoopRuns.GetLoopRun(other.ToString(), digests.Object, Ct, fullText: true));
 
         digests.Verify(d => d.GetAsync(other, true, It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -67,7 +67,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<AgentController> GrantAsync(ActorPermissionState acting)
+    private async Task<AgentControllers> GrantAsync(ActorPermissionState acting)
     {
         var grant = new ExternalAgentGrant
         {
@@ -83,9 +83,9 @@ public sealed class ActorOneToolPerActionTests : IDisposable
             HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge, RecoveryPolicy = RecoveryPolicy.AutoResume,
         });
         await _db.Context.SaveChangesAsync(Ct);
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager.Object),
+            AgentSessions.Resolver(_db, _manager.Object),
             AgentSessions.Actors(_db, _manager.Object))
         {
             ControllerContext = new ControllerContext
@@ -123,7 +123,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Editing_a_work_item_is_refused_under_Off_and_nothing_changes_or_is_stored()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Off)).UpdateWorkItem(Item, Rename(), _editRequests, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Off)).WorkItems.UpdateWorkItem(Item, Rename(), _editRequests, Ct);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -134,7 +134,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Editing_a_work_item_under_Ask_creates_a_request_with_its_id_and_changes_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).UpdateWorkItem(Item, Rename(), _editRequests, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).WorkItems.UpdateWorkItem(Item, Rename(), _editRequests, Ct);
 
         await AssertAskedAsync(result, RequestKinds.WorkItemEdit);
         _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
@@ -144,7 +144,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Editing_a_work_item_under_Allow_changes_it_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).UpdateWorkItem(Item, Rename(), _editRequests, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).WorkItems.UpdateWorkItem(Item, Rename(), _editRequests, Ct);
 
         Assert.IsType<OkObjectResult>(result);
         _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), Item, "Renamed", "body", It.IsAny<IEnumerable<string>?>(),
@@ -162,8 +162,8 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         var agent = await GrantAsync(ActorPermissionState.Off);
 
         var result = adding
-            ? await agent.AddWorkItemDependency(Item, new AgentWorkItemDependencyRequest { DependsOnWorkItemId = Other }, _editRequests, Ct)
-            : await agent.RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
+            ? await agent.WorkItems.AddWorkItemDependency(Item, new AgentWorkItemDependencyRequest { DependsOnWorkItemId = Other }, _editRequests, Ct)
+            : await agent.WorkItems.RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -174,7 +174,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Adding_a_dependency_under_Ask_creates_a_request_with_its_id_and_changes_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).AddWorkItemDependency(
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).WorkItems.AddWorkItemDependency(
             Item, new AgentWorkItemDependencyRequest { DependsOnWorkItemId = Other }, _editRequests, Ct);
 
         await AssertAskedAsync(result, RequestKinds.WorkItemEdit);
@@ -186,7 +186,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     {
         _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync([new WorkItemView { Id = Other, Title = "Other" }]);
 
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).WorkItems.RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
 
         await AssertAskedAsync(result, RequestKinds.WorkItemEdit);
         _manager.Verify(m => m.RemoveDependencyAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
@@ -195,7 +195,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Adding_a_dependency_under_Allow_changes_it_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).AddWorkItemDependency(
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).WorkItems.AddWorkItemDependency(
             Item, new AgentWorkItemDependencyRequest { DependsOnWorkItemId = Other }, _editRequests, Ct);
 
         Assert.True(Json(result).GetProperty("changed").GetBoolean());
@@ -208,7 +208,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     {
         _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync([new WorkItemView { Id = Other, Title = "Other" }]);
 
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).WorkItems.RemoveWorkItemDependency(Item, Other, _editRequests, Ct);
 
         Assert.True(Json(result).GetProperty("changed").GetBoolean());
         _manager.Verify(m => m.RemoveDependencyAsync(It.IsAny<WorkItemActor>(), Item, Other), Times.Once);
@@ -222,7 +222,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_is_refused_under_Off_and_nothing_is_posted_or_stored()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Off)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Off)).Issues.CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -232,7 +232,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_under_Ask_creates_a_request_with_its_id_and_posts_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).Issues.CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         await AssertAskedAsync(result, RequestKinds.IssueComment);
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -241,7 +241,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_under_Allow_posts_it_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).Issues.CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         Assert.Equal("https://example.test/c/9", Json(result).GetProperty("url").GetString());
         await AssertNothingStoredAsync();
@@ -252,7 +252,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_is_refused_under_Off_and_nothing_is_merged_or_stored()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Off)).MergePullRequest(Item, Asker);
+        var result = await (await GrantAsync(ActorPermissionState.Off)).RunControl.MergePullRequest(Item, Asker);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -262,7 +262,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_under_Ask_creates_a_request_with_its_id_and_merges_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).MergePullRequest(Item, Asker);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).RunControl.MergePullRequest(Item, Asker);
 
         await AssertAskedAsync(result, RequestKinds.Merge, status: 202);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
@@ -271,7 +271,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_under_Allow_merges_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).MergePullRequest(Item, Asker);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).RunControl.MergePullRequest(Item, Asker);
 
         Assert.IsType<OkObjectResult>(result);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true), Times.Once);

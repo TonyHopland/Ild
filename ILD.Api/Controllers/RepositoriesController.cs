@@ -210,7 +210,7 @@ public class RepositoriesController : ControllerBase
 
     // Reading and clearing the custom .env sit on their own sub-resource rather than
     // widening the repository payload: one narrow, auditable surface. Like every
-    // endpoint outside AgentController it is user-only under the fallback policy,
+    // endpoint outside the agent controllers it is user-only under the fallback policy,
     // so an agent presenting the service token gets a 403 here.
 
     [HttpGet("{id}/preview-env")]

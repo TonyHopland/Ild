@@ -9,7 +9,7 @@ namespace ILD.McpServer.Tools;
 /// remote provider with credentials the agent never holds. The only way to write is to comment on the
 /// issue a work item is linked to, which a person approves in the work item's Action tab unless the permissions allow it.
 ///
-/// Drift warning: this shape must stay in lockstep with the agent-API endpoints (<c>AgentController</c>) it calls.
+/// Drift warning: this shape must stay in lockstep with the agent-API endpoints (<c>AgentIssuesController</c>) it calls.
 /// </summary>
 [McpServerToolType]
 public sealed class IssueTools

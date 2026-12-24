@@ -10,7 +10,7 @@ namespace ILD.McpServer.Tools;
 /// sleep. Run-only: the checks belong to a run's worktree.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>, <c>api/v1/agent/checks/...</c>) they call.
+/// (<c>AgentChecksController</c>, <c>api/v1/agent/checks/...</c>) they call.
 /// </summary>
 [McpServerToolType]
 [RunOnly]

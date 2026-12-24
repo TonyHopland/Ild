@@ -79,7 +79,7 @@ cd frontend && vp run e2e   # build, then Playwright (the `e2e` check)
 
 A frontend lint warning fails `vp check` and `vp lint` just as an error does, so fix it rather than suppress it.
 
-.NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj` (or `dotnet test --project ILD.Tests/ILD.Tests.csproj`, the form CI uses). A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.
+.NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj` (or `dotnet test --project ILD.Tests/ILD.Tests.csproj`, the form CI uses). To run a single test class, build first, then run `dotnet ILD.Tests/bin/Debug/net10.0/ILD.Tests.dll -class "*.MyTests"`. A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.
 
 ## When to add a test
 

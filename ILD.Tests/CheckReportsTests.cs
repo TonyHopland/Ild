@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Checks;
@@ -435,18 +436,16 @@ public class CheckReportsTests : IDisposable
 
     // -- The routes -------------------------------------------------------------
 
-    private AgentController Controller(System.Security.Claims.ClaimsPrincipal? user)
+    private AgentControllers Controller(System.Security.Claims.ClaimsPrincipal? user)
     {
         var db = _db;
         var workItems = new Mock<IWorkItemManager>();
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             workItems.Object,
             new Mock<ILoopTemplateManager>().Object,
             db.LoopRuns,
             db.Context,
             new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object,
-            new Mock<IChatNotifier>().Object,
             AgentSessions.Resolver(db, workItems.Object),
             AgentSessions.Actors(db, workItems.Object));
         controller.ControllerContext = new ControllerContext
@@ -475,12 +474,12 @@ public class CheckReportsTests : IDisposable
 
             foreach (var result in new[]
             {
-                await controller.RunChecks(null, reports, Ct),
-                await controller.WaitForChecks(id.ToString(), null, reports, Ct),
-                await controller.GetCheckLog(id, reports, Ct),
-                await controller.SearchCheckLog(id, "x", reports, Ct),
-                await controller.CompareChecks("unit", "base", "current", reports, Ct),
-                await controller.ListTestedChecks(null, reports, Ct),
+                await controller.Checks.RunChecks(null, reports, Ct),
+                await controller.Checks.WaitForChecks(id.ToString(), null, reports, Ct),
+                await controller.Checks.GetCheckLog(id, reports, Ct),
+                await controller.Checks.SearchCheckLog(id, "x", reports, Ct),
+                await controller.Checks.CompareChecks("unit", "base", "current", reports, Ct),
+                await controller.Checks.ListTestedChecks(null, reports, Ct),
             })
                 Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
         }
@@ -494,13 +493,13 @@ public class CheckReportsTests : IDisposable
         var reports = Reports(fake);
         var controller = Controller(Run());
 
-        var unknown = Assert.IsType<BadRequestObjectResult>(await controller.RunChecks(new RunChecksRequest(["nope"], null, null, null), reports, Ct));
+        var unknown = Assert.IsType<BadRequestObjectResult>(await controller.Checks.RunChecks(new RunChecksRequest(["nope"], null, null, null), reports, Ct));
         Assert.Contains("unit", unknown.Value!.ToString());
-        Assert.IsType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, reports, Ct, waitSeconds: 301));
-        Assert.IsType<BadRequestObjectResult>(await controller.WaitForChecks("not-a-guid", null, reports, Ct));
-        Assert.IsType<BadRequestObjectResult>(await controller.SearchCheckLog(Guid.NewGuid(), "(", reports, Ct));
-        Assert.IsType<NotFoundObjectResult>(await controller.GetCheckLog(Guid.NewGuid(), reports, Ct));
-        Assert.IsType<BadRequestObjectResult>(await controller.CompareChecks("unit", "base", null, reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, reports, Ct, waitSeconds: 301));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.WaitForChecks("not-a-guid", null, reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.SearchCheckLog(Guid.NewGuid(), "(", reports, Ct));
+        Assert.IsType<NotFoundObjectResult>(await controller.Checks.GetCheckLog(Guid.NewGuid(), reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.CompareChecks("unit", "base", null, reports, Ct));
     }
 
     [Fact]
@@ -510,8 +509,8 @@ public class CheckReportsTests : IDisposable
         Assert.Equal(240, CheckReports.DefaultWaitSeconds);
         var controller = Controller(Run());
 
-        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 0));
-        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 300));
+        Assert.IsNotType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 0));
+        Assert.IsNotType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 300));
     }
 
     [Fact]
@@ -525,10 +524,10 @@ public class CheckReportsTests : IDisposable
         var reports = Reports(fake);
         var controller = Controller(Run());
 
-        var ran = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.RunChecks(null, reports, Ct)).Value);
-        var waited = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.WaitForChecks(row.Id.ToString(), null, reports, Ct, 0)).Value);
-        var log = Assert.IsType<CheckLogPage>(Assert.IsType<OkObjectResult>(await controller.GetCheckLog(row.Id, reports, Ct, tail: 1)).Value);
-        Assert.IsType<OkObjectResult>(await controller.ListTestedChecks(null, reports, Ct));
+        var ran = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.Checks.RunChecks(null, reports, Ct)).Value);
+        var waited = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.Checks.WaitForChecks(row.Id.ToString(), null, reports, Ct, 0)).Value);
+        var log = Assert.IsType<CheckLogPage>(Assert.IsType<OkObjectResult>(await controller.Checks.GetCheckLog(row.Id, reports, Ct, tail: 1)).Value);
+        Assert.IsType<OkObjectResult>(await controller.Checks.ListTestedChecks(null, reports, Ct));
 
         Assert.Equal(row.Id, Assert.Single(ran.Checks).ExecutionId);
         Assert.Equal("passed", Assert.Single(waited.Checks).State);
