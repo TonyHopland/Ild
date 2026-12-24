@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useChatInbox } from "../../components/ChatInbox";
-import ChatWorkspace, { type StartFailure } from "../../components/ChatWorkspace";
+import ChatWorkspace from "../../components/ChatWorkspace";
+import type { StartFailure } from "../../components/useStartChat";
 import ChatStatusIcons from "../../components/ChatStatusIcons";
 import { ROUTES } from "../../utils/constants";
 import { useIsMobile } from "../../hooks/useIsMobile";

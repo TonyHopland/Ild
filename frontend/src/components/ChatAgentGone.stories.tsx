@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import { aiAgentService } from "../services/auth";
 import { makeAgent } from "../test-fixtures/aiAgents";
-import { ChatMissingAgent } from "./ChatWorkspace";
+import { ChatMissingAgent } from "./ChatMissingAgent";
 import "./ChatBubble.css";
 
 const meta = {

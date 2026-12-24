@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { useFollowBottom } from "../hooks/useFollowBottom";
-import { ChatPanelStage } from "./ChatWorkspace";
+import { ChatPanelStage } from "./ChatPanelStage";
 import "./ChatBubble.css";
 
 function LongTranscript() {
