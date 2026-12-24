@@ -275,7 +275,14 @@ public class AiProvidersController : ControllerBase
             return Refused(broken);
         p.Settings = changed.Settings;
         p.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiProviderAsync(p);
+        try
+        {
+            await _providerStore.UpdateAiProviderAsync(p);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { error = "The provider was deleted at the same time. Reload and try again." });
+        }
         reviews.Remove(target, reviewId);
         return Ok(ToResponse(p));
     }
