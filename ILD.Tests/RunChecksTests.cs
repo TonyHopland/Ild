@@ -873,6 +873,7 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         Git("update-ref", "refs/remotes/origin/main", "HEAD");
         EditConfig(c => c["checks"]!["scoped-docs"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "command": "true", "paths": ["docs/**", "src/**"] }"""));
+        EditConfig(c => c["checks"]!["scoped-nothing"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "command": "true", "paths": ["nothing/**"] }"""));
         Edit("src/code.txt", "changed\n");
         var commands = _services.GetRunCommands();
         var files = _services.GetRunFiles();
@@ -900,6 +901,7 @@ public class RunChecksTests : IDisposable
             => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(GitOutput(["ls-files", "-s", "--", .. paths]))));
         Assert.Equal(HashOf(":(glob)src/**"), all.Single(c => c.Check == "scoped").TreeHash);
         Assert.Equal(HashOf(":(glob)docs/**", ":(glob)src/**"), all.Single(c => c.Check == "scoped-docs").TreeHash);
+        Assert.Equal(HashOf(":(glob)nothing/**"), all.Single(c => c.Check == "scoped-nothing").TreeHash);
         Assert.Equal(GitOutput("write-tree").Trim(), all.Single(c => c.Check == "all").TreeHash);
     }
 
@@ -909,7 +911,11 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = ServiceWith(commands: Overriding(_services.GetRunCommands(), new()
         {
-            [nameof(IRunCommands.RunToolAsync)] = _ => Task.FromResult(new RunHostOutput(-1, "0123\n", "connection ended")),
+            [nameof(IRunCommands.RunToolAsync)] = args =>
+            {
+                ((RunToolStreams)args[3]!).StandardOutputTo!.Write("0123\n"u8);
+                return Task.FromResult(new RunHostOutput(-1, string.Empty, "connection ended"));
+            },
         }));
 
         var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.ReadCurrentAsync(run, ["all"], Ct));

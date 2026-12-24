@@ -31,8 +31,8 @@ public sealed class RunChecks : IRunChecks
     // Hashes the worktree as it is, uncommitted changes included, without touching its index or branch: a copy of
     // the index outside the worktree takes `git add -A`. With a base ref ($2) it hashes that commit's tree instead,
     // from a temporary index seeded by `git read-tree`. The first line is the tree, which is the hash of a check without
-    // paths. Each check with paths follows as arguments, the number of its pathspecs and then those, and adds a line:
-    // the SHA-256 of the entries (mode, object, path) under them.
+    // paths. Each check with paths follows as arguments, the number of its pathspecs and then those, and adds the entries
+    // (mode, object, path) under them and a line holding only a dot, for TreeListing to hash.
     private const string TreeHashScript = """
         cd -- "$1" || exit 1
         base=$2
@@ -56,10 +56,9 @@ public sealed class RunChecks : IRunChecks
             while [ "$i" -lt "$n" ]; do set -- "$@" "$1"; shift; i=$((i+1)); done
             shift $(($# - n))
             git ls-files -s -- "$@"
-          ) > "$d/list" || exit 1
+          ) || exit 1
           shift "$n"
-          h=$(sha256sum < "$d/list") || exit 1
-          echo "${h%% *}"
+          echo .
         done
         """;
 
@@ -525,17 +524,18 @@ public sealed class RunChecks : IRunChecks
     private static async Task<TreeReading[]> ReadTreesAsync(IRunCommands commands, IReadOnlyList<Setup> setups, string? baseRef, CancellationToken ct)
     {
         var scoped = setups.Where(s => s.Config.Paths is { Count: > 0 }).ToList();
+        using var listing = new TreeListing();
         var result = await RunScriptAsync(
             commands, setups[0].Worktree, TreeHashScript,
-            [baseRef ?? string.Empty, .. scoped.SelectMany(s => (string[])[s.Config.Paths!.Count.ToString(CultureInfo.InvariantCulture), .. Pathspecs(s)])], ct);
-        var lines = result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        // The lines printed say how far the script got: to the tree, and then one check with paths after another. A
-        // lost connection can fail a script that printed them all, which no one check is to blame for.
+            [baseRef ?? string.Empty, .. scoped.SelectMany(s => (string[])[s.Config.Paths!.Count.ToString(CultureInfo.InvariantCulture), .. Pathspecs(s)])], ct,
+            new RunToolStreams(StandardOutputTo: listing));
+        // What arrived says how far the script got: to the tree, and then one check with paths after another. A lost
+        // connection can fail a script that printed everything, which no one check is to blame for.
         if (!result.Success)
-            throw Unhashable(scoped.ElementAtOrDefault(lines.Length - 1) ?? setups[0], result);
-        var tree = lines[0].Trim();
-        var next = 1;
-        return setups.Select(s => new TreeReading(s.Config.Paths is { Count: > 0 } ? lines[next++].Trim() : tree, tree)).ToArray();
+            throw Unhashable((listing.Tree is null ? null : scoped.ElementAtOrDefault(listing.Hashes.Count)) ?? setups[0], result);
+        var tree = listing.Tree!;
+        var next = 0;
+        return setups.Select(s => new TreeReading(s.Config.Paths is { Count: > 0 } ? listing.Hashes[next++] : tree, tree)).ToArray();
     }
 
     /// <summary>The entries under the check's paths that differ between the two readings, as raw diff lines: mode, object and path.</summary>
@@ -552,10 +552,10 @@ public sealed class RunChecks : IRunChecks
 
     /// <summary>Runs a script with the worktree as its first argument and <paramref name="arguments"/> after it.</summary>
     private static Task<RunHostOutput> RunScriptAsync(
-        IRunCommands commands, string worktree, string script, IEnumerable<string> arguments, CancellationToken ct)
+        IRunCommands commands, string worktree, string script, IEnumerable<string> arguments, CancellationToken ct, RunToolStreams? streams = null)
     {
         List<string> all = ["-c", script, "sh", Path.GetFullPath(worktree), .. arguments];
-        return ReachRunAsync(() => commands.RunToolAsync(worktree, "/bin/sh", all, null, ct));
+        return ReachRunAsync(() => commands.RunToolAsync(worktree, "/bin/sh", all, streams, ct));
     }
 
     private static IEnumerable<string> Pathspecs(Setup setup) => (setup.Config.Paths ?? []).Select(p => $":(glob){p}");
