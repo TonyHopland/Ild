@@ -45,8 +45,6 @@ interface LoopDocumentOptions {
   setSelectedTemplate: Dispatch<SetStateAction<LoopTemplate | null>>;
   setNodes: Dispatch<SetStateAction<Node[]>>;
   setEdges: Dispatch<SetStateAction<Edge[]>>;
-  setValidationErrors: Dispatch<SetStateAction<string[]>>;
-  setSaveSuccess: Dispatch<SetStateAction<boolean>>;
   setIsNewTemplate: Dispatch<SetStateAction<boolean>>;
   setNewTemplateName: Dispatch<SetStateAction<string>>;
   setReadOnlyVersion: Dispatch<SetStateAction<number | null>>;
@@ -56,6 +54,7 @@ interface LoopDocumentOptions {
   setCreatedFromNewCanvas: Dispatch<SetStateAction<string | null>>;
   setErrorText: (text: string) => void;
   closeReview: (savedFrom?: SavedFrom) => void;
+  beginOpening: () => void;
 }
 
 /** The open loop as a document: putting one on the canvas, reading it back, and whether it is saved. */
@@ -76,8 +75,6 @@ export function useLoopDocument({
   setSelectedTemplate,
   setNodes,
   setEdges,
-  setValidationErrors,
-  setSaveSuccess,
   setIsNewTemplate,
   setNewTemplateName,
   setReadOnlyVersion,
@@ -87,6 +84,7 @@ export function useLoopDocument({
   setCreatedFromNewCanvas,
   setErrorText,
   closeReview,
+  beginOpening,
 }: LoopDocumentOptions) {
   // The last document actually persisted to the DB, as a serialized
   // ild-loop-template/v2 string — the true baseline for the save-review diff
@@ -113,13 +111,16 @@ export function useLoopDocument({
       setCleanVersion((version) => version + 1);
       setLayoutUndo(null);
       // A save keeps the canvas as it is, so what an open group pushed aside is still to be put back.
-      if (!savedFrom) roomPushes.current.clear();
+      if (!savedFrom) {
+        beginOpening();
+        roomPushes.current.clear();
+      }
       setSearchOpen(false);
       setGroupPrompt(null);
       if (!savedFrom) setCreatedFromNewCanvas(null);
       closeReview(savedFrom);
     },
-    [closeReview],
+    [closeReview, beginOpening],
   );
 
   const selectTemplate = useCallback(
@@ -132,8 +133,6 @@ export function useLoopDocument({
       roomPushes.current = storedPushes(template.nodes);
       setNodes(templateToNodes(template));
       setEdges(templateToEdges(template));
-      setValidationErrors([]);
-      setSaveSuccess(false);
       setIsNewTemplate(false);
       setNewTemplateName("");
       setReadOnlyVersion(null);

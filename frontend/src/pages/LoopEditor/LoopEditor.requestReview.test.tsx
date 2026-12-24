@@ -592,7 +592,7 @@ describe("a Review link to the template that is still open", () => {
     await act(async () => {
       await navigateTo?.("/loop-editor");
     });
-    expect(onCanvas("Initialize")).toBe(true);
+    expect(screen.getByText("Select a template to view its graph")).toBeTruthy();
 
     await act(async () => {
       await navigateTo?.("/loop-editor/tpl-1?request=lp-1");

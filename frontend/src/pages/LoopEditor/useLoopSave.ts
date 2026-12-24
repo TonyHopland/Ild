@@ -1,5 +1,4 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import type { NavigateFunction } from "react-router";
+import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Node, Edge } from "@xyflow/react";
 import { loopTemplateService } from "../../services/auth";
 import {
@@ -13,70 +12,76 @@ import type { SavedFrom } from "./useRequestReview";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { validateLoopGraphLocally } from "./utils/loopGraphValidation";
 import { unsavedFingerprint } from "./utils/unsavedFingerprint";
+import { useOpeningState, type Opening } from "./useOpening";
+import type { SavingCanvas } from "./useOpenLoop";
 
 interface LoopSaveOptions {
+  opening: Opening;
   nodes: Node[];
   edges: Edge[];
   selectedTemplate: LoopTemplate | null;
   isNewTemplate: boolean;
   createdFromNewCanvas: string | null;
-  routeTemplateId: string | undefined;
-  navigate: NavigateFunction;
   nodesRef: RefObject<Node[]>;
   edgesRef: RefObject<Edge[]>;
   roomPushes: RefObject<Map<string, RoomPushes>>;
   lastSavedExportRef: RefObject<string>;
   saveTimeoutRef: RefObject<ReturnType<typeof setTimeout> | null>;
-  navigatingToSavedRef: RefObject<string | null>;
+  templatesRef: RefObject<LoopTemplate[]>;
+  savingRef: RefObject<SavingCanvas | null>;
+  setAddress: (id: string, replace: boolean) => void;
+  /** Shows, or warns of, a new version of a loop that was saved without its canvas. */
+  showNewVersion: (templateId: string, known: number | undefined) => Promise<void>;
   buildExportData: () => LoopTemplateExport;
   replaceCanvas: (saved: string, clean: string, savedFrom?: SavedFrom) => void;
   loadTemplates: () => Promise<LoopTemplate[]>;
   saveFromProposalId: string | null;
   setSelectedTemplate: Dispatch<SetStateAction<LoopTemplate | null>>;
-  setNodes: Dispatch<SetStateAction<Node[]>>;
-  setEdges: Dispatch<SetStateAction<Edge[]>>;
   setValidationErrors: Dispatch<SetStateAction<string[]>>;
   setSaveSuccess: Dispatch<SetStateAction<boolean>>;
   setIsNewTemplate: Dispatch<SetStateAction<boolean>>;
   setNewTemplateName: Dispatch<SetStateAction<string>>;
-  setReadOnlyVersion: Dispatch<SetStateAction<number | null>>;
   setCreatedFromNewCanvas: Dispatch<SetStateAction<string | null>>;
   setOpenedTemplateId: Dispatch<SetStateAction<string | null>>;
   setErrorText: (text: string) => void;
 }
 
-/** Starting a new loop, and saving the open one through the review of what changes. */
+/**
+ * Saving the open loop through the review of what changes. A save finishes for
+ * the loop it was started on, and leaves the screen alone once that is no longer
+ * what is shown.
+ */
 export function useLoopSave({
+  opening,
   nodes,
   edges,
   selectedTemplate,
   isNewTemplate,
   createdFromNewCanvas,
-  routeTemplateId,
-  navigate,
   nodesRef,
   edgesRef,
   roomPushes,
   lastSavedExportRef,
   saveTimeoutRef,
-  navigatingToSavedRef,
+  templatesRef,
+  savingRef,
+  setAddress,
+  showNewVersion,
   buildExportData,
   replaceCanvas,
   loadTemplates,
   saveFromProposalId,
   setSelectedTemplate,
-  setNodes,
-  setEdges,
   setValidationErrors,
   setSaveSuccess,
   setIsNewTemplate,
   setNewTemplateName,
-  setReadOnlyVersion,
   setCreatedFromNewCanvas,
   setOpenedTemplateId,
   setErrorText,
 }: LoopSaveOptions) {
-  const [isSaving, setIsSaving] = useState(false);
+  const { openingRef, isStillOpen } = opening;
+  const [isSaving, setIsSaving] = useOpeningState(opening, false);
   // Save-time review gate (ADR-0011): while the diff modal is open, holds the
   // last-saved vs currently-edited loop JSON AND the frozen graph that was
   // reviewed. persistSave writes the frozen graph (not the live canvas), so an AI
@@ -84,7 +89,7 @@ export function useLoopSave({
   // representations are kept on purpose: the export `snapshot`/`after` string
   // drives the whole-document diff view, while `nodes`/`edges` are the
   // LoopNode[]/LoopNodeEdge[] we persist. Null when the modal is closed.
-  const [saveDiff, setSaveDiff] = useState<{
+  const [saveDiff, setSaveDiff] = useOpeningState<{
     before: string;
     after: string;
     snapshot: LoopTemplateExport;
@@ -94,20 +99,12 @@ export function useLoopSave({
     edges: LoopNodeEdge[];
     /** The proposal under review when Save was clicked; the server decides whether it applies. */
     fromProposalId: string | null;
-  } | null>(null);
-
-  const handleNewTemplate = () => {
-    replaceCanvas("", "");
-    setSelectedTemplate(null);
-    setNodes([]);
-    setEdges([]);
-    setValidationErrors([]);
-    setSaveSuccess(false);
-    setIsNewTemplate(true);
-    setNewTemplateName("");
-    setReadOnlyVersion(null);
-    if (routeTemplateId) void navigate("/loop-editor");
-  };
+    /** What the save was asked for: the opening, its loop and the version listed then. */
+    since: number;
+    isNew: boolean;
+    loopId: string | null;
+    version: number | undefined;
+  } | null>(opening, null);
 
   // Human Save opens a review gate (ADR-0011): the local graph check runs first
   // (so a structurally-broken loop never reaches the modal), then we show the
@@ -138,6 +135,7 @@ export function useLoopSave({
     const before = lastSavedExportRef.current;
     const frozenNodes = nodesToLoopNodes(nodesRef.current, roomPushes.current);
     const frozenEdges = edgesToLoopNodeEdges(edgesRef.current);
+    const loopId = selectedTemplate?.id ?? createdFromNewCanvas;
     setSaveDiff({
       before,
       after,
@@ -146,6 +144,10 @@ export function useLoopSave({
       nodes: frozenNodes,
       edges: frozenEdges,
       fromProposalId: saveFromProposalId,
+      since: openingRef.current,
+      isNew: isNewTemplate,
+      loopId,
+      version: templatesRef.current.find((template) => template.id === loopId)?.version,
     });
   };
 
@@ -165,8 +167,7 @@ export function useLoopSave({
     }
     setIsNewTemplate(false);
     setOpenedTemplateId(id);
-    navigatingToSavedRef.current = routeTemplateId === id ? null : id;
-    void navigate(`/loop-editor/${id}`, { replace: true });
+    setAddress(id, true);
   };
 
   const persistSave = async () => {
@@ -176,9 +177,22 @@ export function useLoopSave({
     // unreviewed changes into the save or drift the baseline.
     const pending = saveDiff;
     if (!pending) return;
+    const { since, isNew, loopId } = pending;
+
+    const fail = (errors: string[]) => {
+      if (isStillOpen(since)) setValidationErrors(errors);
+      else setErrorText(`Failed to save "${pending.snapshot.name}": ${errors.join(", ")}`);
+    };
+    // The loop was written, but something else is on screen now: only the list is
+    // brought up to date, and the loop's canvas if it was opened again.
+    const savedElsewhere = async (id: string) => {
+      if (isNew) await loadTemplates();
+      else await showNewVersion(id, pending.version);
+    };
 
     setIsSaving(true);
     setValidationErrors([]);
+    savingRef.current = { opening: since, clean: pending.clean };
 
     try {
       // Persist the frozen graph, not the export snapshot: the snapshot is only
@@ -190,32 +204,32 @@ export function useLoopSave({
         edges: loopEdges,
       });
       if (!validationResult.valid) {
-        setValidationErrors(validationResult.errors);
+        fail(validationResult.errors);
         return;
       }
 
+      const document = {
+        name: pending.snapshot.name,
+        description: pending.snapshot.description,
+        recoveryPolicy: pending.snapshot.recoveryPolicy,
+        nodes: loopNodes,
+        edges: loopEdges,
+      };
       let savedId: string | undefined;
-      if (isNewTemplate) {
-        const created = await loopTemplateService.create({
-          name: pending.snapshot.name,
-          description: pending.snapshot.description,
-          recoveryPolicy: pending.snapshot.recoveryPolicy,
-          nodes: loopNodes,
-          edges: loopEdges,
-        });
-        savedId = created.id;
-        setCreatedFromNewCanvas(savedId);
-      } else if (selectedTemplate?.id ?? createdFromNewCanvas) {
-        savedId = (selectedTemplate?.id ?? createdFromNewCanvas)!;
-        await loopTemplateService.update(savedId, {
-          name: pending.snapshot.name,
-          description: pending.snapshot.description,
-          recoveryPolicy: pending.snapshot.recoveryPolicy,
-          nodes: loopNodes,
-          edges: loopEdges,
+      if (isNew) {
+        savedId = (await loopTemplateService.create(document)).id;
+      } else if (loopId) {
+        savedId = loopId;
+        await loopTemplateService.update(loopId, {
+          ...document,
           fromRequestId: pending.fromProposalId,
         });
       }
+      if (!isStillOpen(since)) {
+        if (savedId) await savedElsewhere(savedId);
+        return;
+      }
+      if (isNew && savedId) setCreatedFromNewCanvas(savedId);
 
       // The document we just persisted becomes the new diff baseline — it is
       // exactly the snapshot the modal reviewed (pending.after === serialized
@@ -239,25 +253,29 @@ export function useLoopSave({
           try {
             saved = await loopTemplateService.getById(savedId);
           } catch (error) {
-            setErrorText(loadErrorMessage(error, "Failed to load the saved loop."));
+            if (isStillOpen(since))
+              setErrorText(loadErrorMessage(error, "Failed to load the saved loop."));
           }
         }
-        showSavedLoop(savedId, saved);
+        if (isStillOpen(since)) showSavedLoop(savedId, saved);
+        else await savedElsewhere(savedId);
       }
     } catch (error) {
       if (error && typeof error === "object" && "message" in error) {
-        setValidationErrors([String((error as { message: string }).message)]);
+        fail([String((error as { message: string }).message)]);
       } else {
-        setValidationErrors(["Failed to save template."]);
+        fail(["Failed to save template."]);
       }
     } finally {
-      setIsSaving(false);
-      setSaveDiff(null);
+      if (savingRef.current?.opening === since) savingRef.current = null;
+      if (isStillOpen(since)) {
+        setIsSaving(false);
+        setSaveDiff(null);
+      }
     }
   };
 
   return {
-    handleNewTemplate,
     handleSave,
     cancelSave,
     persistSave,

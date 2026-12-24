@@ -1,5 +1,4 @@
-import { useState, useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
-import type { NavigateFunction } from "react-router";
+import { useState, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Node, Edge } from "@xyflow/react";
 import { loopTemplateService } from "../../services/auth";
 import { templateToNodes, templateToEdges, storedPushes } from "../../utils/loopGraphConverter";
@@ -9,10 +8,14 @@ import type { LoopTemplate } from "../../types";
 import type { LoopTemplateVersion } from "./types";
 import { canvasFingerprintOf } from "./utils/canvas";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
+import type { Opening } from "./useOpening";
 
 interface VersionHistoryOptions {
-  routeTemplateId: string | undefined;
-  navigate: NavigateFunction;
+  opening: Opening;
+  replacingCanvas: (replace: () => void) => void;
+  closeCanvas: () => void;
+  setAddress: (id: string | null) => void;
+  setOpenedTemplateId: Dispatch<SetStateAction<string | null>>;
   selectedTemplateRef: RefObject<LoopTemplate | null>;
   templatesRef: RefObject<LoopTemplate[]>;
   roomPushes: RefObject<Map<string, RoomPushes>>;
@@ -21,16 +24,17 @@ interface VersionHistoryOptions {
   setNodes: Dispatch<SetStateAction<Node[]>>;
   setEdges: Dispatch<SetStateAction<Edge[]>>;
   setReadOnlyVersion: Dispatch<SetStateAction<number | null>>;
-  setValidationErrors: Dispatch<SetStateAction<string[]>>;
-  setSaveSuccess: Dispatch<SetStateAction<boolean>>;
   setIsNewTemplate: Dispatch<SetStateAction<boolean>>;
   setErrorText: (text: string) => void;
 }
 
 /** A loop's old versions: listing them, opening one read-only, and leaving it. */
 export function useVersionHistory({
-  routeTemplateId,
-  navigate,
+  opening: { openingRef, isStillOpen },
+  replacingCanvas,
+  closeCanvas,
+  setAddress,
+  setOpenedTemplateId,
   selectedTemplateRef,
   templatesRef,
   roomPushes,
@@ -39,8 +43,6 @@ export function useVersionHistory({
   setNodes,
   setEdges,
   setReadOnlyVersion,
-  setValidationErrors,
-  setSaveSuccess,
   setIsNewTemplate,
   setErrorText,
 }: VersionHistoryOptions) {
@@ -59,25 +61,32 @@ export function useVersionHistory({
     }
   };
 
-  const handleSelectVersion = useCallback(
-    async (loopTemplateId: string, versionNumber: number) => {
-      try {
-        const graph = await loopTemplateService.getVersionGraph(loopTemplateId, versionNumber);
-        // A version is only its graph; the rest is the loop's. The open loop can
-        // be missing from the list: saved while the list could not be reloaded.
-        const open = selectedTemplateRef.current;
-        const loop =
-          templatesRef.current.find((template) => template.id === loopTemplateId) ??
-          (open?.id === loopTemplateId ? open : undefined);
-        if (!loop) {
-          setErrorText("Failed to load version: its loop is not in the list.");
-          return;
-        }
-        const version: LoopTemplate = {
-          ...loop,
-          nodes: graph.nodes,
-          edges: graph.edges,
-        };
+  // Only the latest version asked for is opened, and not over something opened since.
+  const requestRef = useRef(0);
+
+  const handleSelectVersion = async (loopTemplateId: string, versionNumber: number) => {
+    const request = ++requestRef.current;
+    const since = openingRef.current;
+    const isLate = () => request !== requestRef.current || !isStillOpen(since);
+    try {
+      const graph = await loopTemplateService.getVersionGraph(loopTemplateId, versionNumber);
+      if (isLate()) return;
+      // A version is only its graph; the rest is the loop's. The open loop can
+      // be missing from the list: saved while the list could not be reloaded.
+      const open = selectedTemplateRef.current;
+      const loop =
+        templatesRef.current.find((template) => template.id === loopTemplateId) ??
+        (open?.id === loopTemplateId ? open : undefined);
+      if (!loop) {
+        setErrorText("Failed to load version: its loop is not in the list.");
+        return;
+      }
+      const version: LoopTemplate = {
+        ...loop,
+        nodes: graph.nodes,
+        edges: graph.edges,
+      };
+      replacingCanvas(() => {
         replaceCanvas(
           JSON.stringify(serializeForExport(version), null, 2),
           canvasFingerprintOf(version),
@@ -88,23 +97,18 @@ export function useVersionHistory({
         setEdges(templateToEdges(version));
         setReadOnlyVersion(versionNumber);
         setShowVersionHistory(false);
-        setValidationErrors([]);
-        setSaveSuccess(false);
         setIsNewTemplate(false);
-      } catch (error) {
-        setErrorText(loadErrorMessage(error, "Failed to load version."));
-      }
-    },
-    [setEdges, setNodes, replaceCanvas],
-  );
+        setOpenedTemplateId(loopTemplateId);
+        setAddress(loopTemplateId);
+      });
+    } catch (error) {
+      if (!isLate()) setErrorText(loadErrorMessage(error, "Failed to load version."));
+    }
+  };
 
   const exitReadOnlyMode = () => {
-    replaceCanvas("", "");
-    setReadOnlyVersion(null);
-    setSelectedTemplate(null);
-    setNodes([]);
-    setEdges([]);
-    if (routeTemplateId) void navigate("/loop-editor");
+    closeCanvas();
+    setAddress(null);
   };
 
   return {

@@ -141,25 +141,28 @@ export function useRequestReview({
     else closeReview();
   }, [reviewRef, editorRef, closeReview]);
 
-  // A proposal saved from the template list is a new version of that template:
-  // show it, unless the canvas holds work of its own, which is then told it is
-  // behind rather than replaced.
+  // A template saved past the canvas, from a listed proposal or by a save that
+  // ended after the loop was opened again, has a new version: show it, unless the
+  // canvas holds work of its own, which is then told it is behind rather than
+  // replaced. `known` is the version listed before that save.
   const handleListedProposalDecided = useCallback(
-    async (templateId: string) => {
-      const known = editorRef.current
-        .currentTemplates()
-        .find((template) => template.id === templateId)?.version;
+    async (
+      templateId: string,
+      known = editorRef.current.currentTemplates().find((template) => template.id === templateId)
+        ?.version,
+    ) => {
       const loaded = await editorRef.current.loadTemplates();
       const open = selectedTemplateRef.current;
       const latest = loaded.find((template) => template.id === templateId);
-      if (!open || open.id !== templateId || !latest || latest.version === known) return;
+      if (!open || open.id !== templateId || !latest) return;
+      if (latest.version === known || latest.version === open.version) return;
       // An old version being viewed stays.
       if (readOnlyVersionRef.current !== null) return;
       if (!reviewRef.current && !editorRef.current.isCanvasDirty())
         editorRef.current.showTemplate(latest);
       else
         editorRef.current.setErrorText(
-          `Version ${latest.version} of this template was just saved from a proposal. The loop open here does not include it, and saving it replaces version ${latest.version}.`,
+          `Version ${latest.version} of this template was just saved. The loop open here does not include it, and saving it replaces version ${latest.version}.`,
         );
     },
     [editorRef, selectedTemplateRef, reviewRef, readOnlyVersionRef],

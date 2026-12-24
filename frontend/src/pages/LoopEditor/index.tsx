@@ -48,6 +48,8 @@ import { useLoopChatContext, useLoopChatSession } from "./useLoopChatContext";
 import { useEdgeEditing } from "./useEdgeEditing";
 import { useNodeEditing } from "./useNodeEditing";
 import { useLoopGroups } from "./useLoopGroups";
+import { useOpening, useOpeningState } from "./useOpening";
+import { useOpenLoop, type SavingCanvas } from "./useOpenLoop";
 import { collectSessionPlaceholderUsages, type GroupPrompt } from "./utils/canvas";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 
@@ -83,13 +85,14 @@ export default function LoopEditor() {
   const canvasRef = useRef<HTMLDivElement>(null);
   // What Group opened below the toolbar: the name form, or how to select nodes for it.
   const [groupPrompt, setGroupPrompt] = useState<GroupPrompt | null>(null);
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
-  const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
-  const [showEdgeDeletePanel, setShowEdgeDeletePanel] = useState(false);
-  const [showNodeSettingsModal, setShowNodeSettingsModal] = useState(false);
+  const opening = useOpening();
+  const [selectedNode, setSelectedNode] = useOpeningState<Node | null>(opening, null);
+  const [selectedEdge, setSelectedEdge] = useOpeningState<Edge | null>(opening, null);
+  const [showEdgeDeletePanel, setShowEdgeDeletePanel] = useOpeningState(opening, false);
+  const [showNodeSettingsModal, setShowNodeSettingsModal] = useOpeningState(opening, false);
   const [fixedOutputs, setFixedOutputs] = useState<FixedOutputs>(new Map());
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [saveSuccess, setSaveSuccess] = useOpeningState(opening, false);
+  const [validationErrors, setValidationErrors] = useOpeningState<string[]>(opening, []);
   const [isNewTemplate, setIsNewTemplate] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
   const [readOnlyVersion, setReadOnlyVersion] = useState<number | null>(null);
@@ -107,8 +110,7 @@ export default function LoopEditor() {
   // A phone views a loop rather than builds one: no palette, and nodes stay put.
   const isPhone = useIsMobile();
 
-  // The saved loop's id while a save's navigation to it is still in progress.
-  const navigatingToSavedRef = useRef<string | null>(null);
+  const savingRef = useRef<SavingCanvas | null>(null);
   // Id of a loop just created from the "new" canvas and still open on it. The
   // canvas keeps its "new" key for that loop so adopting its id doesn't remount
   // ReactFlow and reset the viewport. It also stands in as the open loop's id
@@ -134,17 +136,7 @@ export default function LoopEditor() {
     loadTemplates,
     handleClone,
     handleArchiveToggle,
-  } = useLoopTemplates({
-    selectedTemplate,
-    setSelectedTemplate,
-    setNodes,
-    setEdges,
-    setReadOnlyVersion,
-    setErrorText,
-    routeTemplateId,
-    navigate,
-    replaceCanvas: (saved, clean) => replaceCanvas(saved, clean),
-  });
+  } = useLoopTemplates(setErrorText);
 
   const draft = useNodeSettingsDraft(aiAgents, fixedOutputs);
   const {
@@ -304,8 +296,6 @@ export default function LoopEditor() {
     setSelectedTemplate,
     setNodes,
     setEdges,
-    setValidationErrors,
-    setSaveSuccess,
     setIsNewTemplate,
     setNewTemplateName,
     setReadOnlyVersion,
@@ -315,69 +305,72 @@ export default function LoopEditor() {
     setCreatedFromNewCanvas,
     setErrorText,
     closeReview,
+    beginOpening: opening.beginOpening,
   });
 
-  // The URL is the source of truth for which template is open, so a link to
-  // `/loop-editor/<id>` opens that template's graph directly. Tracking the id we
-  // last opened keeps an unrelated `templates` refresh (save, clone, archive)
-  // from re-loading — and clobbering — the canvas the user is editing.
-  useEffect(() => {
-    if (routeTemplateId && routeTemplateId === navigatingToSavedRef.current) {
-      navigatingToSavedRef.current = null;
-    }
-    if (!routeTemplateId) {
-      // A save just sent the URL to the loop it opened: the route is still on
-      // its way, and that loop is already open.
-      if (navigatingToSavedRef.current !== null) return;
-      setOpenedTemplateId(null);
-      return;
-    }
-    if (openedTemplateId === routeTemplateId) return;
+  const {
+    replacingCanvas,
+    closeCanvas,
+    setAddress,
+    newLoop,
+    toggleArchive,
+    confirmingDiscard,
+    confirmDiscard,
+    cancelDiscard,
+  } = useOpenLoop({
+    opening,
+    templates,
+    templatesLoaded,
+    readOnlyVersion,
+    selectedTemplateRef,
+    isNewTemplateRef,
+    newTemplateNameRef,
+    createdFromNewCanvasRef,
+    nodesRef,
+    savingRef,
+    buildExportData,
+    isCanvasDirty,
+    selectTemplate,
+    replaceCanvas,
+    toggleArchived: handleArchiveToggle,
+    setSelectedTemplate,
+    setNodes,
+    setEdges,
+    setIsNewTemplate,
+    setNewTemplateName,
+    setReadOnlyVersion,
+    setOpenedTemplateId,
+  });
 
-    const match = templates.find((template) => template.id === routeTemplateId);
-    if (match) {
-      setOpenedTemplateId(routeTemplateId);
-      selectTemplate(match);
-      return;
-    }
-    // A link to a template that no longer exists bounces back to the bare editor
-    // so the URL always matches what is actually open.
-    if (templatesLoaded) {
-      void navigate("/loop-editor", { replace: true });
-    }
-  }, [routeTemplateId, openedTemplateId, templates, templatesLoaded, selectTemplate, navigate]);
-
-  const { handleNewTemplate, handleSave, cancelSave, persistSave, saveDiff, isSaving } =
-    useLoopSave({
-      nodes,
-      edges,
-      selectedTemplate,
-      isNewTemplate,
-      createdFromNewCanvas,
-      routeTemplateId,
-      navigate,
-      nodesRef,
-      edgesRef,
-      roomPushes,
-      lastSavedExportRef,
-      saveTimeoutRef,
-      navigatingToSavedRef,
-      buildExportData,
-      replaceCanvas,
-      loadTemplates,
-      saveFromProposalId,
-      setSelectedTemplate,
-      setNodes,
-      setEdges,
-      setValidationErrors,
-      setSaveSuccess,
-      setIsNewTemplate,
-      setNewTemplateName,
-      setReadOnlyVersion,
-      setCreatedFromNewCanvas,
-      setOpenedTemplateId,
-      setErrorText,
-    });
+  const { handleSave, cancelSave, persistSave, saveDiff, isSaving } = useLoopSave({
+    opening,
+    nodes,
+    edges,
+    selectedTemplate,
+    isNewTemplate,
+    createdFromNewCanvas,
+    nodesRef,
+    edgesRef,
+    roomPushes,
+    lastSavedExportRef,
+    saveTimeoutRef,
+    templatesRef,
+    savingRef,
+    setAddress,
+    showNewVersion: handleListedProposalDecided,
+    buildExportData,
+    replaceCanvas,
+    loadTemplates,
+    saveFromProposalId,
+    setSelectedTemplate,
+    setValidationErrors,
+    setSaveSuccess,
+    setIsNewTemplate,
+    setNewTemplateName,
+    setCreatedFromNewCanvas,
+    setOpenedTemplateId,
+    setErrorText,
+  });
 
   const {
     showVersionHistory,
@@ -387,8 +380,11 @@ export default function LoopEditor() {
     handleSelectVersion,
     exitReadOnlyMode,
   } = useVersionHistory({
-    routeTemplateId,
-    navigate,
+    opening,
+    replacingCanvas,
+    closeCanvas,
+    setAddress,
+    setOpenedTemplateId,
     selectedTemplateRef,
     templatesRef,
     roomPushes,
@@ -397,8 +393,6 @@ export default function LoopEditor() {
     setNodes,
     setEdges,
     setReadOnlyVersion,
-    setValidationErrors,
-    setSaveSuccess,
     setIsNewTemplate,
     setErrorText,
   });
@@ -456,6 +450,7 @@ export default function LoopEditor() {
     onEdgeClick,
     deleteSelectedEdge,
   } = useEdgeEditing({
+    opening,
     nodes,
     edges,
     edgesRef,
@@ -595,6 +590,15 @@ export default function LoopEditor() {
         onCancel={proposalReview.cancelReplace}
       />
 
+      <ConfirmModal
+        isOpen={confirmingDiscard}
+        title="Discard unsaved changes?"
+        message="The loop has changes that are not saved. Leave it and lose them?"
+        confirmText="Discard"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+
       <div
         className={`loop-editor-layout ${showSidebar ? "loop-editor-layout-with-sidebar" : "loop-editor-layout-collapsed"}`}
       >
@@ -613,7 +617,7 @@ export default function LoopEditor() {
             showVersionHistory={showVersionHistory}
             versionHistory={versionHistory}
             onToggleSidebar={() => setSidebarVisible(false)}
-            onCreateTemplate={handleNewTemplate}
+            onCreateTemplate={newLoop}
             onImport={openImportFilePicker}
             onShowArchivedChange={setShowArchived}
             onSelectTemplate={(template) => navigate(`/loop-editor/${template.id}`)}
@@ -623,7 +627,7 @@ export default function LoopEditor() {
             }}
             onCloneNameChange={setCloneName}
             onConfirmClone={(template) => void handleClone(template)}
-            onToggleArchive={(template) => void handleArchiveToggle(template)}
+            onToggleArchive={toggleArchive}
             onShowVersionHistory={(template) => void handleShowVersionHistory(template)}
             onBackToTemplates={() => setShowVersionHistory(false)}
             onSelectVersion={(loopTemplateId, versionNumber) =>
