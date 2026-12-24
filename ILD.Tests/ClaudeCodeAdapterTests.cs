@@ -350,7 +350,7 @@ public class ClaudeCodeAdapterTests
     [InlineData("resumed", null, CostSessionId, "3.56", 0, "3.56")]
     [InlineData("resumed", CostSessionId, "sess-other", "3.56", 0, "3.56")]
     [InlineData("resumed", CostSessionId, CostSessionId, "3.00", 0, null)]
-    [InlineData("resumed", CostSessionId, CostSessionId, "3.56", 1, null)]
+    [InlineData("resumed", CostSessionId, CostSessionId, "3.56", 1, "0.06")]
     public async Task ExecuteAsync_records_what_the_invocation_cost_against_the_sessions_restored_total(
         string transcript, string? requestedSessionId, string streamSessionId, string streamTotal, int exitCode, string? expectedCost)
     {
@@ -391,14 +391,7 @@ public class ClaudeCodeAdapterTests
             var result = await adapter.ExecuteAsync(
                 BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, sessionId: requestedSessionId));
 
-            if (exitCode != 0)
-            {
-                Assert.False(result.Success);
-                Assert.Null(result.Usage);
-                return;
-            }
-
-            Assert.True(result.Success, result.Error);
+            Assert.True(result.Success == (exitCode == 0), result.Error);
             Assert.NotNull(result.Usage);
             Assert.Equal(155, result.Usage!.InputTokens);
             Assert.Equal(40, result.Usage.OutputTokens);
