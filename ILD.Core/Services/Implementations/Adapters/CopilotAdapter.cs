@@ -464,6 +464,8 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     {
         entry.TryAdd("type", "local");
         entry["tools"] = new[] { "*" };
+        // Milliseconds; above the server's own 330 s HTTP timeout, since a check wait is up to 300 s.
+        entry["timeout"] = 330_000;
         return entry;
     }
 

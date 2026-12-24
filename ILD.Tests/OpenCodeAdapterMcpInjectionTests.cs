@@ -74,6 +74,7 @@ public class OpenCodeAdapterMcpInjectionTests : IDisposable
         Assert.Equal("http://api.invalid:1234", env["ILD_API_URL"]);
         Assert.Equal("test-token", env["ILD_API_TOKEN"]);
         Assert.Equal(runId.ToString(), env["ILD_LOOP_RUN_ID"]);
+        Assert.Equal(330_000, entry["timeout"]);
     }
 
     [Fact]

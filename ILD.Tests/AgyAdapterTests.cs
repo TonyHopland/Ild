@@ -116,6 +116,22 @@ public class AgyAdapterTests
     }
 
     [Fact]
+    public void The_ild_server_alone_is_given_a_tool_time_limit_above_the_longest_check_wait()
+    {
+        var dll = Path.GetTempFileName();
+        try
+        {
+            var environment = new TestProcessEnvironment { { "ILD_MCP_SERVER_DLL", dll } };
+
+            var servers = AgyAdapter.BuildMcpServers(ProviderWithCustomServers(), RunContext(), null, null, environment, noTools: false);
+
+            Assert.Equal(330, servers["ild"]!["timeoutSeconds"]!.GetValue<int>());
+            Assert.Null(servers["docs"]!["timeoutSeconds"]);
+        }
+        finally { File.Delete(dll); }
+    }
+
+    [Fact]
     public void A_call_that_must_have_no_tools_is_given_no_servers()
         => Assert.Empty(AgyAdapter.BuildMcpServers(ProviderWithCustomServers(), RunContext(), null, null, new TestProcessEnvironment(), noTools: true));
 
