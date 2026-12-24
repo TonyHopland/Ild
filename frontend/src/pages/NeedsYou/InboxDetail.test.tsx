@@ -31,8 +31,11 @@ vi.mock("../../components/workitem-v2/useRunView", () => ({
 }));
 vi.mock("../../hooks/useRenderedPrompt", () => ({ useFeedbackPrompt: () => null }));
 vi.mock("../../components/workitem-v2/panels", () => ({
-  FeedbackBanner: () => <textarea aria-label="Answer" />,
+  FeedbackBanner: ({ held }: { held: boolean }) => (
+    <textarea aria-label="Answer" data-held={held} />
+  ),
   askedMessageOf: () => null,
+  questionVisitOf: (_: unknown, run: { waitingRunNodeId?: string }) => run.waitingRunNodeId ?? "",
 }));
 
 const RUN = { id: "run-1", startedAt: "2026-10-01T08:00:00Z", nodes: [], templateVersion: 1 };
@@ -105,16 +108,31 @@ describe("the parked detail's answers", () => {
     expect(field()).not.toBeNull();
   });
 
-  test("wait again when the item has moved past the run on screen", () => {
+  test("are held, in the same box, while an item that moved is read again", () => {
     const view = render(detailOf(item));
+    const typed = field()!;
+    const moved = { ...item, updatedAt: "2026-10-01T08:04:00Z" };
 
     server.outputs = "loading";
-    view.rerender(detailOf({ ...item, updatedAt: "2026-10-01T08:04:00Z" }));
-    expect(field()).toBeNull();
+    view.rerender(detailOf(moved));
+    expect(field()).toBe(typed);
+    expect(typed.dataset.held).toBe("true");
 
     server.outputs = "ready";
+    view.rerender(detailOf(moved));
+    expect(field()).toBe(typed);
+    expect(typed.dataset.held).toBe("false");
+  });
+
+  test("get a new box when the run turns out to ask another question", () => {
+    const view = render(detailOf(item));
+    const typed = field();
+
+    server.run = { ...RUN, waitingRunNodeId: "visit-2" };
     view.rerender(detailOf({ ...item, updatedAt: "2026-10-01T08:04:00Z" }));
+
     expect(field()).not.toBeNull();
+    expect(field()).not.toBe(typed);
   });
 
   test("stay while an item whose run has not moved is read again", () => {

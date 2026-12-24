@@ -7,7 +7,7 @@ import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
-import { stageParkedNode } from "../../test-support.parkedNode";
+import { parkedRun, stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemStatus, type WorkItem } from "../../types";
 
 function LocationProbe() {
@@ -702,5 +702,148 @@ describe("when something cannot be read", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("repositories");
     expect(await screen.findByText("Nothing needs you right now")).toBeTruthy();
+  });
+});
+
+describe("a key meant for the text box the page replaced", () => {
+  const waiting = (id: string, updatedAt: string) => ({
+    ...parkedItem(id, "repo-1"),
+    humanFeedbackReason: "Human Input Needed",
+    humanFeedbackActions: "OnSuccess,OnFailure",
+    currentLoopRunId: id.replace("wi", "run"),
+    updatedAt,
+  });
+
+  /** Types in the first item's box, and returns how to change what the server lists. */
+  async function typing() {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode().getRun.mockImplementation(async (id) => parkedRun("n-parked", { id }));
+    let items = [waiting("wi-1", "2026-10-01T09:00:00Z"), waiting("wi-2", "2026-10-01T08:00:00Z")];
+    const posted: string[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") posted.push(call.path);
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: /Approve/ });
+    screen.getByRole<HTMLTextAreaElement>("textbox").focus();
+    return {
+      posted,
+      list: async (next: typeof items) => {
+        items = next;
+        await hub.emit("WorkItemStateChanged", {});
+      },
+    };
+  }
+
+  test.each([
+    [
+      "is read again",
+      [{ ...waiting("wi-1", "2026-10-01T09:30:00Z"), title: "Renamed" }],
+      "Renamed",
+    ],
+    ["leaves the list", [waiting("wi-2", "2026-10-01T08:00:00Z")], "Item wi-2"],
+  ])("presses no answer when the item %s", async (_, next, title) => {
+    const { posted, list } = await typing();
+
+    await list(next);
+    await screen.findByRole("heading", { level: 2, name: new RegExp(title) });
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.keyDown(document.activeElement!, { key: "1" });
+
+    await act(async () => {});
+    expect(posted).toEqual([]);
+  });
+});
+
+describe("text typed for a run", () => {
+  test("is reported when approving the request that took its place moves the run on", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode().getRun.mockImplementation(async (id) => parkedRun("n-parked", { id }));
+    const item = {
+      ...parkedItem("wi-1", "repo-1"),
+      humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess",
+      currentLoopRunId: "run-1",
+    };
+    const request = mergeRequest("a", "2026-10-01T12:00:00Z");
+    const merge = { ...request, workItemId: "wi-1", kind: "openPr" as const };
+    let items = [item];
+    let pending: (typeof merge)[] = [];
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      if (call.path === "/api/v1/requests") return reply(200, pending);
+      return call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Use the other branch" } });
+
+    pending = [merge];
+    await hub.emit("RequestCreated", {});
+    await waitFor(() => expect(screen.getByTestId("request-card")).toBeTruthy());
+    expect(screen.queryByText("Use the other branch")).toBeNull();
+    items = [];
+    pending = [];
+    await hub.emit("RequestDecided", {});
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Use the other branch");
+  });
+
+  test("on a failed node is there when its row is come back to", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stageParkedNode().getRun.mockImplementation(async (id) =>
+      parkedRun("n-parked", {
+        id,
+        nodes: [
+          { id: "exec-failed", nodeId: "n-parked", nodeLabel: "Build", status: "Failed" },
+        ] as never,
+      }),
+    );
+    const failed = (id: string) => ({
+      ...parkedItem(id, "repo-1"),
+      currentLoopRunId: id.replace("wi", "run"),
+    });
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/page")
+        return reply(200, { items: [failed("wi-1"), failed("wi-2")], total: 2 });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    const note = () => screen.findByRole<HTMLTextAreaElement>("textbox");
+    fireEvent.change(await note(), { target: { value: "Try a smaller batch" } });
+    const rows = screen.getAllByTestId("inbox-row");
+
+    fireEvent.click(rows[1]);
+    await waitFor(async () => expect((await note()).value).toBe(""));
+    fireEvent.click(rows[0]);
+
+    await waitFor(async () => expect((await note()).value).toBe("Try a smaller batch"));
+    expect(screen.queryByText(/was not\s+delivered/)).toBeNull();
   });
 });

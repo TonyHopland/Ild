@@ -16,6 +16,7 @@ export default function FailedNodeActions({
   onStart,
   onError,
   blocked,
+  note: kept,
   children,
 }: {
   node: Pick<LoopRunNode, "canResume" | "resumeUnavailableReason">;
@@ -26,10 +27,16 @@ export default function FailedNodeActions({
   onStart: () => void;
   onError: (message: string) => void;
   blocked: boolean;
+  /**
+   * The note, where it is kept outside this view; whoever keeps it also clears it once it has been
+   * sent. Without it the note lasts as long as this view.
+   */
+  note?: { value: string; onChange: (value: string) => void; sending: boolean };
   /** Other ways on, shown in the same row of buttons. */
   children?: ReactNode;
 }) {
-  const [note, setNote] = useState("");
+  const [own, setOwn] = useState("");
+  const note = kept?.value ?? own;
   const memoryWarning = ` The same work is likely to run out of memory again unless the memory limit (${RUN_MEMORY_LIMIT_SETTING}) is raised or the node does less at once.`;
   const noteAdded = "anything you typed above is added after its prompt";
   const cannotResume =
@@ -52,7 +59,8 @@ export default function FailedNodeActions({
       <textarea
         className="feedback-textarea"
         value={note}
-        onChange={(e) => setNote(e.target.value)}
+        onChange={(e) => (kept?.onChange ?? setOwn)(e.target.value)}
+        readOnly={kept?.sending}
         placeholder="Optional note for the agent — leave blank to add nothing…"
         rows={3}
       />
@@ -85,7 +93,7 @@ export default function FailedNodeActions({
           }}
           note={note}
           onStart={onStart}
-          onActed={() => setNote("")}
+          onActed={() => setOwn("")}
           onError={onError}
           blocked={blocked}
         />

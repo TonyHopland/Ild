@@ -20,6 +20,7 @@ export function isKeyForElsewhere(e: KeyboardEvent, controls: Element | null): b
 
 /** Whether a key press is one for a shortcut of `controls`: a plain key, pressed once, meant for them. */
 export function isShortcutEvent(e: KeyboardEvent, controls: Element | null): boolean {
-  if (!controls || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return false;
+  if (!controls || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat)
+    return false;
   return !isKeyForElsewhere(e, controls);
 }

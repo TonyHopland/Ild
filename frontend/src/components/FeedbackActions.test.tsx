@@ -237,27 +237,55 @@ describe("FeedbackActions", () => {
     expect(onEdge).toHaveBeenCalledWith("Escalate");
   });
 
-  test("a confirmation still open when the parked node is read anew is dropped unsent", () => {
-    const onEdge = vi.fn();
-    const asks = (name: string) => name === "Escalate";
-    const actions = (needsConfirm: (name: string) => boolean) => (
+  test("a confirmation stays while the same question is read anew, and drops on another", () => {
+    const sent: string[] = [];
+    const actions = (question: string, busy = false) => (
       <FeedbackActions
         actions="OnSuccess,Escalate,OnFailure"
         onApprove={vi.fn()}
         onReject={vi.fn()}
-        onEdge={onEdge}
-        needsConfirm={needsConfirm}
+        onEdge={() => sent.push(question)}
+        needsConfirm={(name) => name === "Escalate"}
+        question={question}
+        busy={busy}
       />
     );
-    const { rerender } = render(actions(asks));
-
+    const { rerender } = render(actions("run|1"));
     fireEvent.click(screen.getByRole("button", { name: "Escalate" }));
-    rerender(actions(asks));
-    expect(screen.getByRole("dialog", { name: "Confirm Escalate" })).toBeTruthy();
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Escalate" });
 
-    rerender(actions((name) => name === "Escalate"));
+    rerender(actions("run|1", true));
+    fireEvent.click(confirm);
+    expect(screen.getByRole("dialog", { name: "Confirm Escalate" })).toBeTruthy();
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(confirm);
+    expect(sent).toEqual([]);
+
+    rerender(actions("run|2"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onEdge).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  test("Merge and its confirmation send nothing while busy", () => {
+    const onMerge = vi.fn();
+    const actions = (busy: boolean) => (
+      <FeedbackActions
+        actions=""
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={onMerge}
+        busy={busy}
+      />
+    );
+    const { rerender } = render(actions(false));
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+
+    rerender(actions(true));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Merge" }));
+
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Merge" }).disabled).toBe(true);
+    expect(onMerge).not.toHaveBeenCalled();
   });
 });
 

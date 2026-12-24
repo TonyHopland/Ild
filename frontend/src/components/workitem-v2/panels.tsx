@@ -261,6 +261,46 @@ export function askedMessageOf(
   return waitingVisitOf(run)?.output ?? null;
 }
 
+/** The failed node a banner of this kind shows, or null when it shows none. */
+function failedNodeShown(feedback: Feedback, run: LoopRun | null): LoopRunNode | null {
+  const stoppedOnNode =
+    feedback.kind === "reason" &&
+    (feedback.reason === NODE_FAILED || feedback.reason === FEEDBACK_REASON.OutOfMemory);
+  return stoppedOnNode ? failedNodeOf(run) : null;
+}
+
+/** The same rule as the Runs tab, plus a run that ended on this node. */
+function canRetryNode(workItem: WorkItem, run: LoopRun, node: LoopRunNode): boolean {
+  return (
+    (runTakesRetryNow(run) || runReopensOnRetry(run, workItem)) &&
+    nodeTakesRetry(node.status, node.nodeType)
+  );
+}
+
+/** A run parked on a failed node takes a note with its retry; one that ended on it has no box for one. */
+const takesNote = (workItem: WorkItem, run: LoopRun, node: LoopRunNode) =>
+  run.status === LoopRunStatus.WaitingHuman && canRetryNode(workItem, run, node);
+
+/**
+ * The visit of the question the banner asks: the one a run waits at for an answer, or the failed node
+ * whose retry takes a note. Empty when the banner has nothing to type into.
+ */
+export function questionVisitOf(workItem: WorkItem, run: LoopRun): string {
+  const feedback = feedbackFor(workItem, run.id, run);
+  if (!feedback) return "";
+  if (feedback.kind === "answer") return run.waitingRunNodeId ?? "";
+  const failed = failedNodeShown(feedback, run);
+  return failed && takesNote(workItem, run, failed) ? failed.id : "";
+}
+
+/** The note on a failed node, where the page keeps it beyond the banner's life. */
+export interface NoteDraft {
+  value: string;
+  /** The retry or resume that takes the note is on its way. */
+  sending: boolean;
+  update: (change: { input?: string; loading?: boolean }) => void;
+}
+
 /**
  * A run stopped on a failed node: which node, what it recorded when it failed,
  * and the ways on from here, so the human does not have to hunt for them on the
@@ -275,6 +315,8 @@ function FailedNodeCard({
   node,
   detail,
   onShowRuns,
+  held,
+  note,
 }: {
   workItem: WorkItem;
   run: LoopRun;
@@ -284,20 +326,26 @@ function FailedNodeCard({
     "handleCleanupBacklog" | "handleResumeFailed" | "handleRetryFailed" | "refreshRuns" | "runLock"
   >;
   onShowRuns?: () => void;
+  held: boolean;
+  note?: NoteDraft;
 }) {
   const [error, setError] = useState<string | null>(null);
-  // The same rule as the Runs tab, plus a run that ended on this node.
-  const canRetry =
-    (runTakesRetryNow(run) || runReopensOnRetry(run, workItem)) &&
-    nodeTakesRetry(node.status, node.nodeType);
-  const busy = detail.runLock.pendingOf(run.id) !== null;
+  const canRetry = canRetryNode(workItem, run, node);
+  const busy = held || !!note?.sending || detail.runLock.pendingOf(run.id) !== null;
   const recorded = node.error ?? node.output;
   const parked = run.status === LoopRunStatus.WaitingHuman;
   const outOfMemory = workItem.humanFeedbackReason === FEEDBACK_REASON.OutOfMemory;
   const failedAt = node.completedAt ? new Date(node.completedAt).toLocaleString() : null;
 
   const actOnParked = async (act: () => Promise<unknown>) => {
-    await detail.runLock.hold(run.id, "steer", act);
+    note?.update({ loading: true });
+    let sent = false;
+    try {
+      sent = await detail.runLock.hold(run.id, "steer", act);
+    } finally {
+      // Cleared as the wait ends, in one change, or the note would be reported as not delivered.
+      note?.update(sent ? { input: "", loading: false } : { loading: false });
+    }
     detail.refreshRuns();
   };
 
@@ -382,6 +430,13 @@ function FailedNodeCard({
           onStart={() => setError(null)}
           onError={setError}
           blocked={busy}
+          note={
+            note && {
+              value: note.value,
+              sending: note.sending,
+              onChange: (input) => note.update({ input }),
+            }
+          }
         >
           {otherWays}
         </FailedNodeActions>
@@ -436,6 +491,8 @@ export function FeedbackBanner({
   prompt,
   onShowRuns,
   shortcuts = false,
+  held = false,
+  note,
 }: {
   workItem: WorkItem;
   runId: string | null;
@@ -456,15 +513,17 @@ export function FeedbackBanner({
   onShowRuns?: () => void;
   /** Number the answers and press them with the keyboard. */
   shortcuts?: boolean;
+  /** What is on screen is being read again: it can be typed into, but not sent. */
+  held?: boolean;
+  /** Keeps the note on a failed node; without it the note lasts as long as the banner. */
+  note?: NoteDraft;
 }) {
   const submitDefaultOnEnter = useSubmitDefaultOnEnter();
   const feedback = feedbackFor(workItem, runId, run);
   if (!feedback) return null;
 
   if (feedback.kind === "reason") {
-    const stoppedOnNode =
-      feedback.reason === NODE_FAILED || feedback.reason === FEEDBACK_REASON.OutOfMemory;
-    const failed = stoppedOnNode ? failedNodeOf(run) : null;
+    const failed = failedNodeShown(feedback, run);
     if (failed && run)
       return (
         <FailedNodeCard
@@ -473,6 +532,8 @@ export function FeedbackBanner({
           node={failed}
           detail={detail}
           onShowRuns={onShowRuns}
+          held={held}
+          note={note}
         />
       );
     return (
@@ -487,6 +548,7 @@ export function FeedbackBanner({
   const answering = feedback.runId;
   const asked = run?.waitingRunNodeId ?? undefined;
   const reply = detail.replyFor(answering);
+  const busy = reply.loading || held || (isPr && detail.mergeLoading);
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.
   const outputs = run?.waitingRunNodeId ? detail.feedbackOutputs : null;
@@ -517,13 +579,16 @@ export function FeedbackBanner({
             ? "Optional feedback for the next node..."
             : "Optional input or context...",
           rows: isPr ? 5 : 3,
+          // What is typed while an answer is on its way would be cleared along with it.
+          readOnly: reply.loading,
         }}
+        question={`${answering}|${asked ?? ""}`}
         actions={workItem.humanFeedbackActions}
         onApprove={() => detail.handleApprove(answering, asked)}
         onReject={() => detail.handleReject(answering, asked)}
         onEdge={(name) => detail.handleEdge(answering, name, asked)}
         onMerge={isPr ? detail.handleMerge : undefined}
-        busy={reply.loading}
+        busy={busy}
         isVisible={outputs?.status === "ready" ? outputs.isVisible : () => false}
         needsConfirm={outputs?.status === "ready" ? outputs.needsConfirm : undefined}
         colorOf={outputs?.status === "ready" ? outputs.colorOf : undefined}
@@ -546,7 +611,7 @@ export function FeedbackBanner({
       {isPr && detail.mergeError && detail.mergeSuggestedEdge && (
         <button
           type="button"
-          disabled={reply.loading}
+          disabled={busy}
           onClick={() => detail.handleEdge(answering, detail.mergeSuggestedEdge!, asked)}
         >
           Continue along {detail.mergeSuggestedEdge}

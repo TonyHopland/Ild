@@ -220,7 +220,7 @@ describe("the feedback pane offers only the outputs the parked node shows", () =
     expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Clean up", "", "exec-parked");
   });
 
-  test("a confirmation open when the work item changes is dropped, and nothing is sent", async () => {
+  test("a confirmation stays open while the run waits at the same question, and answers it", async () => {
     mockDialogServices();
     stageParkedNode(
       human([{ name: "OnSuccess" }, { name: "OnFailure" }, { name: "Clean up", confirm: true }]),
@@ -237,9 +237,11 @@ describe("the feedback pane offers only the outputs the parked node shows", () =
     rerender(dialogFor({ ...item }));
     await settle();
 
-    expect(within(pane()).queryByRole("dialog")).toBeNull();
-    expectButtons(["Approve", "Clean up", "Reject"]);
+    const dialog = within(pane()).getByRole("dialog", { name: "Confirm Clean up" });
     expect(answer).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clean up" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
+    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Clean up", "", "exec-parked");
   });
 
   test("Merge asks for confirmation and merges, whatever the outputs show", async () => {

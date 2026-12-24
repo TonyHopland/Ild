@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ClippedText } from "../../components/ClippedText";
 import MarkdownRenderer from "../../components/MarkdownRenderer";
@@ -6,13 +6,20 @@ import RequestCard from "../../components/RequestCard";
 import type { RepositoryLookup } from "../../components/RequestContent";
 import type { RequestDrafts } from "../../components/requestDrafts";
 import type { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
-import { askedMessageOf, FeedbackBanner } from "../../components/workitem-v2/panels";
+import {
+  askedMessageOf,
+  FeedbackBanner,
+  questionVisitOf,
+} from "../../components/workitem-v2/panels";
 import { useRunView } from "../../components/workitem-v2/useRunView";
-import { useWorkItemDetail } from "../../components/workitem-v2/useWorkItemDetail";
+import {
+  useWorkItemDetail,
+  type FeedbackOutputs,
+} from "../../components/workitem-v2/useWorkItemDetail";
 import { useNow } from "../../hooks/useNow";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import { requestService } from "../../services/requests";
-import type { AiRequest, WorkItem } from "../../types";
+import type { AiRequest, LoopRun, WorkItem } from "../../types";
 import { ROUTES } from "../../utils/constants";
 import { formatCost } from "../../utils/cost";
 import { formatDurationMs } from "../../utils/duration";
@@ -53,6 +60,14 @@ function RunPath({ path }: { path: string[] }) {
   );
 }
 
+interface ReadView {
+  item: WorkItem;
+  run: LoopRun | null;
+  outputs: FeedbackOutputs;
+  prompt: string | null;
+  asOf: string;
+}
+
 function ParkedDetail({
   item,
   repository,
@@ -73,15 +88,27 @@ function ParkedDetail({
     run: detail.currentRun,
   });
   const prompt = useFeedbackPrompt(item);
-  const { run } = view;
-  if (run?.waitingRunNodeId) drafts.waitsAt(run.id, run.waitingRunNodeId);
+  // The item with its run, outputs and prompt as last read together. It stays on screen while the item
+  // is read again, so the text box is replaced only when the run turns out to ask something else.
+  const read = detail.feedbackOutputs.status !== "loading" && (view.run !== null || !runId);
   // The run on screen may be older than the item: the answers are held until it is read again, or
   // text typed would go to the question before. A refresh that leaves the run where it was holds nothing.
   const asOf = JSON.stringify([item.currentLoopRunId, item.updatedAt, item.statusReasonAt]);
-  const [readAsOf, setReadAsOf] = useState<string | null>(null);
-  const justRead = detail.feedbackOutputs?.status !== "loading";
-  if (justRead && readAsOf !== asOf) setReadAsOf(asOf);
-  const runIsCurrent = justRead || readAsOf === asOf;
+  const lastRead = useRef<ReadView | null>(null);
+  if (read)
+    lastRead.current = { item, run: view.run, outputs: detail.feedbackOutputs, prompt, asOf };
+  const shown = lastRead.current;
+  const held = !read && shown?.asOf !== asOf;
+  const failedRead = !read && detail.feedbackOutputs.status === "error";
+  const run = shown?.run ?? null;
+  const shownRunId = shown?.item.currentLoopRunId ?? null;
+  const visit = shown && run ? questionVisitOf(shown.item, run) : "";
+  const readRunId = run?.id;
+  useLayoutEffect(() => {
+    if (readRunId) drafts.waitsAt(readRunId, visit, item.id);
+  }, [drafts, readRunId, visit, item.id]);
+  const question = shownRunId ? drafts.questionOf(shownRunId) : null;
+  const note = question !== null && shownRunId ? drafts.read(shownRunId) : null;
   const latest = [...view.messages].reverse().find((message) => message.role === "ai");
   const loop = detail.templates.find((template) => template.id === run?.loopTemplateId);
   const branch = item.branchName ?? run?.branchName;
@@ -91,7 +118,10 @@ function ParkedDetail({
   const chatDraft = `About #${item.id} ${item.title}: `;
   const previewState = item.previewState ?? "stopped";
   // The banner below already shows a message the waiting node's prompt repeats.
-  const repeated = latest && askedMessageOf(item, runId, run, prompt)?.includes(latest.text.trim());
+  const repeated =
+    latest &&
+    shown &&
+    askedMessageOf(shown.item, shownRunId, run, shown.prompt)?.includes(latest.text.trim());
 
   return (
     <>
@@ -149,24 +179,40 @@ function ParkedDetail({
         </div>
       )}
       <div className="needs-you-answer">
-        {!runId || (run && runIsCurrent) ? (
+        {shown && (
           <FeedbackBanner
-            workItem={item}
-            runId={runId}
+            key={`${shownRunId}|${visit}`}
+            workItem={shown.item}
+            runId={shownRunId}
             run={run}
-            detail={detail}
-            prompt={prompt}
+            detail={{ ...detail, feedbackOutputs: shown.outputs }}
+            prompt={shown.prompt}
             shortcuts
+            held={held}
+            note={
+              question === null || note === null
+                ? undefined
+                : {
+                    value: note.input,
+                    sending: note.loading,
+                    update: (change) => drafts.update(question, change),
+                  }
+            }
           />
-        ) : !run && detail.feedbackOutputs.status === "error" ? (
+        )}
+        {failedRead ? (
           <div className="needs-you-error" role="alert">
-            <p>The run could not be read, so it cannot be answered here.</p>
+            <p>
+              {shown
+                ? "The run could not be read again."
+                : "The run could not be read, so it cannot be answered here."}
+            </p>
             <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
               Try again
             </button>
           </div>
         ) : (
-          <p className="needs-you-empty">Loading...</p>
+          !shown && <p className="needs-you-empty">Loading...</p>
         )}
       </div>
     </>
