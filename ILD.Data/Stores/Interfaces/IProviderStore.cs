@@ -23,7 +23,7 @@ public interface IProviderStore
     /// </param>
     Task CreateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null);
     /// <inheritdoc cref="CreateAiAgentAsync"/>
-    Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null);
+    Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null, bool makeDefault = false);
     Task DeleteAiProviderAsync(AiProvider provider);
     Task<RemoteProvider?> GetRemoteProviderByIdAsync(Guid id);
     Task<IReadOnlyList<RemoteProvider>> GetAllRemoteProvidersAsync();

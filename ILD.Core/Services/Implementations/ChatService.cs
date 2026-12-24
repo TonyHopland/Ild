@@ -462,14 +462,32 @@ public sealed class ChatService : IChatService
         // Whoever sends has seen the chat up to their own message, so only a reply
         // landing after it can make the chat unread. That can clear a dot another of
         // the owner's windows is showing, so a raise hints like a mark-read does.
-        if (await RaiseReadMarkerAsync(session.UserId, chatSessionId, userEntry.Sequence, ct))
+        if (await RaiseReadMarkerAsync(session.UserId, chatSessionId, userEntry.Sequence, CancellationToken.None))
             await _notifier.UnreadChangedAsync(session.UserId, chatSessionId);
         await _notifier.MessageAppendedAsync(chatSessionId, turnId, ToView(userEntry));
 
         // Claimed before the wait, so that the agent of an accepted turn is not deleted under it.
-        using var launch = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
-            ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
-            : null;
+        AiAgentLaunch? begun;
+        try
+        {
+            begun = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
+                ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
+                : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, string.Empty, interrupted: true, session.CurrentSessionId, ct);
+            return;
+        }
+        catch (Exception ex)
+        {
+            var reason = $"The chat's agent could not be started: {ex.Message}";
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {reason}", interrupted: false, session.CurrentSessionId, ct);
+            await EndScheduledFiringAsync(session, turnId, reason);
+            return;
+        }
+        using var launch = begun;
+
         try
         {
             await _preparations.WaitAsync(chatSessionId, ct);
@@ -589,7 +607,7 @@ public sealed class ChatService : IChatService
             ForkFromSessionId: null,
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
-            NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
+            NetworkMode: await _egressPolicy.LaunchModeAsync(CancellationToken.None),
             ToolGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;

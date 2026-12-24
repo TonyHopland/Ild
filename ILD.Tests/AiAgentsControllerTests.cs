@@ -196,11 +196,11 @@ public sealed class AiAgentsControllerTests : IDisposable
         var agent = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Agent" });
         var store = new Mock<IProviderStore>();
         store.Setup(s => s.GetAiAgentByIdAsync(agent)).Returns(() => _db.Providers.GetAiAgentByIdAsync(agent));
-        store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>()))
-            .Returns(async (AiAgent saved, IReadOnlyList<string>? tags) =>
+        store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>()))
+            .Returns(async (AiAgent saved, IReadOnlyList<string>? tags, bool makeDefault) =>
             {
                 await _db.Fresh().AiAgents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.AiProviderId, other), Ct);
-                await _db.Providers.UpdateAiAgentAsync(saved, tags);
+                await _db.Providers.UpdateAiAgentAsync(saved, tags, makeDefault);
             });
         _db.Context.ChangeTracker.Clear();
         var controller = new AiAgentsController(Registry(), _db.Context, store.Object, new AiUsageLeases());
