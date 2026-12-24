@@ -1321,6 +1321,8 @@ export interface AiProvider {
   settings: string | null;
   /** What the update could not convert into {@link settings}, as it was stored. */
   settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
   /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
   /** A run or chat turn is launched on it now, so it cannot be deleted. */
@@ -1362,6 +1364,8 @@ export interface AiAgent {
   settings: string | null;
   /** What the update could not convert into {@link settings}, as it was stored. */
   settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
   extraArgs: string | null;
   /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
   tags: string[];

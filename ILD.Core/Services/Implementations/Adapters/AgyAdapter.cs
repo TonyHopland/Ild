@@ -147,7 +147,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             {
                 await adapter.RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
                 _written.Add(path);
-                await adapter.RunHost.WriteFileAsync(path, content.ToJsonString(), ctx.Cancel);
+                await adapter.RunHost.WritePrivateFileAsync(path, content.ToJsonString(), ctx.Cancel);
             }
         }
 
@@ -373,7 +373,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             {
                 var target = Path.Combine(runHome, relative);
                 await RunHost.CreateDirectoryAsync(Path.GetDirectoryName(target)!, ct);
-                await RunHost.WriteFileAsync(target, text, ct);
+                await RunHost.WritePrivateFileAsync(target, text, ct);
                 copied.Add(target);
             }
         }

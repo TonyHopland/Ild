@@ -27,7 +27,7 @@ export function FieldError({ message }: { message: string | null | undefined }) 
   ) : null;
 }
 
-/** A stored setting the update could not convert, kept for the user to redo or dismiss. */
+/** A stored setting that is not used, kept for the user to redo or dismiss. */
 export function Unconverted({
   value,
   onDismiss,
@@ -38,8 +38,8 @@ export function Unconverted({
   return value ? (
     <div className="ap-unconverted">
       <p>
-        This could not be converted when ILD was updated, and is not used. Add what you need to the
-        settings and save.
+        This could not be converted or read, and is not used. Add what you need to the settings and
+        save.
       </p>
       <pre>{value}</pre>
       <button type="button" className="btn btn-secondary btn-small" onClick={onDismiss}>

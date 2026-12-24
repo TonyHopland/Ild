@@ -225,6 +225,7 @@ internal sealed class FakeRunHost : IRunHost
         return Task.CompletedTask;
     }
 
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default)

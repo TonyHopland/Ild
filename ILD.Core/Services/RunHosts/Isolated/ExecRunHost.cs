@@ -1770,6 +1770,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: false, ct);
     }
 
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
+
     public async Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default)
     {
         await using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));

@@ -144,7 +144,8 @@ public class AppDbContext : DbContext
         var converter = new ValueConverter<string?, string?>(
             v => SecretProtector.Protect(v),
             v => SecretProtector.Unprotect(v));
-        // For what a provider or agent shows a problem with, so one bad value does not take its row out.
+        // For a provider or agent, so one value that cannot be decrypted does not take its row out: it says so, and
+        // nothing is started with it (LaunchRefusal).
         var keeping = new ValueConverter<string?, string?>(
             v => SecretProtector.Protect(v),
             v => SecretProtector.UnprotectOrKeep(v));
@@ -157,7 +158,7 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<AiProvider>(e =>
         {
-            e.Property(a => a.ApiKey).HasConversion(converter).HasMaxLength(2048);
+            e.Property(a => a.ApiKey).HasConversion(keeping).HasMaxLength(2048);
             // Settings holds MCP servers, whose environment and headers can be secrets; Config an API key.
             e.Property(a => a.Config).HasConversion(keeping);
             e.Property(a => a.Settings).HasConversion(keeping);

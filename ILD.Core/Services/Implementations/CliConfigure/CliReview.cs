@@ -192,6 +192,8 @@ public static class CliSave
     /// </summary>
     public static SettingProblem? Unreadable(AiProvider provider, AiAgent? agent = null)
     {
+        if (LaunchRefusal.Of(provider, agent) is { } refused)
+            return new(AiAgentSettings.SettingsKey, refused);
         var owner = LegacySettingsConversion.Problem(provider) is not null ? provider.Name
             : agent is not null && LegacySettingsConversion.Problem(agent) is not null ? agent.Name
             : null;

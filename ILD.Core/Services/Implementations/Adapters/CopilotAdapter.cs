@@ -262,7 +262,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             {
                 var file = Path.Combine(_home, name);
                 _settingsFiles.Add(file);
-                await adapter.RunHost.WriteFileAsync(file, content.ToJsonString(), ctx.Cancel);
+                await adapter.RunHost.WritePrivateFileAsync(file, content.ToJsonString(), ctx.Cancel);
             }
         }
 

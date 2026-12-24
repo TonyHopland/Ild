@@ -66,7 +66,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         try
         {
             var root = JsonNode.Parse(modelsJson, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            Strip(root);
+            Strip(root, header: false);
             return root?.ToJsonString();
         }
         // What cannot be read may hold a key anywhere, so none of it is passed on.
@@ -75,24 +75,31 @@ public sealed class PiAdapter : CliAgentAdapterBase
             return null;
         }
 
-        static void Strip(JsonNode? node)
+        static void Strip(JsonNode? node, bool header)
         {
             if (node is JsonArray array)
                 foreach (var item in array)
-                    Strip(item);
+                    Strip(item, header);
             if (node is not JsonObject obj) return;
             foreach (var (name, value) in obj.ToList())
-                if (value is JsonValue text && text.TryGetValue<string>(out var literal) && SecretName.IsMatch(name)
+                if (value is JsonValue text && text.TryGetValue<string>(out var literal)
+                    && (header ? SecretHeader : SecretField).IsMatch(name)
                     && !literal.StartsWith('$') && !literal.StartsWith('!'))
                     // Not removed: pi refuses a provider with models and no apiKey.
                     obj[name] = "removed-by-ild";
                 else
-                    Strip(value);
+                    Strip(value, header || name == "headers");
         }
     }
 
-    private static readonly Regex SecretName = new(
-        "^(api[-_]?key|authorization|cookie)$|token|secret|[-_]key$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // The fields that hold a credential: "maxTokensField" and the like only name one. A header of the user's own is told
+    // by any such word in its name.
+    private static readonly Regex SecretField = new(
+        "^(api[-_]?key|api[-_]?secret|(access|refresh|auth|bearer)?[-_]?token|(client[-_]?)?secret|authorization|cookie)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SecretHeader = new(
+        "authorization|cookie|key|token|secret", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     protected override string CliName => "pi";
     protected override string StartHelp => "install or update Pi from the AI Provider page, or make sure the pi binary is on PATH.";
@@ -618,8 +625,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
     {
         await RunHost.CreateDirectoryAsync(settings.AgentDirectory, ct);
         var files = SettingsFiles(settings.AgentDirectory);
-        await RunHost.WriteFileAsync(files[0], settings.SettingsJson, ct);
-        await RunHost.WriteFileAsync(files[1], settings.McpJson, ct);
+        await RunHost.WritePrivateFileAsync(files[0], settings.SettingsJson, ct);
+        await RunHost.WritePrivateFileAsync(files[1], settings.McpJson, ct);
 
         // Older builds wrote an HTTP-calling ild.ts here, and the agent dir is
         // reused by later turns of the same run or chat. pi loads it before any
@@ -633,7 +640,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
-            await RunHost.WriteFileAsync(files[2], settings.ModelsJsonContent, ct);
+            await RunHost.WritePrivateFileAsync(files[2], settings.ModelsJsonContent, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.IldExtensionPath)
             && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))

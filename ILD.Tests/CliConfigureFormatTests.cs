@@ -177,10 +177,13 @@ public sealed class CliConfigureFormatTests
         Assert.Contains(changes.NotKept, n => n.Name.Contains("elsewhere/other", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void A_pick_counts_over_a_model_saved_without_its_provider()
+    [Theory]
+    [InlineData("old-model")]
+    // A router's model names hold a slash of their own.
+    [InlineData("openai/old-model")]
+    public void A_pick_counts_over_a_model_saved_without_its_provider(string saved)
     {
-        var provider = Provider("opencode", """{"model":"old-model"}""");
+        var provider = Provider("opencode", $$"""{"model":"{{saved}}"}""");
         var launch = Launch(provider);
         var files = Files(launch);
         files[".local/state/opencode/model.json"] = """{"recent":[{"providerID":"local","modelID":"new-model"}]}""";

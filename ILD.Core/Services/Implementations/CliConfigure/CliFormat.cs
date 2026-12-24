@@ -249,6 +249,9 @@ public abstract class CliFormat
             var config = seed.Settings.DeepClone().AsObject();
             if (context.ModelProvider is { } providerId)
             {
+                // Named as a launch names it, with the provider in front, so that it is read back as this provider's.
+                if (Text(config["model"]) is { } saved && !saved.StartsWith(providerId + "/", StringComparison.OrdinalIgnoreCase))
+                    config["model"] = $"{providerId}/{saved}";
                 var providers = CliSettingsJson.ObjectAt(config, "provider");
                 var declared = providers[providerId] as JsonObject;
                 providers.Remove(providerId);
@@ -306,8 +309,7 @@ public abstract class CliFormat
         }
 
         private static bool Ours(string model, CliContext context)
-            // A model named without a provider is taken as this one's, as a launch takes it.
-            => context.ModelProvider is not { } id || !model.Contains('/') || model.StartsWith(id + "/", StringComparison.Ordinal);
+            => context.ModelProvider is not { } id || model.StartsWith(id + "/", StringComparison.Ordinal);
 
         // What ILD wrote for the provider's server and its models, which is not the user's.
         private static void WithoutDeclared(JsonObject declared)

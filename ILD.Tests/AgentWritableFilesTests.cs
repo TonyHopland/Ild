@@ -341,14 +341,14 @@ public sealed class AgentWritableFilesTests : IDisposable
 
 #pragma warning disable CA1416 // ILD runs on Linux
     [Fact]
-    public async Task WriteFileAsync_leaves_the_file_and_its_folder_to_their_owner_alone()
+    public async Task WritePrivateFileAsync_leaves_the_file_and_its_folder_to_their_owner_alone()
     {
         var folder = Path.Combine(_dir, "home");
         Directory.CreateDirectory(folder);
         File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
         var path = Path.Combine(folder, "mcp.json");
 
-        await AgentWritableFiles.WriteFileAsync(path, "{}", TestContext.Current.CancellationToken);
+        await AgentWritableFiles.WritePrivateFileAsync(path, "{}", TestContext.Current.CancellationToken);
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));

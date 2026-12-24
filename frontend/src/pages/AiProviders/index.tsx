@@ -310,9 +310,10 @@ export default function AiProviders() {
                   </span>
                 )}
               </div>
+              {provider.launchProblem && <div className="ap-why">{provider.launchProblem}</div>}
               {provider.settingsProblem && (
                 <div className="ap-why">
-                  A setting could not be converted at the update. Edit the provider to see it.
+                  A stored setting is not used. Edit the provider to see it.
                 </div>
               )}
               <div className="provider-repos-head">
@@ -367,10 +368,13 @@ export default function AiProviders() {
                             <div className="repo-url">
                               {agent.effectiveModel || "CLI's default model"}
                             </div>
+                            {agent.launchProblem &&
+                              agent.launchProblem !== provider.launchProblem && (
+                                <div className="ap-why">{agent.launchProblem}</div>
+                              )}
                             {agent.settingsProblem && (
                               <div className="ap-why">
-                                A setting could not be converted at the update. Edit the agent to
-                                see it.
+                                A stored setting is not used. Edit the agent to see it.
                               </div>
                             )}
                           </div>

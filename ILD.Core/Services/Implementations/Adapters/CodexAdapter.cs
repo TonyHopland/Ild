@@ -260,7 +260,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 if (ctx.Interactive)
                     await adapter.RunHost.DeleteAsync([login], ctx.Cancel);
                 else
-                    await adapter.RunHost.WriteFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
+                    await adapter.RunHost.WritePrivateFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
                 ApplyGateway(psi, environment, lease, _codexHome, ctx.Interactive);
             }
             return new AgentLaunch(psi, environment);
@@ -278,7 +278,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 ctx.Provider, ctx.RunContext, ctx.NetworkMode, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, adapter._logger, ctx.NoTools);
             await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
             _configFile = Path.Combine(_codexHome, "config.toml");
-            await adapter.RunHost.WriteFileAsync(_configFile, CodexToml.FromJson(config), ctx.Cancel);
+            await adapter.RunHost.WritePrivateFileAsync(_configFile, CodexToml.FromJson(config), ctx.Cancel);
         }
 
         public override async ValueTask DisposeAsync()

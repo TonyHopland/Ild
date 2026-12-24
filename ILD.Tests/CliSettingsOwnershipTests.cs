@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -28,6 +30,37 @@ public class CliSettingsOwnershipTests
         var given = CliSettingsJson.WithoutIldOwned(type, CliSettingsJson.Parse(settings));
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(left ?? settings), given), given.ToJsonString());
+    }
+
+    [Fact]
+    public void A_rule_against_every_server_still_holds_for_the_others()
+    {
+        var given = CliSettingsJson.WithoutIldOwned("claude-code", CliSettingsJson.Parse(
+            """{"mcpServers":{"docs":{},"my.db":{}},"permissions":{"deny":["mcp__*","Bash"],"ask":["mcp__*__write"]}}"""));
+
+        Assert.Equal("""["Bash","mcp__docs","mcp__my_db"]""", given["permissions"]!["deny"]!.ToJsonString());
+        Assert.Equal("""["mcp__*__write"]""", given["permissions"]!["ask"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{"extraArgs":"--settings x.json"}""", null, null, "--settings")]
+    [InlineData(null, """{"permissions":{"deny":["*"]}}""", null, "rule '*'")]
+    [InlineData(null, "enc.v1.AAAA", null, "cannot be decrypted")]
+    [InlineData("enc.v1.AAAA", null, null, "cannot be decrypted")]
+    [InlineData(null, null, "enc.v1.AAAA", "API key")]
+    public async Task Nothing_is_started_that_would_run_without_what_was_set(string? config, string? settings, string? apiKey, string says)
+    {
+        var provider = new AiProvider { Name = "cc", Type = "claude-code", Config = config, Settings = settings, ApiKey = apiKey };
+        var agent = new AiAgent { Name = "a", AiProvider = provider, ExtraArgs = "--effort high" };
+        var launched = AiAgentSettings.Merge(agent, ClaudeCodeAdapter.TypeTraits.ExtraCliArgs);
+
+        var result = await new ClaudeCodeAdapter().ExecuteAsync(new AgentExecutionContext(
+            Provider: launched, Prompt: "p",
+            RunContext: new ILD.Data.DTOs.LoopRunContext(Guid.NewGuid(), "1", "t", "", "/tmp", "b", [], null),
+            ExecutionCount: 1, Cancel: TestContext.Current.CancellationToken));
+
+        Assert.False(result.Success);
+        Assert.Contains(says, result.Error);
     }
 
     [Fact]

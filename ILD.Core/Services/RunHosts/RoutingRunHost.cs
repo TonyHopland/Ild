@@ -162,6 +162,8 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task WriteFileAsync(string path, string content, CancellationToken ct = default) => For(path).WriteFileAsync(path, content, ct);
 
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default) => For(path).WritePrivateFileAsync(path, content, ct);
+
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default) => For(path).WriteReadOnlyFileAsync(path, content, ct);
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => For(path).CreateDirectoryAsync(path, ct);

@@ -235,6 +235,7 @@ export default function ProviderForm({
           {needsModel && " Without a model here, only agents with a model of their own can run."}
         </small>
         <FieldError message={errorAt("settings")} />
+        <FieldError message={provider?.launchProblem} />
         <Unconverted
           value={dismissed ? null : provider?.settingsProblem}
           onDismiss={() => setDismissed(true)}

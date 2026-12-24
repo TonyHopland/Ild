@@ -472,6 +472,9 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task WriteFileAsync(string path, string content, CancellationToken ct = default)
         => AgentWritableFiles.WriteFileAsync(path, content, ct);
 
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default)
+        => AgentWritableFiles.WritePrivateFileAsync(path, content, ct);
+
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default)
         => AgentWritableFiles.WriteReadOnlyFileAsync(path, content, ct);
 

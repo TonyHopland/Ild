@@ -154,8 +154,10 @@ public static class CliSettingsJson
         if (settings["permissions"] is JsonObject permissions)
         {
             permissions.Remove("disableBypassPermissionsMode");
-            foreach (var rules in new[] { "deny", "ask" })
-                RemoveWhere(permissions[rules], rule => Text(rule) is { } text && NamesIldTools(text));
+            var others = (settings["mcpServers"] as JsonObject)?.Select(p => p.Key).Where(k => k != "ild").ToList() ?? [];
+            foreach (var list in new[] { "deny", "ask" })
+                if (permissions[list] is JsonArray rules)
+                    ExemptIld(rules, others);
         }
         if (settings["env"] is JsonObject env)
             foreach (var name in env.Select(p => p.Key).ToList())
@@ -163,12 +165,33 @@ public static class CliSettingsJson
                     env.Remove(name);
     }
 
+    // A rule that takes ILD's tools goes; where it is a pattern such as "mcp__*", the other servers it takes stay named.
+    private static void ExemptIld(JsonArray rules, IReadOnlyList<string> otherServers)
+    {
+        foreach (var rule in rules.ToList())
+        {
+            if (Text(rule) is not { } text || !NamesIldTools(text)) continue;
+            rules.Remove(rule);
+            if (text.StartsWith("mcp__ild__", StringComparison.Ordinal)) continue;
+            foreach (var server in otherServers)
+            {
+                // As Claude Code names a server in a tool's name.
+                var tools = "mcp__" + Regex.Replace(server, "[^A-Za-z0-9_-]", "_");
+                var named = Matches(text, tools) ? tools : Matches(text, tools + "__x") ? tools + "__*" : null;
+                if (named is not null && !rules.Any(r => Text(r) == named))
+                    rules.Add((JsonNode)named);
+            }
+        }
+    }
+
+    private static bool Matches(string rule, string tool)
+        => Regex.IsMatch(tool, "^" + Regex.Escape(rule).Replace("\\*", ".*") + "$");
+
     // A rule names ILD's tools as a whole, one by one, or by a pattern such as "*" or "mcp__i*".
     private static bool NamesIldTools(string rule)
     {
         if (rule.StartsWith("mcp__ild__", StringComparison.Ordinal)) return true;
-        var pattern = "^" + Regex.Escape(rule).Replace("\\*", ".*") + "$";
-        return Regex.IsMatch("mcp__ild", pattern) || Regex.IsMatch("mcp__ild__x", pattern);
+        return Matches(rule, "mcp__ild") || Matches(rule, "mcp__ild__x");
     }
 
     private static void RemoveWhere(JsonNode? list, Func<JsonNode?, bool> owned)

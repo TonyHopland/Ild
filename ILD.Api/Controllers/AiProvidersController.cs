@@ -107,6 +107,7 @@ public class AiProvidersController : ControllerBase
             hasConfig = !string.IsNullOrEmpty(p.Config),
             settings = SecretProtector.IsSealed(p.Settings) ? null : p.Settings,
             settingsProblem = LegacySettingsConversion.Problem(p),
+            launchProblem = LaunchRefusal.Of(p),
             // The config blob is never returned whole — it can embed a secret (e.g.
             // a Pi provider's apiKey, read by PiAdapter).
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
@@ -289,10 +290,10 @@ public class AiProvidersController : ControllerBase
         p.Type = request.Type;
         p.BaseUrl = request.BaseUrl;
         p.Settings = changed.Settings;
-        // Saving the settings is what answers a value the update could not convert.
         if (!string.IsNullOrEmpty(request.ApiKey)) p.ApiKey = request.ApiKey;
         p.Parallelism = request.Parallelism;
         p.Config = config;
+        // Saving the settings is what answers a value the update could not convert.
         if (request.Settings is not null) LegacySettingsConversion.Answered(p);
         p.UpdatedAt = DateTime.UtcNow;
         await _providerStore.UpdateAiProviderAsync(p);

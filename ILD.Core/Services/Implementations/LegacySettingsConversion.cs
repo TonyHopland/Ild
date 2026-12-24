@@ -21,31 +21,71 @@ public static class LegacySettingsConversion
     private const string ServersKey = "customMcpServersJson";
     private const string OpencodeKey = "opencodeConfigJson";
 
-    private const string CannotDecrypt = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept as it is.";
+    private const string CannotDecrypt = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept until the settings are saved, which discards it.";
 
     private sealed record Old(string? Model, string? Servers, string? Opencode);
 
     /// <summary>What is wrong with the provider's stored settings; null when nothing is.</summary>
     public static string? Problem(AiProvider provider)
-        => IsSealed(provider) ? CannotDecrypt : provider.Unconverted;
+        => IsSealed(provider) || SecretProtector.IsSealed(provider.Unconverted)
+            ? Lines(CannotDecrypt, OldValues(provider))
+            : provider.Unconverted;
 
     /// <summary>What is wrong with the agent's stored settings; null when nothing is.</summary>
     public static string? Problem(AiAgent agent)
-        => IsSealed(agent) ? CannotDecrypt : agent.Unconverted;
+        => IsSealed(agent) || SecretProtector.IsSealed(agent.Unconverted)
+            ? Lines(CannotDecrypt, OldValues(agent))
+            : agent.Unconverted;
 
     private static bool IsSealed(AiProvider provider)
-        => SecretProtector.IsSealed(provider.Config) || SecretProtector.IsSealed(provider.Settings) || SecretProtector.IsSealed(provider.Unconverted);
+        => SecretProtector.IsSealed(provider.Config) || SecretProtector.IsSealed(provider.Settings);
 
     private static bool IsSealed(AiAgent agent)
-        => SecretProtector.IsSealed(agent.Settings) || SecretProtector.IsSealed(agent.Unconverted)
+        => SecretProtector.IsSealed(agent.Settings)
             || SecretProtector.IsSealed(agent.LegacyMcpServersJson) || SecretProtector.IsSealed(agent.LegacyOpencodeConfigJson);
+
+    private static string Lines(string first, IEnumerable<string> rest) => string.Join("\n", rest.Prepend(first));
+
+    // What a row still has from before the update and can be read, so it is seen before anything discards it.
+    private static IEnumerable<string> OldValues(AiProvider provider)
+    {
+        if (AiAgentSettings.Own(provider.LegacyModel) is { } model)
+            yield return $"Model: {model}";
+        foreach (var (key, value) in ReadConfig(provider.Config) ?? [])
+            if (IsLegacyKey(provider, key) && value is not null)
+                yield return $"{(Is(key, ServersKey) ? "Custom MCP servers" : Is(key, OpencodeKey) ? "Custom OpenCode config" : "Model")}: {CliSettingsJson.Text(value) ?? value.ToJsonString()}";
+    }
+
+    private static IEnumerable<string> OldValues(AiAgent agent)
+    {
+        foreach (var (name, value) in new[]
+        {
+            ("Model", agent.LegacyModel), ("Custom MCP servers", agent.LegacyMcpServersJson), ("Custom OpenCode config", agent.LegacyOpencodeConfigJson),
+        })
+            if (AiAgentSettings.Own(value) is { } own && !SecretProtector.IsSealed(own))
+                yield return $"{name}: {own}";
+    }
+
+    // Nothing of these is converted yet, or ever: each says so, beside what it had.
+    private static void ShowNotConverted(AiProvider provider, IReadOnlyList<AiAgent> agents, string reason)
+    {
+        var problem = $"The settings from before the update could not be converted: {reason}";
+        if (!IsSealed(provider) && OldValues(provider).Any())
+            provider.Unconverted = Lines(problem, OldValues(provider));
+        foreach (var agent in agents.Where(HasLegacy))
+            if (!IsSealed(agent))
+                agent.Unconverted = Lines(problem, OldValues(agent));
+    }
 
     /// <summary>The user saved the settings: nothing from before the update is converted over them later.</summary>
     public static void Answered(AiProvider provider)
     {
         provider.Unconverted = null;
         provider.LegacyModel = string.Empty;
-        if (ReadConfig(provider.Config) is { } config && RemoveLegacy(provider, config))
+        // Saying so discards what cannot be decrypted, which would otherwise be shown for ever.
+        if (SecretProtector.IsSealed(provider.Config))
+            provider.Config = null;
+        else if (ReadConfig(provider.Config) is { } config && RemoveLegacy(provider, config))
             provider.Config = config.Count == 0 ? null : config.ToJsonString();
     }
 
@@ -85,20 +125,8 @@ public static class LegacySettingsConversion
         db.ChangeTracker.Clear();
         try
         {
-            var problem = $"The settings from before the update could not be converted: {reason}";
             var provider = await db.AiProviders.SingleAsync(p => p.Id == id, ct);
-            var config = ReadConfig(provider.Config);
-            string?[] lines =
-            [
-                problem,
-                AiAgentSettings.Own(provider.LegacyModel) is { } model ? $"Model: {model}" : null,
-                Value(config, ServersKey) is { } servers ? $"Custom MCP servers: {servers}" : null,
-                Value(config, OpencodeKey) is { } opencode ? $"Custom OpenCode config: {opencode}" : null,
-            ];
-            provider.Unconverted = string.Join("\n", lines.OfType<string>());
-            foreach (var agent in await db.AiAgents.Where(a => a.AiProviderId == id).ToListAsync(ct))
-                if (HasLegacy(agent))
-                    agent.Unconverted = problem;
+            ShowNotConverted(provider, await db.AiAgents.Where(a => a.AiProviderId == id).ToListAsync(ct), reason);
             await db.SaveChangesAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -114,7 +142,11 @@ public static class LegacySettingsConversion
     public static int Convert(AiProvider provider, IReadOnlyList<AiAgent> agents)
     {
         // An agent is converted against what its provider was, so all wait until every value can be read.
-        if (IsSealed(provider) || agents.Any(a => HasLegacy(a) && IsSealed(a))) return 0;
+        if (IsSealed(provider) || agents.Any(a => HasLegacy(a) && IsSealed(a)))
+        {
+            ShowNotConverted(provider, agents, "a stored value of this provider or one of its agents cannot be decrypted.");
+            return 0;
+        }
 
         var config = ReadConfig(provider.Config);
         var isPi = string.Equals(provider.Type, "pi", StringComparison.OrdinalIgnoreCase);

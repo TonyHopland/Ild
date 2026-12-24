@@ -47,6 +47,7 @@ public class AiAgentsController : ControllerBase
             effectiveModel = AiAgentSettings.EffectiveModel(a, p),
             settings = SecretProtector.IsSealed(a.Settings) ? null : a.Settings,
             settingsProblem = LegacySettingsConversion.Problem(a),
+            launchProblem = LaunchRefusal.Of(p, a),
             extraArgs = a.ExtraArgs,
             inUse = _leases.IsAgentInUse(a.Id),
             tags = a.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),

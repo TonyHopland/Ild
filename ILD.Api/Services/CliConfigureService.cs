@@ -149,7 +149,7 @@ public sealed class CliConfigureService(
             if (launch.ReadOnlyFiles.Contains(name))
                 await host.WriteReadOnlyFileAsync(file, content, aborted);
             else
-                await host.WriteFileAsync(file, content, aborted);
+                await host.WritePrivateFileAsync(file, content, aborted);
         }
 
         var start = new ProcessStartInfo(binary) { WorkingDirectory = home, UseShellExecute = false };

@@ -131,4 +131,31 @@ public sealed class LegacySettingsConversionTests : IDisposable
         Assert.Equal(("enc.v1.AAAA", "m"), (stored.Config, stored.LegacyModel));
         Assert.Contains("cannot be decrypted", LegacySettingsConversion.Problem(stored));
     }
+
+    [Fact]
+    public void Every_provider_and_agent_held_back_says_so_and_shows_what_it_had()
+    {
+        var provider = Provider("claude-code", servers: """{"docs":{"command":"npx"}}""");
+        var readable = new AiAgent { Id = Guid.NewGuid(), AiProvider = provider, Name = "a", LegacyModel = "n" };
+        var unreadable = new AiAgent { Id = Guid.NewGuid(), AiProvider = provider, Name = "b", LegacyModel = "o", LegacyMcpServersJson = "enc.v1.AAAA" };
+
+        Assert.Equal(0, LegacySettingsConversion.Convert(provider, [readable, unreadable]));
+
+        Assert.Contains("Model: m\nCustom MCP servers: {\"docs\"", LegacySettingsConversion.Problem(provider));
+        Assert.Contains("Model: n", LegacySettingsConversion.Problem(readable));
+        Assert.Contains("Model: o", LegacySettingsConversion.Problem(unreadable));
+        Assert.Equal(("m", "n"), (provider.LegacyModel, readable.LegacyModel));
+    }
+
+    [Fact]
+    public void Dismissing_a_config_that_cannot_be_decrypted_discards_it()
+    {
+        var provider = Provider("claude-code");
+        provider.Config = "enc.v1.AAAA";
+        Assert.Contains("Model: m", LegacySettingsConversion.Problem(provider));
+
+        LegacySettingsConversion.Answered(provider);
+
+        Assert.Null(LegacySettingsConversion.Problem(provider));
+    }
 }

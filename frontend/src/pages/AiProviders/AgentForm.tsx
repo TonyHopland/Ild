@@ -273,6 +273,7 @@ export default function AgentForm({
             onChange={(e) => change(field, e.target.value)}
           />
           <FieldError message={settingError(field)} />
+          {field === "settings" && <FieldError message={agent?.launchProblem} />}
           {field === "settings" && (
             <Unconverted
               value={dismissed ? null : agent?.settingsProblem}

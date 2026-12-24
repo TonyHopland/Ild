@@ -331,7 +331,7 @@ public class AdapterGatewayTests
         {
             Directory.CreateDirectory(Path.Combine(home, ".pi", "agent"));
             File.WriteAllText(Path.Combine(home, ".pi", "agent", "models.json"),
-                """{"providers":{"own":{"apiKey":"sk-literal","headers":{"Authorization":"Bearer literal","X-Team":"a"}},"other":{"apiKey":"$OTHER_KEY"}}} // mine""");
+                """{"providers":{"own":{"apiKey":"sk-literal","headers":{"Authorization":"Bearer literal","X-Team":"a"}},"other":{"apiKey":"$OTHER_KEY","compat":{"maxTokensField":"max_tokens"}}}} // mine""");
             var environment = new TestProcessEnvironment { { "HOME", home } };
             var runContext = new LoopRunContext(Guid.NewGuid(), "1", "t", "d", Path.GetTempPath(), "b", [], null);
             string Models(string? runHome) => PiAdapter.ResolveSettings(Provider("pi", null, ""), runContext, null, null, environment, noTools: true, runHome: runHome).ModelsJsonContent!;
@@ -341,6 +341,7 @@ public class AdapterGatewayTests
             Assert.DoesNotContain("literal", elsewhere);
             Assert.Contains("$OTHER_KEY", elsewhere);
             Assert.Contains("X-Team", elsewhere);
+            Assert.Contains("max_tokens", elsewhere);
         }
         finally
         {

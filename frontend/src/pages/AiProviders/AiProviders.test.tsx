@@ -945,7 +945,7 @@ describe("AI Providers page", () => {
     ];
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
     renderRouted(routingFetch({ providers, types: ["pi"], onWrite: () => providers[0], requests }));
-    await waitFor(() => expect(screen.getByText(/could not be converted/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/is not used/)).toBeTruthy());
 
     fireEvent.click(screen.getByText("Edit"));
     const settings = (await screen.findByLabelText("Settings (JSON)")) as HTMLTextAreaElement;

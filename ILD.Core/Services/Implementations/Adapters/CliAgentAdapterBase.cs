@@ -124,6 +124,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         if (Traits.PromptAsArgument && AgentPromptLimit.TooLargeMessage(CliName, ctx.Prompt, ctx.PromptVariables) is { } tooLarge)
             return NodeExecutionResult.Fail(tooLarge, failure: FailureKind.Failed);
 
+        if (LaunchRefusal.Of(ctx.Provider) is { } refused)
+            return NodeExecutionResult.Fail(refused, failure: FailureKind.Interrupted);
+
         if (ModelMissingMessage(ctx.Provider) is { } noModel)
             return NodeExecutionResult.Fail(noModel, failure: FailureKind.Interrupted);
 
@@ -183,6 +186,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext ctx)
     {
         ctx = ctx with { Interactive = true };
+        if (LaunchRefusal.Of(ctx.Provider) is { } refused)
+            throw new AgentTerminalRefusedException(refused);
         if (ModelMissingMessage(ctx.Provider) is { } noModel)
             throw new AgentTerminalRefusedException(noModel);
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
