@@ -22,6 +22,7 @@ export interface SavingCanvas {
 interface OpenLoopOptions {
   opening: Opening;
   templates: LoopTemplate[];
+  templatesRef: RefObject<LoopTemplate[]>;
   templatesLoaded: boolean;
   readOnlyVersion: number | null;
   selectedTemplateRef: RefObject<LoopTemplate | null>;
@@ -46,13 +47,14 @@ interface OpenLoopOptions {
 }
 
 /**
- * What is open on the canvas and the address that names it. Everything that
- * replaces the canvas goes through `replacingCanvas`, which asks before unsaved
- * edits are lost.
+ * What is open on the canvas and the address that names it. Opening a loop, a
+ * new one or an old version, and archiving the open one, go through here, which
+ * asks before unsaved edits are lost.
  */
 export function useOpenLoop({
   opening: { openingRef, isStillOpen },
   templates,
+  templatesRef,
   templatesLoaded,
   readOnlyVersion,
   selectedTemplateRef,
@@ -87,6 +89,8 @@ export function useOpenLoop({
   const ownAddressRef = useRef<string | null | undefined>(undefined);
   // The navigation already acted on, so a reload of the list leaves the canvas alone.
   const handledKeyRef = useRef<string | null>(null);
+  // Counts what the canvas was asked to show, so an older reply is not acted on.
+  const askedRef = useRef(0);
 
   const shownLoopId = () =>
     selectedTemplateRef.current?.id ?? createdFromNewCanvasRef.current ?? null;
@@ -104,7 +108,15 @@ export function useOpenLoop({
     );
   };
 
+  /** For something to open once it has loaded: tells whether that is no longer wanted. */
+  const awaitingCanvas = () => {
+    const asked = ++askedRef.current;
+    const since = openingRef.current;
+    return () => asked !== askedRef.current || !isStillOpen(since);
+  };
+
   const replacingCanvas = (replace: () => void, keep?: () => void) => {
+    askedRef.current++;
     if (hasUnsavedEdits()) setQuestion({ replace, keep });
     else replace();
   };
@@ -140,10 +152,20 @@ export function useOpenLoop({
     }
     replacingCanvas(() => {
       const since = openingRef.current;
-      void toggleArchived(template).then((archived) => {
-        if (!archived || !isStillOpen(since)) return;
+      const agreed = unsavedFingerprint(buildExportData());
+      const close = () => {
         closeCanvas();
         setAddress(null);
+      };
+      void toggleArchived(template).then((archived) => {
+        if (!archived || !isStillOpen(since)) return;
+        // Edits made while archiving were not agreed to be lost. A question
+        // already open covers them.
+        if (unsavedFingerprint(buildExportData()) === agreed || !hasUnsavedEdits()) close();
+        else {
+          askedRef.current++;
+          setQuestion((pending) => pending ?? { replace: close });
+        }
       });
     });
   };
@@ -159,6 +181,7 @@ export function useOpenLoop({
       handledKeyRef.current = location.key;
       return;
     }
+    askedRef.current++;
     setQuestion(null);
 
     const shown = shownLoopId();
@@ -185,7 +208,8 @@ export function useOpenLoop({
       handledKeyRef.current = location.key;
       replacingCanvas(() => {
         setOpenedTemplateId(address);
-        selectTemplate(match);
+        // The list may have been read again while the question was open.
+        selectTemplate(templatesRef.current.find((template) => template.id === address) ?? match);
         setAddress(address);
       }, keep);
       return;
@@ -203,6 +227,7 @@ export function useOpenLoop({
   }, [location.key, templates, templatesLoaded, followRouteRef]);
 
   return {
+    awaitingCanvas,
     replacingCanvas,
     closeCanvas,
     setAddress,

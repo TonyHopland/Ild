@@ -309,6 +309,7 @@ export default function LoopEditor() {
   });
 
   const {
+    awaitingCanvas,
     replacingCanvas,
     closeCanvas,
     setAddress,
@@ -320,6 +321,7 @@ export default function LoopEditor() {
   } = useOpenLoop({
     opening,
     templates,
+    templatesRef,
     templatesLoaded,
     readOnlyVersion,
     selectedTemplateRef,
@@ -380,7 +382,7 @@ export default function LoopEditor() {
     handleSelectVersion,
     exitReadOnlyMode,
   } = useVersionHistory({
-    opening,
+    awaitingCanvas,
     replacingCanvas,
     closeCanvas,
     setAddress,

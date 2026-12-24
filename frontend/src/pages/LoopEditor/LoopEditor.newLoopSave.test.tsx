@@ -123,8 +123,11 @@ function setup(
   opts: {
     failReloadAfterCreate?: boolean;
     failGetById?: boolean;
-    /** A save of a loop is answered once this resolves. */
+    /** A save of a loop is answered once this resolves; with "fail", it is refused. */
     holdPut?: Promise<unknown>;
+    /** A version's graph and an archive are answered once these resolve. */
+    holdVersion?: Promise<unknown>;
+    holdArchive?: Promise<unknown>;
   } = {},
 ) {
   const stored = [...initial];
@@ -153,7 +156,8 @@ function setup(
       return ok({ id: NEW_ID });
     }
     if (method === "PUT" && urlStr.includes("/looptemplates/")) {
-      await opts.holdPut;
+      if ((await opts.holdPut) === "fail")
+        return { ok: false, status: 500, text: () => Promise.resolve("") };
       const at = stored.findIndex((t) => urlStr.endsWith(`/${t.id}`));
       stored[at] = { ...stored[at], ...body, version: 2 };
       return ok({ id: urlStr.split("/").pop(), version: 2, requestApplied: false });
@@ -167,7 +171,10 @@ function setup(
         return { ok: false, status: 500, text: () => Promise.resolve("") };
       return ok(stored);
     }
-    if (method === "POST" && urlStr.endsWith("/archive")) return ok({});
+    if (method === "POST" && urlStr.endsWith("/archive")) {
+      await opts.holdArchive;
+      return ok({});
+    }
     if (method === "GET" && urlStr.endsWith("/versions"))
       return ok([
         {
@@ -178,6 +185,7 @@ function setup(
         },
       ]);
     if (method === "GET" && urlStr.endsWith("/versions/1")) {
+      await opts.holdVersion;
       const { nodes, edges } = makeLoop(NEW_ID, "");
       return ok({ nodes, edges });
     }
@@ -193,7 +201,7 @@ function setup(
     login: vi.fn(),
     logout: vi.fn(),
   };
-  const view = render(
+  render(
     <MemoryRouter initialEntries={["/loop-editor"]}>
       <AuthContext.Provider value={authValue}>
         <LocationProbe />
@@ -204,7 +212,7 @@ function setup(
     </MemoryRouter>,
     { wrapper: WorkItemHubProvider },
   );
-  return Object.assign(calls, { unmount: view.unmount });
+  return calls;
 }
 
 // A node on the canvas, not the chip of the same name on the toolbar.
@@ -495,18 +503,18 @@ const openLoop = async (name: string, label: string) => {
   await waitFor(() => expect(nodeShown(label)).toBe(true));
 };
 
-/** A save of the open loop, held until released. */
-const heldSave = () => {
-  let release = () => {};
-  const holdPut = new Promise<void>((resolve) => (release = resolve));
-  return { holdPut, release: () => act(async () => release()) };
+/** A request held until released. */
+const held = () => {
+  let resolve: (value?: string) => void = () => {};
+  const promise = new Promise<string | undefined>((done) => (resolve = done));
+  return { promise, release: (value?: string) => act(async () => resolve(value)) };
 };
 
 const puts = (calls: Array<{ method: string }>) => calls.filter((c) => c.method === "PUT");
 
 describe("Loop Editor save that ends after another loop is opened", () => {
   test("leaves that loop open, and the next save writes it", async () => {
-    const { holdPut, release } = heldSave();
+    const { promise: holdPut, release } = held();
     const calls = setup([loopA, loopB], { holdPut });
     await openLoop("Loop B", "B Start");
     await openLoop("Loop A", "Initialize");
@@ -528,8 +536,81 @@ describe("Loop Editor save that ends after another loop is opened", () => {
     expect(put.body.name).toBe("Loop B");
   });
 
+  test("names the loop in the banner when the save then fails", async () => {
+    const { promise: holdPut, release } = held();
+    const calls = setup([loopA, loopB], { holdPut });
+    await openLoop("Loop B", "B Start");
+    await openLoop("Loop A", "Initialize");
+    await save();
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    await act(async () => go(-1));
+
+    await release("fail");
+
+    expect(await screen.findByText(/^Failed to save "Loop A"/)).toBeTruthy();
+    expect(nodeShown("B Start")).toBe(true);
+  });
+
+  test("warns when the saved loop was opened again and edited meanwhile", async () => {
+    const { promise: holdPut, release } = held();
+    setCurrentChatSessionId("s1");
+    const calls = setup([loopA, loopB], { holdPut });
+    await openLoop("Loop B", "B Start");
+    await openLoop("Loop A", "Initialize");
+    await save();
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    await act(async () => go(-1));
+    await openLoop("Loop A", "Initialize");
+    await edit("Loop A");
+
+    await release();
+
+    expect(await screen.findByText(/^Version 2 of this template was just saved\./)).toBeTruthy();
+    expect(nodeShown("Boot Up")).toBe(true);
+  });
+
+  test("does not ask about the edits being saved", async () => {
+    const { promise: holdPut, release } = held();
+    setCurrentChatSessionId("s1");
+    const calls = setup([loopA, loopB], { holdPut });
+    await openLoop("Loop B", "B Start");
+    await openLoop("Loop A", "Initialize");
+    await edit("Loop A");
+    await save();
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+
+    await act(async () => go(-1));
+
+    expect(discardQuestion()).toBeNull();
+    await waitFor(() => expect(nodeShown("B Start")).toBe(true));
+    await release();
+  });
+
+  test("opens what was saved when the question about that loop is answered after the save", async () => {
+    const { promise: holdPut, release } = held();
+    setCurrentChatSessionId("s1");
+    const calls = setup([loopA, loopB], { holdPut });
+    await openLoop("Loop A", "Initialize");
+    await openLoop("Loop B", "B Start");
+    await edit("Loop B");
+    await save();
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    await act(async () => go(-1));
+    await waitFor(() => expect(nodeShown("Initialize")).toBe(true));
+    await edit("Loop A");
+    fireEvent.click(screen.getByText("Loop B", { selector: ".loop-list-item-name" }));
+    await waitFor(() => expect(discardQuestion()).not.toBeNull());
+
+    await release();
+    answer("Discard");
+
+    await waitFor(() => expect(path()).toBe("/loop-editor/b-id"));
+    expect(nodeShown("Boot Up")).toBe(true);
+    expect(screen.getByText("v2", { selector: "span" })).toBeTruthy();
+  });
+
   test("shows the new version when the saved loop was opened again meanwhile", async () => {
-    const { holdPut, release } = heldSave();
+    const { promise: holdPut, release } = held();
     const calls = setup([loopA, loopB], { holdPut });
     await openLoop("Loop B", "B Start");
     await openLoop("Loop A", "Initialize");
@@ -559,7 +640,7 @@ describe("Loop Editor save that ends after another loop is opened", () => {
   });
 
   test("does not pull the user back to the editor they have left", async () => {
-    const { holdPut, release } = heldSave();
+    const { promise: holdPut, release } = held();
     const calls = setup([loopA], { holdPut });
     await openLoop("Loop A", "Initialize");
     await save();
@@ -572,18 +653,22 @@ describe("Loop Editor save that ends after another loop is opened", () => {
   });
 });
 
-/** Loop A open with a chat's edit that is not saved. */
-async function editedLoopA() {
-  setCurrentChatSessionId("s1");
-  const calls = setup([loopA, loopB]);
-  await openLoop("Loop A", "Initialize");
+/** A chat's edit of the open loop, not saved. Needs the chat session "s1". */
+async function edit(name: string) {
   await waitFor(() => expect(mockHandlers.ChatLoopUpdate).toBeTruthy());
   act(() =>
     mockHandlers.ChatLoopUpdate({
-      payload: { chatSessionId: "s1", document: JSON.stringify(documentOf("Loop A")) },
+      payload: { chatSessionId: "s1", document: JSON.stringify(documentOf(name)) },
     }),
   );
   await waitFor(() => expect(nodeShown("Boot Up")).toBe(true));
+}
+
+async function editedLoopA(opts?: Parameters<typeof setup>[1]) {
+  setCurrentChatSessionId("s1");
+  const calls = setup([loopA, loopB], opts);
+  await openLoop("Loop A", "Initialize");
+  await edit("Loop A");
   return calls;
 }
 
@@ -610,6 +695,56 @@ describe("Loop Editor with unsaved edits", () => {
 
     await waitFor(() => expect(nodeShown("B Start")).toBe(true));
     expect(path()).toBe("/loop-editor/b-id");
+  });
+
+  test("Cancel after Back puts the address of the open loop back", async () => {
+    setCurrentChatSessionId("s1");
+    setup([loopA, loopB]);
+    await openLoop("Loop B", "B Start");
+    await openLoop("Loop A", "Initialize");
+    await edit("Loop A");
+
+    await act(async () => go(-1));
+    await waitFor(() => expect(discardQuestion()).not.toBeNull());
+    answer("Cancel");
+
+    await waitFor(() => expect(path()).toBe("/loop-editor/a-id"));
+    expect(nodeShown("Boot Up")).toBe(true);
+  });
+
+  test("an old version that arrives after Back was pressed is dropped", async () => {
+    const { promise: holdVersion, release } = held();
+    setCurrentChatSessionId("s1");
+    setup([loopA, loopB], { holdVersion });
+    await openLoop("Loop B", "B Start");
+    await openLoop("Loop A", "Initialize");
+    await edit("Loop A");
+    chooseFromLoopMenu("Loop A", "Versions");
+    fireEvent.click(await screen.findByText("v1", { selector: ".version-number" }));
+    await act(async () => go(-1));
+    await waitFor(() => expect(discardQuestion()).not.toBeNull());
+
+    await release();
+    answer("Cancel");
+
+    await waitFor(() => expect(path()).toBe("/loop-editor/a-id"));
+    expect(screen.queryByText(/read-only/i)).toBeNull();
+  });
+
+  test("asks again before an archive closes a canvas edited while it ran", async () => {
+    const { promise: holdArchive, release } = held();
+    setCurrentChatSessionId("s1");
+    const calls = setup([loopA], { holdArchive });
+    await openLoop("Loop A", "Initialize");
+    chooseFromLoopMenu("Loop A", "Archive");
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/archive"))).toBe(true));
+    await edit("Loop A");
+
+    await release();
+
+    await waitFor(() => expect(discardQuestion()).not.toBeNull());
+    answer("Cancel");
+    expect(nodeShown("Boot Up")).toBe(true);
   });
 
   test.each([
@@ -648,6 +783,19 @@ describe("Loop Editor canvas, list and address", () => {
 
     expect(screen.queryByText(/read-only/i)).toBeNull();
     expect(path()).toBe("/loop-editor/a-id");
+  });
+
+  test("navigating to the loop whose old version is shown opens its latest", async () => {
+    setup([loopA]);
+    await openLoop("Loop A", "Initialize");
+    chooseFromLoopMenu("Loop A", "Versions");
+    fireEvent.click(await screen.findByText("v1", { selector: ".version-number" }));
+    await screen.findByText(/read-only/i);
+
+    await act(async () => go("/loop-editor/a-id"));
+
+    await waitFor(() => expect(screen.queryByText(/read-only/i)).toBeNull());
+    expect(nodeShown("Initialize")).toBe(true);
   });
 
   test.each([

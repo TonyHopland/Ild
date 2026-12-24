@@ -73,7 +73,7 @@ export default function VariableRow({
                   <Link
                     to={`/loop-editor/${t.id}`}
                     onClick={(e) => {
-                      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) onFollowUsedBy?.();
+                      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) onFollowUsedBy?.();
                     }}
                   >
                     {t.name}

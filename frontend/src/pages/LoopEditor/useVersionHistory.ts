@@ -1,4 +1,4 @@
-import { useState, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { Node, Edge } from "@xyflow/react";
 import { loopTemplateService } from "../../services/auth";
 import { templateToNodes, templateToEdges, storedPushes } from "../../utils/loopGraphConverter";
@@ -8,10 +8,9 @@ import type { LoopTemplate } from "../../types";
 import type { LoopTemplateVersion } from "./types";
 import { canvasFingerprintOf } from "./utils/canvas";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
-import type { Opening } from "./useOpening";
 
 interface VersionHistoryOptions {
-  opening: Opening;
+  awaitingCanvas: () => () => boolean;
   replacingCanvas: (replace: () => void) => void;
   closeCanvas: () => void;
   setAddress: (id: string | null) => void;
@@ -30,7 +29,7 @@ interface VersionHistoryOptions {
 
 /** A loop's old versions: listing them, opening one read-only, and leaving it. */
 export function useVersionHistory({
-  opening: { openingRef, isStillOpen },
+  awaitingCanvas,
   replacingCanvas,
   closeCanvas,
   setAddress,
@@ -61,13 +60,8 @@ export function useVersionHistory({
     }
   };
 
-  // Only the latest version asked for is opened, and not over something opened since.
-  const requestRef = useRef(0);
-
   const handleSelectVersion = async (loopTemplateId: string, versionNumber: number) => {
-    const request = ++requestRef.current;
-    const since = openingRef.current;
-    const isLate = () => request !== requestRef.current || !isStillOpen(since);
+    const isLate = awaitingCanvas();
     try {
       const graph = await loopTemplateService.getVersionGraph(loopTemplateId, versionNumber);
       if (isLate()) return;

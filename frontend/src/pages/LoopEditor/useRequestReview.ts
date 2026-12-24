@@ -41,7 +41,7 @@ interface ProposalReviewOptions {
   /**
    * The route's template has been opened on the canvas for this route. A
    * template still selected from before the route named it does not count: the
-   * route opens it again, which would end a review asked for before that.
+   * route may yet open it, which would end a review asked for before that.
    */
   routeTemplateOpen: boolean;
   selectedTemplate: LoopTemplate | null;
