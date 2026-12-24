@@ -704,6 +704,13 @@ export default function AiProviders() {
           color: #a0a0b0;
         }
 
+        /* A problem of the whole provider is inset like the facts above it. */
+        .provider-list .provider-card > .ap-why {
+          padding: 0 1.25rem 0.75rem;
+          justify-content: flex-start;
+          overflow-wrap: anywhere;
+        }
+
         .provider-list .provider-facts,
         .provider-list .repo-id {
           overflow-wrap: anywhere;
