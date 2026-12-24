@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Number keys and J/K in Needs you do nothing while you are in the chat or have an image or menu open.**
 - **Pressing an answer twice in Needs you no longer shows a false "not delivered" message or answers the next question.**
 - **The item Needs you opens by itself stays open when another one arrives.**
+- **Needs you no longer sends an answer from a key you meant for the text box, or loses what you typed.**
 - **Changes made after a failed Create and queue, permissions included, are saved before the item is queued.**
 - **A turn on a long session is no longer recorded at the whole session's cost, and the session is still saved.**
 - **A run can test a single component file with `vp test --run`.**

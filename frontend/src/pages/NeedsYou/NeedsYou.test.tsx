@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import NeedsYou from "./index";
+import { setSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import MenuButton from "../../components/MenuButton";
 import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
-import { stageParkedNode } from "../../test-support.parkedNode";
-import { WorkItemStatus, type WorkItem } from "../../types";
+import { parkedRun, stageParkedNode } from "../../test-support.parkedNode";
+import { NodeType, WorkItemStatus, type WorkItem } from "../../types";
 
 function LocationProbe() {
   const { search } = useLocation();
@@ -702,5 +703,308 @@ describe("when something cannot be read", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("repositories");
     expect(await screen.findByText("Nothing needs you right now")).toBeTruthy();
+  });
+});
+
+describe("a key meant for the text box the page replaced", () => {
+  const waiting = (id: string, updatedAt: string) => ({
+    ...parkedItem(id, "repo-1"),
+    humanFeedbackReason: "Human Input Needed",
+    humanFeedbackActions: "OnSuccess,OnFailure",
+    currentLoopRunId: id.replace("wi", "run"),
+    updatedAt,
+  });
+
+  /** Types in the first item's box, and returns how to change what the server lists. */
+  async function typing(config?: Record<string, unknown>) {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode({ type: NodeType.Human, config }).getRun.mockImplementation(async (id) =>
+      parkedRun("n-parked", { id }),
+    );
+    let items = [waiting("wi-1", "2026-10-01T09:00:00Z"), waiting("wi-2", "2026-10-01T08:00:00Z")];
+    const posted: string[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        posted.push(call.path);
+        return reply(200, {});
+      }
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: /Approve/ });
+    screen.getByRole<HTMLTextAreaElement>("textbox").focus();
+    return {
+      posted,
+      list: async (next: typeof items) => {
+        items = next;
+        await hub.emit("WorkItemStateChanged", {});
+      },
+    };
+  }
+
+  test.each([
+    [
+      "is read again",
+      [{ ...waiting("wi-1", "2026-10-01T09:30:00Z"), title: "Renamed" }],
+      "Renamed",
+    ],
+    ["leaves the list", [waiting("wi-2", "2026-10-01T08:00:00Z")], "Item wi-2"],
+  ])("presses no answer when the item %s", async (_, next, title) => {
+    const { posted, list } = await typing();
+
+    await list(next);
+    await screen.findByRole("heading", { level: 2, name: new RegExp(title) });
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.keyDown(document.activeElement!, { key: "1" });
+
+    await act(async () => {});
+    expect(posted).toEqual([]);
+  });
+
+  test("answers the next item once the text was sent from the box with Enter", async () => {
+    setSubmitDefaultOnEnter(true);
+    onTestFinished(() => setSubmitDefaultOnEnter(false));
+    const { posted, list } = await typing({ outputs: [{ name: "OnSuccess", default: true }] });
+    await screen.findByText("⏎");
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await waitFor(() => expect(posted).toHaveLength(1));
+
+    await list([waiting("wi-2", "2026-10-01T08:00:00Z")]);
+    await screen.findByRole("heading", { level: 2, name: /Item wi-2/ });
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.keyDown(document.activeElement!, { key: "1" });
+
+    await waitFor(() => expect(posted[1]).toBe("/api/v1/workitems/wi-2/human-feedback/input"));
+  });
+
+  test.each([
+    ["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
+    ["a click elsewhere", () => fireEvent.pointerDown(document.body)],
+    ["a focus change", () => screen.getByRole("button", { name: /Approve/ }).focus()],
+  ])("answers again after %s", async (_, release) => {
+    const { posted, list } = await typing();
+    await list([waiting("wi-2", "2026-10-01T08:00:00Z")]);
+    await screen.findByRole("heading", { level: 2, name: /Item wi-2/ });
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.keyDown(document.body, { key: "1" });
+    await act(async () => {});
+    expect(posted).toEqual([]);
+
+    act(() => release());
+    fireEvent.keyDown(document.activeElement!, { key: "1" });
+
+    await waitFor(() => expect(posted).toEqual(["/api/v1/workitems/wi-2/human-feedback/input"]));
+  });
+});
+
+/** Every run is parked on a node that failed, which waits for a retry rather than an answer. */
+function stageFailedNode() {
+  stageParkedNode().getRun.mockImplementation(async (id) =>
+    parkedRun("n-parked", {
+      id,
+      waitingRunNodeId: null,
+      nodes: [
+        {
+          id: "exec-failed",
+          nodeId: "n-parked",
+          nodeLabel: "Build",
+          nodeType: "AI",
+          status: "Failed",
+        },
+      ] as never,
+    }),
+  );
+}
+
+describe("text typed for a run", () => {
+  test("is reported when approving the request that took its place moves the run on", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode().getRun.mockImplementation(async (id) => parkedRun("n-parked", { id }));
+    const item = {
+      ...parkedItem("wi-1", "repo-1"),
+      humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess",
+      currentLoopRunId: "run-1",
+    };
+    const request = mergeRequest("a", "2026-10-01T12:00:00Z");
+    const merge = { ...request, workItemId: "wi-1", kind: "openPr" as const };
+    let items = [item];
+    let pending: (typeof merge)[] = [];
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      if (call.path === "/api/v1/requests") return reply(200, pending);
+      return call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Use the other branch" } });
+
+    pending = [merge];
+    await hub.emit("RequestCreated", {});
+    await waitFor(() => expect(screen.getByTestId("request-card")).toBeTruthy());
+    expect(screen.queryByText("Use the other branch")).toBeNull();
+    items = [];
+    pending = [];
+    await hub.emit("RequestDecided", {});
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Use the other branch");
+  });
+
+  test("on a failed node is there when its row is come back to", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stageFailedNode();
+    const failed = (id: string) => ({
+      ...parkedItem(id, "repo-1"),
+      currentLoopRunId: id.replace("wi", "run"),
+    });
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/page")
+        return reply(200, { items: [failed("wi-1"), failed("wi-2")], total: 2 });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    const note = () => screen.findByRole<HTMLTextAreaElement>("textbox");
+    await screen.findByRole("button", { name: "Retry node" });
+    fireEvent.change(await note(), { target: { value: "Try a smaller batch" } });
+    const rows = screen.getAllByTestId("inbox-row");
+
+    fireEvent.click(rows[1]);
+    await waitFor(async () => expect((await note()).value).toBe(""));
+    fireEvent.click(rows[0]);
+
+    await waitFor(async () => expect((await note()).value).toBe("Try a smaller batch"));
+    expect(screen.queryByText(/was not\s+delivered/)).toBeNull();
+  });
+});
+
+describe("a merge on its way", () => {
+  test("holds Merge and the other answers until it is refused", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stageParkedNode({ type: NodeType.PR });
+    const item = {
+      ...parkedItem("wi-1", "repo-1"),
+      humanFeedbackReason: "PR Awaiting Merge",
+      humanFeedbackActions: "OnSuccess,OnFailure",
+      currentLoopRunId: "run-1",
+    };
+    let refuse: (() => void) | undefined;
+    stubFetch((call) => {
+      if (call.path === "/api/v1/workitems/wi-1/pr/merge")
+        return new Promise<Response>((resolve) => {
+          refuse = () => resolve(reply(400, { error: "Not mergeable yet." }));
+        });
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items: [item], total: 1 });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    const held = () =>
+      [/Merge/, /Approve/, /Reject/].map(
+        (name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+      );
+    fireEvent.click(await screen.findByRole("button", { name: /Merge/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Merge" }));
+
+    await waitFor(() => expect(refuse).toBeDefined());
+    expect(held()).toEqual([true, true, true]);
+
+    await act(async () => refuse!());
+    await screen.findByText("Not mergeable yet.");
+    expect(held()).toEqual([false, false, false]);
+  });
+});
+
+describe("the note sent with a failed node's retry", () => {
+  /** Types a note and confirms the retry, which the server answers with `answer`. */
+  async function retried(answer: Response) {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageFailedNode();
+    let items = [{ ...parkedItem("wi-1", "repo-1"), currentLoopRunId: "run-1" }];
+    const sent: unknown[] = [];
+    stubFetch((call) => {
+      if (call.path === "/api/v1/loopruns/run-1/failed-node/retry") {
+        sent.push(call.body);
+        return answer;
+      }
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      if (call.path === "/api/v1/workitems/wi-1") return reply(200, items[0]);
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    fireEvent.change(await screen.findByRole("textbox"), {
+      target: { value: "Try a smaller batch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry node" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm retry" }));
+    });
+    return {
+      sent,
+      leaveTheList: async () => {
+        items = [];
+        await hub.emit("WorkItemStateChanged", {});
+        await waitFor(() => expect(screen.queryByTestId("inbox-row")).toBeNull());
+      },
+    };
+  }
+  const undelivered = () => screen.queryByText(/was not\s+delivered/);
+
+  test("is not reported once it went through", async () => {
+    const { sent, leaveTheList } = await retried(reply(200, {}));
+    expect(JSON.stringify(sent)).toContain("Try a smaller batch");
+
+    await leaveTheList();
+
+    expect(undelivered()).toBeNull();
+  });
+
+  test("is kept, and reported once the run moves on, when the retry is refused", async () => {
+    const { leaveTheList } = await retried(reply(409, { error: "Not now." }));
+    await screen.findByText("Not now.");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("Try a smaller batch");
+
+    await leaveTheList();
+
+    expect(await screen.findByText("Try a smaller batch")).toBeTruthy();
+    expect(undelivered()).not.toBeNull();
   });
 });

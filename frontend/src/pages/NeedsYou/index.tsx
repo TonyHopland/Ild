@@ -16,6 +16,7 @@ import { repositoryName } from "../../utils/repositoryName";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
+import { useTypingGuard } from "./useTypingGuard";
 import "./NeedsYou.css";
 
 const ALL = "";
@@ -44,6 +45,7 @@ export default function NeedsYou() {
   const undelivered = useSyncExternalStore(drafts.subscribe, drafts.movedOn);
   const [requestDrafts] = useState(() => new RequestDrafts());
   const [params, setParams] = useSearchParams();
+  useTypingGuard();
   const requested = params.get("item");
   const listed = new Set(
     (Array.isArray(entries) ? entries : []).flatMap((e) =>
@@ -56,6 +58,12 @@ export default function NeedsYou() {
   useEffect(() => {
     if (Array.isArray(entries)) requestDrafts.keepOnly(listed);
   });
+
+  // Typed text whose run no longer waits is shown as not delivered. A request stands for the run it parks.
+  useEffect(() => {
+    if (Array.isArray(entries))
+      drafts.keepWaiting(entries.flatMap((e) => e.item?.currentLoopRunId ?? []));
+  }, [drafts, entries]);
 
   useEffect(() => {
     let active = true;
