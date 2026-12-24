@@ -32,15 +32,12 @@ public class WorkItemManager : IWorkItemManager
     private readonly IWorkItemNotifier _notifier;
     private readonly IWorkItemServerClient _server;
     private readonly IWorkItemServerOptionsResolver _options;
-    private readonly BootstrapCredentials _instance;
     private readonly IWorktreePreviewService _previewService;
     private readonly IWorkItemScheduler _scheduler;
     private readonly ILoopEngine _engine;
     private readonly IRunReclaimer _runReclaimer;
     private readonly IRemoteProvider _remoteProvider;
     private readonly ILogger<WorkItemManager> _logger;
-    private readonly RepositoryParallelismHolds _repositoryHolds;
-    private readonly RunPreparations _runPreparations;
     private readonly IFinishedRunCleaner _finishedRunCleaner;
     private readonly IRequestStore _requests;
     private readonly IAgentAttachmentStore _agentAttachments;
@@ -50,9 +47,9 @@ public class WorkItemManager : IWorkItemManager
     private readonly IWorkItemChangeFeed _changeFeed;
     private readonly IRunChecks _runChecks;
     private readonly ILoopTemplateResolver _loopResolver;
-    private readonly ILoopTemplateStore _templates;
     private readonly AgentTerminalHolds _terminals;
     private readonly WorkItemPermissionDefaults _permissions;
+    private readonly WorkItemReader _reader;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -87,14 +84,12 @@ public class WorkItemManager : IWorkItemManager
         ILogger<WorkItemManager>? logger = null)
     {
         _loopResolver = loopResolver;
-        _templates = templates;
         _terminals = terminals;
         _issueLinks = issueLinks;
         _requestEvents = requestEvents;
         _runChecks = runChecks;
         _changeFeed = changeFeed;
         _agentAttachments = agentAttachments;
-        _runPreparations = runPreparations;
         _runHost = runHost;
         _requests = requests;
         _repoManager = repoManager;
@@ -103,7 +98,6 @@ public class WorkItemManager : IWorkItemManager
         _loopRunStore = loopRunStore;
         _server = server;
         _options = options;
-        _instance = instance;
         _notifier = notifier;
         _previewService = previewService;
         _scheduler = scheduler;
@@ -111,9 +105,9 @@ public class WorkItemManager : IWorkItemManager
         _runReclaimer = runReclaimer;
         _remoteProvider = remoteProvider;
         _logger = logger ?? NullLogger<WorkItemManager>.Instance;
-        _repositoryHolds = repositoryHolds;
         _finishedRunCleaner = finishedRunCleaner;
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
+        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
     }
 
     /// <summary>
@@ -312,44 +306,11 @@ public class WorkItemManager : IWorkItemManager
         return serverWi.Id;
     }
 
-    public async Task<WorkItemView?> GetWorkItemAsync(string workItemId)
-    {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        var remote = await _server.GetAsync(opts, workItemId);
-        return remote == null ? null : await ViewOfAsync(opts, remote);
-    }
+    public Task<WorkItemView?> GetWorkItemAsync(string workItemId)
+        => _reader.GetWorkItemAsync(workItemId);
 
-    public async Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids)
-    {
-        if (ids.Count == 0) return new Dictionary<string, WorkItemBrief>();
-        var found = await _server.GetBriefsAsync(await _options.ResolveForWorkItemAsync(ids.First()), ids.ToList());
-        return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId));
-    }
-
-    private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
-    {
-        var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
-        var view = await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
-            await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults);
-        _permissions.SendDefaults(opts, defaults);
-        return view;
-    }
-
-    /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
-    private async Task<WorkItemView> ViewOfAsync(
-        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests,
-        WorkItemPermissionDefaults.PermissionDefaults defaults)
-    {
-        await RecordUnreportedPullRequestsAsync(opts, remote, runs);
-        var currentRun = CurrentRun(runs);
-        var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
-        view.PendingRequestCount = pendingRequests;
-        view.Permissions ??= await _permissions.ReadAsDefaultsAsync(remote, defaults);
-        if (view.Attachments.Count > 0)
-            view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
-        return view;
-    }
+    public Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids)
+        => _reader.GetBriefsAsync(ids);
 
     public Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions)
         => _permissions.SetPermissionsAsync(actor, workItemId, permissions);
@@ -357,465 +318,31 @@ public class WorkItemManager : IWorkItemManager
     public Task<bool> IsMergeAllowedAsync(string workItemId)
         => _permissions.IsMergeAllowedAsync(workItemId);
 
-    public async Task<IReadOnlyList<WorkItemView>> ListAsync(
+    public Task<IReadOnlyList<WorkItemView>> ListAsync(
         RemoteWorkItemStatus? status,
         Guid? createdByLoopRunId,
         Guid? repositoryId,
         int skip,
         int take)
-    {
-        var page = await ListPageAsync(new WorkItemListQuery
-        {
-            Statuses = status is { } s ? [s] : null,
-            CreatedByLoopRunId = createdByLoopRunId,
-            RepositoryId = repositoryId,
-            OrderBy = WorkItemOrderBy.CreatedAt,
-            Skip = skip,
-            Take = take,
-        });
-        return page.Items;
-    }
+        => _reader.ListAsync(status, createdByLoopRunId, repositoryId, skip, take);
 
-    public async Task<WorkItemPage> ListPageAsync(WorkItemListQuery query)
-    {
-        var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);
-        var all = await ListCandidatesAsync(opts, query);
-        if (all.Count == 0) return new WorkItemPage(Array.Empty<WorkItemView>(), 0);
+    public Task<WorkItemPage> ListPageAsync(WorkItemListQuery query)
+        => _reader.ListPageAsync(query);
 
-        // A view's creator is its current run's, falling back to the item's own,
-        // so filtering by creator needs every candidate's runs up front.
-        IReadOnlyDictionary<string, List<LoopRun>>? candidateRuns = null;
-        Func<RemoteWorkItem, Guid?>? creatorOf = null;
-        if (query.CreatedByLoopRunId.HasValue)
-        {
-            candidateRuns = await RunsByWorkItemAsync(all.Select(w => w.Id).ToList());
-            creatorOf = w => CurrentRun(candidateRuns.GetValueOrDefault(w.Id) ?? [])?.CreatedByLoopRunId ?? w.CreatedByLoopRunId;
-        }
+    public Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
+        => _reader.CountByStatusAsync(query);
 
-        var matching = ApplyListQuery(all, query, all.ToDictionary(w => w.Id, w => w.Status), creatorOf).ToList();
-        var page = matching.Skip(ClampSkip(query.Skip)).Take(ClampTake(query.Take)).ToList();
-        if (page.Count == 0) return new WorkItemPage(Array.Empty<WorkItemView>(), matching.Count);
+    public Task<IReadOnlyList<string>> ListTagsAsync()
+        => _reader.ListTagsAsync();
 
-        var pageIds = page.Select(w => w.Id).ToList();
-        var runsByWorkItem = candidateRuns ?? await RunsByWorkItemAsync(pageIds);
-        var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(pageIds);
-        var pendingRequests = await PendingRequestsAsync(pageIds);
-        var views = new List<WorkItemView>(page.Count);
-        var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
-        foreach (var remote in page)
-            views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults));
-        _permissions.SendDefaults(opts, defaults);
-        return new WorkItemPage(views, matching.Count);
-    }
+    public Task<IReadOnlyList<string>> SuggestTagsAsync()
+        => _reader.SuggestTagsAsync();
 
-    /// <summary>
-    /// The items a page can come from. Actionability reads the status of every
-    /// dependency, so only then, or with no status asked for, is the whole list
-    /// needed; otherwise the server is asked for each status on its own.
-    /// </summary>
-    private async Task<IReadOnlyList<RemoteWorkItem>> ListCandidatesAsync(WorkItemServerOptions opts, WorkItemListQuery query)
-    {
-        if (query.ActionableOnly || query.Statuses is not { Count: > 0 } statuses)
-            return await _server.ListAsync(opts, status: null, tags: null);
+    public Task<IReadOnlyList<WorkItemSummary>> ListSummariesAsync(WorkItemListQuery query)
+        => _reader.ListSummariesAsync(query);
 
-        var items = new List<RemoteWorkItem>();
-        foreach (var status in statuses.Distinct())
-            items.AddRange(await _server.ListAsync(opts, status, tags: null));
-        // An item that changed status between two reads can be in both.
-        return items.DistinctBy(w => w.Id).ToList();
-    }
-
-    private async Task<IReadOnlyDictionary<string, List<LoopRun>>> RunsByWorkItemAsync(IReadOnlyCollection<string> workItemIds)
-        => (await _loopRunStore.GetAllByWorkItemsAsync(workItemIds))
-            .GroupBy(r => r.WorkItemId)
-            .ToDictionary(g => g.Key, g => g.ToList());
-
-    /// <summary>
-    /// The run a work item's view reflects: the live one, else the latest run
-    /// when it stopped short. None when the latest completed: an older run that
-    /// stopped short is history then, and must not speak for the item.
-    /// </summary>
-    private static LoopRun? CurrentRun(IReadOnlyList<LoopRun> runs)
-        => runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman)
-           ?? (LatestRun(runs) is { Status: not LoopRunStatus.Completed } latest ? latest : null);
-
-    public async Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
-    {
-        var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);
-        var all = await _server.ListAsync(opts, status: null, tags: null);
-        var byStatus = ApplyListQuery(all, query with { Statuses = null }, all.ToDictionary(w => w.Id, w => w.Status))
-            .GroupBy(w => w.Status)
-            .ToDictionary(g => g.Key, g => g.Count());
-        return Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s));
-    }
-
-    public async Task<IReadOnlyList<string>> ListTagsAsync()
-    {
-        var opts = await _options.ResolveForRepositoryAsync(null);
-        var all = await _server.ListAsync(opts, status: null, tags: null);
-        // Tags match case-insensitively, so spellings that differ only in case
-        // are one tag, listed once under its first spelling in this order.
-        return all
-            .SelectMany(w => w.Tags)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t, StringComparer.Ordinal)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    public async Task<IReadOnlyList<string>> SuggestTagsAsync()
-    {
-        var opts = await _options.ResolveForRepositoryAsync(null);
-        var all = await _server.ListAsync(opts, status: null, tags: null);
-        var loops = await _templates.GetAllAsync(0, int.MaxValue, includeArchived: true);
-        var loopNames = loops.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return all
-            .SelectMany(w => w.Tags.Select(tag => (Tag: tag, w.CreatedAt)))
-            .Where(use => !loopNames.Contains(use.Tag))
-            .GroupBy(use => use.Tag, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(g => g.Max(use => use.CreatedAt))
-            .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.Select(use => use.Tag).Min(StringComparer.Ordinal)!)
-            .ToList();
-    }
-
-    public async Task<IReadOnlyList<WorkItemSummary>> ListSummariesAsync(WorkItemListQuery query)
-    {
-        var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);
-        // Load the whole graph (not just the requested page/status) so reverse
-        // edges and dependency status resolve across every item — the same
-        // full-load pattern GetDependentsAsync uses. No LoopRun merge is needed:
-        // every projected field already lives on the server entity.
-        var all = await _server.ListAsync(opts, status: null, tags: null);
-        if (all.Count == 0) return Array.Empty<WorkItemSummary>();
-
-        var statusById = all.ToDictionary(w => w.Id, w => w.Status);
-        var blocksCount = BuildReverseEdgeCounts(all);
-
-        return ApplyListQuery(all, query, statusById)
-            .Skip(ClampSkip(query.Skip))
-            .Take(ClampTake(query.Take))
-            .Select(w => new WorkItemSummary(
-                w.Id,
-                w.Title,
-                w.Description,
-                w.Status,
-                w.Priority,
-                w.Tags,
-                w.Dependencies,
-                blocksCount.GetValueOrDefault(w.Id),
-                IsActionable(w, statusById),
-                w.CreatedAt,
-                w.UpdatedAt,
-                w.RepositoryId,
-                w.CreatedByLoopRunId,
-                w.CreatedByChatSessionId,
-                w.CreatedByExternalGrantId,
-                w.LinkedIssueUrl))
-            .ToList();
-    }
-
-    private static int ClampSkip(int skip) => skip < 0 ? 0 : skip;
-    private static int ClampTake(int take) => take <= 0 ? 100 : take;
-
-    /// <summary>
-    /// The filtering and ordering every listing shares, skip and take aside.
-    /// <paramref name="creatorOf"/> decides whose creator a run filter matches;
-    /// by default the item's own.
-    /// </summary>
-    private static IOrderedEnumerable<RemoteWorkItem> ApplyListQuery(
-        IEnumerable<RemoteWorkItem> items,
-        WorkItemListQuery query,
-        IReadOnlyDictionary<string, RemoteWorkItemStatus> statusById,
-        Func<RemoteWorkItem, Guid?>? creatorOf = null)
-    {
-        creatorOf ??= w => w.CreatedByLoopRunId;
-        var filtered = items;
-        if (query.Statuses is { Count: > 0 } statuses) filtered = filtered.Where(w => statuses.Contains(w.Status));
-        if (query.RepositoryId.HasValue) filtered = filtered.Where(w => w.RepositoryId == query.RepositoryId.Value);
-        if (query.CreatedByLoopRunId.HasValue) filtered = filtered.Where(w => creatorOf(w) == query.CreatedByLoopRunId.Value);
-        var wanted = (query.Tags ?? Array.Empty<string>())
-            .Where(t => !string.IsNullOrWhiteSpace(t))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (wanted.Count > 0)
-        {
-            filtered = query.TagMatch == WorkItemTagMatch.All
-                ? filtered.Where(w => wanted.IsSubsetOf(w.Tags.ToHashSet(StringComparer.OrdinalIgnoreCase)))
-                : filtered.Where(w => w.Tags.Any(wanted.Contains));
-        }
-        var search = query.Search?.Trim();
-        if (!string.IsNullOrEmpty(search))
-        {
-            filtered = filtered.Where(w =>
-                w.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
-                || (w.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
-                || w.Id.Contains(search, StringComparison.OrdinalIgnoreCase));
-        }
-        if (query.ActionableOnly)
-            filtered = filtered.Where(w => IsActionable(w, statusById));
-
-        return query.OrderBy switch
-        {
-            WorkItemOrderBy.Priority => filtered.Order(WorkItemOrder.Board),
-            WorkItemOrderBy.CreatedAt => filtered.OrderByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id, StringComparer.Ordinal),
-            _ => filtered.OrderByDescending(w => w.UpdatedAt).ThenByDescending(w => w.Id, StringComparer.Ordinal),
-        };
-    }
-
-    public async Task<BacklogSummary> GetBacklogSummaryAsync(Guid? repositoryId)
-    {
-        var opts = await _options.ResolveForRepositoryAsync(repositoryId);
-        var all = await _server.ListAsync(opts, status: null, tags: null);
-        // Dependency status is resolved against the whole graph; the counts are
-        // scoped to the requested repository (when one is supplied).
-        var statusById = all.ToDictionary(w => w.Id, w => w.Status);
-        var scoped = repositoryId.HasValue
-            ? all.Where(w => w.RepositoryId == repositoryId.Value).ToList()
-            : all.ToList();
-
-        var byStatus = scoped
-            .GroupBy(w => w.Status)
-            .ToDictionary(g => g.Key.ToString(), g => g.Count());
-        var actionable = scoped.Count(w => IsActionable(w, statusById));
-
-        return new BacklogSummary(
-            scoped.Count,
-            byStatus,
-            scoped.Count - actionable,
-            actionable);
-    }
-
-    /// <summary>
-    /// Count, per work item id, how many other items declare it as a
-    /// dependency — the reverse "blocks" edges (what frees up if this item
-    /// completes).
-    /// </summary>
-    private static Dictionary<string, int> BuildReverseEdgeCounts(IReadOnlyList<RemoteWorkItem> all)
-    {
-        var counts = new Dictionary<string, int>();
-        foreach (var w in all)
-            foreach (var dep in w.Dependencies)
-                counts[dep] = counts.GetValueOrDefault(dep) + 1;
-        return counts;
-    }
-
-    /// <summary>
-    /// An item is actionable now when every dependency it lists is Done
-    /// (vacuously true when it has none) — the same readiness rule the server
-    /// applies in PromoteWorkQueueItemsAsync. A dependency id missing from the
-    /// graph counts as not-Done, so the item stays blocked.
-    /// </summary>
-    private static bool IsActionable(RemoteWorkItem w, IReadOnlyDictionary<string, RemoteWorkItemStatus> statusById)
-        => w.Dependencies.All(id => statusById.TryGetValue(id, out var s) && s == RemoteWorkItemStatus.Done);
-
-    /// <summary>
-    /// The run whose lifetime defines the work item's Started/Completed times:
-    /// the most recently started run regardless of status. A successfully
-    /// finished run is <see cref="LoopRunStatus.Completed"/> and is therefore
-    /// excluded from the current-run selection above, so it must be picked up
-    /// here for the work item to surface its completion time.
-    /// </summary>
-    private static LoopRun? LatestRun(IEnumerable<LoopRun> runs)
-        => runs.OrderByDescending(r => r.StartedAt ?? r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefault();
-
-    private WorkItemView BuildView(
-        RemoteWorkItem remote,
-        LoopRun? run,
-        IReadOnlyList<LoopRun> runs,
-        bool isPreviewRunning,
-        string previewState,
-        WorkItemStatusReason? statusReason)
-    {
-        var timingRun = LatestRun(runs);
-        return new WorkItemView
-        {
-            Id = remote.Id,
-            Title = remote.Title,
-            Description = remote.Description,
-            CreatedBy = remote.CreatedBy,
-            CreatedAt = remote.CreatedAt,
-            UpdatedAt = remote.UpdatedAt,
-            Priority = remote.Priority,
-            Status = remote.Status,
-            Tags = remote.Tags,
-            HumanFeedbackActions = remote.HumanFeedbackActions,
-            AiProviderOverride = remote.AiProviderOverride,
-            AiProviderOverrideId = remote.AiProviderOverrideId,
-            BranchNameOverride = remote.BranchNameOverride,
-            BaseBranchOverride = remote.BaseBranchOverride,
-            UseExistingBranch = remote.UseExistingBranch,
-            IssueUrl = remote.LinkedIssueUrl,
-            Permissions = remote.Ild?.Permissions,
-            RepositoryId = remote.RepositoryId,
-            RunRepositoryId = run?.RepositoryId,
-            CreatedByLoopRunId = run?.CreatedByLoopRunId ?? remote.CreatedByLoopRunId,
-            CreatedByChatSessionId = remote.CreatedByChatSessionId,
-            CreatedByExternalGrantId = remote.CreatedByExternalGrantId,
-            StartedAt = timingRun?.StartedAt,
-            CompletedAt = timingRun?.CompletedAt,
-            WorktreePath = run?.WorktreePath,
-            BranchName = run?.BranchName,
-            PrUrl = run?.PrUrl,
-            IsPrMerged = run?.IsPrMerged == true,
-            HumanFeedbackReason = run?.HumanFeedbackReason,
-            StatusReason = statusReason?.Text,
-            StatusReasonAt = statusReason?.At,
-            CurrentLoopRunId = run?.Id,
-            LatestLoopRunId = timingRun?.Id,
-            CurrentNodeLabel = ResolveCurrentNodeLabel(run),
-            IsPreviewRunning = isPreviewRunning,
-            PreviewState = previewState,
-            PrStatus = ResolvePrStatus(run?.PrSnapshot),
-            PullRequests = BuildPrHistory(remote, runs),
-            Attachments = remote.Attachments,
-            // The latest pass's hold is only meaningful while the item is still Ready.
-            RepositoryParallelismHold = remote.Status == RemoteWorkItemStatus.Ready ? _repositoryHolds.Get(remote.Id) : null,
-            // Only a running item can be waiting on its container.
-            PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id),
-        };
-    }
-
-    /// <summary>
-    /// One observation of a PR on a work item: what the server holds for the
-    /// item, or what a live run still carries. Both collapse into this shape so
-    /// the dedup and ordering rules never have to ask where an entry came from.
-    /// </summary>
-    private readonly record struct PrSighting(
-        string Url,
-        Guid? RunId,
-        bool Merged,
-        string? Snapshot,
-        DateTime CreatedAt);
-
-    /// <summary>
-    /// Every PR ever opened against the work item, deduplicated by URL and
-    /// ordered newest run first — the order the detail dialog renders, so the PR
-    /// a human most likely wants is at the top.
-    ///
-    /// The PRs the <b>server</b> holds are the durable record: they survive the
-    /// run being reclaimed and this ILD instance being reset. The PRs on live
-    /// runs are unioned in so a PR shows the moment a run has it, even before
-    /// the server has been told (see
-    /// <see cref="RecordUnreportedPullRequestsAsync"/>) — and because only a
-    /// live run carries the throwaway state a server record has no business
-    /// holding: the heartbeat's badge snapshot, and a run id that still
-    /// resolves to something. ADR-0008 gives each run at most one PR, so a URL
-    /// seen on several runs (a retry pointed back at its predecessor's PR)
-    /// collapses to one entry attributed to the newest of them.
-    /// </summary>
-    private static IReadOnlyList<WorkItemPullRequest> BuildPrHistory(RemoteWorkItem remote, IReadOnlyList<LoopRun> runs)
-    {
-        var sightings = runs
-            .Where(r => !string.IsNullOrWhiteSpace(r.PrUrl))
-            .Select(r => new PrSighting(r.PrUrl!, r.Id, r.IsPrMerged, r.PrSnapshot, RunPrCreatedAt(r)))
-            .Concat(remote.PullRequests.Select(p => new PrSighting(p.Url, p.LoopRunId, p.Merged, null, p.CreatedAt)))
-            .OrderByDescending(s => s.CreatedAt)
-            .ToList();
-        if (sightings.Count == 0) return Array.Empty<WorkItemPullRequest>();
-
-        var liveRunIds = runs.Select(r => r.Id).ToHashSet();
-
-        // GroupBy keeps both the groups and their contents in source order, so
-        // the newest sighting leads each group and the groups themselves come
-        // out newest-first.
-        return sightings
-            .GroupBy(s => s.Url, StringComparer.Ordinal)
-            .Select(g => new WorkItemPullRequest(
-                g.Key,
-                // Provenance is only worth reporting while the run is still
-                // there to link to; a reclaimed run leaves the entry standing
-                // on its own.
-                g.Select(s => s.RunId).FirstOrDefault(id => id is { } runId && liveRunIds.Contains(runId)),
-                // Merge is monotonic: a later sighting never un-merges a PR.
-                g.Any(s => s.Merged),
-                ResolvePrStatus(g.FirstOrDefault(s => !string.IsNullOrEmpty(s.Snapshot)).Snapshot),
-                g.Min(s => s.CreatedAt)))
-            .ToList();
-    }
-
-    /// <summary>
-    /// When a run's PR entered the work item's history. The run's start, not the
-    /// PR's own creation time: it is what orders history, it is stable across
-    /// re-reads, and it is all the run row knows.
-    /// </summary>
-    private static DateTime RunPrCreatedAt(LoopRun run) => run.StartedAt ?? run.CreatedAt;
-
-    /// <summary>
-    /// Tell the server about any PR a run carries that the work item does not
-    /// already record — the backstop behind the write at PR creation
-    /// (<see cref="RecordPullRequestAsync"/>). It carries PRs opened before this
-    /// instance knew to report them, and re-reports one whose write was lost to
-    /// a restart or an unreachable server; both are one read away from being
-    /// durable again. Also promotes a PR the run has since seen merged.
-    ///
-    /// Best-effort by construction: the view is built from the union of run and
-    /// server state either way, so a failed write costs the caller nothing and
-    /// the next read tries again.
-    /// </summary>
-    private async Task RecordUnreportedPullRequestsAsync(WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs)
-    {
-        // Url → whether the item already records it merged, which is all this
-        // needs to decide. Grouped rather than keyed directly so that an item
-        // carrying the same URL twice — legacy or hand-edited data the upsert
-        // would never produce — is something to shrug at, not something that
-        // fails every read of that work item.
-        Dictionary<string, bool>? recorded = null;
-
-        foreach (var run in runs)
-        {
-            if (string.IsNullOrWhiteSpace(run.PrUrl)) continue;
-
-            // Built on the first run that actually has a PR — most items have
-            // none, and this runs per card on every taskboard poll.
-            recorded ??= remote.PullRequests
-                .GroupBy(p => p.Url, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Any(p => p.Merged), StringComparer.Ordinal);
-            if (recorded.TryGetValue(run.PrUrl, out var knownMerged) && (knownMerged || !run.IsPrMerged))
-                continue;
-
-            bool written;
-            try
-            {
-                written = await _server.RecordPullRequestAsync(opts, remote.Id, run.PrUrl, run.Id, run.IsPrMerged, RunPrCreatedAt(run),
-                    WorkItemActor.System(_instance.Username, "pr record"));
-            }
-            catch (HttpRequestException) { written = false; }
-            catch (InvalidOperationException) { return; /* No remote — local only. */ }
-
-            // Whatever refused that write — an unreachable server, one too old
-            // to know the endpoint, a lost compare-and-swap — will refuse the
-            // rest of this item's just the same, so stop rather than retry it
-            // per run. One attempt per read is the bound; the next read starts
-            // over, which is what makes this self-healing.
-            if (!written) return;
-        }
-    }
-
-    /// <summary>
-    /// Projects a persisted PR snapshot onto the badge-relevant subset the
-    /// taskboard card renders. Returns null when there is no snapshot yet;
-    /// a corrupt blob degrades to null rather than failing the whole view.
-    /// </summary>
-    private static WorkItemPrStatus? ResolvePrStatus(string? prSnapshot)
-        => WorkItemPrStatus.From(PrSnapshotJson.TryParse(prSnapshot));
-
-    /// <summary>
-    /// Resolves the label of the node the run is currently on. Matches the run's
-    /// CurrentNodeId against its run-node rows, preferring the most recent visit
-    /// (loops can revisit a node), and falls back to the template node's label —
-    /// mirroring how run nodes are surfaced elsewhere. Returns null when the run
-    /// has no current node or its run nodes were not loaded.
-    /// </summary>
-    private static string? ResolveCurrentNodeLabel(LoopRun? run)
-    {
-        if (run?.CurrentNodeId is not { } currentNodeId) return null;
-        var current = run.RunNodes
-            .Where(rn => rn.LoopNodeId == currentNodeId)
-            .OrderByDescending(rn => rn.StartedAt ?? rn.CreatedAt)
-            .FirstOrDefault();
-        return current?.NodeLabel ?? current?.LoopNode?.Label;
-    }
+    public Task<BacklogSummary> GetBacklogSummaryAsync(Guid? repositoryId)
+        => _reader.GetBacklogSummaryAsync(repositoryId);
 
     public async Task<bool> UpdateAsync(
         WorkItemActor actor,
@@ -973,7 +500,7 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (wi.Status is not (RemoteWorkItemStatus.WorkQueue
             or RemoteWorkItemStatus.Ready
@@ -988,7 +515,7 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (wi.Status != RemoteWorkItemStatus.Backlog && wi.Status != RemoteWorkItemStatus.HumanFeedback)
             return false;
@@ -1010,7 +537,7 @@ public class WorkItemManager : IWorkItemManager
     private async Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId, DropSpot? spot,
         bool requireLoop = true)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (!await IsReadyAsync(workItemId)) return false;
         if (wi.Status != RemoteWorkItemStatus.WorkQueue && wi.Status != RemoteWorkItemStatus.Backlog)
@@ -1033,7 +560,7 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (wi.Status != RemoteWorkItemStatus.Ready && wi.Status != RemoteWorkItemStatus.HumanFeedback)
             return false;
@@ -1135,7 +662,7 @@ public class WorkItemManager : IWorkItemManager
         Guid? currentLoopRunId = null,
         string? humanFeedbackReason = null)
     {
-        var prevWi = await GetWorkItemAsync(workItemId);
+        var prevWi = await _reader.GetWorkItemAsync(workItemId);
         if (prevWi == null) return false;
 
         var prev = prevWi.Status;
@@ -1253,7 +780,7 @@ public class WorkItemManager : IWorkItemManager
         if (workItemId == dependsOnWorkItemId)
             throw new InvalidOperationException(SelfDependencyError);
 
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
         if (await CheckNewDependencyAsync(workItemId, dependsOnWorkItemId) is { } problem)
@@ -1335,15 +862,15 @@ public class WorkItemManager : IWorkItemManager
         if (remotes.Count == 0) return Array.Empty<WorkItemView>();
 
         var ids = remotes.Select(w => w.Id).ToList();
-        var runsByWorkItem = await RunsByWorkItemAsync(ids);
+        var runsByWorkItem = await _reader.RunsByWorkItemAsync(ids);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(ids);
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var views = new List<WorkItemView>(remotes.Count);
         foreach (var remote in remotes)
         {
             var runs = runsByWorkItem.GetValueOrDefault(remote.Id) ?? [];
-            var currentRun = runs.FirstOrDefault(r => r.Status == LoopRunStatus.Running) ?? LatestRun(runs);
-            var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
+            var currentRun = runs.FirstOrDefault(r => r.Status == LoopRunStatus.Running) ?? WorkItemReader.LatestRun(runs);
+            var view = _reader.BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
                 _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty),
                 statusReasons.GetValueOrDefault(remote.Id));
             view.Permissions ??= await _permissions.InitialPermissionsAsync(remote, defaults);
@@ -1409,7 +936,7 @@ public class WorkItemManager : IWorkItemManager
         }
 
         return await RecordPullRequestAsync(actor, workItemId, prUrl, run?.Id, merged: false,
-            createdAt: run is null ? null : RunPrCreatedAt(run));
+            createdAt: run is null ? null : WorkItemReader.RunPrCreatedAt(run));
     }
 
     public async Task<bool> RecordPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl, Guid? loopRunId, bool merged = false, DateTime? createdAt = null)
@@ -1427,7 +954,7 @@ public class WorkItemManager : IWorkItemManager
     public async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
     {
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
         const string reason = "Work item cleaned up to Done";
@@ -1455,7 +982,7 @@ public class WorkItemManager : IWorkItemManager
 
         try
         {
-            var prev = (await GetWorkItemAsync(workItemId))?.Status;
+            var prev = (await _reader.GetWorkItemAsync(workItemId))?.Status;
             var opts = await _options.ResolveForWorkItemAsync(workItemId);
             var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
             {
@@ -1496,7 +1023,7 @@ public class WorkItemManager : IWorkItemManager
     /// </summary>
     private async Task<(BranchContext? Context, string? Error)> ResolveBranchContextAsync(string workItemId)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi is null)
             return (null, "Work item not found.");
         if (string.IsNullOrWhiteSpace(wi.WorktreePath) || !await _runHost.DirectoryExistsAsync(wi.WorktreePath))
@@ -1718,7 +1245,7 @@ public class WorkItemManager : IWorkItemManager
     private async Task<bool> DeliverHumanFeedbackAsync(
         string workItemId, Guid runId, HumanAnswer answer, Guid? expectedRunNodeId = null, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
     {
-        if (await GetWorkItemAsync(workItemId) is null) return false;
+        if (await _reader.GetWorkItemAsync(workItemId) is null) return false;
 
         var active = await _loopRunStore.GetActiveByWorkItemAsync(workItemId)
             ?? throw new HumanFeedbackRefusedException("This work item has no run waiting for an answer.");
@@ -1759,7 +1286,7 @@ public class WorkItemManager : IWorkItemManager
 
     public async Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId)
     {
-        if (await GetWorkItemAsync(workItemId) is not { } wi) return null;
+        if (await _reader.GetWorkItemAsync(workItemId) is not { } wi) return null;
         if (string.IsNullOrEmpty(wi.PrUrl))
             return new PullRequestHeadRead(null, null, "Work item has no linked pull request.");
         if (wi.RunRepositoryId == null)
@@ -1776,7 +1303,7 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<MergePullRequestResult?> MergeAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, bool requireParked, string? pinnedHeadSha = null)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return null;
         // The operator's merge has nothing to say about an item with no run; a grant is told why nothing was merged.
         if (wi.CurrentLoopRunId == null)
@@ -1996,7 +1523,7 @@ public class WorkItemManager : IWorkItemManager
 
     public async Task<bool> DeleteAsync(WorkItemActor actor, string workItemId)
     {
-        var wi = await GetWorkItemAsync(workItemId);
+        var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
         // Neighbours whose dependency lists change, read before the item is gone.
@@ -2057,9 +1584,6 @@ public class WorkItemManager : IWorkItemManager
     // ──────────────────────────────────────────────────────────────────
     // Edit requests
     // ──────────────────────────────────────────────────────────────────
-
-    private Task<IReadOnlyDictionary<string, int>> PendingRequestsAsync(IReadOnlyCollection<string> workItemIds)
-        => _requests.PendingCountsAsync(workItemIds, CancellationToken.None);
 
     public async Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
