@@ -162,7 +162,7 @@ public class AdapterUsageParserTests
     }
 
     [Fact]
-    public void Claude_model_usage_that_spans_the_sessions_earlier_launches_is_not_used_on_a_resume()
+    public void Claude_model_usage_that_spans_the_sessions_earlier_launches_is_not_used_when_the_earlier_models_are_unknown()
     {
         // Total 5.00 on a session that had 3.00 before: the launch cost 2.00, but modelUsage costs 5.00, so it is session-wide.
         var stdout = string.Join('\n',
@@ -182,8 +182,15 @@ public class AdapterUsageParserTests
     {
         var stdout = "{\"type\":\"result\",\"total_cost_usd\":5.0,\"modelUsage\":{\"a\":{\"inputTokens\":9,\"outputTokens\":4,\"costUSD\":1.5},\"b\":{\"outputTokens\":6,\"costUSD\":0.5}}}";
 
-        var usage = AdapterUsageParser.ParseClaude(stdout, Earlier(3m))!;
+        var before = new ClaudeSessionTotals(3m, new Dictionary<string, ClaudeModelTokens>
+        {
+            ["a"] = new(2, 1, 0, 0),
+            ["b"] = new(0, 2, 0, 0),
+        });
 
+        var usage = AdapterUsageParser.ParseClaude(stdout, before)!;
+
+        Assert.Equal(9, usage.InputTokens);
         Assert.Equal(10, usage.OutputTokens);
         Assert.Equal(new[] { "a", "b" }, ModelIds.Split(usage.Model));
     }
