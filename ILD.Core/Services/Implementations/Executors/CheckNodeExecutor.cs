@@ -25,6 +25,9 @@ public sealed class CheckNodeExecutor : INodeExecutor
     /// <summary>How often the node starts the checks again for one still without a result at the current tree (the tree moved under it) before a person is asked.</summary>
     internal const int MaxRounds = 3;
 
+    /// <summary>How the output of the stop for checks failing unchanged starts: by it the stop is known again once a person has answered and the run's reason is cleared.</summary>
+    private const string FailingUnchangedOpening = "The same checks (";
+
     public NodeType NodeType => NodeType.Check;
 
     public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
@@ -32,8 +35,11 @@ public sealed class CheckNodeExecutor : INodeExecutor
         // Re-entry after a person answered the stop below: the answer routes, and nothing is run again.
         if (ctx.Run.ExternalActionResult is not null)
         {
+            var answer = ctx.Run.ExternalActionResult;
+            if (ctx.Run.ExternalActionResultType == ExternalActionResultType.Reject)
+                answer = await WithStoppedReportAsync(ctx, answer);
             yield return NodeOutcome.FromExternalAction(
-                ctx.Run.ExternalActionResult, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "Rejected");
+                answer, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "Rejected");
             yield break;
         }
 
@@ -114,10 +120,22 @@ public sealed class CheckNodeExecutor : INodeExecutor
             var failing = string.Join(", ", results.Where(r => !r.IsPassed).Select(r => r.Check));
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksFailingUnchanged,
-                $"The same checks ({failing}) failed again at the same tree as at this node's last visit: nothing changed, so sending the run round again would repeat the same round. A person decides how it goes on.\n\n{report}");
+                $"{FailingUnchangedOpening}{failing}) failed again at the same tree as at this node's last visit: nothing changed, so sending the run round again would repeat the same round. A person decides how it goes on.\n\n{report}");
             yield break;
         }
         yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", report);
+    }
+
+    /// <summary>
+    /// The note a person sent on along <c>on_failure</c>, followed by the report this visit stopped with when the same checks
+    /// failed unchanged: the next node has the failure to work on, not only the note.
+    /// </summary>
+    private static async Task<string> WithStoppedReportAsync(NodeExecutionContext ctx, string note)
+    {
+        var nodes = await ctx.Services.GetRequiredService<ILoopRunStore>().GetRunNodesAsync(ctx.Run.Id);
+        return ParkedNode.WaitingVisit(nodes, ctx.Node.Id)?.Output is { } stopped && stopped.StartsWith(FailingUnchangedOpening, StringComparison.Ordinal)
+            ? $"{note}\n\n{stopped}"
+            : note;
     }
 
     /// <summary>Why each of the executions that ended without a result did, as a block to put after the summary; empty when none says.</summary>
