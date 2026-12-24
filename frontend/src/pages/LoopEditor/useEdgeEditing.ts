@@ -12,7 +12,6 @@ import { isKeyForElsewhere } from "../../utils/keyboard";
 import { checkEdgeConstraints, buildEdge, appendEdge } from "../../utils/edgeUtils";
 import { EdgeType, type NodeType } from "../../types";
 
-/** Connecting nodes, and selecting and deleting edges. */
 interface EdgeEditingOptions {
   nodes: Node[];
   edges: Edge[];
@@ -26,6 +25,7 @@ interface EdgeEditingOptions {
   canvasRef: RefObject<HTMLDivElement | null>;
 }
 
+/** Connecting nodes, and selecting and deleting edges. */
 export function useEdgeEditing({
   nodes,
   edges,

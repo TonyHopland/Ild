@@ -14,7 +14,6 @@ import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { validateLoopGraphLocally } from "./utils/loopGraphValidation";
 import { unsavedFingerprint } from "./utils/unsavedFingerprint";
 
-/** Starting a new loop, and saving the open one through the review of what changes. */
 interface LoopSaveOptions {
   nodes: Node[];
   edges: Edge[];
@@ -46,6 +45,7 @@ interface LoopSaveOptions {
   setErrorText: (text: string) => void;
 }
 
+/** Starting a new loop, and saving the open one through the review of what changes. */
 export function useLoopSave({
   nodes,
   edges,
@@ -156,7 +156,7 @@ export function useLoopSave({
 
   // After a save the saved loop is the one shown: selected in the list, the
   // route pointing at it. The canvas itself is left as the user has it.
-  // Without the fetched template the canvas keeps its name and the id above
+  // Without the fetched template the canvas keeps its name and `createdFromNewCanvas`
   // stands in for the open loop.
   const showSavedLoop = (id: string, template: LoopTemplate | undefined) => {
     if (template) {

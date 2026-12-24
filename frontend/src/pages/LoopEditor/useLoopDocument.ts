@@ -28,7 +28,6 @@ import { canvasFingerprintOf, type GroupPrompt } from "./utils/canvas";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { unsavedFingerprint } from "./utils/unsavedFingerprint";
 
-/** The open loop as a document: putting one on the canvas, reading it back, and whether it is saved. */
 interface LoopDocumentOptions {
   nodes: Node[];
   edges: Edge[];
@@ -59,6 +58,7 @@ interface LoopDocumentOptions {
   closeReview: (savedFrom?: SavedFrom) => void;
 }
 
+/** The open loop as a document: putting one on the canvas, reading it back, and whether it is saved. */
 export function useLoopDocument({
   nodes,
   edges,
@@ -141,7 +141,6 @@ export function useLoopDocument({
     [setEdges, setNodes, replaceCanvas],
   );
 
-  // --- Export ---
   // Issue #5: nodes/edges change on every React Flow interaction, so we read
   // them from refs inside the handler instead of capturing in useCallback deps.
   // The same builder backs the loop editor context relay (ADR-0011), which reads

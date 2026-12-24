@@ -7,18 +7,16 @@ import type { RoomPushes } from "../../utils/loopGroups";
 import { serializeForExport } from "../../utils/loopTemplateExport";
 import type { LoopTemplate } from "../../types";
 import type { LoopTemplateVersion } from "./types";
-import type { SavedFrom } from "./useRequestReview";
 import { canvasFingerprintOf } from "./utils/canvas";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 
-/** A loop's old versions: listing them, opening one read-only, and leaving it. */
 interface VersionHistoryOptions {
   routeTemplateId: string | undefined;
   navigate: NavigateFunction;
   selectedTemplateRef: RefObject<LoopTemplate | null>;
   templatesRef: RefObject<LoopTemplate[]>;
   roomPushes: RefObject<Map<string, RoomPushes>>;
-  replaceCanvas: (saved: string, clean: string, savedFrom?: SavedFrom) => void;
+  replaceCanvas: (saved: string, clean: string) => void;
   setSelectedTemplate: Dispatch<SetStateAction<LoopTemplate | null>>;
   setNodes: Dispatch<SetStateAction<Node[]>>;
   setEdges: Dispatch<SetStateAction<Edge[]>>;
@@ -29,6 +27,7 @@ interface VersionHistoryOptions {
   setErrorText: (text: string) => void;
 }
 
+/** A loop's old versions: listing them, opening one read-only, and leaving it. */
 export function useVersionHistory({
   routeTemplateId,
   navigate,

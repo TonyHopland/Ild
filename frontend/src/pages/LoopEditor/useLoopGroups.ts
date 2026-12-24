@@ -32,7 +32,6 @@ import {
 import { snapshotPositions, tidyUp } from "../../utils/autoLayout";
 import type { GroupPrompt } from "./utils/canvas";
 
-/** Node groups on the canvas, and tidying the layout up and undoing it. */
 interface LoopGroupsOptions {
   nodes: Node[];
   edges: Edge[];
@@ -53,6 +52,7 @@ interface LoopGroupsOptions {
   fitCanvas: () => void;
 }
 
+/** Node groups on the canvas, and tidying the layout up and undoing it. */
 export function useLoopGroups({
   nodes,
   edges,
@@ -72,7 +72,7 @@ export function useLoopGroups({
   isPhone,
   fitCanvas,
 }: LoopGroupsOptions) {
-  // --- Groups, search, tidy up ---
+  // --- Groups, tidy up ---
   // A group moves with its frame, and a frame follows its members, so changes to
   // a group's own position become the members'.
   const onNodesChange = useCallback(

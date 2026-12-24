@@ -10,10 +10,8 @@ import type { NavigateFunction } from "react-router";
 import type { Node, Edge } from "@xyflow/react";
 import { loopTemplateService, aiAgentService } from "../../services/auth";
 import type { AiAgent, LoopTemplate } from "../../types";
-import type { SavedFrom } from "./useRequestReview";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 
-/** The template list and the AI agents, and what the sidebar does to a listed template. */
 interface LoopTemplatesOptions {
   selectedTemplate: LoopTemplate | null;
   setSelectedTemplate: Dispatch<SetStateAction<LoopTemplate | null>>;
@@ -23,9 +21,10 @@ interface LoopTemplatesOptions {
   setErrorText: (text: string) => void;
   routeTemplateId: string | undefined;
   navigate: NavigateFunction;
-  replaceCanvas: (saved: string, clean: string, savedFrom?: SavedFrom) => void;
+  replaceCanvas: (saved: string, clean: string) => void;
 }
 
+/** The template list and the AI agents, and what the sidebar does to a listed template. */
 export function useLoopTemplates({
   selectedTemplate,
   setSelectedTemplate,

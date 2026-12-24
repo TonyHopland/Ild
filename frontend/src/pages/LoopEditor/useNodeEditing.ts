@@ -12,7 +12,6 @@ import {
   CONDITION_DEFAULT_TEMPLATE,
 } from "./useNodeSettingsDraft";
 
-/** Dropping nodes on the canvas, editing their settings and deleting them. */
 interface NodeEditingOptions {
   draft: ReturnType<typeof useNodeSettingsDraft>;
   nodes: Node[];
@@ -31,6 +30,7 @@ interface NodeEditingOptions {
   removeEdgesOf: (nodeIds: ReadonlySet<string>) => void;
 }
 
+/** Dropping nodes on the canvas, editing their settings and deleting them. */
 export function useNodeEditing({
   draft,
   nodes,

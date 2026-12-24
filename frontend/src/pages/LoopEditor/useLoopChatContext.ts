@@ -38,7 +38,6 @@ export function useLoopChatSession() {
   };
 }
 
-/** Exposes the open loop to the chat and applies the edits the chat hub pushes back. */
 interface LoopChatContextOptions {
   session: ReturnType<typeof useLoopChatSession>;
   buildExportData: () => LoopTemplateExport;
@@ -48,6 +47,7 @@ interface LoopChatContextOptions {
   applyLoopDocument: (rawDocument: string) => void;
 }
 
+/** Exposes the open loop to the chat and applies the edits the chat hub pushes back. */
 export function useLoopChatContext({
   session: { chatConnectionState, onChat, offChat, invokeChat, chatSessionId, chatSessionIdRef },
   buildExportData,

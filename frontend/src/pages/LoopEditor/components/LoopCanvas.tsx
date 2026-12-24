@@ -58,7 +58,6 @@ const edgeTypes = {
   [LOOP_EDGE_TYPE]: LoopEdgeComponent,
 };
 
-/** The React Flow canvas with its toolbar, node search and keyboard handling. */
 interface LoopCanvasProps {
   hasLoop: boolean;
   canvasKey: string;
@@ -94,6 +93,7 @@ interface LoopCanvasProps {
   children: ReactNode;
 }
 
+/** The React Flow canvas with its toolbar, node search and keyboard handling. */
 export function LoopCanvas({
   hasLoop,
   canvasKey,
