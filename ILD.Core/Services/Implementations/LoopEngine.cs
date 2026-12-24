@@ -846,7 +846,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // view (the badge keys off HumanFeedbackReason, not status) until some
         // later transition happens to null it. Mirrors ResumeFromHaltAsync. The
         // field is a transient "currently parked" pointer for display only — its
-        // sole reader is WorkItemManager.BuildView; nothing routes on it, the
+        // sole reader is WorkItemReader.BuildView; nothing routes on it, the
         // interaction history lives in the EventLog, and the next park writes a
         // fresh reason — so nulling it here loses nothing.
         run.HumanFeedbackReason = null;

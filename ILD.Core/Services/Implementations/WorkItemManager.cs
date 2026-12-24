@@ -1,16 +1,9 @@
-using System.Net;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
-using ILD.Core.Services.RunHosts.Local;
-using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.Checks;
-using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Remote;
-using ILD.Data;
-using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
-using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,12 +23,10 @@ public class WorkItemManager : IWorkItemManager
     private readonly IWorkItemServerClient _server;
     private readonly IWorkItemServerOptionsResolver _options;
     private readonly IRunReclaimer _runReclaimer;
-    private readonly ILogger<WorkItemManager> _logger;
     private readonly IRequestStore _requests;
     private readonly IAgentAttachmentStore _agentAttachments;
     private readonly IIssueLinkService _issueLinks;
     private readonly IRequestEvents _requestEvents;
-
     private readonly IWorkItemChangeFeed _changeFeed;
     private readonly IRunChecks _runChecks;
     private readonly WorkItemPermissionDefaults _permissions;
@@ -91,14 +82,14 @@ public class WorkItemManager : IWorkItemManager
         _options = options;
         _notifier = notifier;
         _runReclaimer = runReclaimer;
-        _logger = logger ?? NullLogger<WorkItemManager>.Instance;
+        var log = logger ?? NullLogger<WorkItemManager>.Instance;
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
         _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
-        _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, _logger, _reader, _permissions);
-        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, _logger, _reader, _dependencies);
-        _branches = new WorkItemBranches(runHost, providerStore, repoManager, _logger, _reader);
+        _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions);
+        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies);
+        _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
-        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, _logger, _reader, _answers);
+        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers);
         _edits = new WorkItemEdits(server, options, notifier, issueLinks, _dependencies);
     }
 
@@ -458,6 +449,7 @@ public class WorkItemManager : IWorkItemManager
     public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
         => _answers.SubmitHumanFeedbackAnswerAsync(workItemId, runId, runNodeId, output, input, answeredBy, decidesOpenPrRequest);
 
+    /// <inheritdoc cref="WorkItemAnswers.StepLimitReason"/>
     public static string StepLimitReason(LoopRun run)
         => WorkItemAnswers.StepLimitReason(run);
 
