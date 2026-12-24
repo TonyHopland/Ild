@@ -28,8 +28,7 @@ public static class AiAgentSettings
         var provider = agent.AiProvider
             ?? throw new InvalidOperationException($"AI agent {agent.Id} was loaded without its provider");
         var config = provider.Config;
-        // What cannot be decrypted is carried as it is, for the launch to be refused.
-        if (Own(agent.ExtraArgs) is { } extraArgs && !SecretProtector.IsSealed(config))
+        if (Own(agent.ExtraArgs) is { } extraArgs)
             config = AiProviderConfig.WithField(config, ExtraArgsKey, ExtraCliArgs.Merge(rules, AiProviderConfig.Parse(config).ExtraArgs, extraArgs));
         var settings = MergedSettings(provider, agent);
 
@@ -42,9 +41,9 @@ public static class AiAgentSettings
             ApiKey = provider.ApiKey,
             Parallelism = provider.Parallelism,
             Config = config,
-            Settings = SecretProtector.IsSealed(provider.Settings) ? provider.Settings
-                : SecretProtector.IsSealed(agent.Settings) ? agent.Settings
-                : CliSettingsJson.Serialize(settings),
+            Settings = CliSettingsJson.Serialize(settings),
+            // Judged here, where the provider's and the agent's values are still apart.
+            LaunchRefused = LaunchRefusal.Of(provider, agent),
             Model = CliSettingsJson.Model(provider, settings),
             CreatedAt = provider.CreatedAt,
             UpdatedAt = provider.UpdatedAt,

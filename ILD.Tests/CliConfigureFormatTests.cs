@@ -181,6 +181,7 @@ public sealed class CliConfigureFormatTests
     [InlineData("old-model")]
     // A router's model names hold a slash of their own.
     [InlineData("openai/old-model")]
+    [InlineData("Local/old-model")]
     public void A_pick_counts_over_a_model_saved_without_its_provider(string saved)
     {
         var provider = Provider("opencode", $$"""{"model":"{{saved}}"}""");

@@ -213,12 +213,17 @@ public class AiAgentsController : ControllerBase
         };
         var rules = _adapterRegistry.GetTraits(provider.Type).ExtraCliArgs;
         var merged = AiAgentSettings.Merge(agent, rules);
+        // Nothing can be merged over what cannot be read.
+        var unread = LaunchRefusal.CannotRead(provider);
+        var problems = AiAgentSettings.Problems(provider, agent, rules);
+        if (unread is not null)
+            problems = problems.Prepend(new(AiAgentSettings.SettingsKey, unread));
         return Ok(new
         {
             model = merged.Model,
-            settings = merged.Settings,
+            settings = unread is null ? merged.Settings : null,
             extraArgs = AiProviderConfig.Parse(merged.Config).ExtraArgs,
-            problems = AiAgentSettings.Problems(provider, agent, rules).Select(p => new { field = p.Field, message = p.Message }),
+            problems = problems.Select(p => new { field = p.Field, message = p.Message }),
         });
     }
 

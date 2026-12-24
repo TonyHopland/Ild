@@ -11,28 +11,48 @@ public static class LaunchRefusal
     /// <param name="agent">The agent whose own values are laid over it; null when they already are, or there is none.</param>
     public static string? Of(AiProvider provider, AiAgent? agent = null)
     {
-        // Named for whoever holds what is wrong, so a provider's is said once and not again for each of its agents.
-        string Holder(bool providers) => providers || agent is null ? provider.Name : agent.Name;
-        if (SecretProtector.IsSealed(provider.ApiKey))
+        if (provider.LaunchRefused is { } merged) return merged;
+        if (UsesApiKey(provider.Type) && SecretProtector.IsSealed(provider.ApiKey))
             return $"The API key of '{provider.Name}' cannot be decrypted with the current ILD_SECRET_KEY, so nothing is started. Restore that key, or enter the API key again.";
+        if (CannotRead(provider, agent) is { } unread) return unread;
 
-        var providersSealed = SecretProtector.IsSealed(provider.Settings) || SecretProtector.IsSealed(provider.Config);
-        if (providersSealed || SecretProtector.IsSealed(agent?.Settings))
-            return $"The stored settings of '{Holder(providersSealed)}' cannot be decrypted with the current ILD_SECRET_KEY, so nothing is started. Restore that key, or set them again.";
+        var providersOld = LegacySettingsConversion.HeldBack(provider);
+        if (providersOld || agent is not null && LegacySettingsConversion.HeldBack(agent))
+            return $"Settings of '{Holder(provider, agent, providersOld)}' from before the update are not converted, so nothing is started. Save its settings, or dismiss its message to go on without them.";
         if (!string.Equals(provider.Type, "claude-code", StringComparison.OrdinalIgnoreCase)) return null;
 
         var providersArgument = NamesSettings(AiProviderConfig.Parse(provider.Config).ExtraArgs);
         if (providersArgument || NamesSettings(agent?.ExtraArgs))
-            return $"The extra CLI arguments of '{Holder(providersArgument)}' have --settings, which would replace the settings ILD gives Claude Code, so nothing is started. Remove it, and put what it set in the settings JSON.";
-        if (DeniesEverything(AiAgentSettings.MergedSettings(provider, agent)))
-            return $"A permission rule '*' of '{Holder(DeniesEverything(AiAgentSettings.MergedSettings(provider)))}' would also switch off ILD's own tools, so nothing is started. Name the tools it is meant for instead.";
+            return $"The extra CLI arguments of '{Holder(provider, agent, providersArgument)}' have --settings, which would replace the settings ILD gives Claude Code, so nothing is started. Remove it, and put what it set in the settings JSON.";
+        if (BroadRule(AiAgentSettings.MergedSettings(provider, agent)) is { } rule)
+            return $"The permission rule '{rule}' of '{Holder(provider, agent, BroadRule(AiAgentSettings.MergedSettings(provider)) is not null)}' would also switch off ILD's own tools, so nothing is started. Name the tools or servers it is meant for instead.";
         return null;
     }
+
+    /// <summary>Why the stored settings of a provider or agent cannot be read; null when they can.</summary>
+    public static string? CannotRead(AiProvider provider, AiAgent? agent = null)
+    {
+        var providersSealed = SecretProtector.IsSealed(provider.Settings) || SecretProtector.IsSealed(provider.Config);
+        return providersSealed || SecretProtector.IsSealed(agent?.Settings)
+            ? $"The stored settings of '{Holder(provider, agent, providersSealed)}' cannot be decrypted with the current ILD_SECRET_KEY, so nothing is started. Restore that key, or set them again."
+            : null;
+    }
+
+    // Named for whoever holds what is wrong, so a provider's is said once and not again for each of its agents.
+    private static string Holder(AiProvider provider, AiAgent? agent, bool providers)
+        => providers || agent is null ? provider.Name : agent.Name;
+
+    // Codex and Copilot sign in through their CLI: a key left from an earlier type is never used.
+    private static bool UsesApiKey(string type)
+        => type.ToLowerInvariant() is "claude-code" or "opencode" or "pi" or "agy";
 
     private static bool NamesSettings(string? extraArgs)
         => ExtraCliArgs.Tokenize(extraArgs).Tokens.Any(t => t == "--settings" || t.StartsWith("--settings=", StringComparison.Ordinal));
 
-    private static bool DeniesEverything(JsonObject settings)
-        => settings["permissions"] is JsonObject permissions
-            && new[] { "deny", "ask" }.Any(list => permissions[list] is JsonArray rules && rules.Any(r => CliSettingsJson.Text(r) == "*"));
+    private static string? BroadRule(JsonObject settings)
+        => settings["permissions"] is not JsonObject permissions ? null
+            : new[] { "deny", "ask" }
+                .SelectMany(list => permissions[list] as JsonArray ?? [])
+                .Select(CliSettingsJson.Text)
+                .FirstOrDefault(rule => rule is not null && CliSettingsJson.SwitchesOffMore(rule));
 }

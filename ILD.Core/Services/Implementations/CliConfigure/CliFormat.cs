@@ -309,7 +309,7 @@ public abstract class CliFormat
         }
 
         private static bool Ours(string model, CliContext context)
-            => context.ModelProvider is not { } id || model.StartsWith(id + "/", StringComparison.Ordinal);
+            => context.ModelProvider is not { } id || model.StartsWith(id + "/", StringComparison.OrdinalIgnoreCase);
 
         // What ILD wrote for the provider's server and its models, which is not the user's.
         private static void WithoutDeclared(JsonObject declared)

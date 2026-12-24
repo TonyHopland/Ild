@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -13,7 +14,7 @@ public class CliSettingsOwnershipTests
     [Theory]
     [InlineData("claude-code", """
         {"apiKeyHelper":"x","forceLoginOrgUUID":"x","allowedMcpServers":[{"serverName":"docs"}],"deniedMcpServers":[{"serverName":"ild"}],
-         "permissions":{"deny":["mcp__ild","mcp__ild__get_workitem","mcp__*","mcp__i*","*"],"ask":["mcp__ild__run_checks"],"disableBypassPermissionsMode":"disable"},
+         "permissions":{"deny":["mcp__ild","mcp__ild__get_workitem","mcp__ild__*"],"ask":["mcp__ild__run_checks"],"disableBypassPermissionsMode":"disable"},
          "env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1","ANTHROPIC_AWS_BASE_URL":"x","CLAUDE_CODE_USE_MANTLE":"1","ANTHROPIC_BEDROCK_MANTLE_BASE_URL":"x",
                 "ANTHROPIC_UNIX_SOCKET":"x","CLAUDE_CODE_OAUTH_REFRESH_TOKEN":"x","CLAUDE_CODE_SKIP_BEDROCK_AUTH":"1","https_proxy":"x"}}
         """, """{"deniedMcpServers":[],"permissions":{"deny":[],"ask":[]},"env":{}}""")]
@@ -32,19 +33,10 @@ public class CliSettingsOwnershipTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(left ?? settings), given), given.ToJsonString());
     }
 
-    [Fact]
-    public void A_rule_against_every_server_still_holds_for_the_others()
-    {
-        var given = CliSettingsJson.WithoutIldOwned("claude-code", CliSettingsJson.Parse(
-            """{"mcpServers":{"docs":{},"my.db":{}},"permissions":{"deny":["mcp__*","Bash"],"ask":["mcp__*__write"]}}"""));
-
-        Assert.Equal("""["Bash","mcp__docs","mcp__my_db"]""", given["permissions"]!["deny"]!.ToJsonString());
-        Assert.Equal("""["mcp__*__write"]""", given["permissions"]!["ask"]!.ToJsonString());
-    }
-
     [Theory]
     [InlineData("""{"extraArgs":"--settings x.json"}""", null, null, "--settings")]
     [InlineData(null, """{"permissions":{"deny":["*"]}}""", null, "rule '*'")]
+    [InlineData(null, """{"permissions":{"ask":["mcp__*"]}}""", null, "rule 'mcp__*'")]
     [InlineData(null, "enc.v1.AAAA", null, "cannot be decrypted")]
     [InlineData("enc.v1.AAAA", null, null, "cannot be decrypted")]
     [InlineData(null, null, "enc.v1.AAAA", "API key")]
@@ -61,6 +53,15 @@ public class CliSettingsOwnershipTests
 
         Assert.False(result.Success);
         Assert.Contains(says, result.Error);
+    }
+
+    [Fact]
+    public void Only_what_a_launch_needs_holds_it_or_a_move_up()
+    {
+        // Codex signs in through its CLI, so a key left from an earlier type does not matter.
+        Assert.Null(LaunchRefusal.Of(new AiProvider { Name = "cx", Type = "codex", ApiKey = "enc.v1.AAAA" }));
+        var refused = new AiProvider { Name = "cc", Type = "claude-code", ApiKey = "enc.v1.AAAA", Settings = """{"permissions":{"deny":["*"]}}""" };
+        Assert.Null(CliSave.UnreadableForMove(refused, new AiAgent { Name = "a", AiProvider = refused }));
     }
 
     [Fact]

@@ -145,6 +145,9 @@ public sealed class LegacySettingsConversionTests : IDisposable
         Assert.Contains("Model: n", LegacySettingsConversion.Problem(readable));
         Assert.Contains("Model: o", LegacySettingsConversion.Problem(unreadable));
         Assert.Equal(("m", "n"), (provider.LegacyModel, readable.LegacyModel));
+        // None of them is started without what it had, one added since with nothing of its own included.
+        foreach (var agent in new[] { readable, unreadable, new AiAgent { Name = "c", AiProvider = provider } })
+            Assert.Contains("not converted", AiAgentSettings.Merge(agent, ClaudeCodeAdapter.TypeTraits.ExtraCliArgs).LaunchRefused);
     }
 
     [Fact]

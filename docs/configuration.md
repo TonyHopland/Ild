@@ -1326,12 +1326,12 @@ What ILD must set itself wins over the JSON: the login, the model gateway, the e
 proxy, ILD's own `ild` MCP server, and what an unattended run needs. Put no model key
 in the JSON; the agent never holds the real one. A launch is not given the entries that
 would say otherwise, such as Claude Code's `apiKeyHelper` or `env.ANTHROPIC_BASE_URL`,
-a Claude Code rule that denies the `mcp__ild` tools, or Codex's `model_provider`. A
-broader Claude Code rule such as `mcp__*` is kept for the other servers by name.
+a Claude Code rule that denies the `mcp__ild` tools, or Codex's `model_provider`.
 
-Nothing is started, and the **AI Providers** page says why, for a Claude Code rule `*`,
-for `--settings` in Claude Code's extra CLI arguments, or for a stored setting or API
-key that `ILD_SECRET_KEY` cannot decrypt.
+Nothing is started, and the **AI Providers** page says why, for a Claude Code deny or
+ask rule that takes ILD's tools along with others (`*`, `mcp__*`), for `--settings` in
+Claude Code's extra CLI arguments, for a stored setting or a used API key that
+`ILD_SECRET_KEY` cannot decrypt, or while old settings wait to be converted (below).
 
 Pi's own `models.json`, which a provider signing in through Pi takes from ILD's home,
 goes into a run's container or pod with its literal keys and secret headers replaced.
@@ -1363,9 +1363,10 @@ The update converts the earlier Model, Custom MCP servers and Custom OpenCode co
 fields by itself, also in a restored older backup. A value it cannot convert is kept and
 shown on the provider or agent, which runs without it until its settings are saved or
 the message is dismissed. A value `ILD_SECRET_KEY` cannot decrypt stays as stored until
-the settings are saved, which discards it. Meanwhile its provider and agents are not
-converted, and each shows what it had before; they are converted once the right key is
-back.
+the settings are saved (for a provider's config, also its extra CLI arguments), which
+discards it. Meanwhile its provider and agents are not converted, each shows what it had
+before, and nothing is started for those that had something; they are converted once the
+right key is back.
 **An older ILD cannot read converted settings, so take a backup before updating.**
 
 ### Extra CLI arguments

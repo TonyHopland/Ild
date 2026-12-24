@@ -16,7 +16,7 @@ public sealed record AiAgentMove(AiAgent Moved, IReadOnlyList<string> Changes, S
         AiAgent agent, AiProvider target, ExtraCliArgsRules rules, IReadOnlyList<NetworkPolicyEntry> networkRules)
     {
         var (moved, settings) = AiAgentSettings.Rebase(agent, target, rules);
-        if ((CliSave.Unreadable(agent.AiProvider!, agent) ?? CliSave.Unreadable(target)) is { } unreadable) return new(moved, [], unreadable);
+        if ((CliSave.UnreadableForMove(agent.AiProvider!, agent) ?? CliSave.UnreadableForMove(target)) is { } unreadable) return new(moved, [], unreadable);
         return new(
             moved,
             [.. settings, .. ProviderChanges(agent.AiProvider!, target), .. NetworkChanges(agent.AiProviderId, target.Id, networkRules)],

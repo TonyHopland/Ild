@@ -34,6 +34,10 @@ public class AiProvider : IHasUpdatedAt
     [NotMapped]
     public string Model { get; set; } = string.Empty;
 
+    /// <summary>On the copy made for an agent's launch: why nothing is started for it. Never stored.</summary>
+    [NotMapped]
+    public string? LaunchRefused { get; set; }
+
     /// <summary>The model from before <see cref="Settings"/>, until the conversion reads it.</summary>
     [Required]
     [MaxLength(256)]

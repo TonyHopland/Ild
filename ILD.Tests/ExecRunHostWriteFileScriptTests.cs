@@ -31,6 +31,17 @@ public sealed class ExecRunHostWriteFileScriptTests : IDisposable
         Assert.False(File.Exists(beside));
     }
 
+    [Fact]
+    public void A_private_file_and_its_folder_are_their_owners_alone()
+    {
+        var file = Path.Combine(_dir, "home", "config.toml");
+
+        Assert.Equal(0, Run(file, "own", "key").Exit);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(file)!));
+    }
+
     private (int Exit, string StdErr) Run(string path, string mode, string content)
         => Start(ExecRunHost.WriteFileScript, content, path, mode);
 

@@ -191,9 +191,18 @@ public static class CliSave
     /// what the user wrote.
     /// </summary>
     public static SettingProblem? Unreadable(AiProvider provider, AiAgent? agent = null)
+        => LaunchRefusal.Of(provider, agent) is { } refused
+            ? new(AiAgentSettings.SettingsKey, refused)
+            : NotConverted(provider, agent);
+
+    /// <summary>As <see cref="Unreadable"/> for a move, which starts nothing: only what would be lost or cannot be read stops it.</summary>
+    public static SettingProblem? UnreadableForMove(AiProvider provider, AiAgent? agent = null)
+        => LaunchRefusal.CannotRead(provider, agent) is { } unread
+            ? new(AiAgentSettings.SettingsKey, unread)
+            : NotConverted(provider, agent);
+
+    private static SettingProblem? NotConverted(AiProvider provider, AiAgent? agent)
     {
-        if (LaunchRefusal.Of(provider, agent) is { } refused)
-            return new(AiAgentSettings.SettingsKey, refused);
         var owner = LegacySettingsConversion.Problem(provider) is not null ? provider.Name
             : agent is not null && LegacySettingsConversion.Problem(agent) is not null ? agent.Name
             : null;

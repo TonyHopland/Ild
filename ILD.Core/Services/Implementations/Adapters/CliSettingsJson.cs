@@ -154,10 +154,9 @@ public static class CliSettingsJson
         if (settings["permissions"] is JsonObject permissions)
         {
             permissions.Remove("disableBypassPermissionsMode");
-            var others = (settings["mcpServers"] as JsonObject)?.Select(p => p.Key).Where(k => k != "ild").ToList() ?? [];
+            // A pattern that takes more than ILD's tools stays, and nothing is started with it (LaunchRefusal).
             foreach (var list in new[] { "deny", "ask" })
-                if (permissions[list] is JsonArray rules)
-                    ExemptIld(rules, others);
+                RemoveWhere(permissions[list], rule => Text(rule) is { } text && NamesIldTools(text) && !SwitchesOffMore(text));
         }
         if (settings["env"] is JsonObject env)
             foreach (var name in env.Select(p => p.Key).ToList())
@@ -165,24 +164,9 @@ public static class CliSettingsJson
                     env.Remove(name);
     }
 
-    // A rule that takes ILD's tools goes; where it is a pattern such as "mcp__*", the other servers it takes stay named.
-    private static void ExemptIld(JsonArray rules, IReadOnlyList<string> otherServers)
-    {
-        foreach (var rule in rules.ToList())
-        {
-            if (Text(rule) is not { } text || !NamesIldTools(text)) continue;
-            rules.Remove(rule);
-            if (text.StartsWith("mcp__ild__", StringComparison.Ordinal)) continue;
-            foreach (var server in otherServers)
-            {
-                // As Claude Code names a server in a tool's name.
-                var tools = "mcp__" + Regex.Replace(server, "[^A-Za-z0-9_-]", "_");
-                var named = Matches(text, tools) ? tools : Matches(text, tools + "__x") ? tools + "__*" : null;
-                if (named is not null && !rules.Any(r => Text(r) == named))
-                    rules.Add((JsonNode)named);
-            }
-        }
-    }
+    /// <summary>A pattern such as "*" or "mcp__*": it switches off ILD's tools along with others the user means to.</summary>
+    internal static bool SwitchesOffMore(string rule)
+        => rule.Contains('*') && !rule.StartsWith("mcp__ild__", StringComparison.Ordinal) && NamesIldTools(rule);
 
     private static bool Matches(string rule, string tool)
         => Regex.IsMatch(tool, "^" + Regex.Escape(rule).Replace("\\*", ".*") + "$");

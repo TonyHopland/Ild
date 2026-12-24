@@ -23,12 +23,15 @@ public static class LegacySettingsConversion
 
     private const string CannotDecrypt = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept until the settings are saved, which discards it.";
 
+    private const string CannotDecryptConfig = "A stored value cannot be decrypted with the current ILD_SECRET_KEY. It is kept until the settings or extra CLI arguments are saved, which discards it.";
+
     private sealed record Old(string? Model, string? Servers, string? Opencode);
 
     /// <summary>What is wrong with the provider's stored settings; null when nothing is.</summary>
     public static string? Problem(AiProvider provider)
         => IsSealed(provider) || SecretProtector.IsSealed(provider.Unconverted)
-            ? Lines(CannotDecrypt, OldValues(provider))
+            // Extra CLI arguments are kept in the config, so saving them replaces one that cannot be read.
+            ? Lines(SecretProtector.IsSealed(provider.Config) ? CannotDecryptConfig : CannotDecrypt, OldValues(provider))
             : provider.Unconverted;
 
     /// <summary>What is wrong with the agent's stored settings; null when nothing is.</summary>
@@ -36,6 +39,14 @@ public static class LegacySettingsConversion
         => IsSealed(agent) || SecretProtector.IsSealed(agent.Unconverted)
             ? Lines(CannotDecrypt, OldValues(agent))
             : agent.Unconverted;
+
+    /// <summary>Whether values from before the update still wait to be converted, so a launch would run without them.</summary>
+    public static bool HeldBack(AiProvider provider)
+        => AiAgentSettings.Own(provider.LegacyModel) is not null
+            || (ReadConfig(provider.Config) ?? []).Any(p => IsLegacyKey(provider, p.Key) && AiAgentSettings.Own(p.Value?.ToString()) is not null);
+
+    /// <inheritdoc cref="HeldBack(AiProvider)"/>
+    public static bool HeldBack(AiAgent agent) => HasLegacy(agent);
 
     private static bool IsSealed(AiProvider provider)
         => SecretProtector.IsSealed(provider.Config) || SecretProtector.IsSealed(provider.Settings);

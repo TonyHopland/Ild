@@ -297,6 +297,12 @@ public sealed class AiAgentsControllerTests : IDisposable
         Assert.Equal("""{"model":"opus","mcpServers":{"docs":{"command":"docs"},"web":{"command":"web"}}}""", preview.GetProperty("settings").GetString());
         Assert.Empty(preview.GetProperty("problems").EnumerateArray());
         Assert.Null(Assert.Single(await StoredAsync()).Settings);
+
+        // Under a key that opens nothing, what is stored is never shown as if it were the settings.
+        await _db.Context.AiProviders.ExecuteUpdateAsync(p => p.SetProperty(x => x.Settings, "enc.v1.AAAA"), Ct);
+        var unread = Body(await Agents().Preview(new() { AiProviderId = provider }));
+        Assert.Equal(JsonValueKind.Null, unread.GetProperty("settings").ValueKind);
+        Assert.Contains("cannot be decrypted", Assert.Single(unread.GetProperty("problems").EnumerateArray()).GetProperty("message").GetString());
     }
 
     [Fact]
