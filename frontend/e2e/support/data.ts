@@ -18,6 +18,7 @@ export const aiProvider = {
   baseUrl: "https://ai.example.com",
   apiKey: "",
   model: "example-model",
+  settings: '{"model":"example-model"}',
   parallelism: 1,
   createdAt: "2026-01-01T00:00:00Z",
 };

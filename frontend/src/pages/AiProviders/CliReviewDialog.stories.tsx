@@ -6,9 +6,7 @@ import CliReviewDialog from "./CliReviewDialog";
 const unchanged: CliReview = {
   id: "r1",
   error: null,
-  model: null,
-  servers: [],
-  config: [],
+  changes: [],
   notKept: [],
   warnings: [],
   hasChanges: false,
@@ -17,37 +15,16 @@ const unchanged: CliReview = {
 const changes: CliReview = {
   ...unchanged,
   hasChanges: true,
-  model: { from: "sonnet", to: "opus" },
-  servers: [
+  changes: [
+    { path: "model", change: "changed", old: "sonnet", new: "opus" },
     {
-      name: "docs",
+      path: "mcpServers.docs",
       change: "added",
-      command: "npx",
-      args: ["-y", "@example/docs-mcp-server-with-a-rather-long-package-name@latest"],
-      url: null,
-      env: ["DOCS_TOKEN"],
-      headers: [],
+      old: null,
+      new: '{\n  "command": "npx",\n  "args": ["-y", "@example/docs-mcp-server-with-a-rather-long-package-name@latest"],\n  "env": {\n    "DOCS_TOKEN": "••••"\n  }\n}',
     },
-    {
-      name: "search",
-      change: "changed",
-      command: null,
-      args: [],
-      url: "https://search.example.com/mcp",
-      env: [],
-      headers: ["Authorization"],
-    },
-    {
-      name: "old",
-      change: "removed",
-      command: null,
-      args: [],
-      url: null,
-      env: [],
-      headers: [],
-    },
+    { path: "permissions.defaultMode", change: "removed", old: "plan", new: null },
   ],
-  config: [{ path: "theme", value: '"dark"' }],
 };
 
 const meta = {
@@ -66,8 +43,11 @@ const fitsWidth = async (element: Element) => {
 export const Changes: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("opus")).toBeVisible();
-    await expect(canvas.getByText("Environment (values hidden): DOCS_TOKEN")).toBeVisible();
+    const [model, added, removed] = canvas.getAllByRole("listitem");
+    await expect(model).toHaveTextContent(/model changed\s*Old\s*sonnet\s*New\s*opus/);
+    await expect(added).not.toHaveTextContent("Old");
+    await expect(removed).toHaveTextContent(/removed\s*Old\s*plan/);
+    await expect(removed).not.toHaveTextContent("New");
     await expect(canvas.getByRole("button", { name: "Save" })).toBeEnabled();
     await fitsWidth(canvasElement.querySelector(".modal-content")!);
   },
@@ -93,11 +73,32 @@ export const NothingChanged: Story = {
 };
 
 export const ThingsNotKept: Story = {
-  args: { review: { ...changes, notKept: ["hooks", ".claude/skills"] } },
+  args: {
+    review: {
+      ...unchanged,
+      notKept: [
+        {
+          name: ".claude/skills",
+          reason: "Files installed in the CLI's home do not reach runs.",
+          value: null,
+        },
+        {
+          name: "provider.other.models",
+          reason: "Only this provider's models are kept.",
+          value: '{\n  "a-model": {}\n}',
+        },
+      ],
+    },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: "Not kept" })).toBeVisible();
     await expect(canvas.getByText(".claude/skills")).toBeVisible();
+    await expect(canvas.getByText(/a-model/)).toBeVisible();
+    // Something did change, though none of it can be saved.
+    await expect(canvas.queryByText("Nothing changed.")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Save" })).toBeNull();
+    await fitsWidth(canvasElement.querySelector(".modal-content")!);
   },
 };
 

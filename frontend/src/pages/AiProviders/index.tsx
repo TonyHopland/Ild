@@ -310,6 +310,11 @@ export default function AiProviders() {
                   </span>
                 )}
               </div>
+              {provider.settingsProblem && (
+                <div className="ap-why">
+                  A setting could not be converted at the update. Edit the provider to see it.
+                </div>
+              )}
               <div className="provider-repos-head">
                 <span>Agents ({own.length})</span>
                 <button
@@ -362,6 +367,12 @@ export default function AiProviders() {
                             <div className="repo-url">
                               {agent.effectiveModel || "CLI's default model"}
                             </div>
+                            {agent.settingsProblem && (
+                              <div className="ap-why">
+                                A setting could not be converted at the update. Edit the agent to
+                                see it.
+                              </div>
+                            )}
                           </div>
                           <div className="repo-actions">
                             <button
@@ -507,7 +518,6 @@ export default function AiProviders() {
           provider={agentForm.provider}
           agent={agentForm.agent}
           agents={agentForm.agents}
-          adapters={adapters}
           onClose={() => setAgentForm(null)}
           onSaved={async () => {
             await loadData();
@@ -625,6 +635,20 @@ export default function AiProviders() {
           cursor: pointer;
         }
 
+        .modal-body textarea.ap-settings {
+          font-family: monospace;
+        }
+        .ap-unconverted {
+          margin-top: 0.5rem;
+          font-size: 0.8rem;
+          color: #f59e0b;
+        }
+        .ap-unconverted p { margin: 0 0 0.25rem; }
+        .ap-unconverted pre {
+          margin: 0;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
         .ap-cli-note {
           font-size: 0.8rem;
           color: #a0a0b0;

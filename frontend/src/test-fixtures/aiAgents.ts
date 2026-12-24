@@ -11,11 +11,9 @@ export const makeAgent = (declared: Partial<AiAgent> = {}): AiAgent => {
     name,
     isDefault: false,
     parallelism: null,
-    model: null,
     effectiveModel: "",
-    customMcpServersJson: null,
+    settings: null,
     extraArgs: null,
-    opencodeConfigJson: null,
     tags: [],
     ...declared,
   };

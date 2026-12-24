@@ -34,6 +34,8 @@ const SEPARATOR = "\u001e";
 /** Well within the 30 s of silence after which the client reconnects, and reads its lists again. */
 const PING_MS = 10_000;
 
+const modelIn = (settings?: string): string => JSON.parse(settings || "{}").model ?? "";
+
 /**
  * The server the app talks to, mocked in the browser: every `/api/v1` request is answered from
  * the state below, and the SignalR hubs connect to a socket the test can push events down. A test
@@ -248,7 +250,12 @@ export class FakeServer {
     this.post("/aiproviders", ({ body }) => {
       const { agentName, ...own } = body;
       const id = `ai-${this.providers.length + 1}`;
-      const created = { ...own, id, createdAt: new Date().toISOString() } as AiProvider;
+      const created = {
+        ...own,
+        id,
+        model: modelIn(own.settings),
+        createdAt: new Date().toISOString(),
+      } as AiProvider;
       this.providers.push(created);
       this.agents.push(this.agentOf(created, { id, name: agentName }));
       return created;
@@ -259,28 +266,24 @@ export class FakeServer {
       const created = this.agentOf(provider, {
         ...body,
         id: `agent-${this.agents.length + 1}`,
-        model: body.model || null,
-        effectiveModel: body.model || provider.model,
+        effectiveModel: modelIn(body.settings) || provider.model,
       });
       this.agents.push(created);
       return created;
     });
     this.post("/aiagents/preview", ({ body }) => ({
-      model: body.model || this.providers.find((p) => p.id === body.aiProviderId)!.model,
-      customMcpServersJson: body.customMcpServersJson || null,
+      model:
+        modelIn(body.settings) || this.providers.find((p) => p.id === body.aiProviderId)!.model,
+      settings: body.settings || null,
       extraArgs: body.extraArgs || null,
-      opencodeConfigJson: body.opencodeConfigJson || null,
       problems: [],
     }));
     this.get("/AgentAdapters", () => [
       { type: "claude-code", modelSupport: "Optional", displayName: "Claude Code", cliAuth: null },
     ]);
-    this.get("/AgentAdapters/*/config-schema", () =>
-      [
-        ["customMcpServersJson", "Custom MCP servers (JSON)"],
-        ["extraArgs", "Extra CLI arguments"],
-      ].map(([name, label]) => ({ name, label, type: "Textarea", required: false })),
-    );
+    this.get("/AgentAdapters/*/config-schema", () => [
+      { name: "extraArgs", label: "Extra CLI arguments", type: "Textarea", required: false },
+    ]);
     this.get("/managedagents", () => []);
     this.get("/requests", () => this.requests);
     this.post("/requests/*/approve", ({ params: [id] }) => ({ id, state: "approved" }));

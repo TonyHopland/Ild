@@ -376,16 +376,14 @@ describe("the Installed agent CLIs menu", () => {
   });
 });
 
-// The MCP-capable adapters (opencode, claude-code) advertise a single
-// "Custom MCP servers (JSON)" textarea via /AgentAdapters/{type}/config-schema.
-const customMcpSchema = [
+const extraArgsSchema = [
   {
-    name: "customMcpServersJson",
+    name: "extraArgs",
     type: ConfigFieldType.Textarea,
-    label: "Custom MCP servers (JSON)",
+    label: "Extra CLI arguments",
     required: false,
     defaultValue: null,
-    description: "Optional. A JSON object mapping a server name to its definition.",
+    description: "Optional. Split like a shell command line.",
     options: null,
   },
 ];
@@ -671,8 +669,8 @@ describe("AI Providers page", () => {
       target: { value: "https://generativelanguage.googleapis.com" },
     });
 
-    fireEvent.change(screen.getByLabelText("Model"), {
-      target: { value: "gemini-pro" },
+    fireEvent.change(screen.getByLabelText("Settings (JSON)"), {
+      target: { value: '{"model":"gemini-pro"}' },
     });
 
     fireEvent.click(screen.getByText("Create"));
@@ -687,11 +685,11 @@ describe("AI Providers page", () => {
       name: "Pi Local",
       type: "pi",
       baseUrl: "https://generativelanguage.googleapis.com",
-      model: "gemini-pro",
+      settings: '{"model":"gemini-pro"}',
     });
   });
 
-  test("selecting the copilot CLI-auth type hides the auth fields but keeps the model", async () => {
+  test("selecting the copilot CLI-auth type hides the auth fields but keeps the settings", async () => {
     serveProviders({ types: ["opencode", "pi", "claude-code", "copilot"] });
     renderProviders();
 
@@ -704,20 +702,17 @@ describe("AI Providers page", () => {
       expect(screen.getByText("New Provider")).toBeTruthy();
     });
 
-    // Base URL / Model / API Key are shown until a CLI-auth type is picked.
+    // Base URL and API Key are shown until a CLI-auth type is picked.
     expect(screen.getByLabelText("Base URL")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Type"), {
       target: { value: "copilot" },
     });
 
-    // CLI-auth: the fields the CLI owns disappear and the login note takes
-    // their place. The model is not one of them — copilot's adapter declares it
-    // optional, so the field stays and says what blank means.
+    // CLI-auth: the fields the CLI owns disappear and the login note takes their place.
     expect(screen.queryByLabelText("Base URL")).toBeFalsy();
     expect(screen.queryByLabelText("API Key")).toBeFalsy();
-    expect(screen.getByLabelText("Model (optional)")).toBeTruthy();
-    expect(screen.getByText(/Leave blank to use the CLI/)).toBeTruthy();
+    expect(screen.getByLabelText("Settings (JSON)")).toBeTruthy();
     expect(screen.getByText("/login")).toBeTruthy();
     expect(screen.getByText("/login").tagName).toBe("CODE");
     // The note is Copilot-specific rather than the Claude Code wording.
@@ -777,7 +772,6 @@ describe("AI Providers page", () => {
       name: "Pi Updated",
       type: "pi",
       baseUrl: "http://pi.local",
-      model: "gpt-4",
     });
   });
 
@@ -928,139 +922,42 @@ describe("AI Providers page", () => {
     expect(screen.getByText("Update to 0.80.2")).toBeTruthy();
   });
 
-  test("edit modal renders the Custom MCP servers field for an opencode provider and seeds its value", async () => {
+  test.each([
+    ["an edited value is sent", '{"model":"gpt-5"}'],
+    ["an untouched one is left out, keeping what could not be converted", null],
+  ])("shows the stored settings laid out, and %s", async (_, typed) => {
     const providers = [
       {
         id: "ai-1",
-        name: "OpenCode",
-        type: "opencode",
-        baseUrl: "http://opencode.local",
+        name: "Pi",
+        type: "pi",
+        baseUrl: "http://pi.local",
         apiKey: "key",
-        model: "claude-3",
-        isDefault: false,
-        customMcpServersJson: '{"chrome-devtools":{"command":["npx"]}}',
+        model: "gpt-4",
+        settings: '{"model":"gpt-4"}',
+        settingsProblem: "Custom MCP servers: {broken",
         createdAt: "2025-02-01T00:00:00Z",
       },
     ];
-
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({ providers, types: ["opencode", "pi"], schema: customMcpSchema, requests }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
+    renderRouted(routingFetch({ providers, types: ["pi"], onWrite: () => providers[0], requests }));
+    await waitFor(() => expect(screen.getByText(/could not be converted/)).toBeTruthy());
 
     fireEvent.click(screen.getByText("Edit"));
-
-    // The schema-driven field appears and is pre-filled from the provider's
-    // non-secret customMcpServersJson value.
-    const textarea = (await screen.findByLabelText(
-      "Custom MCP servers (JSON)",
-    )) as HTMLTextAreaElement;
-    expect(textarea.tagName).toBe("TEXTAREA");
-    expect(textarea.value).toBe('{"chrome-devtools":{"command":["npx"]}}');
-  });
-
-  test("renders only the Custom MCP servers field, filtering out schema fields the save path can't persist", async () => {
-    // The save path only round-trips customMcpServersJson, so any other schema
-    // field the backend might advertise must not render (it would silently no-op).
-    const schemaWithExtra = [
-      {
-        name: "temperature",
-        type: ConfigFieldType.Number,
-        label: "Temperature",
-        required: false,
-        defaultValue: 0.7,
-        description: "Not persisted by this form.",
-        options: null,
-      },
-      ...customMcpSchema,
-    ];
-
-    const providers = [
-      {
-        id: "ai-1",
-        name: "OpenCode",
-        type: "opencode",
-        baseUrl: "http://opencode.local",
-        apiKey: "key",
-        model: "claude-3",
-        isDefault: false,
-        customMcpServersJson: '{"a":{"command":["npx"]}}',
-        createdAt: "2025-02-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({ providers, types: ["opencode", "pi"], schema: schemaWithExtra, requests }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    // The supported field renders…
-    await screen.findByLabelText("Custom MCP servers (JSON)");
-    // …but the unsupported extra field is filtered out.
-    expect(screen.queryByLabelText("Temperature")).toBeFalsy();
-  });
-
-  test("round-trips the Custom MCP servers value into the save payload", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "OpenCode",
-        type: "opencode",
-        baseUrl: "http://opencode.local",
-        apiKey: "key",
-        model: "claude-3",
-        isDefault: false,
-        customMcpServersJson: '{"old":{"command":["npx"]}}',
-        createdAt: "2025-02-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["opencode", "pi"],
-        schema: customMcpSchema,
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    const textarea = await screen.findByLabelText("Custom MCP servers (JSON)");
-    const newValue = '{"chrome-devtools":{"command":["npx","-y","chrome-devtools-mcp@latest"]}}';
-    fireEvent.change(textarea, { target: { value: newValue } });
+    const settings = (await screen.findByLabelText("Settings (JSON)")) as HTMLTextAreaElement;
+    expect(settings.value).toBe('{\n  "model": "gpt-4"\n}');
+    expect(screen.getByText("Custom MCP servers: {broken")).toBeTruthy();
+    expect(screen.getByText(/only agents with a model of their own can run/)).toBeTruthy();
+    if (typed) fireEvent.change(settings, { target: { value: typed } });
 
     fireEvent.click(screen.getByText("Update"));
-
     await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
 
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect(putReq).toBeTruthy();
-    // The edited value rides on the dedicated, non-secret field; the server folds
-    // it into AiProvider.Config, preserving any other stored keys.
-    expect((putReq!.body as { customMcpServersJson?: string }).customMcpServersJson).toBe(newValue);
+    const body = requests.find((r) => r.method === "PUT")!.body as { settings?: string };
+    expect(body.settings).toBe(typed ?? undefined);
   });
 
   test("edit modal renders the Extra CLI arguments field, seeds it and sends the edited value", async () => {
-    const extraArgsField = {
-      name: "extraArgs",
-      type: ConfigFieldType.Textarea,
-      label: "Extra CLI arguments",
-      required: false,
-      defaultValue: null,
-      description: "Optional. Split like a shell command line.",
-      options: null,
-    };
     const providers = [
       {
         id: "ai-1",
@@ -1068,8 +965,6 @@ describe("AI Providers page", () => {
         type: "claude-code",
         baseUrl: "",
         model: "",
-        isDefault: false,
-        customMcpServersJson: '{"a":{"command":["npx"]}}',
         extraArgs: "--effort high",
         createdAt: "2025-02-01T00:00:00Z",
       },
@@ -1080,7 +975,7 @@ describe("AI Providers page", () => {
       routingFetch({
         providers,
         types: ["claude-code"],
-        schema: [...customMcpSchema, extraArgsField],
+        schema: extraArgsSchema,
         onWrite: () => providers[0],
         requests,
       }),
@@ -1101,108 +996,7 @@ describe("AI Providers page", () => {
 
     const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
     expect(putReq).toBeTruthy();
-    const body = putReq!.body as { extraArgs?: string; customMcpServersJson?: string };
-    expect(body.extraArgs).toBe(newValue);
-    expect(body.customMcpServersJson).toBe('{"a":{"command":["npx"]}}');
-  });
-
-  test("edit modal renders the Custom OpenCode config field, seeds it and sends the edited value", async () => {
-    const opencodeConfigField = {
-      name: "opencodeConfigJson",
-      type: ConfigFieldType.Textarea,
-      label: "Custom OpenCode config (JSON)",
-      required: false,
-      defaultValue: null,
-      description: "Optional. Merged into the generated config.",
-      options: null,
-    };
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Coder",
-        type: "opencode",
-        baseUrl: "https://models.example.com/v1",
-        model: "m",
-        isDefault: false,
-        opencodeConfigJson: '{"instructions":["AGENTS.md"]}',
-        createdAt: "2025-02-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["opencode"],
-        schema: [opencodeConfigField],
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    const textarea = (await screen.findByLabelText(
-      "Custom OpenCode config (JSON)",
-    )) as HTMLTextAreaElement;
-    expect(textarea.value).toBe('{"instructions":["AGENTS.md"]}');
-    const newValue = '{"instructions":["docs/rules.md"]}';
-    fireEvent.change(textarea, { target: { value: newValue } });
-
-    fireEvent.click(screen.getByText("Update"));
-
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect(putReq).toBeTruthy();
-    expect((putReq!.body as { opencodeConfigJson?: string }).opencodeConfigJson).toBe(newValue);
-  });
-
-  test("saving a claude-code provider keeps its model instead of wiping it", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Claude Max",
-        type: "claude-code",
-        baseUrl: "",
-        apiKey: "",
-        model: "opus",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["claude-code", "pi"],
-        schema: customMcpSchema,
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    // The stored model seeds the field rather than being hidden and blanked.
-    const input = (await screen.findByLabelText("Model (optional)")) as HTMLInputElement;
-    expect(input.value).toBe("opus");
-    expect(input.required).toBe(false);
-
-    fireEvent.change(input, { target: { value: "sonnet" } });
-    fireEvent.click(screen.getByText("Update"));
-
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect((putReq!.body as { model?: string }).model).toBe("sonnet");
-    // Base URL is still the CLI's to own, so it keeps being blanked on save.
-    expect((putReq!.body as { baseUrl?: string }).baseUrl).toBe("");
+    expect((putReq!.body as { extraArgs?: string }).extraArgs).toBe(newValue);
   });
 
   test("saving a claude-code provider sends the long-lived token typed into its field", async () => {
@@ -1224,7 +1018,6 @@ describe("AI Providers page", () => {
       routingFetch({
         providers,
         types: ["claude-code", "pi"],
-        schema: customMcpSchema,
         onWrite: () => providers[0],
         requests,
       }),
@@ -1270,116 +1063,6 @@ describe("AI Providers page", () => {
     expect(screen.getAllByText("Credentials")).toHaveLength(2);
   });
 
-  test("a provider type whose adapter declares no model support shows no model input", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Mystery",
-        type: "mystery",
-        baseUrl: "http://mystery.local",
-        apiKey: "key",
-        model: "",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(routingFetch({ providers, types: ["mystery"], schema: [], requests }));
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-    await waitFor(() => expect(screen.getByText("Edit Provider")).toBeTruthy());
-
-    expect(screen.getByLabelText("Base URL")).toBeTruthy();
-    expect(screen.queryByLabelText("Model")).toBeFalsy();
-    expect(screen.queryByLabelText("Model (optional)")).toBeFalsy();
-  });
-
-  test("a required model can be left to the CLI, and an edited value is sent", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Pi",
-        type: "pi",
-        baseUrl: "http://pi.local",
-        apiKey: "key",
-        model: "gpt-4",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["pi"],
-        schema: [],
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    const input = (await screen.findByLabelText("Model")) as HTMLInputElement;
-    expect(input.required).toBe(false);
-    expect(screen.queryByText(/picked with Configure in CLI/)).toBeTruthy();
-
-    fireEvent.change(input, { target: { value: "gpt-5" } });
-    fireEvent.click(screen.getByText("Update"));
-
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect((putReq!.body as { model?: string }).model).toBe("gpt-5");
-  });
-
-  test("a type stored in a different case still matches its adapter", async () => {
-    // The API accepts "Claude-Code" and stores it verbatim while resolving the
-    // adapter case-insensitively, so the form has to match it the same way.
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Claude Max",
-        type: "Claude-Code",
-        baseUrl: "",
-        apiKey: "",
-        model: "opus",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["claude-code"],
-        schema: [],
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-
-    const input = (await screen.findByLabelText("Model (optional)")) as HTMLInputElement;
-    expect(input.value).toBe("opus");
-
-    fireEvent.click(screen.getByText("Update"));
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect((putReq!.body as { model?: string }).model).toBe("opus");
-  });
-
   test("a CLI-auth type stored in a different case still hides the fields its CLI owns", async () => {
     // "COPILOT" is the copilot provider type as far as the API is concerned, so
     // the form must not offer Base URL / API key for it — and must not send a
@@ -1418,7 +1101,6 @@ describe("AI Providers page", () => {
 
     expect(screen.queryByLabelText("Base URL")).toBeFalsy();
     expect(screen.queryByLabelText("API Key")).toBeFalsy();
-    expect(screen.getByLabelText("Model (optional)")).toBeTruthy();
     // The label still resolves to the Copilot wording, not the Claude Code one.
     const note = screen.getByText(
       (_, element) =>
@@ -1432,70 +1114,16 @@ describe("AI Providers page", () => {
 
     const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
     expect((putReq!.body as { baseUrl?: string }).baseUrl).toBe("");
-    expect((putReq!.body as { model?: string }).model).toBe("gpt-5");
-  });
-
-  test("a type no adapter declared keeps its stored model instead of losing it", async () => {
-    // Nothing came back for this type — an unregistered one, or a list that
-    // failed to load. That is not the same as an adapter saying Unsupported, so
-    // an unrelated edit must not blank a model the form never showed.
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Mystery",
-        type: "mystery",
-        baseUrl: "http://mystery.local",
-        apiKey: "",
-        model: "some-model",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-    ];
-
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["pi"],
-        schema: [],
-        onWrite: () => providers[0],
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Edit"));
-    await waitFor(() => expect(screen.getByText("Edit Provider")).toBeTruthy());
-
-    expect(screen.queryByLabelText("Model")).toBeFalsy();
-    expect(screen.queryByLabelText("Model (optional)")).toBeFalsy();
-
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mystery renamed" } });
-    fireEvent.click(screen.getByText("Update"));
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
-    expect((putReq!.body as { model?: string }).model).toBe("some-model");
   });
 });
 
 describe("a Codex provider", () => {
-  test("signs in through its terminal, offers its MCP and CLI fields, and saves without a URL or key", async () => {
-    const extraArgsField = {
-      name: "extraArgs",
-      type: ConfigFieldType.Textarea,
-      label: "Extra CLI arguments",
-      required: false,
-      defaultValue: null,
-      description: "Optional. Split like a shell command line.",
-      options: null,
-    };
+  test("signs in through its terminal, offers its settings and CLI arguments, and saves without a URL or key", async () => {
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
     renderRouted(
       routingFetch({
         types: ["opencode", "pi", "claude-code", "copilot", "codex"],
-        schema: [...customMcpSchema, extraArgsField],
+        schema: extraArgsSchema,
         requests,
       }),
     );
@@ -1517,11 +1145,10 @@ describe("a Codex provider", () => {
     expect(note.textContent).not.toContain("GitHub Copilot");
     expect(within(note).getByText("Sign in with Device Code").tagName).toBe("STRONG");
 
-    fireEvent.change(screen.getByLabelText("Model (optional)"), { target: { value: "gpt-5.5" } });
-    fireEvent.change(await screen.findByLabelText("Custom MCP servers (JSON)"), {
-      target: { value: '{"docs":{"command":["npx","docs-mcp"]}}' },
+    fireEvent.change(screen.getByLabelText("Settings (JSON)"), {
+      target: { value: '{"model":"gpt-5.5"}' },
     });
-    fireEvent.change(screen.getByLabelText("Extra CLI arguments"), {
+    fireEvent.change(await screen.findByLabelText("Extra CLI arguments"), {
       target: { value: '-c model_reasoning_effort="high"' },
     });
     fireEvent.click(screen.getByText("Create"));
@@ -1536,8 +1163,7 @@ describe("a Codex provider", () => {
     expect(body.type).toBe("codex");
     expect(body.baseUrl).toBe("");
     expect(body.apiKey).toBe("");
-    expect(body.model).toBe("gpt-5.5");
-    expect(body.customMcpServersJson).toBe('{"docs":{"command":["npx","docs-mcp"]}}');
+    expect(body.settings).toBe('{"model":"gpt-5.5"}');
     expect(body.extraArgs).toBe('-c model_reasoning_effort="high"');
   });
 });
@@ -1548,7 +1174,6 @@ describe("an Antigravity provider", () => {
     renderRouted(
       routingFetch({
         types: ["opencode", "pi", "claude-code", "copilot", "codex", "agy"],
-        schema: customMcpSchema,
         requests,
       }),
     );
@@ -1570,8 +1195,8 @@ describe("an Antigravity provider", () => {
     ).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Gemini API key"), { target: { value: "gemini-key" } });
-    fireEvent.change(screen.getByLabelText("Model (optional)"), {
-      target: { value: "gemini-3-flash-preview" },
+    fireEvent.change(screen.getByLabelText("Settings (JSON)"), {
+      target: { value: '{"model":"gemini-3-flash-preview"}' },
     });
     fireEvent.click(screen.getByText("Create"));
 
@@ -1585,7 +1210,7 @@ describe("an Antigravity provider", () => {
     expect(body.type).toBe("agy");
     expect(body.baseUrl).toBe("");
     expect(body.apiKey).toBe("gemini-key");
-    expect(body.model).toBe("gemini-3-flash-preview");
+    expect(body.settings).toBe('{"model":"gemini-3-flash-preview"}');
   });
 });
 

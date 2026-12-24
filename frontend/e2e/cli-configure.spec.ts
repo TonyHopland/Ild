@@ -10,9 +10,7 @@ test("a provider is configured in its CLI and the changes are saved", async ({ s
       ? {
           id: "review-1",
           error: null,
-          model: { from: provider.model, to: "picked-model" },
-          servers: [],
-          config: [],
+          changes: [{ path: "model", change: "changed", old: "old-model", new: "picked-model" }],
           notKept: [],
           warnings: [],
           hasChanges: true,

@@ -14,7 +14,7 @@ const provider: AiProvider = {
   hasApiKey: true,
   model: "opus",
   parallelism: 3,
-  customMcpServersJson: '{"docs":{"command":"docs-mcp"}}',
+  settings: '{"model":"opus","mcpServers":{"docs":{"command":"docs-mcp"}}}',
   createdAt: "2026-01-01T00:00:00Z",
 };
 
@@ -22,7 +22,7 @@ const otherProvider: AiProvider = {
   ...provider,
   id: "p2",
   name: "Claude for Sonnet",
-  customMcpServersJson: '{"search":{"command":"search-mcp"}}',
+  settings: '{"model":"sonnet","mcpServers":{"search":{"command":"search-mcp"}}}',
 };
 
 const agents = [
@@ -39,9 +39,8 @@ const agents = [
     aiProviderId: "p1",
     name: "Sonnet with the browser tools",
     providerName: "Claude",
-    model: "sonnet",
     effectiveModel: "sonnet",
-    customMcpServersJson: '{"browser":{"command":"browser-mcp"}}',
+    settings: '{"model":"sonnet","mcpServers":{"browser":{"command":"browser-mcp"}}}',
     tags: ["Fast", "QA", "Review"],
   }),
 ];
@@ -82,8 +81,8 @@ const meta = {
     ]);
     spyOn(agentAdapterService, "getConfigSchema").mockResolvedValue([
       {
-        name: "customMcpServersJson",
-        label: "Custom MCP servers (JSON)",
+        name: "extraArgs",
+        label: "Extra CLI arguments",
         type: ConfigFieldType.Textarea,
         required: false,
         defaultValue: null,
@@ -93,9 +92,9 @@ const meta = {
     ]);
     spyOn(aiAgentService, "preview").mockResolvedValue({
       model: "sonnet",
-      customMcpServersJson: '{"docs":{"command":"docs-mcp"},"browser":{"command":"browser-mcp"}}',
+      settings:
+        '{"model":"sonnet","mcpServers":{"docs":{"command":"docs-mcp"},"browser":{"command":"browser-mcp"}}}',
       extraArgs: null,
-      opencodeConfigJson: null,
       problems: [],
     });
   },
@@ -129,7 +128,7 @@ const agentForm: Story["play"] = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
   await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
-  const result = await canvas.findByTestId("result-customMcpServersJson");
+  const result = await canvas.findByTestId("result-settings");
   await waitFor(() => expect(result.textContent).toContain("browser-mcp"));
   await fitsWidth(canvasElement.querySelector(".modal-content")!);
 };

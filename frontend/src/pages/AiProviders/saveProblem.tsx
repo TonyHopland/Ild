@@ -26,3 +26,16 @@ export function FieldError({ message }: { message: string | null | undefined }) 
     </div>
   ) : null;
 }
+
+/** A stored setting the update could not convert, kept for the user to redo. */
+export function Unconverted({ value }: { value: string | null | undefined }) {
+  return value ? (
+    <div className="ap-unconverted">
+      <p>
+        This could not be converted when ILD was updated, and is not used. Add what you need to the
+        settings and save.
+      </p>
+      <pre>{value}</pre>
+    </div>
+  ) : null;
+}

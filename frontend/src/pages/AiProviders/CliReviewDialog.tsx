@@ -1,4 +1,4 @@
-import type { CliReview, CliServerChange } from "../../types";
+import type { CliReview, CliSettingChange } from "../../types";
 
 interface Props {
   name: string;
@@ -12,15 +12,21 @@ interface Props {
   onClose: () => void;
 }
 
-function ServerChange({ server }: { server: CliServerChange }) {
+function Value({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="cli-review-value">
+      <span>{label}</span>
+      <code>{value}</code>
+    </div>
+  );
+}
+
+function SettingChange({ setting }: { setting: CliSettingChange }) {
   return (
     <li>
-      <strong>{server.name}</strong> {server.change}
-      {(server.command || server.url) && (
-        <code>{server.url ?? [server.command, ...server.args].join(" ")}</code>
-      )}
-      {server.env.length > 0 && <div>Environment (values hidden): {server.env.join(", ")}</div>}
-      {server.headers.length > 0 && <div>Headers (values hidden): {server.headers.join(", ")}</div>}
+      <strong>{setting.path}</strong> {setting.change}
+      {setting.old !== null && <Value label="Old" value={setting.old} />}
+      {setting.new !== null && <Value label="New" value={setting.new} />}
     </li>
   );
 }
@@ -53,33 +59,15 @@ export default function CliReviewDialog({
               {review.error}
             </p>
           )}
-          {!review.error && !review.hasChanges && <p>Nothing changed.</p>}
-          {review.model && (
-            <section>
-              <h3>Model</h3>
-              <p>
-                {review.model.from || "(none)"} → <strong>{review.model.to || "(none)"}</strong>
-              </p>
-            </section>
+          {!review.error && !review.hasChanges && review.notKept.length === 0 && (
+            <p>Nothing changed.</p>
           )}
-          {review.servers.length > 0 && (
+          {review.changes.length > 0 && (
             <section>
-              <h3>MCP servers</h3>
+              <h3>Settings</h3>
               <ul>
-                {review.servers.map((server) => (
-                  <ServerChange key={server.name} server={server} />
-                ))}
-              </ul>
-            </section>
-          )}
-          {review.config.length > 0 && (
-            <section>
-              <h3>OpenCode config</h3>
-              <ul>
-                {review.config.map(({ path, value }) => (
-                  <li key={path}>
-                    {path} {value === null ? "removed" : <code>{value}</code>}
-                  </li>
+                {review.changes.map((setting) => (
+                  <SettingChange key={setting.path} setting={setting} />
                 ))}
               </ul>
             </section>
@@ -94,10 +82,13 @@ export default function CliReviewDialog({
           {review.notKept.length > 0 && (
             <section>
               <h3>Not kept</h3>
-              <p>ILD has no setting for these, so they are dropped:</p>
+              <p>These are not settings, so they are not saved:</p>
               <ul>
                 {review.notKept.map((entry) => (
-                  <li key={entry}>{entry}</li>
+                  <li key={entry.name}>
+                    <strong>{entry.name}</strong>: {entry.reason}
+                    {entry.value !== null && <code>{entry.value}</code>}
+                  </li>
                 ))}
               </ul>
             </section>
@@ -134,6 +125,10 @@ export default function CliReviewDialog({
         .cli-review section:first-child h3 { margin-top: 0; }
         .cli-review p { margin: 0; }
         .cli-review ul { margin: 0; padding-left: 1.25rem; }
+        .cli-review li + li { margin-top: 0.5rem; }
+        .cli-review-value { display: flex; gap: 0.5rem; align-items: baseline; margin-top: 0.25rem; }
+        .cli-review-value span { flex: none; width: 2rem; color: #a0a0b0; }
+        .cli-review-value code { flex: 1; min-width: 0; }
         .cli-review code {
           display: block;
           padding: 0.125rem 0.375rem;
