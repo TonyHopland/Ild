@@ -1000,6 +1000,52 @@ describe("EditPanel loop and tags", () => {
     expect(update.mock.calls[0][1]).toMatchObject({ tags: ["Reviewer", "backend"] });
   });
 
+  describe("tags that contain a comma", () => {
+    const planAndBuild = template("Plan, build");
+    const tags = ["Plan, build", "frontend", "red, blue"];
+
+    function editItem() {
+      const workItem = makeWorkItem({ status: WorkItemStatus.WorkQueue, tags });
+      const update = vi
+        .spyOn(authServices.workItemService, "update")
+        .mockResolvedValue(makeWorkItem());
+      const onDone = setup(workItem, detailWithLoops(planAndBuild, developer));
+      const savedTags = async () => {
+        await press("Update");
+        await waitFor(() => expect(onDone).toHaveBeenCalled());
+        return update.mock.calls[0][1].tags;
+      };
+      return savedTags;
+    }
+
+    test("changing only the title saves the same tags", async () => {
+      const savedTags = editItem();
+      expect((loopCard("Plan, build") as HTMLInputElement).checked).toBe(true);
+
+      fireEvent.focus(tagsField());
+      fireEvent.blur(tagsField());
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+
+      expect(await savedTags()).toEqual(tags);
+    });
+
+    test("picking another loop keeps the other tags whole", async () => {
+      const savedTags = editItem();
+
+      fireEvent.click(loopCard("Developer"));
+
+      expect(await savedTags()).toEqual(["Developer", "frontend", "red, blue"]);
+    });
+
+    test("editing the other tags keeps the loop", async () => {
+      const savedTags = editItem();
+
+      fireEvent.change(tagsField(), { target: { value: "backend" } });
+
+      expect(await savedTags()).toEqual(["Plan, build", "backend"]);
+    });
+  });
+
   test("Create and queue creates the item, then moves it to the work queue", async () => {
     const created = makeWorkItem({ id: "wi-new" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);

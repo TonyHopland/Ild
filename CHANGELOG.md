@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Editing a work item keeps its loop when the loop's name contains a comma.**
 - **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
 - **A terminal no longer cuts off the bottom line of a full-screen CLI.**
 - **Open agent offers every session of a run, and it and the Runs tab name them as the loop does.**
