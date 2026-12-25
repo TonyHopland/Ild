@@ -23,7 +23,7 @@ cd frontend && vp install && vp dev               # frontend (Vite+ `vp` CLI)
 ```
 
 > The frontend uses **Vite+** (the global `vp` CLI). Do not use raw `pnpm`/`npm`/`npx`
-> or reach into `node_modules`. See [AGENTS.md](AGENTS.md).
+> or reach into `node_modules`. See [docs/development.md](docs/development.md).
 
 ## Validation — run before opening a PR
 
@@ -41,16 +41,13 @@ vp test --run     # one-shot test run
 vp run e2e        # end-to-end tests of the built app in a browser
 ```
 
-A compiler or analyzer warning fails the build in every configuration (`TreatWarningsAsErrors`), locally and in CI, so fix its cause instead of suppressing it.
-
 New behaviour should come with tests. The suite covers loop execution, recovery,
 polling, repository management, auth, provider adapters, secret handling, metrics, schema
 validation, and frontend page/component behaviour.
 
 ## Database migrations
 
-**Never hand-write or edit EF Core migration files** — they are generated artifacts.
-Scaffold them from model changes:
+Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
 
 ```bash
 dotnet ef migrations add <MigrationName> --project ILD.Data --startup-project ILD.Api

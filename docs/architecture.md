@@ -4,7 +4,7 @@ ILD is split into a **local ILD instance** that owns loop execution, repository 
 
 ```text
 Browser (React 19 + Vite+)
-  -> ILD.Api (/api/v1, /hubs/loop-run, /hubs/work-item)
+  -> ILD.Api (/api/v1, /hubs)
        -> ILD.Core services
             - LoopEngine
             - WorkItemManager (remote-backed)
@@ -23,7 +23,7 @@ ILD.McpServer -> local ILD API for agent-facing work-item tools
 
 ## Module boundaries
 
-- **`ILD.WorkItemServer`** is authoritative for work-item state, dependencies, tags, repository association, and claim semantics. Its API is a contract that may be implemented over an external tracker, so Ild-specific data about a work item belongs in `ILD.Data`, not on it ([ADR-0025](./adr/0025-workitem-server-contract-is-tracker-mappable.md)). Repository association is one of the existing fields that ADR leaves for a later audit.
+- **`ILD.WorkItemServer`** is authoritative for work-item state, dependencies, tags, repository association, and claim semantics. Its API is a contract that may be implemented over an external tracker, so what is Ild's own about a work item goes in its versioned Ild block ([ADR-0049](./adr/0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md)), and what belongs to a run, chat or request stays in `ILD.Data` ([ADR-0025](./adr/0025-workitem-server-contract-is-tracker-mappable.md)). Repository association is one of the existing fields that ADR leaves for a later audit.
 - **`ILD.Api`** is the main host for auth, controllers, SignalR hubs, startup seeding, and recovery.
 - **`ILD.Core`** owns loop execution, repository operations, polling orchestration, preview control, metrics generation, and AI adapter selection.
 - **`ILD.Data`** stores loop runs, templates, repositories, providers, users, event logs, adapter session snapshots, and other ILD-local state.
@@ -32,12 +32,7 @@ ILD.McpServer -> local ILD API for agent-facing work-item tools
 
 ## Realtime channel
 
-Two SignalR hubs are mapped:
-
-- `/hubs/loop-run` — run-level events
-- `/hubs/work-item` — work-item-level events
-
-Both emit messages of shape `{ type, payload, timestamp }`. Event payload types are statically modelled in `frontend/src/types/signalr.ts`. Known events include `NodeStateChanged`, `LoopRunStateChanged`, `WorkItemStateChanged`, `HumanFeedbackRequired`, `EventLogged` (sent for every event stored on a run, with the event's id and timestamp, so the Action tab reads the run's conversation on from the last event it has), and `NodeProgress` (real-time progress lines consumed by the live-stream view); the work-item hub also carries the instance-wide settings events `SchedulerStateChanged`, `NetworkPolicyChanged`, `NetworkLogAppended` and `NetworkLogCleared`.
+State changes reach the browser over the SignalR hubs mapped in `ILD.Api/Program.cs`, as `{ type, payload, timestamp }`. The events and their payload types are the `SignalREventPayloads` map in `frontend/src/types/signalr.ts`. Delivery is best-effort: an event is a hint, and clients recover from a snapshot read ([ADR-0021](./adr/0021-client-state-scoped-to-its-entity.md)).
 
 ## Why it's shaped this way
 

@@ -12,10 +12,7 @@ worktrees
 *.md
 docs
 .dockerignore
-.devcontainer
-.agents
 .claude
 .config
 .vite-hooks
 issues
-start-chrome.sh
