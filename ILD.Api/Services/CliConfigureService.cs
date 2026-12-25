@@ -89,7 +89,7 @@ public sealed class CliConfigureService(
 
         var (extraArgs, argsError) = ExtraCliArgs.Tokenize(config.ExtraArgs);
         if (argsError is not null)
-            throw new AgentTerminalRefusedException($"Extra CLI arguments: {argsError} Fix them on the AI Providers page.");
+            throw new AgentTerminalRefusedException($"Extra CLI arguments: {argsError} Fix them under Settings → AI Providers.");
 
         var adapter = registry.ResolveForProvider(provider)();
         var path = adapter.CredentialPathFor(provider);
@@ -100,7 +100,7 @@ public sealed class CliConfigureService(
             throw new AgentTerminalRefusedException(notSignedIn);
 
         var mode = await egressPolicy.LaunchModeAsync(aborted);
-        var sessionRoot = signIn is null ? AgentIsolation.CreateScratchDirectory("ild-configure", session.ToString("N")) : null;
+        var sessionRoot = signIn is null ? AgentIsolation.CreateScratchDirectory(LocalRunHost.ConfigureHomesFolder, session.ToString("N")) : null;
         var apiUrl = signIn?.SignInIldUrl
             ?? (Environment.GetEnvironmentVariable("ILD_API_URL") is { Length: > 0 } configured ? configured : "http://localhost:5000");
         var ildHost = Uri.TryCreate(apiUrl, UriKind.Absolute, out var ild) ? ild.Host : null;

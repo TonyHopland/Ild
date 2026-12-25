@@ -57,6 +57,13 @@ public sealed class AgentRunFilesTests : IDisposable
         var legacy = Directory.CreateDirectory(Path.Combine(_scratchRoot, "ild-pi-agent", active.ToString("N"), "extensions")).FullName;
         File.WriteAllText(Path.Combine(legacy, "ild.ts"), "const API_TOKEN = \"old-token\";");
 
+        var configures = Path.Combine(_scratchRoot, "ild-configure");
+        var leftHome = Directory.CreateDirectory(Path.Combine(configures, Guid.NewGuid().ToString("N"))).FullName;
+        var openHome = Directory.CreateDirectory(Path.Combine(configures, Guid.NewGuid().ToString("N"))).FullName;
+        File.WriteAllText(Path.Combine(leftHome, "login.json"), "token");
+        Directory.SetLastWriteTimeUtc(leftHome, started.AddMinutes(-5));
+        Directory.SetLastWriteTimeUtc(openHome, started.AddSeconds(1));
+
         Assert.True(await AgentRunFiles.SweepAtStartupAsync(
             new HashSet<Guid> { active }, _readRoot, _scratchRoot, started, NullLogger.Instance, CancellationToken.None));
 
@@ -64,6 +71,7 @@ public sealed class AgentRunFilesTests : IDisposable
         Assert.True(Directory.Exists(activeExtension), "an active run's extension was swept");
         Assert.False(Directory.Exists(finishedExtension), "a finished run's extension, with its token, was left");
         Assert.False(File.Exists(Path.Combine(legacy, "ild.ts")));
+        Assert.Equal(new[] { openHome }, Directory.GetDirectories(configures));
     }
 
     [Fact]

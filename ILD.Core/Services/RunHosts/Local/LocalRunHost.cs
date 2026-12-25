@@ -621,6 +621,10 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     internal const string LegacyPiExtensionsKind = "legacy-pi-extensions";
     internal const string PreviewDataCopyKind = "preview-data-copy";
     internal const string AgentSettingsKind = "agent-settings";
+    internal const string ConfigureHomeKind = "configure-home";
+
+    /// <summary>The folder of the scratch root that holds the throwaway homes of <b>Configure in CLI</b>, one per session.</summary>
+    public const string ConfigureHomesFolder = "ild-configure";
 
     public Task<IReadOnlyList<RunLeftover>> ListLeftoversAsync(IReadOnlySet<Guid> liveIds, CancellationToken ct = default)
         => Task.FromResult(ListLeftovers(
@@ -629,7 +633,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     /// <summary>
     /// The secret-bearing files a killed process left: MCP configs, package feed npm configs and pi
     /// extensions and the settings files in agents' homes written before <paramref name="startedUtc"/> (the extensions only for runs and chats not in
-    /// <paramref name="liveIds"/>), the copies of kept preview data of runs not in it made before then, and the scratch root's legacy extensions, as one leftover. A listing that
+    /// <paramref name="liveIds"/>), the copies of kept preview data of runs not in it made before then, the throwaway homes of Configure in CLI written before then, and the scratch root's legacy extensions, as one leftover. A listing that
     /// fails is logged and the rest are listed; <c>ListedAll</c> is then false.
     /// </summary>
     internal static (IReadOnlyList<RunLeftover> Leftovers, bool ListedAll) ListLeftovers(
@@ -656,8 +660,18 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         List(CheckShimKind, () => CheckShimFiles.StaleDirectories(agentReadRoot, startedUtc));
         List(PreviewDataCopyKind, () => OrphanedPreviewDataCopies(scratchRoot, liveIds, startedUtc));
         List(AgentSettingsKind, () => StaleAgentSettings(scratchRoot, startedUtc));
+        List(ConfigureHomeKind, () => StaleConfigureHomes(scratchRoot, startedUtc));
         leftovers.Add(new RunLeftover(LegacyPiExtensionsKind, scratchRoot));
         return (leftovers, listedAll);
+    }
+
+    private static IEnumerable<string> StaleConfigureHomes(string scratchRoot, DateTime writtenBeforeUtc)
+    {
+        var root = new DirectoryInfo(Path.Combine(scratchRoot, ConfigureHomesFolder));
+        if (!root.Exists) return [];
+        return root.EnumerateDirectories()
+            .Where(home => home.LinkTarget is null && home.LastWriteTimeUtc < writtenBeforeUtc)
+            .Select(home => home.FullName);
     }
 
     // The settings a launch writes into an agent's home, which hold the servers' secrets. The homes stay: they hold sessions.
@@ -703,6 +717,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
                 Directory.Delete(leftover.Location, recursive: true);
                 return true;
             case AgentSettingsKind:
+            case ConfigureHomeKind:
                 return await AgentWritableFiles.DeleteAsync([leftover.Location], ct);
             case PreviewDataCopyKind:
                 // Never put back: a run that was not ended by ILD may have left it half-written.
