@@ -272,7 +272,8 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
 
         Assert.Equal(WorkingDirectory, again.WorkingDirectory);
         Assert.Empty(_api.Created);
-        Assert.Empty(_api.Execs);
+        // Only the question of whether its preparation finished.
+        Assert.Contains("$1/.git", Assert.Single(_api.Execs).Command.Single(c => c.Contains(".git")));
     }
 
     [Fact]
@@ -2122,6 +2123,44 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Equal("untracked", File.ReadAllText(Path.Combine(newClone, "new.txt")));
         Assert.Contains("restored from the last checkpoint", recovered);
         Assert.Null(await _host.RecoverAsync(_run, ct));
+    }
+
+    [Fact]
+    public async Task A_checkpoint_that_cannot_be_restored_is_kept_and_the_next_try_restores_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var baseRepo = MakeBaseRepository();
+        var podClone = Path.Combine(_scratch, "pod");
+        Git(_scratch, "clone", "-q", baseRepo, podClone);
+        File.WriteAllText(Path.Combine(podClone, "new.txt"), "untracked");
+        var restoreExit = 1;
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            var exit = e.Command.Contains(ExecRunHost.RestoreScript) ? restoreExit : 0;
+            if (e.Command.Contains(ExecRunHost.CheckpointScript))
+            {
+                var made = RunLocal(ExecRunHost.CheckpointScript, null, podClone);
+                await e.WriteStdoutBytesAsync(made.Out);
+                exit = made.Code;
+            }
+            await e.ExitAsync(exit);
+        };
+        await _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "main", Repo), ct);
+        Assert.True(await _host.CheckpointAsync(_run, ct));
+        var kept = GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}");
+        await _api.Client().CoreV1.DeleteNamespacedPodAsync(Name(_run), FakeKubernetesApi.Namespace, cancellationToken: ct);
+        _api.ForgetCheckout(Name(_run));
+
+        await Assert.ThrowsAsync<RunEnvironmentUnpreparedException>(() => _host.RecoverAsync(_run, ct));
+        // The pod is left half prepared, marked as such beside its checkout, and a checkpoint of it would replace the kept one.
+        File.WriteAllText(Path.Combine(_scratch, RunPaths.PreparingMarker), "");
+        File.WriteAllText(Path.Combine(podClone, "new.txt"), "half made");
+        Assert.False(await _host.CheckpointAsync(_run, ct));
+
+        Assert.Equal(kept, GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}"));
+        restoreExit = 0;
+        Assert.Contains("restored from the last checkpoint", await _host.RecoverAsync(_run, ct));
     }
 
     [Fact]

@@ -557,7 +557,10 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested) await RememberEndingAsync(owner.Id, ct);
-            if (!await ReviveRunAsync(owner.Id, ex, ct))
+            bool revived;
+            using (BeingMade(owner.Id))
+                revived = await ReviveRunAsync(owner.Id, ex, ct);
+            if (!revived)
             {
                 if (!ct.IsCancellationRequested && !(await ReadRunStateAsync(owner.Id, ct)).Found)
                     throw new RunPodLostException(owner.Id, RunTermination.LostText(Noun));
@@ -587,12 +590,13 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public async Task<RunEnvironment> CreateAsync(RunEnvironmentRequest request, CancellationToken ct = default)
         => (await CreateCoreAsync(request, ct)).Environment;
 
-    private async Task<(RunEnvironment Environment, RunCheckout Checkout)> CreateCoreAsync(RunEnvironmentRequest request, CancellationToken ct)
+    private async Task<(RunEnvironment Environment, RunCheckout Checkout)> CreateCoreAsync(RunEnvironmentRequest request, CancellationToken ct, bool recovering = false)
     {
         var owner = request.OwnerId;
         var environment = new RunEnvironment(owner, RunPaths.WorkingDirectory(owner));
-        if (await IsRunReadyAsync(owner, ct)) return (environment, RunCheckout.Kept);
+        if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
+        using var making = BeingMade(owner);
         var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), request.RepositoryId, ct);
         await RememberEndingAsync(owner, ct);
         var undo = await MakeRunAsync(request, tools, ct);
@@ -600,12 +604,74 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         {
             return (environment, await PrepareAsync(owner, request, ct));
         }
-        catch
+        catch (Exception ex)
         {
             await undo();
+            if (recovering && ex is not OperationCanceledException) throw Unprepared(ex);
             throw;
         }
     }
+
+    private RunEnvironmentUnpreparedException Unprepared(Exception failure)
+        => new($"The run's {Noun} could not be prepared, so nothing is run in it until a retry prepares it: {failure.Message}", failure);
+
+    // The runs whose environment is being made or revived now, counted: their pod is missing for a while without being lost.
+    private readonly ConcurrentDictionary<Guid, int> _beingMade = new();
+
+    public bool IsBeingMade(Guid run) => _beingMade.GetValueOrDefault(run) > 0;
+
+    private Making BeingMade(Guid run)
+    {
+        _beingMade.AddOrUpdate(run, 1, (_, count) => count + 1);
+        return new Making(_beingMade, run);
+    }
+
+    private readonly struct Making(ConcurrentDictionary<Guid, int> counts, Guid run) : IDisposable
+    {
+        public void Dispose()
+        {
+            // Removed at zero, unless another one started in between.
+            if (counts.AddOrUpdate(run, 0, (_, count) => count - 1) == 0)
+                counts.TryRemove(KeyValuePair.Create(run, 0));
+        }
+    }
+
+    // Exit 0 when the run's preparation finished: its checkout is there and no preparation is marked as under way. Exit 1 when not.
+    private const string PreparedScript = $$"""
+        [ -e "$1/.git" ] && [ ! -e "$1/../{{RunPaths.PreparingMarker}}" ]
+        """;
+
+    // What an earlier preparation left half done goes, and this one is marked as under way. $1 the marker, then what preparing makes.
+    private const string BeginPreparationScript = """
+        marker=$1; shift
+        [ ! -e "$marker" ] || rm -rf -- "$@" || exit 1
+        mkdir -p -- "$(dirname -- "$marker")" && : > "$marker"
+        """;
+
+    // Whether the run's preparation finished; null when it cannot be told, which counts as neither answer: taken for finished,
+    // a half-made checkout is worked in, and taken for unfinished, one with work in it is deleted. Asked twice before giving up.
+    private async Task<bool?> ProbePreparedAsync(Guid run, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                var probed = await RunScriptAsync(run, PreparedScript, [RunPaths.WorkingDirectory(run)], ct);
+                if (probed.ExitCode is 0 or 1) return probed.ExitCode == 0;
+                Logger?.LogWarning("The {Noun} of {Owner} gave no answer to whether its preparation finished: {Error}", Noun, run, probed.StdErr.Trim());
+            }
+            // A pod that is gone is not an unanswered question: it is said as it is.
+            catch (Exception ex) when (ex is not (OperationCanceledException or RunPodLostException))
+            {
+                Logger?.LogWarning(ex, "Could not ask the {Noun} of {Owner} whether its preparation finished", Noun, run);
+            }
+        }
+        return null;
+    }
+
+    private async Task<bool> IsPreparedAsync(Guid run, CancellationToken ct)
+        => await ProbePreparedAsync(run, ct)
+            ?? throw new InvalidOperationException($"could not ask the run's {Noun} whether its preparation finished");
 
     public async Task DeleteAsync(RunEnvironment environment, CancellationToken ct = default)
     {
@@ -1007,13 +1073,26 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var home = await ExecAsync(owner, ["/bin/bash", "-c", HomeScript, "bash", RunPaths.HomeDirectory(owner)], null, null, ct);
         if (!home.Success)
             throw new InvalidOperationException($"could not make the run's home in its {Noun}: {home.StdErr.Trim()}");
-        if (request.KeepPreviewData)
-            await FillPreviewDataAsync(owner, request.RepositoryId, ct);
         // A retry reaches an environment that already holds the run's checkout, with commits the bundle does not have:
         // cloning into it would fail and checking the branch out again would throw those commits away.
         var workingDirectory = RunPaths.WorkingDirectory(owner);
-        if ((await RunScriptAsync(owner, "[ -e \"$1/.git\" ]", [workingDirectory], ct)).Success) return RunCheckout.Kept;
-        return await PopulateAsync(owner, request, workingDirectory, ct);
+        var finished = await IsPreparedAsync(owner, ct);
+        var marker = $"{RunPaths.RunRoot(owner)}/{RunPaths.PreparingMarker}";
+        if (!finished)
+        {
+            var begun = await RunScriptAsync(owner, BeginPreparationScript, [marker, workingDirectory, RunPaths.PreviewData(owner)], ct);
+            if (!begun.Success)
+                throw new InvalidOperationException($"could not start preparing the run's {Noun}: {begun.StdErr.Trim()}");
+        }
+        if (request.KeepPreviewData)
+            await FillPreviewDataAsync(owner, request.RepositoryId, ct);
+        if (finished) return RunCheckout.Kept;
+
+        var checkout = await PopulateAsync(owner, request, workingDirectory, ct);
+        var ended = await RunScriptAsync(owner, "rm -f -- \"$1\"", [marker], ct);
+        if (!ended.Success)
+            throw new InvalidOperationException($"could not finish preparing the run's {Noun}: {ended.StdErr.Trim()}");
+        return checkout;
     }
 
     // The base repository's branches come in as a bundle, the same way a bundle from the mirror does: the run holds
@@ -1071,8 +1150,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             await runner.RunAsync("git", ["-C", request.BasePath, "update-ref", "-d", CheckpointRef(run)], "/", ct);
     }
 
-    internal const string CheckpointScript = """
+    internal const string CheckpointScript = $$"""
         cd -- "$1" || exit 1
+        [ ! -e "../{{RunPaths.PreparingMarker}}" ] || { echo "the run's environment is not fully prepared" >&2; exit 1; }
         d=$(mktemp -d) || exit 1
         trap 'rm -rf -- "$d"' EXIT
         cp -- "$(git rev-parse --git-path index)" "$d/index" 2>/dev/null || GIT_INDEX_FILE="$d/index" git read-tree HEAD || exit 1
@@ -1130,20 +1210,24 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private async Task<bool> RestoreCheckpointAsync(Guid owner, RunEnvironmentRequest request, string workingDirectory, CancellationToken ct)
     {
         var has = await runner.RunAsync("git", ["-C", request.BasePath, "rev-parse", "--verify", "--quiet", CheckpointRef(owner)], "/", ct);
-        if (!has.Success) return false;
+        // 1 is git saying there is no such ref; anything else is not knowing, and going on would overwrite a checkpoint there is.
+        if (has.ExitCode == 1) return false;
+        if (!has.Success)
+            throw new InvalidOperationException($"could not look for the run's checkpoint in {request.BasePath}: {has.StdErr.Trim()}");
         using var bundleFile = PrivateTempFile.Create("ild-restore-");
         await using (var sink = bundleFile.OpenWrite())
         {
             var created = await runner.RunAsync(
                 "git", ["-C", request.BasePath, "bundle", "create", "--quiet", "-", CheckpointRef(owner)], "/", ct, null,
                 new ProcessRunOptions(StandardOutputTo: sink));
-            if (!created.Success) return false;
+            if (!created.Success)
+                throw new InvalidOperationException($"could not read the run's checkpoint from {request.BasePath}: {created.StdErr.Trim()}");
         }
         await using var bundle = bundleFile.OpenRead();
         var restored = await ExecAsync(owner, IldScript("/bin/bash", RestoreScript, workingDirectory, request.BranchName, CheckpointRef(owner)), bundle, null, ct);
         if (!restored.Success)
-            Logger?.LogWarning("Could not put the checkpoint of run {Run} back: {Error}", owner, restored.StdErr.Trim());
-        return restored.Success;
+            throw new InvalidOperationException($"could not put the run's checkpoint back, which is kept: {restored.StdErr.Trim()}");
+        return true;
     }
 
     /// <summary>
@@ -1171,18 +1255,34 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     public async Task<string?> RecoverAsync(Guid run, CancellationToken ct = default)
     {
-        if ((await ReadRunStateAsync(run, ct)).Found || await ReadRunRequestAsync(run, ct) is not { } request) return null;
+        var found = (await ReadRunStateAsync(run, ct)).Found;
+        if (await ReadRunRequestAsync(run, ct) is not { } request || found && await ProbePreparedAsync(run, ct) == true) return null;
+        using var making = BeingMade(run);
         // As the start of a run does: the base repository is held while its branches are bundled into the new checkout.
         using var held = await BaseRepoClone.LockAsync(request.RepositoryId, ct);
-        if ((await ReadRunStateAsync(run, ct)).Found) return null;
-        var (_, checkout) = await CreateCoreAsync(request, ct);
+        found = (await ReadRunStateAsync(run, ct)).Found;
+        RunCheckout checkout;
+        try
+        {
+            if (found && await IsPreparedAsync(run, ct)) return null;
+            (_, checkout) = await CreateCoreAsync(request, ct, recovering: true);
+        }
+        // With no pod at all, a failure to make one is left to the command that finds none.
+        catch (Exception ex) when (found && ex is not (OperationCanceledException or RunEnvironmentUnpreparedException))
+        {
+            throw Unprepared(ex);
+        }
         var recovered = checkout switch
         {
             RunCheckout.Kept => "its worktree was on the volume that survived, so its commits and uncommitted edits are back",
             RunCheckout.RestoredFromCheckpoint => "its volume was gone too; the worktree was restored from the last checkpoint (commits and edits up to it), and what the run did after it is lost",
             _ => "its volume was gone too and no checkpoint was kept; the worktree was checked out again from the base repository, and commits and edits the run had not pushed are lost",
         };
-        return $"The run {Noun} no longer existed and was made again: {recovered}.";
+        if (!found) return $"The run {Noun} no longer existed and was made again: {recovered}.";
+        var from = checkout == RunCheckout.RestoredFromCheckpoint
+            ? "the worktree was restored from the last checkpoint (commits and edits up to it)"
+            : "the worktree was checked out from the base repository";
+        return $"The run {Noun} had not been fully prepared and was prepared again: {from}.";
     }
 
     // -- Commands ----------------------------------------------------------------
@@ -1982,7 +2082,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             RunHostOutput packed;
             await using (var sink = file.OpenWrite())
                 packed = await ExecAsync(
-                    owner, IldScript("/bin/bash", $"[ -d \"$1\" ] || exit {NoPreviewDataCopy}; exec tar -c -C \"$1\" .", RunPaths.PreviewData(owner)),
+                    owner, IldScript("/bin/bash", $"[ -d \"$1\" ] && [ ! -e \"$1/../{RunPaths.PreparingMarker}\" ] || exit {NoPreviewDataCopy}; exec tar -c -C \"$1\" .", RunPaths.PreviewData(owner)),
                     null, new CappedWriteStream(sink, ReadLimits.MaxPreviewDataBytes), ct);
             if (packed.ExitCode == NoPreviewDataCopy) return;
             if (!packed.Success)

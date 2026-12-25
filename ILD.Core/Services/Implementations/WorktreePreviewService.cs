@@ -86,8 +86,10 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
     public async Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default)
     {
         var normalized = PreviewPaths.Normalize(worktreePath);
-        var loaded = await _lifecycles.Config.LoadAsync(normalized, cancellationToken);
-        if (!loaded.Configured)
+        var loaded = await _lifecycles.Config.LoadForStatusAsync(normalized, cancellationToken);
+        var lifecycle = _lifecycles.Find(normalized);
+        // What runs is answered for whatever the file holds now, or there is nothing to stop it with.
+        if (!loaded.Configured && lifecycle is not { IsRunningOrStarting: true })
         {
             return new WorktreePreviewResponse
             {
@@ -98,9 +100,7 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
             };
         }
 
-        return _lifecycles.Find(normalized) is { } lifecycle
-            ? lifecycle.Status(loaded)
-            : _lifecycles.Responses.BuildStoppedResponse(loaded);
+        return lifecycle?.Status(loaded) ?? _lifecycles.Responses.BuildStoppedResponse(loaded);
     }
 
     public async Task<WorktreePreviewResponse> StartAsync(string worktreePath, WorktreePreviewStartOptions? options = null, CancellationToken cancellationToken = default)

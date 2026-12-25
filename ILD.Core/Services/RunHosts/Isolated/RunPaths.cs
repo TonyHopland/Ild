@@ -42,6 +42,9 @@ public static class RunPaths
 
     public static string ChatHome(Guid chatId) => $"{ChatRoot(chatId)}/home";
 
+    /// <summary>The file in a run's root that is there while its environment is being prepared, and after a preparation that did not finish.</summary>
+    public const string PreparingMarker = ".preparing";
+
     /// <summary>The run's own copy of the preview data its repository keeps between runs, a volume per folder; it goes with the run.</summary>
     public static string PreviewData(Guid ownerId) => $"{RunRoot(ownerId)}/preview-volumes";
 

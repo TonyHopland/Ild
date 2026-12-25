@@ -80,7 +80,18 @@ public sealed partial class LoopEngine
         var ctx = CreateExecutionContext(run, node, sp, ct);
 
         if (entryStatus == LoopRunStatus.Running)
-            await LostRunEnvironment.RestoreAsync(sp.GetService<IRunLifecycle>(), eventLog, _logger, run, node.Id, ct);
+        {
+            try
+            {
+                await LostRunEnvironment.RestoreAsync(sp.GetService<IRunLifecycle>(), eventLog, _logger, run, node.Id, ct);
+            }
+            catch (RunEnvironmentUnpreparedException ex)
+            {
+                _logger.LogWarning(ex, "Run {RunId}: node {NodeId} is not run", run.Id, node.Id);
+                await ParkUnrunNodeAsync(visit, ex.Message);
+                return ParkResult.Stop;
+            }
+        }
 
         IAsyncEnumerator<NodeOutcome>? enumerator = null;
         try
@@ -149,6 +160,18 @@ public sealed partial class LoopEngine
             await ClearBackgroundTasksAsync(run.Id, node.Id);
         }
         return ParkResult.Stop;
+    }
+
+    // Failed and parked without following OnFailure: the node never ran, and a retry of it is what tries again. No checkpoint
+    // is taken, as there is nothing new to keep and an unprepared environment must not replace the one that is kept.
+    private async Task ParkUnrunNodeAsync(NodeVisit visit, string reason)
+    {
+        if (visit.RunNodeId is null && await OnStartingAsync(visit, new NodeOutcome.NodeStarting(null)) is not null) return;
+        await CompleteRunNodeAsync(visit.Store, visit.RunNodeId, LoopRunNodeStatus.Failed, null, reason);
+        await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Failed);
+        if (visit.EventLog is not null && visit.RunNodeId is Guid id)
+            await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeFailed, reason, visit.Node.Id, runNodeId: id));
+        await ParkOnFailedNodeAsync(visit.Run, reason, visit.Store, visit.Services, visit.Node, visit.RunNodeId);
     }
 
     private NodeExecutionContext CreateExecutionContext(LoopRun run, LoopNode node, IServiceProvider sp, CancellationToken ct)

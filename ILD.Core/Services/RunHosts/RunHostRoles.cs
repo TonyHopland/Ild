@@ -44,9 +44,13 @@ public interface IRunLifecycle : IRunHostIdentity
     /// <summary>
     /// Make the run's pod or container again when it no longer exists, on its volume if that survived and from its checkpoint if not. Returns what of
     /// the run's work came back and what did not; null when the environment is there, or the host keeps nothing to make it from (commands in the run
-    /// then fail with <see cref="RunPodLostException"/>). Called before a node runs, never from inside a command: it holds the repository's lock.
+    /// then fail with <see cref="RunPodLostException"/>). An environment whose preparation did not finish is prepared again, and one that cannot
+    /// be throws <see cref="RunEnvironmentUnpreparedException"/>. Called before a node runs, never from inside a command: it holds the repository's lock.
     /// </summary>
     Task<string?> RecoverAsync(Guid runId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>Whether the run's pod or container is being made or revived now, so that its being missing does not mean it is lost.</summary>
+    bool IsBeingMade(Guid runId) => false;
 
     /// <summary>
     /// Tell the host the run's branch is now <paramref name="newName"/>, after git renamed it in the run's worktree: what the host

@@ -81,5 +81,9 @@ public sealed class RunPodLostException(Guid run, string text)
     }
 }
 
+/// <summary>A run's environment could not be prepared, so nothing is to be run in it. The message says why; a retry prepares it again.</summary>
+public sealed class RunEnvironmentUnpreparedException(string message, Exception inner)
+    : InvalidOperationException(message, inner);
+
 /// <summary>The 409 body every API answer to a <see cref="RunPodLostException"/> carries; the UI offers to restore the pod on <see cref="RunPodLostException.Code"/>.</summary>
 public sealed record RunPodLostResponse(string Error, string Code = RunPodLostException.Code);

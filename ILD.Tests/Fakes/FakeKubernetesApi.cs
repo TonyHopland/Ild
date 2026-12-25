@@ -47,7 +47,7 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
     public List<string> Patched { get; } = [];
 
     /// <summary>The pod's volume is gone: its next start finds no checkout and clones again.</summary>
-    public void ForgetCheckout(string pod) { lock (_gate) _checkedOut.Remove(pod); }
+    public void ForgetCheckout(string pod) { lock (_gate) { _checkedOut.Remove(pod); _preparing.Remove(pod); } }
 
     private readonly List<FakeExec> _execs = [];
 
@@ -84,6 +84,8 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
     public Func<Task> AfterHandshake { get; set; } = () => Task.CompletedTask;
 
     private readonly HashSet<string> _checkedOut = [];
+
+    private readonly HashSet<string> _preparing = [];
 
     public List<V1StorageClass> StorageClasses { get; } = [];
 
@@ -386,7 +388,7 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
         {
             // A real pod has a checkout once a clone has run in it, and not before.
             if (exec.Command.Any(c => c.Contains("$1/.git", StringComparison.Ordinal)))
-                await exec.ExitAsync(_checkedOut.Contains(pod) ? 0 : 1);
+                await exec.ExitAsync(_checkedOut.Contains(pod) && !_preparing.Contains(pod) ? 0 : 1);
             // The write of a command's environment file, which a pod keeps: the fake keeps it too, and the command's wrapper "sources" it.
             else if (exec.Command.Contains(ExecRunHost.WriteEnvironmentFileScript))
             {
@@ -399,6 +401,13 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
                 await OnExec(exec);
                 if (exec.LastExitCode == 0 && exec.Command.Any(c => c.Contains("git clone", StringComparison.Ordinal)))
                     lock (_gate) _checkedOut.Add(pod);
+                // The preparation marker: marking one that is already there deletes the checkout, as the host's script does.
+                if (exec.LastExitCode == 0 && exec.Command.Any(c => c.EndsWith("/" + RunPaths.PreparingMarker, StringComparison.Ordinal)))
+                    lock (_gate)
+                    {
+                        if (exec.Command.Any(c => c.StartsWith("rm -f", StringComparison.Ordinal))) _preparing.Remove(pod);
+                        else if (!_preparing.Add(pod)) _checkedOut.Remove(pod);
+                    }
             }
         }
         finally
