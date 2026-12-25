@@ -251,7 +251,7 @@ A queued notice that a followed work item changed, stored in the database and de
 _Avoid_: notification, trigger
 
 **Selected list**:
-The work items the operator has put on an actor's behalf for scope `selected`: a row per chat or grant and work item, edited with a search by id or title, each shown with its id, title and status. An empty list means the actor's own items only. An item that no longer exists is shown as gone and can be removed.
+The work items the operator has put on an actor's behalf for scope `selected`: a row per chat or grant and work item, edited with a search by id or title, each shown with its id, title and status. An empty list means the actor's own items only. A work item that is done or deleted leaves every list by itself; one that is reopened is not put back, so the person selects it again. A done item that someone selects leaves at the next hourly sweep. An item that could not be read stays, and one that no longer exists but is still listed is shown as gone and can be removed.
 _Avoid_: allowlist
 
 **Chat Context**:

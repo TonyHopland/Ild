@@ -72,6 +72,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
         services.AddScoped<IChatFollowService, ChatFollowService>();
         services.AddHostedService<ChatFollowRecorder>();
+        services.AddHostedService<SelectedListSweeper>();
         services.AddHostedService<ChatWakeUpDispatcher>();
         services.AddScoped<IActorPolicy, ActorPolicy>();
         services.AddScoped<IPermissionsDescriber, PermissionsDescriber>();
