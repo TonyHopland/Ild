@@ -146,6 +146,8 @@ public class LoopRunStore : ILoopRunStore
         => await _db.LoopRuns
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
             .Include(r => r.TerminalUsage)
+            // A second collection in one query would repeat every node, output and all, for each usage row.
+            .AsSplitQuery()
             .Include(r => r.LoopTemplateVersion)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)

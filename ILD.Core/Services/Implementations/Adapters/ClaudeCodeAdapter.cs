@@ -195,9 +195,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
         private readonly TerminalSessionReader _usage = new();
 
-        protected override Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
         {
-            if (adapter.SessionFilePath(worktreePath, sessionId) is not { } path) return Task.FromResult<TokenUsage?>(null);
+            if (adapter.SessionFilePath(worktreePath, sessionId) is not { } path) return Task.FromResult<Func<TokenUsage?>?>(null);
             var from = opened ?? 0;
             return adapter.ReadTerminalUsageAsync(_usage, sessionId, path, from, async () =>
                 new AdapterUsageParser.ClaudeTally(Terminal, sessionId, await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(

@@ -303,9 +303,11 @@ public sealed class AgentTerminalService(
         if (used.Count == 0) return;
         try
         {
+            // Its own limit, as the save may have used up the other.
+            using var recording = new CancellationTokenSource(SaveLimit);
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().RecordAgentTerminalUsageAsync(
-                opened.RunId, opened.Id, opened.AgentName, used.Select(u => (u.SessionId, u.Used)).ToList(), DateTime.UtcNow, limit.Token);
+                opened.RunId, opened.Id, opened.AgentName, used.Select(u => (u.SessionId, u.Used)).ToList(), DateTime.UtcNow, recording.Token);
         }
         catch (Exception ex)
         {

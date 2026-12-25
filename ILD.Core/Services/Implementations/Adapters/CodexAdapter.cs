@@ -257,7 +257,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
         private readonly TerminalSessionReader _usage = new();
 
-        protected override async Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
         {
             if (await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is not { } rollout) return null;
             return await adapter.ReadTerminalUsageAsync(

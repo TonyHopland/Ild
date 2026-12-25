@@ -152,8 +152,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             var restored = await adapter.RestoreManagedSessionAsync(BinaryPath, worktreePath, ctx, sessionId);
             if (restored.SessionIdToUse is null) return false;
             // opencode starts a new session under an id it does not know, so a terminal is only opened on one it can export.
-            return !ctx.Interactive
-                || (await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId])).ExitCode == 0;
+            if (!ctx.Interactive) return true;
+            var export = await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId]);
+            if (export.ExitCode != 0) return false;
+            if (AdapterUsageParser.ParseOpenCodeExportTotal(export.Stdout) is { } total)
+                _atOpen = (sessionId, total);
+            return true;
         }
 
         // Listing runs opencode, so a failure must not keep the terminal from opening and saying what is wrong itself.
@@ -171,23 +175,8 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         private (string SessionId, TokenUsage Total)? _atOpen;
         private readonly Dictionary<string, TokenUsage> _used = new(StringComparer.Ordinal);
 
-        protected override async Task PrepareInteractiveUsageAsync(string? openedOn, CancellationToken ct)
-        {
-            if (openedOn is null || openedOn != ResumeSessionId) return;
-            try
-            {
-                var export = await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, ["session", "export", Standalone, openedOn]);
-                if (export.ExitCode == 0 && AdapterUsageParser.ParseOpenCodeExportTotal(export.Stdout) is { } total)
-                    _atOpen = (openedOn, total);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                adapter._logger.LogWarning(ex, "Could not read what the opencode session {SessionId} had used: {Reason}", openedOn, ex.Message);
-            }
-        }
-
-        protected override Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
-            => Task.FromResult(_used.GetValueOrDefault(sessionId));
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => Task.FromResult<Func<TokenUsage?>?>(() => _used.GetValueOrDefault(sessionId));
 
         protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
         {

@@ -213,7 +213,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
         private readonly TerminalSessionReader _usage = new();
 
-        protected override async Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
             => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } path
                 ? await _adapter.ReadTerminalUsageAsync(_usage, sessionId, path, opened ?? 0,
                     () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.PiTally(Terminal)), ct)

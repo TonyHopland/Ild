@@ -884,9 +884,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// <summary>What a session of an agent terminal used, from what its file at <paramref name="path"/> gained.</summary>
     /// <param name="from">The file's length when the terminal opened; zero for a session started in it.</param>
     /// <param name="open">Makes the session's tally, on its first read; null when what it used cannot be told.</param>
-    internal Task<TokenUsage?> ReadTerminalUsageAsync(
+    internal async Task<Func<TokenUsage?>?> ReadTerminalUsageAsync(
         TerminalSessionReader reader, string sessionId, string path, long from, Func<Task<AdapterUsageParser.SessionTally?>> open, CancellationToken ct)
-        => reader.ReadAsync(RunHost, SessionPieceBytes, sessionId, path, from, open, ct);
+        => await reader.ReadAsync(RunHost, SessionPieceBytes, sessionId, path, from, open, ct) is { } tally ? () => tally.Used : null;
 
     /// <summary>
     /// Fork primitive shared by every CLI adapter: materialize a copy of the

@@ -1,5 +1,4 @@
 using ILD.Core.Services.RunHosts;
-using ILD.Data.DTOs;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
@@ -11,14 +10,15 @@ internal sealed class TerminalSessionReader
 {
     private readonly Dictionary<string, (long Read, AdapterUsageParser.SessionTally Tally)> _sessions = new(StringComparer.Ordinal);
 
-    public async Task<TokenUsage?> ReadAsync(
+    public async Task<AdapterUsageParser.SessionTally?> ReadAsync(
         IRunFiles files, int pieceBytes, string sessionId, string path, long from,
         Func<Task<AdapterUsageParser.SessionTally?>> open, CancellationToken ct)
     {
         if (!_sessions.TryGetValue(sessionId, out var session))
         {
             if (await open() is not { } tally) return null;
-            session = (from, tally);
+            // Kept before the read: what a failed one had already added is the tally's, and it is read again.
+            _sessions[sessionId] = session = (from, tally);
         }
 
         var length = await files.GetFileLengthAsync(path, ct) ?? session.Read;
@@ -30,6 +30,6 @@ internal sealed class TerminalSessionReader
                 session.Tally.AddLine(line);
         }
         _sessions[sessionId] = (Math.Max(end, session.Read), session.Tally);
-        return session.Tally.Used;
+        return session.Tally;
     }
 }

@@ -6,7 +6,7 @@ namespace ILD.Api.Contracts;
 /// Per-run token/cost rollup summed from the run's <see cref="LoopRunNode"/>
 /// rows and what its agent terminals used. Surfaced on the run-list and run-detail endpoints so the work-item
 /// panel can show "this loop cost $X" for a completed run without a separate
-/// query. <see cref="TotalCostUsd"/> is null when no node reported a cost.
+/// query. <see cref="TotalCostUsd"/> is null when neither a node nor an agent terminal reported a cost.
 /// </summary>
 public sealed record RunCostTotals(long TotalInputTokens, long TotalOutputTokens, decimal? TotalCostUsd)
 {

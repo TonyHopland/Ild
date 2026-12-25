@@ -303,17 +303,56 @@ public sealed class AgentTerminalLaunchTests : IDisposable
             """{"type":"result","total_cost_usd":1.7,"modelUsage":{"opus":{"inputTokens":390,"outputTokens":39,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":1.7}}}""", before)!;
         Assert.Equal((40L, 4L, 0.20m), (step.InputTokens, step.OutputTokens, step.CostUsd));
 
-        static string Message(string id, DateTimeOffset at, long input, long output) => JsonSerializer.Serialize(new
-        {
-            type = "assistant", timestamp = at.ToString("O"),
-            message = new { id, model = "opus", usage = new { input_tokens = input, output_tokens = output } },
-        }) + "\n";
+    }
 
-        static string CostState(string sessionId, decimal cost, long input, long output) => JsonSerializer.Serialize(new
-        {
-            type = "cost-state", sessionId, totalCostUSD = cost,
-            modelUsage = new { opus = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, costUSD = cost } },
-        }) + "\n";
+    private static string Message(string id, DateTimeOffset at, long input, long output) => JsonSerializer.Serialize(new
+    {
+        type = "assistant", timestamp = at.ToString("O"),
+        message = new { id, model = "opus", usage = new { input_tokens = input, output_tokens = output } },
+    }) + "\n";
+
+    private static string CostState(string sessionId, decimal cost, long input, long output) => JsonSerializer.Serialize(new
+    {
+        type = "cost-state", sessionId, totalCostUSD = cost,
+        modelUsage = new { opus = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, costUSD = cost } },
+    }) + "\n";
+
+    // A fork copies the message of the session it came from, which that session's total takes in.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_message_a_Claude_fork_copied_counts_once_whichever_session_is_read_first(bool forkFirst)
+    {
+        var terminal = new AdapterUsageParser.TerminalEntries(DateTimeOffset.UtcNow.AddMinutes(-1));
+        var original = new AdapterUsageParser.ClaudeTally(terminal, "original", ClaudeSessionTotals.None);
+        var fork = new AdapterUsageParser.ClaudeTally(terminal, "fork", ClaudeSessionTotals.None);
+        var message = Message("m", DateTimeOffset.UtcNow, input: 200, output: 20);
+        (AdapterUsageParser.SessionTally Tally, string Lines)[] files =
+            [(original, message + CostState("original", 1m, input: 200, output: 20)), (fork, message)];
+        foreach (var (tally, lines) in forkFirst ? files.Reverse() : files)
+            foreach (var line in lines.Split('\n'))
+                tally.AddLine(line);
+
+        Assert.Equal((200L, 0L), (original.Used!.InputTokens, fork.Used!.InputTokens));
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_partway_loses_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var line = """{"type":"usage","id":"a","timestamp":"2999-01-01T00:00:00Z","usage":{"input":10,"output":1}}""" + "\n";
+        _host.WithFile("/s.jsonl", line + line.Replace("\"a\"", "\"b\""));
+        var terminal = new AdapterUsageParser.TerminalEntries(DateTimeOffset.UtcNow);
+        var reader = new TerminalSessionReader();
+        Task<AdapterUsageParser.SessionTally?> Read() => reader.ReadAsync(
+            _host, line.Length, "s", "/s.jsonl", 0, () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.PiTally(terminal)), ct);
+        // The second piece read forward fails, once the first line has been added.
+        var reads = 0;
+        _host.OnReadRange = (_, offset) => { if (offset == line.Length && ++reads == 2) throw new IOException("gone"); };
+
+        await Assert.ThrowsAsync<IOException>(Read);
+
+        Assert.Equal(20, (await Read())!.Used!.InputTokens);
     }
 
     [Fact]

@@ -202,8 +202,8 @@ public class AgentLoopRunsController : AgentControllerBase
     /// <summary>
     /// Roll up per-run token/cost totals from <c>LoopRunNode</c> and
     /// <c>AgentTerminalUsage</c> rows for the given run ids. Backs the read-only run cost visibility the
-    /// chat agent gets (ADR-0011). Cost is null for a run whose nodes reported
-    /// no monetary figure (e.g. subscription-auth providers).
+    /// chat agent gets (ADR-0011). Cost is null for a run where neither a node
+    /// nor an agent terminal reported one (e.g. subscription-auth providers).
     /// </summary>
     private async Task<Dictionary<Guid, RunCost>> AggregateRunCostsAsync(IReadOnlyList<Guid> runIds)
     {

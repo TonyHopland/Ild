@@ -11,11 +11,14 @@ public static partial class AdapterUsageParser
     /// <summary>
     /// What tells the entries one agent terminal added from those a session already held. A CLI that forks a session
     /// copies the earlier entries, so one from before the terminal opened is not counted, and each id is counted in one
-    /// session only.
+    /// session only: the first to claim it, unless a total another session recorded takes it in. As that may be read
+    /// after the session that claimed it, what a session used is asked for once all are read.
     /// </summary>
     public sealed class TerminalEntries(DateTimeOffset openedAt)
     {
         private readonly Dictionary<string, SessionTally> _owners = new(StringComparer.Ordinal);
+
+        private readonly Dictionary<string, HashSet<SessionTally>> _inTotals = new(StringComparer.Ordinal);
 
         public DateTimeOffset OpenedAt { get; } = openedAt;
 
@@ -24,6 +27,16 @@ public static partial class AdapterUsageParser
                && at < OpenedAt;
 
         internal bool Claim(string id, SessionTally tally) => _owners.TryAdd(id, tally) || _owners[id] == tally;
+
+        internal void TakeIntoTotal(string id, SessionTally tally)
+        {
+            if (!_inTotals.TryGetValue(id, out var totals)) _inTotals[id] = totals = [];
+            totals.Add(tally);
+        }
+
+        /// <summary>Whether <paramref name="tally"/> is the one to count <paramref name="id"/> from the entry itself.</summary>
+        internal bool Counts(string id, SessionTally tally)
+            => _inTotals.TryGetValue(id, out var totals) ? totals.Contains(tally) : Claim(id, tally);
     }
 
     /// <summary>What one session used in an agent terminal, from the entries its file gained. An entry read twice counts once.</summary>
@@ -56,16 +69,29 @@ public static partial class AdapterUsageParser
             {
                 _costState = state;
                 _inCostState.UnionWith(_messages.Keys);
+                // A fork left before it did anything records an empty total, which takes in nothing.
+                if (state.Models?.Models.Values.Any(t => t != default) == true)
+                    foreach (var id in _messages.Keys) terminal.TakeIntoTotal(id, this);
             }
-            else if (ReadClaudeMessage(entry) is var (id, message) && !terminal.IsEarlier(entry) && terminal.Claim(id, this))
+            else if (ReadClaudeMessage(entry) is var (id, message) && !terminal.IsEarlier(entry))
             {
+                terminal.Claim(id, this);
                 _messages[id] = message;
             }
         }
 
-        public override TokenUsage? Used => ClaudeUsageOf(
-            _messages.Values, _messages.Where(m => !_inCostState.Contains(m.Key)).Select(m => m.Value).ToList(),
-            _costState?.Models, _costState?.Total, before);
+        public override TokenUsage? Used
+        {
+            get
+            {
+                var counted = _messages.Where(m => terminal.Counts(m.Key, this)).ToList();
+                var used = ClaudeUsageOf(
+                    counted.Select(m => m.Value).ToList(), counted.Where(m => !_inCostState.Contains(m.Key)).Select(m => m.Value).ToList(),
+                    _costState?.Models, _costState?.Total, before);
+                // Nothing, rather than silence, once all its messages turned out to be another session's.
+                return used ?? (_messages.Count > 0 ? new TokenUsage(0, 0, null) : null);
+            }
+        }
     }
 
     /// <summary>Pi: the <c>usage</c> of each assistant message, compaction, branch summary and usage entry.</summary>

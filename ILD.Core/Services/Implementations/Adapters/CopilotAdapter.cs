@@ -220,9 +220,9 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         private readonly TerminalSessionReader _usage = new();
 
         // Copilot records what a session used only in total, as it closes it, so only a session the terminal started is counted.
-        protected override Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
             => opened is not null
-                ? Task.FromResult<TokenUsage?>(null)
+                ? Task.FromResult<Func<TokenUsage?>?>(null)
                 : adapter.ReadTerminalUsageAsync(_usage, sessionId, SessionFile(_sessions, sessionId), 0,
                     () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.CopilotTally(Terminal)), ct);
 

@@ -79,19 +79,16 @@ public abstract class CliAgentTurn : IAsyncDisposable
             _opened[sessionId] = stamp;
             if (sessionId != openedOn) _saved[sessionId] = stamp;
         }
-        await PrepareInteractiveUsageAsync(openedOn, ct);
     }
 
-    /// <summary>For a CLI that has to read, before the terminal opens, what the session it is opened on has used. Must not throw.</summary>
-    protected virtual Task PrepareInteractiveUsageAsync(string? openedOn, CancellationToken ct) => Task.CompletedTask;
-
     /// <summary>
-    /// What a session has used since the agent terminal opened, as the CLI's own files say it; null where they say nothing.
-    /// Called for each session that changed since then.
+    /// Reads what a session has used since the agent terminal opened, as the CLI's own files say it; null where they say
+    /// nothing. Called for each session that changed since then, before the sessions are stored. What it returns is asked
+    /// after all sessions are read and stored, and says what the session used.
     /// </summary>
     /// <param name="opened">The session's stamp when the terminal opened; null when it did not exist then.</param>
-    protected virtual Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
-        => Task.FromResult<TokenUsage?>(null);
+    protected virtual Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        => Task.FromResult<Func<TokenUsage?>?>(null);
 
     /// <summary>
     /// Stores the sessions an agent terminal's CLI has written since they were last stored: the one it was opened on, and any
@@ -102,18 +99,9 @@ public abstract class CliAgentTurn : IAsyncDisposable
     {
         var failures = new List<Exception>();
         var stamps = await SessionStampsAsync(ct);
-        foreach (var (sessionId, stamp) in stamps)
-        {
-            if (_saved.TryGetValue(sessionId, out var saved) && saved == stamp) continue;
-            // One that cannot be saved leaves the others to save.
-            try
-            {
-                if (await SaveInteractiveSessionAsync(sessionId, ct)) _saved[sessionId] = stamp;
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { failures.Add(ex); }
-        }
 
-        var used = new List<SessionUsage>();
+        // Read first: storing may run out of the time both share.
+        var reads = new List<(string SessionId, Func<TokenUsage?> Used)>();
         foreach (var (sessionId, stamp) in stamps)
         {
             long? opened = null;
@@ -125,11 +113,27 @@ public abstract class CliAgentTurn : IAsyncDisposable
             }
             try
             {
-                if (await InteractiveUsageAsync(sessionId, opened, ct) is { HasData: true } usage)
-                    used.Add(new SessionUsage(sessionId, usage));
+                if (await InteractiveUsageAsync(sessionId, opened, ct) is { } read)
+                    reads.Add((sessionId, read));
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { failures.Add(ex); }
+            catch (Exception ex) { failures.Add(ex); }
         }
+
+        foreach (var (sessionId, stamp) in stamps)
+        {
+            if (_saved.TryGetValue(sessionId, out var saved) && saved == stamp) continue;
+            // One that cannot be saved leaves the others to save.
+            try
+            {
+                if (await SaveInteractiveSessionAsync(sessionId, ct)) _saved[sessionId] = stamp;
+            }
+            catch (Exception ex) { failures.Add(ex); }
+        }
+
+        var used = new List<SessionUsage>();
+        foreach (var (sessionId, read) in reads)
+            if (read() is { } usage)
+                used.Add(new SessionUsage(sessionId, usage));
         return (used, failures);
     }
 
