@@ -55,6 +55,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
     /// <summary>The runtime when it is leaving the lifecycle, so the caller can retire it.</summary>
     public PreviewRuntime? TakeRuntime() => Interlocked.Exchange(ref _runtime, null);
 
+    public bool IsRunningOrStarting => IsStarting || _runtime?.Processes.Any(p => p.IsRunning) == true;
+
     public WorktreePreviewResponse Status(LoadedPreviewConfig loaded)
     {
         var runtime = _runtime;

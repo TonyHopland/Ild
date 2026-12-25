@@ -35,14 +35,14 @@ public class WorktreePreviewServiceGranularTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private WorktreePreviewService BuildService()
+    private WorktreePreviewService BuildService(PreviewProxyBase? proxyBase = null)
     {
         // A real HttpClient so the health probe genuinely succeeds against the node
         // one-liner each service runs.
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
         var configuration = new ConfigurationBuilder().Build();
-        _service = new WorktreePreviewService(factory.Object, configuration, PreviewProxyBase.Disabled,
+        _service = new WorktreePreviewService(factory.Object, configuration, proxyBase ?? PreviewProxyBase.Disabled,
             NullLogger<WorktreePreviewService>.Instance, new PreviewDataClaims(), LocalRunHost.Shared);
         return _service;
     }
@@ -116,6 +116,29 @@ public class WorktreePreviewServiceGranularTests : IDisposable
         var afterStopAll = await service.StopServiceAsync(_worktree, "api", TestContext.Current.CancellationToken);
         Assert.Equal("stopped", afterStopAll.State);
         Assert.All(afterStopAll.Services, s => Assert.Equal("stopped", s.Status));
+    }
+
+    [Fact]
+    public async Task A_running_service_the_config_no_longer_names_is_still_listed_so_it_can_be_stopped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        WriteTwoServiceConfig(PreviewPorts.FindFreePort(), PreviewPorts.FindFreePort());
+        var config = Path.Combine(_worktree, "ild.config.json");
+        File.WriteAllText(config, File.ReadAllText(config).Replace("\"port\": \"web\",", "\"port\": \"web\", \"public\": true,"));
+        var service = BuildService(PreviewProxyBase.Parse("https://preview.example.test"));
+        await service.StartServiceAsync(_worktree, "web", new WorktreePreviewStartOptions(WorkItemId: "12"), ct);
+
+        File.WriteAllText(config, File.ReadAllText(config).Replace("\"name\": \"web\"", "\"name\": \"site\""));
+        var renamed = await service.GetStatusAsync(_worktree, ct);
+        File.Delete(config);
+        var deleted = await service.GetStatusAsync(_worktree, ct);
+
+        var old = renamed.Services.Single(s => s.Name == "web");
+        Assert.Equal("running", old.Status);
+        // Two services are public now, so the old one is addressed by name.
+        Assert.Contains("wi-12-web.", old.PublicUrl);
+        Assert.True(deleted.Configured);
+        Assert.Equal("running", Assert.Single(deleted.Services).Status);
     }
 
     [Fact]
