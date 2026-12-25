@@ -725,6 +725,14 @@ export interface ContainerStats {
   diskWriteBytes?: number | null;
 }
 
+/** What Open agent used on a run with one agent: a part of the run's totals. */
+export interface AgentTerminalUsageTotals {
+  agent: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}
+
 export interface LoopRun {
   id: string;
   workItemId: string;
@@ -767,6 +775,8 @@ export interface LoopRun {
   totalInputTokens?: number;
   totalOutputTokens?: number;
   totalCostUsd?: number | null;
+  /** Run detail only. */
+  agentTerminalUsage?: AgentTerminalUsageTotals[];
   availableSessions?: LoopRunAvailableSession[];
   availableVariables?: LoopRunVariable[];
   nodes: LoopRunNode[];

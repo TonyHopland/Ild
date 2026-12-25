@@ -29,15 +29,28 @@ export default function RunCostSummary({ run }: { run: LoopRun }) {
         <span className="wiv2-run-cost-value">{formatTokens(output)}</span>
         <span className="wiv2-run-cost-label">out</span>
       </span>
+      {run.agentTerminalUsage?.map((used) => (
+        <span key={used.agent} className="wiv2-run-cost-part">
+          of which Open agent ({used.agent}):{" "}
+          {[
+            formatCost(used.costUsd),
+            `${formatTokens(used.inputTokens)} in`,
+            `${formatTokens(used.outputTokens)} out`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      ))}
       <style>{`
         .wiv2-run-cost {
           display: flex;
           flex-wrap: wrap;
-          gap: 0.9rem;
+          gap: 0.15rem 0.9rem;
           padding: 0.15rem 0.25rem;
           font-size: 0.75rem;
         }
         .wiv2-run-cost-item { display: flex; align-items: baseline; gap: 0.25rem; }
+        .wiv2-run-cost-part { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; color: #8888a0; }
         .wiv2-run-cost-value { font-weight: 600; color: #c8c8d4; }
         .wiv2-run-cost-label { font-size: 0.65rem; color: #8888a0; text-transform: uppercase; letter-spacing: 0.03em; }
       `}</style>
