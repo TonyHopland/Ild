@@ -13,6 +13,7 @@ import SetupChecklist from "../../components/SetupChecklist";
 import { useSetupStatus } from "../../hooks/useSetupStatus";
 import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
+import type { SignalRConnection } from "../../hooks/useSignalR";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
 import { normalizeWorkItemStatus } from "../../utils/workItemStatus";
 import { errorMessage } from "../../utils/errorMessage";
@@ -36,6 +37,29 @@ import { repositoryName } from "../../utils/repositoryName";
 import "./Taskboard.css";
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** How long the board's first read waits for the live updates to connect. */
+const CONNECT_WAIT_MS = 1000;
+
+/**
+ * Whether the board may be read: once the hub is connected, so nothing changes
+ * unheard between the read and the join, or once there is no use waiting for it.
+ */
+function useReadyToRead(connectionState: SignalRConnection["connectionState"]): boolean {
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), CONNECT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const attempted = useRef(false);
+  if (connectionState === "connecting") attempted.current = true;
+  const ready = useRef(false);
+  ready.current ||=
+    waited ||
+    connectionState === "connected" ||
+    connectionState === "reconnecting" ||
+    (attempted.current && connectionState === "disconnected");
+  return ready.current;
+}
 
 export default function Taskboard() {
   const navigate = useNavigate();
@@ -64,6 +88,8 @@ export default function Taskboard() {
   const pickerRef = useRef<HTMLDivElement>(null);
   // Search reaches the server once typing pauses; the repository and tags at once.
   const [appliedSearch, setAppliedSearch] = useState(filter.search);
+  const { on, off, connectionState } = useSharedWorkItemHub();
+  const readyToRead = useReadyToRead(connectionState);
   const {
     columns,
     isInitialLoading,
@@ -73,8 +99,7 @@ export default function Taskboard() {
     removeItem,
     findItem,
     requestCountsRefresh,
-  } = useTaskboardColumns({ ...filter, search: appliedSearch }, setErrorText);
-  const { on, off, connectionState } = useSharedWorkItemHub();
+  } = useTaskboardColumns({ ...filter, search: appliedSearch }, setErrorText, readyToRead);
   // Only a pause the server has reported shows on the cards and in the dialog.
   const { running: schedulerRunning } = useSchedulerState();
   const { status: setupStatus, refresh: refreshSetup } = useSetupStatus();
@@ -95,15 +120,10 @@ export default function Taskboard() {
   // outlives any fetch a later run or preview event supersedes, so both are
   // still reconciled.
   const itemChangedRef = useRef(new Set<string>());
-  // The work-item hub replays nothing on (re)subscribe — unlike SubscribeToRun,
-  // SubscribeToWorkItems has no backlog buffer — so any events delivered while
-  // the socket was down are lost for good. We reload the board on each
-  // reconnect to re-sync; this ref skips the very first connect, whose load the
-  // board's own first pages already performed.
-  const hasConnectedRef = useRef(false);
+  // The hub state the board was last read or seen under; null until first read.
+  const readUnderRef = useRef<string | null>(null);
 
   useEffect(() => {
-    requestTagsRefresh();
     void repositoryService
       .getEvery()
       .then((repos) => {
@@ -250,23 +270,24 @@ export default function Taskboard() {
     };
   }, [on, off]);
 
-  // Reload the board whenever the hub transitions back into "connected". The
-  // first connect is skipped because the board's first pages are already
-  // loading; every later transition follows a dropout during which the
-  // work-item hub buffered nothing, so reloading what each column shows is the
-  // only way to recover missed events. The item open in the dialog is re-read
-  // too, since it may not be on any column. The scheduler paused state and the
-  // tags in use are re-synced for the same reason.
+  // The work-item hub replays nothing on (re)subscribe, so whatever happened
+  // while it was not connected is lost: every connection reloads what each column
+  // shows, unless the first read already ran under it. The item open in the
+  // dialog is re-read too, since it may not be on any column, and so are the tags.
   useEffect(() => {
-    if (connectionState !== "connected") return;
-    if (!hasConnectedRef.current) {
-      hasConnectedRef.current = true;
+    if (!readyToRead) return;
+    const readUnder = readUnderRef.current;
+    readUnderRef.current = connectionState;
+    if (readUnder === connectionState) return;
+    if (readUnder === null) {
+      requestTagsRefresh();
       return;
     }
+    if (connectionState !== "connected") return;
     reloadAll({ windowed: true });
     if (openWorkItemId) syncWorkItem(openWorkItemId, { itemChanged: false });
     requestTagsRefresh();
-  }, [connectionState]);
+  }, [connectionState, readyToRead]);
 
   // Keep the open detail item in sync with the id in the URL. Resolving from
   // the loaded board keeps the dialog's data fresh; a direct link to an item

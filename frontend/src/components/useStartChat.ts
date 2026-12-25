@@ -1,23 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { aiAgentService, chatService } from "../services/auth";
 import type { AiAgent, ActorPermissions, ChatListedItem, ChatSession } from "../types";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
-import type { useChatInbox } from "./ChatInbox";
+import { NEW_CHAT, type useChatInbox } from "./ChatInbox";
 import type { useChatSession } from "./useChatSession";
 import type { useChatTurn } from "./useChatTurn";
-
-/** A first message that could not be sent to the chat it started. */
-export interface StartFailure {
-  draft: string;
-  error: string;
-}
+import { errorMessage } from "../utils/errorMessage";
 
 /** The start form's choices, and starting a chat from them with its first message. */
 export function useStartChat({
   shown,
   routesStartedChat,
-  initialFailure,
   setError,
+  keepUnsent,
   refreshHistory,
   setActiveChatId,
   chat,
@@ -25,8 +20,8 @@ export function useStartChat({
 }: {
   shown: boolean;
   routesStartedChat: boolean;
-  initialFailure: StartFailure | null;
   setError: (error: string | null) => void;
+  keepUnsent: ReturnType<typeof useChatInbox>["keepUnsent"];
   refreshHistory: ReturnType<typeof useChatInbox>["refreshHistory"];
   setActiveChatId: ReturnType<typeof useChatInbox>["setActiveChatId"];
   chat: ReturnType<typeof useChatSession>;
@@ -39,7 +34,6 @@ export function useStartChat({
     sessionIdRef,
     visitRef,
     onActiveChatChangeRef,
-    initialChat,
     openingInitial,
     beginVisit,
   } = chat;
@@ -52,16 +46,6 @@ export function useStartChat({
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
-  // A first message that could not be sent, put back into the new chat's empty box.
-  const [restoredDraft, setRestoredDraft] = useState<{
-    chatSessionId: string;
-    draft: string;
-  } | null>(
-    initialFailure && initialChat
-      ? { chatSessionId: initialChat, draft: initialFailure.draft }
-      : null,
-  );
-  const forgetRestoredDraft = useCallback(() => setRestoredDraft(null), []);
   const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
@@ -98,7 +82,7 @@ export function useStartChat({
   // started, so the box can let go of the draft; false keeps it, with the error shown.
   const startChat = async (
     content: string,
-    send: (content: string, target: ChatSession) => Promise<boolean>,
+    send: (content: string, target: ChatSession) => Promise<void>,
     messageContext: () => [string | null, string | null],
   ): Promise<boolean> => {
     if (startingRef.current) return false;
@@ -122,36 +106,31 @@ export function useStartChat({
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
       // has nothing to mark read, so nothing else would put it in the list.
       void refreshHistory().catch((err) => console.error(err));
-      if (visitRef.current !== visit) {
-        // The user has gone to another chat while this one was starting. The chat stands
-        // in the list and the message still goes to it; nothing is installed or routed.
+      const sendFirstMessage = async () => {
         try {
           await chatService.sendMessage(created.id, content, ...messageContext());
         } catch (e) {
-          console.error(e);
-          setRestoredDraft({ chatSessionId: created.id, draft: content });
+          const error = errorMessage(e, "Could not send message.");
+          keepUnsent(created.id, { draft: content, error });
         }
+      };
+      if (visitRef.current !== visit) {
+        // The user has gone to another chat while this one was starting. The chat stands
+        // in the list and the message still goes to it; nothing is installed or routed.
+        await sendFirstMessage();
         return true;
       }
       setStartPermissions(CHAT_PERMISSIONS);
       setStartItems([]);
       setStartOverride(false);
       if (routesStartedChat) {
-        // The view the route brings reads the chat, turn included. A message that
-        // could not be sent goes with the visit, back into the new chat's box.
-        let failure: StartFailure | undefined;
-        try {
-          await chatService.sendMessage(created.id, content, ...messageContext());
-        } catch (e) {
-          failure = {
-            draft: content,
-            error: (e as { message?: string })?.message ?? "Could not send message.",
-          };
-        }
+        // The view the route brings reads the chat, turn included, and takes back
+        // a message that could not be sent.
+        await sendFirstMessage();
         // Left for another view while the message was on its way: the chat stands in the
         // list, and the route is not moved back to it.
         if (visitRef.current !== visit) return true;
-        onActiveChatChangeRef.current?.(created.id, failure);
+        onActiveChatChangeRef.current?.(created.id);
         return true;
       }
       setSession(created);
@@ -162,13 +141,12 @@ export function useStartChat({
       releaseRequestClaims();
       setActiveChatId(created.id);
       onActiveChatChangeRef.current?.(created.id);
-      if (!(await send(content, created)))
-        setRestoredDraft({ chatSessionId: created.id, draft: content });
+      await send(content, created);
       return true;
     } catch (e) {
-      if (visitRef.current === visit) {
-        setStartError((e as { message?: string })?.message ?? "Could not start chat.");
-      }
+      const error = errorMessage(e, "Could not start chat.");
+      if (visitRef.current === visit) setStartError(error);
+      else keepUnsent(NEW_CHAT, { draft: content, error });
       return false;
     } finally {
       startingRef.current = false;
@@ -182,10 +160,8 @@ export function useStartChat({
     providerId,
     setProviderId,
     startError,
+    setStartError,
     starting,
-    restoredDraft,
-    setRestoredDraft,
-    forgetRestoredDraft,
     startRepositories,
     setStartRepositories,
     startPermissions,

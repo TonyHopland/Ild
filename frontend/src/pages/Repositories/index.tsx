@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import {
   ApiError,
@@ -35,6 +35,7 @@ export default function Repositories() {
     WorkItemStatus.Backlog,
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
   // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
   // ?new=repository opens the add-repository form once the providers are in, when there is one provider to add under.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,6 +43,12 @@ export default function Repositories() {
     searchParams.get("new") === "provider" ? { provider: null } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
+  // Moves when a lookup starts and when the form is opened or closed, so a late
+  // answer is dropped unless it is still the one the form on screen asked for.
+  const lookup = useRef(0);
+  const branchTyped = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
   const [packageFeeds, setPackageFeeds] = useState<PackageFeed[]>([]);
   const [packageFeedsError, setPackageFeedsError] = useState<string | null>(null);
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
@@ -93,7 +100,20 @@ export default function Repositories() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoading]);
 
+  const dropLookup = () => {
+    lookup.current++;
+    setIsInspecting(false);
+  };
+
+  const closeForm = () => {
+    if (saving.current) return;
+    dropLookup();
+    setShowModal(false);
+    setEditingRepo(null);
+  };
+
   const openEdit = (repo: Repository) => {
+    dropLookup();
     setShowModal(true);
     setEditingRepo(repo);
     setName(repo.name);
@@ -114,6 +134,8 @@ export default function Repositories() {
   };
 
   const openCreate = (providerId: string) => {
+    dropLookup();
+    branchTyped.current = false;
     setShowModal(true);
     setEditingRepo(null);
     setName("");
@@ -136,22 +158,25 @@ export default function Repositories() {
   // on is correct. Both stay editable; an unfetchable remote is a silent no-op.
   const inspectRemote = async () => {
     if (editingRepo || !cloneUrl.trim()) return;
+    const asked = ++lookup.current;
     setIsInspecting(true);
     try {
       const info = await repositoryService.inspectRemote(
         cloneUrl.trim(),
         remoteProviderId || undefined,
       );
-      if (info.name && !name.trim()) setName(info.name);
-      if (info.defaultBranch) setDefaultBranch(info.defaultBranch);
+      if (asked !== lookup.current) return;
+      if (info.name) setName((current) => (current.trim() ? current : info.name!));
+      if (info.defaultBranch && !branchTyped.current) setDefaultBranch(info.defaultBranch);
     } catch (error) {
       console.error("Failed to inspect remote:", error);
     } finally {
-      setIsInspecting(false);
+      if (asked === lookup.current) setIsInspecting(false);
     }
   };
 
   const handleSave = async () => {
+    if (saving.current) return;
     const data: RepositoryInput = {
       name,
       cloneUrl,
@@ -170,6 +195,8 @@ export default function Repositories() {
       ...previewEnv.pendingWrite,
     };
 
+    saving.current = true;
+    setIsSaving(true);
     try {
       setSaveError(null);
       if (editingRepo) {
@@ -179,20 +206,28 @@ export default function Repositories() {
       }
       await previewEnv.commit();
       await loadData();
+      dropLookup();
       setShowModal(false);
       setEditingRepo(null);
     } catch (error) {
       console.error("Failed to save repository:", error);
       setSaveError((error as ApiError | Error).message || "The repository could not be saved.");
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
+    setDeleteError(null);
     try {
       await repositoryService.delete(id);
       await loadData();
     } catch (error) {
-      console.error("Failed to delete repository:", error);
+      setDeleteError({
+        id,
+        message: (error as ApiError | Error).message || "The repository could not be deleted.",
+      });
     }
     setConfirmDelete(null);
   };
@@ -281,6 +316,13 @@ export default function Repositories() {
             </div>
           </div>
           {outcome && <div className="repo-outcome">{outcome}</div>}
+          {deleteError?.id === repo.id && (
+            <div className="repo-outcome">
+              <p role="alert" className="form-hint is-problem">
+                {deleteError.message}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </ConnectionTest>
@@ -409,13 +451,7 @@ export default function Repositories() {
       )}
 
       {showModal && (
-        <div
-          className="modal-overlay"
-          onMouseDown={() => {
-            setShowModal(false);
-            setEditingRepo(null);
-          }}
-        >
+        <div className="modal-overlay" onMouseDown={closeForm}>
           <div
             className="modal-content"
             onMouseDown={(e) => e.stopPropagation()}
@@ -425,13 +461,7 @@ export default function Repositories() {
           >
             <div className="modal-header">
               <h2>{editingRepo ? "Edit Repository" : "New Repository"}</h2>
-              <button
-                className="btn-close"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingRepo(null);
-                }}
-              >
+              <button className="btn-close" disabled={isSaving} onClick={closeForm}>
                 &times;
               </button>
             </div>
@@ -480,7 +510,10 @@ export default function Repositories() {
                   id="repoDefaultBranch"
                   type="text"
                   value={defaultBranch}
-                  onChange={(e) => setDefaultBranch(e.target.value)}
+                  onChange={(e) => {
+                    branchTyped.current = true;
+                    setDefaultBranch(e.target.value);
+                  }}
                 />
               </div>
               <div className="form-group">
@@ -638,16 +671,10 @@ export default function Repositories() {
                   {saveError}
                 </p>
               )}
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingRepo(null);
-                }}
-              >
+              <button className="btn btn-secondary" disabled={isSaving} onClick={closeForm}>
                 Cancel
               </button>
-              <button className="btn btn-primary" onClick={handleSave}>
+              <button className="btn btn-primary" disabled={isSaving} onClick={handleSave}>
                 {editingRepo ? "Update" : "Create"}
               </button>
             </div>

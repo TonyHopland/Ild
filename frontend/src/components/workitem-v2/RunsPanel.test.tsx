@@ -743,8 +743,12 @@ describe("RunsPanel re-read after an action", () => {
 
       await waitFor(() => expect(onRunsChanged).toHaveBeenCalled());
       await waitFor(() => expect(getById).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText("Node of aaaaaaaa")).toBeNull());
+      expect(await screen.findByText(/could not be refreshed/)).not.toBeNull();
+      expect(screen.getByText("Node of aaaaaaaa")).not.toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: /retain/i }).disabled).toBe(
+        true,
+      );
       expect(runEntry(RUN_A)).not.toBeNull();
     },
   );

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useSharedWorkItemHub } from "../../../hooks/useWorkItemHub";
+import { useLatest } from "../../../hooks/useLatest";
 import {
   aiProviderService,
   networkService,
@@ -176,6 +177,29 @@ function useGuardedList<T extends { id: string }>(
 }
 
 /**
+ * A single value read from the server: only the latest read is applied. `drop`
+ * discards the reads in flight, for a change made here that they predate.
+ */
+function useLatestRead<T>(read: () => Promise<T>, apply: (value: T) => void) {
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const mine = ++seq.current;
+    try {
+      const value = await read();
+      if (mine === seq.current) apply(value);
+    } catch {
+      // The value shown stays.
+    }
+  }, [read, apply]);
+  const drop = useCallback(() => {
+    seq.current++;
+  }, []);
+  return { refresh, drop };
+}
+
+const readMode = () => settingsService.get(NetworkSettingKeys.Mode);
+
+/**
  * The Network page: the mode, one table of rules for both lists, the forwards
  * that carry traffic no proxy can read, and the live destination log the rules
  * are usually written from. Everything updates in place from the hub, so a click
@@ -252,30 +276,36 @@ export default function NetworkSettings() {
     setForwardError,
     "Failed to load the forwards.",
   );
-  const refreshProtected = useCallback(async () => {
+  const protectedList = useGuardedList(
+    networkService.getProtected,
+    setProtectedDestinations,
+    setProtectedError,
+    "Failed to load the protected destinations.",
+  );
+  const refreshProtected = protectedList.refresh;
+
+  const toggleProtected = async (id: string, enabled: boolean) => {
     try {
-      setProtectedDestinations(await networkService.getProtected());
+      protectedList.replace(await networkService.setProtected(id, enabled));
       setProtectedError(null);
     } catch (err) {
-      setProtectedError(describeError(err, "Failed to load the protected destinations."));
+      // Read first: a read that lands clears the error.
+      await refreshProtected();
+      setProtectedError(describeError(err, "Failed to change the protection."));
     }
-  }, []);
-
-  const toggleProtected = useCallback(
-    async (id: string, enabled: boolean) => {
-      try {
-        const updated = await networkService.setProtected(id, enabled);
-        setProtectedDestinations((prev) => prev.map((d) => (d.id === id ? updated : d)));
-        setProtectedError(null);
-      } catch (err) {
-        setProtectedError(describeError(err, "Failed to change the protection."));
-        await refreshProtected();
-      }
-    },
-    [refreshProtected],
-  );
+  };
   const refreshEntries = entryList.refresh;
   const refreshForwards = forwardList.refresh;
+
+  const { refresh: refreshStatus } = useLatestRead(networkService.getStatus, setStatus);
+  const applyMode = useCallback((s: { value: string }) => setMode(parseMode(s.value)), []);
+  const { refresh: refreshMode, drop: dropModeReads } = useLatestRead(readMode, applyMode);
+  // The forwards go with the policy: their listener set and the verdict on each
+  // destination both move with the lists and the mode.
+  const refreshPolicy = useCallback(
+    () => Promise.all([refreshEntries(), refreshForwards(), refreshProtected(), refreshMode()]),
+    [refreshEntries, refreshForwards, refreshProtected, refreshMode],
+  );
 
   const refreshLog = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -379,16 +409,8 @@ export default function NetworkSettings() {
 
   useEffect(() => {
     void Promise.all([
-      networkService
-        .getStatus()
-        .then(setStatus)
-        .catch(() => {}),
-      settingsService
-        .get(NetworkSettingKeys.Mode)
-        .then((s) => {
-          setMode(parseMode(s.value));
-        })
-        .catch(() => {}),
+      refreshStatus(),
+      refreshPolicy(),
       aiProviderService
         .getAll()
         .then((all) => {
@@ -396,11 +418,8 @@ export default function NetworkSettings() {
           setProvidersRead(true);
         })
         .catch(() => {}),
-      refreshEntries(),
-      refreshForwards(),
-      refreshProtected(),
     ]).then(() => setTopRead(true));
-  }, [refreshEntries, refreshForwards, refreshProtected]);
+  }, [refreshStatus, refreshPolicy]);
 
   // Waits for what is above the log, which would otherwise push it back out of view.
   useEffect(() => {
@@ -413,31 +432,22 @@ export default function NetworkSettings() {
     void refreshLog();
   }, [refreshLog]);
 
-  const hasConnectedRef = useRef(false);
-  // Rows announced while the connection was down are lost for good, so each reconnect reads the log again.
-  useEffect(() => {
-    if (connectionState !== "connected") return;
-    if (!hasConnectedRef.current) {
-      hasConnectedRef.current = true;
-      return;
-    }
+  // What was announced while the connection was down is lost for good, so every
+  // connection reads the page again, unless the mount's own reads ran under it.
+  const rereadRef = useLatest(() => {
     void refreshLog();
-  }, [connectionState, refreshLog]);
+    void refreshPolicy();
+    void refreshStatus();
+  });
+  const readUnderRef = useRef(connectionState);
+  useEffect(() => {
+    if (readUnderRef.current === connectionState) return;
+    readUnderRef.current = connectionState;
+    if (connectionState === "connected") rereadRef.current();
+  }, [connectionState, rereadRef]);
 
   useEffect(() => {
-    // The forwards ride on the same event: their listener set and the verdict on
-    // each destination both move with the lists and the mode.
-    const onPolicyChanged = () => {
-      void refreshEntries();
-      void refreshForwards();
-      void refreshProtected();
-      void settingsService
-        .get(NetworkSettingKeys.Mode)
-        .then((s) => {
-          setMode(parseMode(s.value));
-        })
-        .catch(() => {});
-    };
+    const onPolicyChanged = () => void refreshPolicy();
     const onLogAppended = (message: { payload: NetworkLogEntry }) => {
       const entry = normalizeLogEntry(message.payload);
       if (runId && entry.runId !== runId) return;
@@ -461,17 +471,7 @@ export default function NetworkSettings() {
       off("NetworkLogAppended", onLogAppended);
       off("NetworkLogCleared", onLogCleared);
     };
-  }, [
-    on,
-    off,
-    refreshEntries,
-    refreshForwards,
-    refreshProtected,
-    refreshLog,
-    runId,
-    chatId,
-    workItemId,
-  ]);
+  }, [on, off, refreshPolicy, refreshLog, runId, chatId, workItemId]);
 
   const showProtected = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -480,6 +480,7 @@ export default function NetworkSettings() {
 
   const changeMode = async (next: NetworkMode) => {
     const previous = mode;
+    dropModeReads();
     setMode(next);
     setModeError(null);
     try {
@@ -487,6 +488,8 @@ export default function NetworkSettings() {
     } catch (err) {
       setMode(previous);
       setModeError(describeError(err, "Failed to change the mode."));
+      // The value put back may be outdated, and a read in flight was dropped.
+      void refreshMode();
       return;
     }
     if (next === "whitelist" && previous !== "whitelist") void warnAboutUnallowed();

@@ -83,7 +83,12 @@ interface ColumnFetch {
  * or a page, whichever is less: one that does after a live change, a counts
  * refresh or a read that left cards out has its first page read again.
  */
-export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: string) => void) {
+export function useTaskboardColumns(
+  filter: TaskboardFilter,
+  onError: (message: string) => void,
+  /** Holds back the first read. */
+  enabled = true,
+) {
   const [columns, setColumns] = useState<TaskboardColumns>(emptyColumns);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const boardRef = useRef(columns);
@@ -339,8 +344,8 @@ export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: 
   }
   useEffect(() => {
     filterRef.current = applied;
-    reloadAll({ windowed: false });
-  }, [applied, reloadAll]);
+    if (enabled) reloadAll({ windowed: false });
+  }, [applied, enabled, reloadAll]);
 
   // Nothing started by this board lands after it is gone.
   useEffect(

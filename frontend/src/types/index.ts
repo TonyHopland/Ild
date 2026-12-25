@@ -9,6 +9,8 @@ export interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** Set once the server failed to say who is signed in, while it is asked again. */
+  notAnswering?: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }

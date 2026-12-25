@@ -34,6 +34,15 @@ function useChatClaims() {
   return { claimed, claim, release };
 }
 
+/** A message the server has not accepted, and why, until a message box takes it back. */
+export interface UnsentMessage {
+  draft: string;
+  error: string | null;
+}
+
+/** The key of a message no chat was started for, which the start form takes back. */
+export const NEW_CHAT = "";
+
 export interface ChatInbox {
   /** The user's retained chats (ADR-0013), in the server's order: newest activity first. */
   history: ChatSessionSummary[];
@@ -55,6 +64,10 @@ export interface ChatInbox {
    * same chat changing twice is two hints. Null before the first.
    */
   settingsChanged: { chatSessionId: string; n: number } | null;
+  /** By chat id. Held here because it outlives the view the message was sent from. */
+  unsent: ReadonlyMap<string, UnsentMessage>;
+  keepUnsent: (chatSessionId: string, message: UnsentMessage) => void;
+  takeUnsent: (chatSessionId: string) => void;
   /**
    * The chat open in whichever frame shows chat — the bubble or the Chat tab — so
    * the other opens the same one. Null when none is.
@@ -80,10 +93,41 @@ const ChatInboxContext = createContext<ChatInbox>({
   activeChatId: null,
   setActiveChatId: () => {},
   settingsChanged: null,
+  unsent: new Map(),
+  keepUnsent: () => {},
+  takeUnsent: () => {},
 });
 
 export function useChatInbox(): ChatInbox {
   return useContext(ChatInboxContext);
+}
+
+/**
+ * Puts a message the server did not accept back into the box it belongs to, once,
+ * ahead of anything typed since.
+ */
+export function useUnsentMessage(
+  chatSessionId: string,
+  setDraft: (update: (current: string) => string) => void,
+  onError: (error: string) => void,
+) {
+  const { unsent, takeUnsent } = useChatInbox();
+  const message = unsent.get(chatSessionId);
+  // An effect run twice for one message must not put it back twice.
+  const taken = useRef<UnsentMessage | null>(null);
+
+  useEffect(() => {
+    if (!message || taken.current === message) return;
+    taken.current = message;
+    takeUnsent(chatSessionId);
+    setDraft((current) => {
+      if (current === "") return message.draft;
+      // The start form still holds the text when it never left the screen.
+      if (current.trim() === message.draft) return current;
+      return `${message.draft}\n${current}`;
+    });
+    if (message.error !== null) onError(message.error);
+  }, [message, chatSessionId, takeUnsent, setDraft, onError]);
 }
 
 /**
@@ -96,6 +140,21 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [settingsChanged, setSettingsChanged] = useState<ChatInbox["settingsChanged"]>(null);
+  const [unsent, setUnsent] = useState<ChatInbox["unsent"]>(new Map());
+  const keepUnsent = useCallback<ChatInbox["keepUnsent"]>((chatSessionId, message) => {
+    setUnsent((prev) => {
+      const earlier = prev.get(chatSessionId);
+      const draft = earlier ? `${earlier.draft}\n${message.draft}` : message.draft;
+      return new Map(prev).set(chatSessionId, { ...message, draft });
+    });
+  }, []);
+  const takeUnsent = useCallback<ChatInbox["takeUnsent"]>((chatSessionId) => {
+    setUnsent((prev) => {
+      const next = new Map(prev);
+      next.delete(chatSessionId);
+      return next;
+    });
+  }, []);
   // Per chat, not per draft: a draft cancelled mid-save leaves its request running.
   const { claimed: renamesInFlight, claim: claimRename, release: releaseRename } = useChatClaims();
   const {
@@ -319,6 +378,9 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
       activeChatId,
       setActiveChatId,
       settingsChanged,
+      unsent,
+      keepUnsent,
+      takeUnsent,
     }),
     [
       history,
@@ -334,6 +396,9 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
       favoritesInFlight,
       activeChatId,
       settingsChanged,
+      unsent,
+      keepUnsent,
+      takeUnsent,
     ],
   );
 

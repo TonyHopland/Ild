@@ -153,32 +153,31 @@ export default function HaltSteerControls({
   const interruption = throttled ? interruptedNode(run) : null;
   if (!canHalt && !isHalted && !failedNode && !deadEnd) return null;
 
+  // The API's refusals are plain objects rather than Errors.
+  const attempt = async (act: () => void | Promise<unknown>, fallback: string) => {
+    setErrorText("");
+    try {
+      await act();
+    } catch (error) {
+      setErrorText(failureMessage(error, fallback));
+    }
+  };
+
   const handleHalt = async () => {
     if (!onHalt) return;
-    setErrorText("");
     setHalting(true);
-    try {
-      await onHalt();
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to halt run.");
-    } finally {
-      setHalting(false);
-    }
+    await attempt(onHalt, "Failed to halt run.");
+    setHalting(false);
   };
 
   const handleResume = async () => {
     if (!onResumeSteer) return;
-    setErrorText("");
     setResuming(true);
-    try {
+    await attempt(async () => {
       await onResumeSteer(steerNote);
       setSteerNote("");
-    } catch (error) {
-      // The API's refusals are plain objects rather than Errors.
-      setErrorText(failureMessage(error, "Failed to resume run."));
-    } finally {
-      setResuming(false);
-    }
+    }, "Failed to resume run.");
+    setResuming(false);
   };
 
   return (
@@ -299,7 +298,7 @@ export default function HaltSteerControls({
               <button
                 type="button"
                 className="btn btn-sm btn-warning"
-                onClick={() => void onCleanupDone()}
+                onClick={() => void attempt(onCleanupDone, "Failed to clean up.")}
                 disabled={blocked}
               >
                 Cleanup -&gt; Done
@@ -309,7 +308,7 @@ export default function HaltSteerControls({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => void onCleanupBacklog()}
+                onClick={() => void attempt(onCleanupBacklog, "Failed to clean up.")}
                 disabled={blocked}
               >
                 Cleanup -&gt; Backlog

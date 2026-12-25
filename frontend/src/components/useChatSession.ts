@@ -17,7 +17,6 @@ import type {
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import type { useChatInbox } from "./ChatInbox";
 import { useChatSessionSettings } from "./useChatSessionSettings";
-import type { StartFailure } from "./useStartChat";
 import { PENDING_TURN, type useChatTurn } from "./useChatTurn";
 
 /** The chat this view has installed: its transcript, kept up with the hub and the server. */
@@ -32,7 +31,7 @@ export function useChatSession({
   initialChatId: string | null;
   shown: boolean;
   covered: boolean;
-  onActiveChatChange: ((chatSessionId: string | null, failure?: StartFailure) => void) | undefined;
+  onActiveChatChange: ((chatSessionId: string | null) => void) | undefined;
   inbox: ReturnType<typeof useChatInbox>;
   turn: ReturnType<typeof useChatTurn>;
 }) {
@@ -370,8 +369,7 @@ export function useChatOpening({
   const resumeChat = async (id: string, initial = false) => {
     const visit = initial ? ++visitRef.current : beginVisit();
     openingRef.current = { chatSessionId: id, visit };
-    // The open this view was mounted on keeps the error it was handed: a first message that could not be sent.
-    if (!initial) setError(null);
+    setError(null);
     const writesEnded = endedChatSettingsWrites(id);
     try {
       const resumed = await chatService.getById(id);
