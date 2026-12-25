@@ -157,7 +157,7 @@ export default function IldSettings() {
           max={100}
           fallback={6}
         >
-          Answering or resuming the run resets the count.
+          A person answering or resuming the run resets the count.
         </NumericSettingField>
       </section>
 

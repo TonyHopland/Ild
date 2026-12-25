@@ -229,7 +229,7 @@ function TemplateCard({ t }: { t: TemplateAnalytics }) {
           <dd>{t.rejectRoutings}</dd>
         </div>
         <div>
-          <dt title="Test commands agents ran themselves instead of through ILD's checks">
+          <dt title="Check commands agents ran themselves instead of through ILD">
             Checks run outside ILD
           </dt>
           <dd>{t.checkShimBypasses}</dd>

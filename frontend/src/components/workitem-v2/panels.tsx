@@ -1214,7 +1214,7 @@ export function PreviewPanel({
   if (!workItem.worktreePath) {
     return (
       <div className="wiv2-empty">
-        No worktree — Preview is only available for items with an active worktree.
+        No worktree — preview is only available for items with an active worktree.
       </div>
     );
   }

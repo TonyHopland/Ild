@@ -135,7 +135,7 @@ public sealed record RemoteAttachmentUpload(string FileName, string? ContentType
 /// What the WorkItem server made of an upload. A refusal is <em>not</em> an
 /// outage: the per-work-item total is only knowable there, so its 400 has to
 /// reach the user with the server's own message instead of collapsing into the
-/// "WorkItemServer unreachable" every other failure of this client maps to.
+/// "WorkItem Server unreachable" every other failure of this client maps to.
 /// </summary>
 public enum AttachmentUploadOutcome
 {

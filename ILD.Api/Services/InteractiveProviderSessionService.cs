@@ -289,7 +289,7 @@ public sealed class InteractiveProviderSessionService
     /// under Settings → AI Providers; otherwise flag the custom CLI path.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
-        => ManagedAgentCatalog.Find(provider.Type) is { } managed
+        => ManagedAgentCatalog.Find(provider.Type) is { } managed && AiProviderConfig.Parse(provider.Config).BinaryPath is null
             ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" under Settings → AI Providers, then try again."
             : $"'{binaryPath}' was not found. {LaunchRefusal.CustomCliPath(provider.Name)}";
 

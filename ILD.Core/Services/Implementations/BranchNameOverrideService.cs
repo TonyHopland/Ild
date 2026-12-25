@@ -123,9 +123,12 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         // Neither way of freeing the branch will accept a run that is still
         // going, so an active holder is told to end it first rather than
         // sent to an action that would refuse it.
-        var howToFree = holder.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman
-            ? "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. Then, in the same menu, choose Clean up worktree (keeps its history) or Delete run"
-            : "Open that work item's Runs tab and, under Run actions, choose Clean up worktree (keeps its history) or Delete run";
+        var howToFree = holder.Status switch
+        {
+            LoopRunStatus.Running => "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. Then, in the same menu, choose Clean up worktree (keeps its history) or Delete run",
+            LoopRunStatus.WaitingHuman => "That run is waiting for you. Open that work item's Runs tab and end it with Abandon run under Run actions (Clean up → Backlog if the run is halted), or remove it with Delete run",
+            _ => "Open that work item's Runs tab and, under Run actions, choose Clean up worktree (keeps its history) or Delete run",
+        };
         return Conflict(
             $"Branch `{name}` is already used locally by run {holder.Id} of {whose}. " +
             $"{howToFree}, or give this work item a different branch name.");

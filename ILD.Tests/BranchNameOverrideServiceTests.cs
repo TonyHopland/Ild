@@ -86,17 +86,16 @@ public class BranchNameOverrideServiceTests : IDisposable
     /// Clean up or Delete while the holder is live sends them to a 400.
     /// </summary>
     [Theory]
-    [InlineData(LoopRunStatus.Running)]
-    [InlineData(LoopRunStatus.WaitingHuman)]
-    public async Task An_active_holder_is_told_to_end_the_run_before_freeing_the_branch(LoopRunStatus status)
+    [InlineData(LoopRunStatus.Running, "Cancel run")]
+    [InlineData(LoopRunStatus.WaitingHuman, "Abandon run")]
+    public async Task An_active_holder_is_told_to_end_the_run_before_freeing_the_branch(LoopRunStatus status, string action)
     {
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Contains("still active", verdict.Conflict);
-        Assert.Contains("Cancel run", verdict.Conflict);
+        Assert.Contains(action, verdict.Conflict);
     }
 
     [Theory]

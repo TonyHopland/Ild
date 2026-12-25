@@ -3,6 +3,12 @@ import { NodeType } from "../../../types";
 
 const nodeType = (node: Node): string | undefined => (node.data as { type?: string }).type;
 
+/** A node as the editor shows it: by its label, or by its bare id where it has none of its own. */
+const nodeName = (node: Node): string => {
+  const label = (node.data as { label?: string }).label?.trim();
+  return label && label !== node.id ? `'${label}'` : node.id;
+};
+
 /**
  * Client-side structural checks run before the server-side validate call:
  * a graph needs a Start node, a Cleanup node, every node reachable from Start,
@@ -46,7 +52,7 @@ export function validateLoopGraphLocally(nodes: Node[], edges: Edge[]): string[]
       }
     }
 
-    const unreachableNodes = nodes.filter((node) => !reachable.has(node.id)).map((node) => node.id);
+    const unreachableNodes = nodes.filter((node) => !reachable.has(node.id)).map(nodeName);
     if (unreachableNodes.length > 0) {
       errors.push(`Unreachable nodes from Start: ${unreachableNodes.join(", ")}`);
     }

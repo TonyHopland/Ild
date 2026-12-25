@@ -18,7 +18,7 @@ public sealed class RunPodLostMiddleware(RequestDelegate next)
         {
             context.Response.Clear();
             context.Response.StatusCode = StatusCodes.Status409Conflict;
-            await context.Response.WriteAsJsonAsync(new RunPodLostResponse(RunTermination.InTab(lost.Message)));
+            await context.Response.WriteAsJsonAsync(new RunPodLostResponse(context.Request.Path.StartsWithSegments("/api/v1/agent") ? lost.Message : RunTermination.InTab(lost.Message)));
         }
     }
 }

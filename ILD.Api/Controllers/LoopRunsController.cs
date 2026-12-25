@@ -516,7 +516,7 @@ public class LoopRunsController : ControllerBase
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
-            return BadRequest(new { error = "Cannot delete a running run. Cancel it first." });
+            return BadRequest(new { error = "This run is still running. Cancel it before deleting it." });
         if (User.Identity?.Name is not { Length: > 0 })
             return Unauthorized();
 

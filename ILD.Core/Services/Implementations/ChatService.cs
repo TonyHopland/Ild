@@ -664,7 +664,7 @@ public sealed class ChatService : IChatService
 
         // A stopped turn is recorded by whoever started it, which the runner tells.
         if (!interrupted)
-            await EndScheduledFiringAsync(session, turnId, result.Success ? null : result.Error ?? "The agent failed.");
+            await EndScheduledFiringAsync(session, turnId, result.Success ? null : AdapterFailureText.WithoutCliTag(result.Error) ?? "The agent failed.");
 
         // Whether the turn succeeded is known only here: a failed turn's reply may be
         // stored as the CLI's output, indistinguishable from an answer. Not awaited: a

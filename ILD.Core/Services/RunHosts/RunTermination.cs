@@ -43,7 +43,7 @@ public sealed record RunTermination(
         => noun == "pod"
             ? "The run pod no longer exists. Retry the node: ILD makes the pod again with the work it kept. If the retry fails the same way, what the run had not pushed is lost and the work item has to be started again."
             // Only a Kubernetes run is made again from a record kept with it.
-            : $"The run {noun} no longer exists and ILD can't make it again, so what the run had not pushed is lost. Clean up the run and start the work item again.";
+            : $"The run {noun} no longer exists and ILD can't make it again. What the run had not pushed is still on its volume, but ILD can't reach it and cleaning up deletes it. Clean up the run and start the work item again.";
 
     /// <summary><see cref="LostText"/> as a tab of the run shows it: beside the Restore pod button where the lost one was a pod.</summary>
     public static string InTab(string lost)

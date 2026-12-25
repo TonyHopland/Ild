@@ -105,8 +105,12 @@ public class WorkItemPreviewTests
 
         var result = await h.Module.GetStatusAsync(h.Id);
 
-        AssertRefused(result, PreviewRefusal.PodLost, RunTermination.InTab(lost.Message));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.ToActionResult());
+        AssertRefused(result, PreviewRefusal.PodLost, lost.Message);
+        // Only a person is pointed at the Restore pod button.
+        var agent = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.ToActionResult());
+        Assert.Equal(new RunPodLostResponse(lost.Message, RunPodLostException.Code), agent.Value);
+        var person = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.ToActionResult(forPerson: true));
+        Assert.Equal(new RunPodLostResponse(RunTermination.InTab(lost.Message), RunPodLostException.Code), person.Value);
     }
 
     [Theory]

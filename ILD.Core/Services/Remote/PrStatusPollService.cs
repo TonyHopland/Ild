@@ -341,7 +341,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             await _requestEvents.StaleAsync(
                 RequestKinds.Merge, workItemId,
                 r => !string.Equals(RequestPayloads.MergeSnapshot.HeadOf(r.Snapshot), snapshot.HeadSha, StringComparison.OrdinalIgnoreCase),
-                "The pull request's head moved past the commit that was asked to be merged.");
+                WorkItemMerges.HeadMovedRefusal);
     }
 
     /// <summary>

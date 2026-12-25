@@ -83,7 +83,7 @@ export function ProtectedDestinations({ destinations, onToggle, error }: Props) 
       <ConfirmModal
         isOpen={switchingOff !== null}
         title={`Stop protecting ${switchingOff?.name ?? ""}?`}
-        message={`${PROTECTED_WARNINGS[switchingOff?.id ?? ""] ?? "agents can reach it"}. It applies to the next connection, and the mode and lists then decide.`}
+        message={`${PROTECTED_WARNINGS[switchingOff?.id ?? ""] ?? "agents can reach it"}. It applies to the next connection, and the mode and rules then decide.`}
         confirmText="Switch off"
         onCancel={() => setSwitchingOff(null)}
         onConfirm={() => {

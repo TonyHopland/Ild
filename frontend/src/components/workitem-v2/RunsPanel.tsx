@@ -751,7 +751,7 @@ function RunDetail({
                   className="btn btn-sm btn-secondary"
                   disabled={busy}
                   onClick={() => void actOnRun("pause", onPauseRun, "Failed to pause run.")}
-                  title="Lets the current step finish, then holds the run."
+                  title="Stops the current step now and holds the run. Resume run starts that step again."
                 >
                   Pause run
                 </button>
