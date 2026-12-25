@@ -317,9 +317,11 @@ export default function Repositories() {
           </div>
           {outcome && <div className="repo-outcome">{outcome}</div>}
           {deleteError?.id === repo.id && (
-            <p role="alert" className="form-hint is-problem">
-              {deleteError.message}
-            </p>
+            <div className="repo-outcome">
+              <p role="alert" className="form-hint is-problem">
+                {deleteError.message}
+              </p>
+            </div>
           )}
         </div>
       )}
