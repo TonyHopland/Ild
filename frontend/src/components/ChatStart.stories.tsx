@@ -44,6 +44,7 @@ const meta = {
     error: null,
     starting: false,
     onStart: fn(async () => true),
+    onSendError: fn(),
   },
 } satisfies Meta<typeof ChatStart>;
 

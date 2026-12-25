@@ -37,6 +37,7 @@ import {
   readFixedOutputs,
   type FixedOutputs,
 } from "../../utils/nodeOutputs";
+import { errorMessage } from "../../utils/errorMessage";
 
 /**
  * Which outputs of the node a work item is parked on are offered to the person
@@ -58,6 +59,8 @@ export type FeedbackOutputs =
     };
 
 const FEEDBACK_OUTPUTS_LOADING: FeedbackOutputs = { status: "loading" };
+
+const NO_RUNS: LoopRun[] = [];
 
 export type { Reply } from "./useRunAnswer";
 
@@ -89,7 +92,14 @@ export function useWorkItemDetail(
   /** Brings the view up to date after an answer, where `onSave` does not. */
   refreshAfterAnswer?: () => Promise<boolean>,
 ) {
-  const [runs, setRuns] = useState<LoopRun[]>([]);
+  // What the latest read of the runs found, kept with the id it was read for.
+  const [readRuns, setReadRuns] = useState<{
+    of: string;
+    items: LoopRun[];
+    /** Why that read failed; the items are then those of an earlier one. */
+    error: string | null;
+  } | null>(null);
+  const runReads = useRef(0);
   const [currentRun, setCurrentRun] = useState<LoopRun | null>(null);
   // Kept with the work item object it was read for: the item's actions are only
   // ever filtered with the node read for that same state of the item.
@@ -162,16 +172,39 @@ export function useWorkItemDetail(
   }, [reloadRepositories]);
 
   const refreshRuns = useCallback(() => {
-    if (!workItem) return;
-    workItemService
-      .getRuns(workItem.id)
-      .then((r) => setRuns(Array.isArray(r) ? r : []))
-      .catch(() => {});
+    const id = workItem?.id;
+    if (!id) return;
+    const mine = ++runReads.current;
+    const show = (next: NonNullable<typeof readRuns>) =>
+      setReadRuns((prev) => (sameData(prev, next) ? prev : next));
+    workItemService.getRuns(id).then(
+      (r) => {
+        if (mine === runReads.current)
+          show({ of: id, items: Array.isArray(r) ? r : [], error: null });
+      },
+      (error: unknown) => {
+        if (mine !== runReads.current) return;
+        const reason = errorMessage(error, "Could not load the runs.");
+        setReadRuns((prev) => ({
+          of: id,
+          items: prev?.of === id ? prev.items : [],
+          error: reason,
+        }));
+      },
+    );
   }, [workItem?.id]);
+  const shownRuns = readRuns && readRuns.of === workItem?.id ? readRuns : null;
+  const runs = shownRuns?.items ?? NO_RUNS;
+  /** What to say instead of "no runs" while that is not known. */
+  const runsUnknown = shownRuns ? shownRuns.error : "Loading runs...";
+
+  // A run may have started since the last read: read again whenever the item changes.
+  useEffect(() => {
+    refreshRuns();
+  }, [workItem, refreshRuns]);
 
   useEffect(() => {
     if (!workItem) return;
-    refreshRuns();
     workItemService
       .getDependencies(workItem.id)
       .then((d) => setDependencies(Array.isArray(d) ? d : []))
@@ -180,7 +213,7 @@ export function useWorkItemDetail(
       .getEvery()
       .then((w) => setAllWorkItems(Array.isArray(w) ? w : []))
       .catch(() => {});
-  }, [workItem?.id, refreshRuns]);
+  }, [workItem?.id]);
 
   const readVersionGraph = useCallback(
     (loopTemplateId: string, templateVersion: number): Promise<VersionGraph> => {
@@ -367,34 +400,28 @@ export function useWorkItemDetail(
 
   const live = useRunLiveView(workItem, refetchWorkItem, refreshCurrentRun);
 
-  // The PR/feedback/cleanup actions all share the same shape: invoke a service
-  // call, refetch the work item, and hand it to onSave (logging on failure).
+  // The PR/halt/cleanup actions share this shape: act, then bring the item up to
+  // date. A failed action is for the control that asked to show; the re-read
+  // afterwards never fails the call.
   const runAction = useCallback(
-    async (action: (id: string) => Promise<unknown>, errorLabel: string) => {
+    async (action: (id: string) => Promise<unknown>) => {
       if (!workItem) return;
-      try {
-        await action(workItem.id);
-        const updated = await workItemService.getById(workItem.id);
-        onSave(updated);
-      } catch (error) {
-        console.error(`Failed to ${errorLabel}:`, error);
-      }
+      await action(workItem.id);
+      await refetchWorkItem();
     },
-    [workItem?.id, onSave],
+    [workItem?.id, refetchWorkItem],
   );
 
   // Halt/steer act on the run they name, not the work item itself, but reuse
   // runAction's refetch-and-save so the dialog reflects the new state.
   const handleHalt = (runId: string | null) => {
     if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.halt(runId), "halt run");
+    return runAction(() => loopRunService.halt(runId));
   };
 
-  const handleCleanupDone = () =>
-    runAction((id) => workItemService.cleanupToDone(id), "cleanup to done");
+  const handleCleanupDone = () => runAction((id) => workItemService.cleanupToDone(id));
 
-  const handleCleanupBacklog = () =>
-    runAction((id) => workItemService.cleanupToBacklog(id), "cleanup to backlog");
+  const handleCleanupBacklog = () => runAction((id) => workItemService.cleanupToBacklog(id));
 
   // Reclaims a finished run's worktree and branch. Unlike the actions above it
   // lets the failure through: reclaiming can legitimately be refused (409), and
@@ -455,11 +482,10 @@ export function useWorkItemDetail(
   };
 
   const handleLinkPr = async (prUrl: string) =>
-    runAction((id) => workItemService.linkPr(id, prUrl), "link PR");
+    runAction((id) => workItemService.linkPr(id, prUrl));
 
-  // Unlike linking a PR, a refusal (say, an issue on another provider) is for
-  // the form that asked to show, so the failure goes to the caller. The refetch
-  // after a saved link never fails the call.
+  // A refusal (say, an issue on another provider) is for the form that asked to
+  // show. The refetch after a saved link never fails the call.
   const handleLinkIssue = async (issueUrl: string) => {
     if (!workItem) return;
     await workItemService.linkIssue(workItem.id, issueUrl);
@@ -468,23 +494,17 @@ export function useWorkItemDetail(
 
   const handleAddDependency = async (depId: string) => {
     if (!workItem || !depId) return;
-    try {
-      await workItemService.addDependency(workItem.id, depId);
-      const deps = await workItemService.getDependencies(workItem.id);
-      setDependencies(deps);
-    } catch (error) {
-      console.error("Failed to add dependency:", error);
-    }
+    await workItemService.addDependency(workItem.id, depId);
+    await workItemService
+      .getDependencies(workItem.id)
+      .then(setDependencies)
+      .catch(() => {});
   };
 
   const handleRemoveDependency = async (depId: string) => {
     if (!workItem) return;
-    try {
-      await workItemService.removeDependency(workItem.id, depId);
-      setDependencies((prev) => prev.filter((d) => d.id !== depId));
-    } catch (error) {
-      console.error("Failed to remove dependency:", error);
-    }
+    await workItemService.removeDependency(workItem.id, depId);
+    setDependencies((prev) => prev.filter((d) => d.id !== depId));
   };
 
   // While the same item is read again, the outputs read for it stay on offer (a
@@ -508,6 +528,7 @@ export function useWorkItemDetail(
 
   return {
     runs,
+    runsUnknown,
     currentRun,
     feedbackOutputs,
     refreshRuns,

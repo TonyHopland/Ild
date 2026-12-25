@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useChatInbox } from "../../components/ChatInbox";
 import ChatWorkspace from "../../components/ChatWorkspace";
-import type { StartFailure } from "../../components/useStartChat";
 import ChatStatusIcons from "../../components/ChatStatusIcons";
 import { ROUTES } from "../../utils/constants";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -38,18 +37,17 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
   const visit = location.state as {
     startForm?: boolean;
     fromTab?: boolean;
-    failure?: StartFailure;
     draft?: string;
     showRequest?: boolean;
   } | null;
   const startForm = visit?.startForm === true;
 
-  // A failure, and a wish to see the pending request, are read once, by the view they open:
-  // dropped from the visit so a reload or a return to this chat does not repeat them.
-  const readOnce = visit?.failure !== undefined || visit?.showRequest !== undefined;
+  // A wish to see the pending request is read once, by the view it opens: dropped from
+  // the visit so a reload or a return to this chat does not repeat it.
+  const readOnce = visit?.showRequest !== undefined;
   useEffect(() => {
     if (!readOnce) return;
-    const { failure: _failure, showRequest: _showRequest, ...rest } = visit ?? {};
+    const { showRequest: _showRequest, ...rest } = visit ?? {};
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
   }, [readOnce, location.key]);
   // A phone shows the chat list or the open chat, one at a time. The list shows
@@ -86,14 +84,14 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
   }, [landing, navigate]);
 
   const onActiveChatChange = useCallback(
-    (id: string | null, failure?: StartFailure) => {
+    (id: string | null) => {
       // Reported for the chat this page opened too, so only leaving a chat for
       // the start form (New chat) counts as a pick that closes the list.
       if (id === null) {
         setListShown(false);
         if (chatId !== undefined) void navigate(ROUTES.CHAT, { state: START_FORM });
       } else if (id !== chatId) {
-        void navigate(chatPath(id), failure ? { state: { failure } } : undefined);
+        void navigate(chatPath(id));
       }
     },
     [chatId, navigate],
@@ -129,7 +127,6 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       sidebarPlace="page"
       onActiveChatChange={schedules ? undefined : onActiveChatChange}
       routesStartedChat
-      initialFailure={visit?.failure ?? null}
       initialDraft={visit?.draft}
       initialShowRequest={visit?.showRequest}
       onChatShown={schedules ? showStartForm : undefined}

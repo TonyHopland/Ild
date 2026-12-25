@@ -61,6 +61,18 @@ describe("HaltSteerControls", () => {
     expect(onHalt).toHaveBeenCalledTimes(1);
   });
 
+  test("says why a halt was refused", async () => {
+    render(
+      <HaltSteerControls
+        run={run()}
+        workItemStatus={WorkItemStatus.Running}
+        onHalt={vi.fn().mockRejectedValue({ message: "The run has already ended." })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /halt ai node/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The run has already ended.");
+  });
+
   test("does not show Halt when the running node is not an AI node", () => {
     render(
       <HaltSteerControls

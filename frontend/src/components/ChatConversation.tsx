@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, ChatSettingChange } from "../types";
 import { ChatComposer } from "./ChatComposer";
+import { useUnsentMessage } from "./ChatInbox";
 import { WorkingDot } from "./ChatMarks";
 import { ChatPanelStage } from "./ChatPanelStage";
 import ChatTranscript, { type RequestReveal } from "./ChatTranscript";
@@ -36,8 +37,7 @@ export function ChatConversation({
   onJumpToBottom,
   onSend,
   onStop,
-  restoredDraft,
-  onDraftRestored,
+  onSendError,
   missingAgent,
 }: {
   chatSessionId: string;
@@ -67,21 +67,15 @@ export function ChatConversation({
   onJumpToBottom: () => void;
   onSend: (content: string) => void;
   onStop: () => void;
-  /** A message that could not be sent, put back into the box if it is empty. */
-  restoredDraft: string | null;
-  /** The box has taken it, or holds something else: it is not to be put back again. */
-  onDraftRestored: () => void;
+  /** Why a message put back into the box could not be sent. */
+  onSendError: (error: string) => void;
   /** Set when the chat's agent has been deleted, so that nothing can be sent. */
   missingAgent: React.ReactNode;
 }) {
   const [draft, setDraft] = useState("");
   const lastSent = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (restoredDraft === null) return;
-    setDraft((current) => (current === "" ? restoredDraft : current));
-    onDraftRestored();
-  }, [restoredDraft, onDraftRestored]);
+  useUnsentMessage(chatSessionId, setDraft, onSendError);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {

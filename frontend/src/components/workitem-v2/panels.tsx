@@ -33,6 +33,7 @@ import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../.
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
+import { errorMessage } from "../../utils/errorMessage";
 import { waitsForAnswer } from "./offers";
 import FailedNodeActions from "./FailedNodeActions";
 import { RestorePod } from "./RestorePodButton";
@@ -374,6 +375,15 @@ function FailedNodeCard({
     }
   };
 
+  const cleanUpToBacklog = async () => {
+    setError(null);
+    try {
+      await detail.runLock.hold(workItem.currentLoopRunId, "abandon", detail.handleCleanupBacklog);
+    } catch (e) {
+      setError(failureMessage(e, "Failed to clean up."));
+    }
+  };
+
   const otherWays = (
     <>
       <button
@@ -381,13 +391,7 @@ function FailedNodeCard({
         className="btn btn-sm btn-secondary"
         disabled={busy}
         title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-        onClick={() =>
-          void detail.runLock.hold(
-            workItem.currentLoopRunId,
-            "abandon",
-            detail.handleCleanupBacklog,
-          )
-        }
+        onClick={() => void cleanUpToBacklog()}
       >
         Clean up → Backlog
       </button>
@@ -1374,11 +1378,13 @@ export function MetaPanel({
 }) {
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
+  const [prError, setPrError] = useState<string | null>(null);
   const [showLinkIssue, setShowLinkIssue] = useState(false);
   const [issueUrlInput, setIssueUrlInput] = useState("");
   const [issueError, setIssueError] = useState<string | null>(null);
   const [showAddDep, setShowAddDep] = useState(false);
   const [selectedDepId, setSelectedDepId] = useState("");
+  const [depError, setDepError] = useState<string | null>(null);
 
   // The repository by name. An id that matches none of the loaded repositories
   // says so in words (the id is on hover), never as a bare GUID; until the list
@@ -1479,16 +1485,25 @@ export function MetaPanel({
               placeholder="https://forgejo/pr/..."
               className="pr-input"
             />
+            {prError && (
+              <span className="detail-value" role="alert">
+                {prError}
+              </span>
+            )}
             <div className="link-pr-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => {
                   if (!prUrlInput.trim()) return;
-                  void detail.handleLinkPr(prUrlInput.trim()).then(() => {
-                    setShowLinkPr(false);
-                    setPrUrlInput("");
-                  });
+                  setPrError(null);
+                  detail.handleLinkPr(prUrlInput.trim()).then(
+                    () => {
+                      setShowLinkPr(false);
+                      setPrUrlInput("");
+                    },
+                    (error: unknown) => setPrError(errorMessage(error, "Could not link the PR")),
+                  );
                 }}
               >
                 Link
@@ -1496,7 +1511,10 @@ export function MetaPanel({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => setShowLinkPr(false)}
+                onClick={() => {
+                  setShowLinkPr(false);
+                  setPrError(null);
+                }}
               >
                 Cancel
               </button>
@@ -1637,7 +1655,12 @@ export function MetaPanel({
                       <button
                         type="button"
                         className="btn btn-icon btn-sm btn-secondary"
-                        onClick={() => void detail.handleRemoveDependency(dep.id)}
+                        onClick={() => {
+                          setDepError(null);
+                          detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
+                            setDepError(errorMessage(error, "Could not remove the dependency"));
+                          });
+                        }}
                         aria-label={`Remove dependency ${dep.title}`}
                         title="Remove"
                       >
@@ -1674,10 +1697,15 @@ export function MetaPanel({
                 className="btn btn-sm btn-primary"
                 onClick={() => {
                   if (!selectedDepId) return;
-                  void detail.handleAddDependency(selectedDepId).then(() => {
-                    setShowAddDep(false);
-                    setSelectedDepId("");
-                  });
+                  setDepError(null);
+                  detail.handleAddDependency(selectedDepId).then(
+                    () => {
+                      setShowAddDep(false);
+                      setSelectedDepId("");
+                    },
+                    (error: unknown) =>
+                      setDepError(errorMessage(error, "Could not add the dependency")),
+                  );
                 }}
               >
                 Add
@@ -1685,7 +1713,10 @@ export function MetaPanel({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => setShowAddDep(false)}
+                onClick={() => {
+                  setShowAddDep(false);
+                  setDepError(null);
+                }}
               >
                 Cancel
               </button>
@@ -1700,6 +1731,11 @@ export function MetaPanel({
             <Icon name="plus" size={14} />
             Add Dependency
           </button>
+        )}
+        {depError && (
+          <span className="detail-value" role="alert">
+            {depError}
+          </span>
         )}
       </div>
       {detail.dependents.length > 0 && (

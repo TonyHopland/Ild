@@ -14,7 +14,7 @@ import { ChatStart } from "./ChatStart";
 import { useChatOpening, useChatSession } from "./useChatSession";
 import { PENDING_TURN, useChatTurn } from "./useChatTurn";
 import { useRequestReveal } from "./useRequestReveal";
-import { useStartChat, type StartFailure } from "./useStartChat";
+import { useStartChat } from "./useStartChat";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import {
   dismissChatSettingsErrors,
@@ -23,6 +23,7 @@ import {
   waitingItem,
   writeChatSettings,
 } from "../services/chatSettingsWrites";
+import { errorMessage } from "../utils/errorMessage";
 import { addedItem } from "./permissions/WorkItemPicker";
 import { CHAT_PERMISSIONS, changedActorParts, saveErrorText } from "../utils/actorPermissions";
 import "./ChatBubble.css";
@@ -59,7 +60,6 @@ export default function ChatWorkspace({
   sidebarPlace,
   onActiveChatChange,
   routesStartedChat = false,
-  initialFailure = null,
   initialDraft,
   onChatShown,
   onOpenChat,
@@ -88,14 +88,12 @@ export default function ChatWorkspace({
    * Told the chat this view has installed, or null when it has left for the start
    * form. Told a chat it started without installing it when routesStartedChat.
    */
-  onActiveChatChange?: (chatSessionId: string | null, failure?: StartFailure) => void;
+  onActiveChatChange?: (chatSessionId: string | null) => void;
   /**
    * Whether the frame shows a chat started here by routing to it, so the start
    * form leaves it to the view the route brings rather than opening it in place.
    */
   routesStartedChat?: boolean;
-  /** The first message of the chat this view opens that could not be sent, and why. Read once. */
-  initialFailure?: StartFailure | null;
   /** What the start form's message box holds when it opens. Read once. */
   initialDraft?: string;
   /** A chat picked from the list, or the start form, has been put on screen. */
@@ -111,7 +109,7 @@ export default function ChatWorkspace({
   children: (view: ChatWorkspaceView) => React.ReactNode;
 }) {
   const inbox = useChatInbox();
-  const { history, refreshHistory, setActiveChatId } = inbox;
+  const { history, refreshHistory, setActiveChatId, keepUnsent } = inbox;
   const turn = useChatTurn();
   const {
     streaming,
@@ -131,7 +129,7 @@ export default function ChatWorkspace({
     initialChatId,
   );
   const settingsWrites = useChatSettingsWrites();
-  const [error, setError] = useState<string | null>(initialFailure?.error ?? null);
+  const [error, setError] = useState<string | null>(null);
   const chat = useChatSession({
     initialChatId,
     shown,
@@ -202,10 +200,8 @@ export default function ChatWorkspace({
     providerId,
     setProviderId,
     startError,
+    setStartError,
     starting,
-    restoredDraft,
-    setRestoredDraft,
-    forgetRestoredDraft,
     startRepositories,
     setStartRepositories,
     startPermissions,
@@ -218,8 +214,8 @@ export default function ChatWorkspace({
   } = useStartChat({
     shown,
     routesStartedChat,
-    initialFailure,
     setError,
+    keepUnsent,
     refreshHistory,
     setActiveChatId,
     chat,
@@ -238,8 +234,9 @@ export default function ChatWorkspace({
     ];
   };
 
-  const send = async (content: string, target: ChatSession | null = session): Promise<boolean> => {
-    if (!target) return false;
+  const send = async (content: string, target: ChatSession | null = session): Promise<void> => {
+    if (!target) return;
+    setError(null);
     // The message interrupts whatever was running, so the chat is busy from here
     // whichever turn the server ends up naming. The turn being displaced is kept:
     // a send that never reaches the server displaces nothing, and only the turn
@@ -289,16 +286,13 @@ export default function ChatWorkspace({
       // idle chat. The read carries the same guards as any other, so it cannot undo
       // a turn learned since it was issued.
       await refreshActiveState(target.id, mySend).catch((err) => console.error(err));
-      return true;
     } catch (e) {
-      // Refused without being saved: the text goes back, and the read below brings the notice saying why.
+      // The text goes back to the box of the chat it was sent to, with its reason:
+      // the user may have left by now, and it is not news in another chat. A missing
+      // agent has its own notice, which the read below brings.
       const agentMissing = (e as ApiError)?.code === "agent-missing";
-      if (agentMissing) setRestoredDraft({ chatSessionId: target.id, draft: content });
-      // Only where it happened: this send belongs to a chat the user may have left
-      // by now, and its failure is not news in whatever chat is open instead.
-      if (sessionIdRef.current === target.id && !agentMissing) {
-        setError((e as { message?: string })?.message ?? "Could not send message.");
-      }
+      const reason = agentMissing ? null : errorMessage(e, "Could not send message.");
+      keepUnsent(target.id, { draft: content, error: reason });
       // Put back the turn this send claimed to replace before anything reads the
       // turn value again: the send may never have reached the runner, and that
       // turn is then still running. Skipped once anything else has moved the turn
@@ -315,7 +309,6 @@ export default function ChatWorkspace({
       } catch (err) {
         console.error(err);
       }
-      return false;
     } finally {
       // Released only by the send that claimed it, so a later send that has already
       // taken over keeps its own claim.
@@ -519,8 +512,7 @@ export default function ChatWorkspace({
       onJumpToBottom={jumpToNewest}
       onSend={(content) => void send(content)}
       onStop={() => void stop(session, refreshActiveState)}
-      restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
-      onDraftRestored={forgetRestoredDraft}
+      onSendError={setError}
       missingAgent={
         session.agentMissing ? (
           <ChatMissingAgent
@@ -545,6 +537,7 @@ export default function ChatWorkspace({
         error={startError}
         starting={starting}
         onStart={(content) => startChat(content, send, messageContext)}
+        onSendError={setStartError}
         initialDraft={initialDraft}
         settings={
           <ChatSettings

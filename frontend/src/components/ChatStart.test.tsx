@@ -14,6 +14,7 @@ const props = {
   error: null,
   starting: false,
   onStart: vi.fn(async () => true),
+  onSendError: vi.fn(),
 };
 
 test("the message box starts with the draft it was given", () => {

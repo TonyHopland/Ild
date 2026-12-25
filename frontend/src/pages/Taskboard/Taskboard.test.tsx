@@ -494,10 +494,8 @@ describe("Taskboard reconnect", () => {
     expect(server.getAll).not.toHaveBeenCalled();
   });
 
-  test("does not re-fetch on the very first connect", async () => {
-    // A board that mounts while already connected must load exactly once: the
-    // mount effect's load, with no extra fetch from the connect transition.
-    signalRHub.setState("disconnected");
+  test("a board opened while the hub is still connecting is read once, after it connects", async () => {
+    signalRHub.setState("connecting");
 
     const server = mockTaskboardServer([makeItem()]);
     vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
@@ -507,21 +505,14 @@ describe("Taskboard reconnect", () => {
 
     const { rerender } = render(taskboardTree(), { wrapper: WorkItemHubProvider });
 
-    await waitFor(() => {
-      expect(screen.getByText("Test Item")).toBeTruthy();
-    });
-
-    // The socket finishes its initial handshake.
+    expect(server.getPage).not.toHaveBeenCalled();
     signalRHub.setState("connected");
     await act(async () => {
       rerender(taskboardTree());
     });
 
-    // Still a single first page per column — the first arrival at "connected"
-    // is not a recovery.
-    await waitFor(() => {
-      expect(statusSets(server.getPage.mock.calls.map(([q]) => q))).toEqual(COLUMN_STATUSES);
-    });
+    await waitFor(() => expect(screen.getByText("Test Item")).toBeTruthy());
+    expect(statusSets(server.getPage.mock.calls.map(([q]) => q))).toEqual(COLUMN_STATUSES);
   });
 });
 

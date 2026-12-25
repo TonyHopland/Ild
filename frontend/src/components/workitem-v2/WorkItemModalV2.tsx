@@ -184,6 +184,15 @@ export default function WorkItemModalV2({
     }
   };
 
+  const cleanUp = async (cleanup: () => Promise<unknown>) => {
+    setMoveError(null);
+    try {
+      await detail.runLock.hold(workItem!.currentLoopRunId, "abandon", cleanup);
+    } catch (error) {
+      setMoveError(errorMessage(error, "Could not clean it up."));
+    }
+  };
+
   // Leaving the edit view without saving discards the files staged in it.
   const clearStaged = detail.editAttachments.clear;
   const exitEdit = useCallback(() => {
@@ -460,6 +469,7 @@ export default function WorkItemModalV2({
         <RunsPanel
           workItem={workItem}
           runs={detail.runs}
+          runsUnknown={detail.runsUnknown}
           progressText={detail.progressText}
           backgroundTasks={detail.backgroundTasks}
           onRunsChanged={detail.refreshRuns}
@@ -705,13 +715,7 @@ export default function WorkItemModalV2({
                         className="btn btn-warning"
                         title="End the run and mark the work item Done. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
                         disabled={currentRunBlocked}
-                        onClick={() =>
-                          void detail.runLock.hold(
-                            workItem.currentLoopRunId,
-                            "abandon",
-                            detail.handleCleanupDone,
-                          )
-                        }
+                        onClick={() => void cleanUp(detail.handleCleanupDone)}
                       >
                         Clean up → Done
                       </button>
@@ -720,13 +724,7 @@ export default function WorkItemModalV2({
                         className="btn btn-secondary"
                         title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
                         disabled={currentRunBlocked}
-                        onClick={() =>
-                          void detail.runLock.hold(
-                            workItem.currentLoopRunId,
-                            "abandon",
-                            detail.handleCleanupBacklog,
-                          )
-                        }
+                        onClick={() => void cleanUp(detail.handleCleanupBacklog)}
                       >
                         Clean up → Backlog
                       </button>

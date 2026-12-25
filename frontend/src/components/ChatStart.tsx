@@ -4,6 +4,7 @@ import type { AiAgent } from "../types";
 import { agentLabel } from "../utils/agentLabel";
 import { ROUTES } from "../utils/constants";
 import { ChatComposer } from "./ChatComposer";
+import { NEW_CHAT, useUnsentMessage } from "./ChatInbox";
 import { ChatPanelStage } from "./ChatPanelStage";
 
 /**
@@ -19,6 +20,7 @@ export function ChatStart({
   error,
   starting,
   onStart,
+  onSendError,
   initialDraft = "",
 }: {
   settings: React.ReactNode;
@@ -31,10 +33,13 @@ export function ChatStart({
   starting: boolean;
   /** Starts the chat and sends the message; resolves true once it has, so the draft can go. */
   onStart: (content: string) => Promise<boolean>;
+  /** Why a message put back into the box could not be sent. */
+  onSendError: (error: string) => void;
   /** What the message box holds when the form opens. */
   initialDraft?: string;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  useUnsentMessage(NEW_CHAT, setDraft, onSendError);
   const noAgents = agentsLoaded && agents.length === 0;
 
   return (
@@ -58,7 +63,8 @@ export function ChatStart({
           sendDisabled={starting}
           onSend={(content) =>
             void onStart(content).then((started) => {
-              if (started) setDraft("");
+              // Anything typed while the chat started stays.
+              if (started) setDraft((current) => (current.trim() === content ? "" : current));
             })
           }
           leading={

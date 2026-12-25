@@ -169,6 +169,21 @@ describe("ChatBubble", () => {
     expect(input.style.height).toBe("");
   });
 
+  test("a message that cannot be sent stays in the box, ahead of what was typed meanwhile", async () => {
+    let refuse: (error: unknown) => void = () => {};
+    chatService.sendMessage.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    await openResumed(chatSession());
+
+    const box = (await screen.findByLabelText("Chat message")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Keep me" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.change(box, { target: { value: "and me" } });
+    await act(async () => refuse({ message: "Runner unavailable." }));
+
+    await waitFor(() => expect(box.value).toBe("Keep me\nand me"));
+    expect(screen.getByText("Runner unavailable.")).toBeTruthy();
+  });
+
   test("a first message that cannot be sent opens the new chat with it in the box, and not in another chat's", async () => {
     chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
     aiAgentService.getAll.mockResolvedValue([provider]);

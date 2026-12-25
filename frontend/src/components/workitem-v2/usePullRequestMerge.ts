@@ -30,8 +30,11 @@ export function usePullRequestMerge(workItem: WorkItem | null, onSave: (wi: Work
               : `The PR was not merged; the run continued along ${result.edge}.`
             : (result.warning ?? (deleteBranch ? "PR merged and branch deleted." : "PR merged.")),
         );
-        const updated = await workItemService.getById(workItem.id);
-        onSave(updated);
+        // Best effort: the merge went through whether or not this read does.
+        await workItemService
+          .getById(workItem.id)
+          .then(onSave)
+          .catch(() => {});
       } catch (error) {
         setMergeError((error as { message?: string })?.message ?? "Failed to merge PR.");
         const details = (error as { details?: { suggestedEdge?: string | null } })?.details;

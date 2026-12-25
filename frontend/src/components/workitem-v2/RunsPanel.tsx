@@ -10,6 +10,7 @@ import {
   NodeType,
   type RunBackgroundTask,
   type RunConversationMessage,
+  type ApiError,
 } from "../../types";
 import { loopRunService } from "../../services/auth";
 import { ROUTES } from "../../utils/constants";
@@ -338,6 +339,8 @@ function NodeRow({
 interface RunsPanelProps {
   workItem: WorkItem;
   runs: LoopRun[];
+  /** Why an empty list does not mean there are no runs: still loading, or a failed read. */
+  runsUnknown?: string | null;
   progressText: string;
   backgroundTasks?: RunBackgroundTask[];
   /** Called after a retry so the parent can refresh the run list. */
@@ -409,7 +412,7 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
   );
 }
 
-type RunDetailProps = Omit<RunsPanelProps, "runs" | "runLock"> & {
+type RunDetailProps = Omit<RunsPanelProps, "runs" | "runsUnknown" | "runLock"> & {
   runId: string;
   runLock: RunActionLock;
   /** Called once a delete of this run went through. */
@@ -446,6 +449,8 @@ function RunDetail({
 }: RunDetailProps) {
   const [runDetail, setRunDetail] = useState<LoopRun | null>(null);
   const [loading, setLoading] = useState(true);
+  // The latest read failed, so the run shown is as an earlier one found it.
+  const [stale, setStale] = useState(false);
   const [confirmingReclaim, setConfirmingReclaim] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
@@ -470,9 +475,17 @@ function RunDetail({
   const readRun = useCallback(
     async (settledBefore: number) => {
       const read = ++reads.current;
-      const data = await loopRunService.getById(runId).then(normalizeRun, () => null);
+      let data: LoopRun | null = null;
+      let failed = false;
+      try {
+        data = normalizeRun(await loopRunService.getById(runId));
+      } catch (error) {
+        // A run that is gone is not one that could not be refreshed.
+        failed = (error as Partial<ApiError> | null)?.status !== 404;
+      }
       if (read !== reads.current) return;
-      setRunDetail(data);
+      if (!failed) setRunDetail(data);
+      setStale(failed);
       setLoading(false);
       setReadAfter(settledBefore);
     },
@@ -684,6 +697,11 @@ function RunDetail({
 
   return (
     <>
+      {stale && (
+        <div className="wiv2-error" role="status">
+          This run could not be refreshed; it is shown as last read.
+        </div>
+      )}
       {errorText && (
         <div className="wiv2-error" role="alert">
           {errorText}
@@ -896,7 +914,7 @@ function RunDetail({
  * actions, variables, AI sessions and node timeline with each node's events.
  * The only place runs are shown and managed.
  */
-export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelProps) {
+export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }: RunsPanelProps) {
   const { workItem } = detailProps;
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const ownRunLock = useRunActionLock();
@@ -916,7 +934,7 @@ export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelPr
   }, []);
 
   if (visibleRuns.length === 0) {
-    return <div className="wiv2-empty">No runs yet for this work item.</div>;
+    return <div className="wiv2-empty">{runsUnknown ?? "No runs yet for this work item."}</div>;
   }
 
   return (

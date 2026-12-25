@@ -36,7 +36,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, notAnswering } = useAuth();
   const isMobile = useIsMobile();
 
   // The signed-in user's preferences are read once per sign-in and forgotten on
@@ -50,7 +50,7 @@ function AppRoutes() {
   if (isLoading) {
     return (
       <div className="page-container">
-        <p>Loading...</p>
+        {notAnswering ? <p role="alert">ILD is not answering. Retrying…</p> : <p>Loading...</p>}
       </div>
     );
   }
