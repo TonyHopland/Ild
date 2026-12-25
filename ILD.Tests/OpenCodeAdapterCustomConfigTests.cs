@@ -12,7 +12,7 @@ public class OpenCodeAdapterCustomConfigTests : IDisposable
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "ild-ocfg-test-" + Guid.NewGuid().ToString("N"));
     private readonly TestProcessEnvironment _environment;
-    private readonly ModelGatewayLease _lease = new ModelGatewayRegistry().Open(Guid.NewGuid(), Guid.NewGuid(), "http://127.0.0.1:8080", []);
+    private readonly ModelGatewayLease _lease = new ModelGatewayRegistry().Open(Guid.NewGuid(), Guid.NewGuid(), "http://127.0.0.1:8080");
 
     public OpenCodeAdapterCustomConfigTests()
     {

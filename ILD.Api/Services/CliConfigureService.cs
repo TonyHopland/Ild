@@ -103,10 +103,8 @@ public sealed class CliConfigureService(
         var sessionRoot = signIn is null ? AgentIsolation.CreateScratchDirectory(LocalRunHost.ConfigureHomesFolder, session.ToString("N")) : null;
         var apiUrl = signIn?.SignInIldUrl
             ?? (Environment.GetEnvironmentVariable("ILD_API_URL") is { Length: > 0 } configured ? configured : "http://localhost:5000");
-        var ildHost = Uri.TryCreate(apiUrl, UriKind.Absolute, out var ild) ? ild.Host : null;
         using var gatewayLease = path == CredentialPath.Gateway
-            ? gateway.Open(provider.Id, session, apiUrl,
-                GatewayRoutes.ModelHosts(provider).Where(h => !string.Equals(h, ildHost, StringComparison.OrdinalIgnoreCase)).ToList())
+            ? gateway.Open(provider.Id, session, apiUrl)
             : null;
 
         try

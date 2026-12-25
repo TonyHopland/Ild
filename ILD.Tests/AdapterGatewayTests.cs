@@ -23,7 +23,7 @@ public class AdapterGatewayTests
 
     public AdapterGatewayTests()
     {
-        _lease = _registry.Open(Guid.NewGuid(), Guid.NewGuid(), "http://127.0.0.1:8080", []);
+        _lease = _registry.Open(Guid.NewGuid(), Guid.NewGuid(), "http://127.0.0.1:8080");
     }
 
     private static AiProvider Provider(string type, string? key = RealSecret, string baseUrl = "")

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **An agent's direct calls to its AI provider follow the network mode and lists, and appear in the Network Log, like any other call.**
 - **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
 - **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
 - **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields.** The forms name the settings ILD sets itself and so does not use, a provider's type changes only once it and its agents have no settings, and Claude Code providers and agents with `--settings` in their extra CLI arguments are refused.
