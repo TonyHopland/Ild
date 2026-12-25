@@ -225,13 +225,23 @@ test(
     const answers = dialog.getByRole("button", { name: /^(Merge|Needs Work|Reject)$/ });
     const field = dialog.getByRole("textbox");
     await expect(answers).toHaveCount(3);
-    await expectOnScreen(page, answers);
+    // The thread above the answers is read on its own, after them.
+    await expect(dialog.getByText("The export button downloads")).toBeVisible();
 
     const tabs = await box(dialog.getByRole("tablist"));
+    await expect
+      .poll(async () => (await box(field)).y - (tabs.y + tabs.height))
+      .toBeGreaterThanOrEqual(page.viewportSize()!.height / 2);
+    await expectOnScreen(page, answers);
     const empty = await box(field);
-    expect(empty.y - (tabs.y + tabs.height)).toBeGreaterThanOrEqual(
-      page.viewportSize()!.height / 2,
+    const [merge, needsWork, reject] = await Promise.all(
+      ["Merge", "Needs Work", "Reject"].map((name) =>
+        box(dialog.getByRole("button", { name, exact: true })),
+      ),
     );
+    expect(merge.width).toBeCloseTo(empty.width, 0);
+    expect(needsWork.y).toBe(reject.y);
+    expect(needsWork.y).toBeGreaterThanOrEqual(merge.y + merge.height);
     for (const answer of await answers.all())
       expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
     expect(empty.height).toBe(44);
