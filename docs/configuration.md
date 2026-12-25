@@ -378,7 +378,7 @@ Unkeyed hashes are **not** accepted once a pepper is configured: accepting them 
 
 ## ild.config.json
 
-Place an `ild.config.json` file in the root of a repository to enable QA preview for that repo. ILD reads this file from the worktree whenever a preview is started.
+Place an `ild.config.json` file in the root of a repository to enable Preview for that repo. ILD reads this file from the worktree whenever a preview is started.
 
 ```json
 {

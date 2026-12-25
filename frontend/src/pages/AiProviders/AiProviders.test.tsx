@@ -1193,11 +1193,11 @@ describe("a Codex provider", () => {
     fireEvent.click(screen.getByText("Create"));
 
     await waitFor(() =>
-      expect(requests.some((r) => r.method === "POST" && r.url.includes("/aiproviders"))).toBe(
+      expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/aiproviders"))).toBe(
         true,
       ),
     );
-    const body = requests.find((r) => r.method === "POST" && r.url.includes("/aiproviders"))!
+    const body = requests.find((r) => r.method === "POST" && r.url.endsWith("/aiproviders"))!
       .body as Record<string, unknown>;
     expect(body.type).toBe("codex");
     expect(body.baseUrl).toBe("");

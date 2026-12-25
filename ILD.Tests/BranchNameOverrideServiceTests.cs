@@ -95,6 +95,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains(action, verdict.Conflict);
+        Assert.Contains("A pinned run", verdict.Conflict);
     }
 
     [Theory]

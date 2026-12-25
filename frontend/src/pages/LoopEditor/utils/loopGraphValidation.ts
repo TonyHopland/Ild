@@ -3,10 +3,15 @@ import { NodeType } from "../../../types";
 
 const nodeType = (node: Node): string | undefined => (node.data as { type?: string }).type;
 
-/** A node as the editor shows it: by its label, or by its bare id where it has none of its own. */
-const nodeName = (node: Node): string => {
-  const label = (node.data as { label?: string }).label?.trim();
-  return label && label !== node.id ? `'${label}'` : node.id;
+const nodeLabel = (node: Node): string | undefined =>
+  (node.data as { label?: string }).label?.trim();
+
+/** A node as the editor shows it: by its label, with its id where another node shares that label. */
+const nodeName = (node: Node, nodes: Node[]): string => {
+  const label = nodeLabel(node);
+  if (!label || label === node.id) return node.id;
+  const shared = nodes.some((other) => other.id !== node.id && nodeLabel(other) === label);
+  return shared ? `'${label}' (${node.id})` : `'${label}'`;
 };
 
 /**
@@ -52,7 +57,9 @@ export function validateLoopGraphLocally(nodes: Node[], edges: Edge[]): string[]
       }
     }
 
-    const unreachableNodes = nodes.filter((node) => !reachable.has(node.id)).map(nodeName);
+    const unreachableNodes = nodes
+      .filter((node) => !reachable.has(node.id))
+      .map((node) => nodeName(node, nodes));
     if (unreachableNodes.length > 0) {
       errors.push(`Unreachable nodes from Start: ${unreachableNodes.join(", ")}`);
     }

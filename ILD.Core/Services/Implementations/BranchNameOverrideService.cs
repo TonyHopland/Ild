@@ -124,8 +124,8 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         // so the advice names only what the holder's status accepts.
         var howToFree = holder.Status switch
         {
-            LoopRunStatus.Running => "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. Then, in the same menu, choose Clean up worktree (keeps its history) or Delete run",
-            LoopRunStatus.WaitingHuman => "That run is waiting for you. Open that work item's Runs tab and end it with Abandon run under Run actions (Clean up → Backlog if the run is halted), or remove it with Delete run",
+            LoopRunStatus.Running => "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. The branch is free once the run has ended. A pinned run, or one that ends as failed, keeps it until you then choose Clean up worktree (keeps its history) or Delete run in that menu",
+            LoopRunStatus.WaitingHuman => "That run is waiting for you. Open that work item's Runs tab and end it with Abandon run under Run actions (Clean up → Backlog if the run is halted), or remove it with Delete run. A pinned run keeps the branch after it is abandoned: then choose Clean up worktree (keeps its history) or Delete run",
             _ => "Open that work item's Runs tab and, under Run actions, choose Clean up worktree (keeps its history) or Delete run",
         };
         return Conflict(
