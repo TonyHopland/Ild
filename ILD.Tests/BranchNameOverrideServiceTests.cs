@@ -202,6 +202,17 @@ public class BranchNameOverrideServiceTests : IDisposable
         Assert.Contains("default branch", verdict.ValidationError);
     }
 
+    [Fact]
+    public async Task The_base_branch_is_refused_at_run_start_before_origin_is_asked()
+    {
+        var (svc, _, repoId, git) = Setup();
+
+        var verdict = await svc.InspectAsync("release/1.0", repoId, "WI-1", "release/1.0", TestContext.Current.CancellationToken);
+
+        Assert.Contains("base branch", verdict.ValidationError);
+        git.VerifyNoOtherCalls();
+    }
+
     private static void OriginAnswers(Mock<IRepositoryManager> git, string branch, bool? has, string liveDefault = "main")
     {
         git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", branch, It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
