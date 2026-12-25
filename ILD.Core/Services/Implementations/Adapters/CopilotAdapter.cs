@@ -217,6 +217,15 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
             => adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, SessionFile(_sessions, sessionId), SessionSnapshotFormats.CopilotJsonl, adapter._logger);
 
+        private readonly TerminalSessionReader _usage = new();
+
+        // Copilot records what a session used only in total, as it closes it, so only a session the terminal started is counted.
+        protected override Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => opened is not null
+                ? Task.FromResult<TokenUsage?>(null)
+                : adapter.ReadTerminalUsageAsync(_usage, sessionId, SessionFile(_sessions, sessionId), 0,
+                    () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.CopilotTally(Terminal)), ct);
+
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["COPILOT_HOME"] = _home };

@@ -132,7 +132,7 @@ public class LoopRunsController : ControllerBase
             missingGlobals[r.Id] = await MissingGlobalVariablesAsync(r, reads);
         var result = runs.Select(r =>
         {
-            var totals = RunCostTotals.From(r.RunNodes);
+            var totals = RunCostTotals.From(r.RunNodes, r.TerminalUsage);
             return new
             {
                 id = r.Id,
@@ -185,7 +185,8 @@ public class LoopRunsController : ControllerBase
         var queuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue);
         var requestStates = await RequestStatesAsync(queuedWrites);
 
-        var totals = RunCostTotals.From(runNodes);
+        var terminalUsage = await _loopRunStore.GetAgentTerminalUsageAsync(guid);
+        var totals = RunCostTotals.From(runNodes, terminalUsage);
 
         var polledSnapshot = PrSnapshotJson.TryParse(run.PrSnapshot);
         return Ok(new
@@ -252,6 +253,8 @@ public class LoopRunsController : ControllerBase
             totalInputTokens = totals.TotalInputTokens,
             totalOutputTokens = totals.TotalOutputTokens,
             totalCostUsd = totals.TotalCostUsd,
+            // The part of the totals above that Open agent spent, per agent.
+            agentTerminalUsage = AgentTerminalUsageTotals.PerAgent(terminalUsage),
             availableSessions = sessionSnapshots.Select(s => new
             {
                 adapterName = s.AdapterName,

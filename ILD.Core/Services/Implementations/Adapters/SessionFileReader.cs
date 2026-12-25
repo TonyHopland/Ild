@@ -42,6 +42,22 @@ internal static class SessionFileReader
         yield return Decode(parts).TrimStart('\uFEFF');
     }
 
+    /// <summary>Where the last whole line between <paramref name="from"/> and <paramref name="to"/> ends; <paramref name="from"/> when none does.</summary>
+    public static async Task<long> WholeLinesEndAsync(
+        IRunFiles files, string path, long from, long to, int pieceBytes, CancellationToken ct = default)
+    {
+        var position = to;
+        while (position > from)
+        {
+            var piece = new byte[Math.Min(pieceBytes, position - from)];
+            position -= piece.Length;
+            await ReadPieceAsync(files, path, position, piece, ct);
+            if (piece.AsSpan().LastIndexOf((byte)'\n') is var newline and >= 0)
+                return position + newline + 1;
+        }
+        return from;
+    }
+
     /// <summary>Whether the file holds any of <paramref name="needles"/>; false when there is no file.</summary>
     public static async Task<bool> ContainsAsync(
         IRunFiles files, string path, IReadOnlyList<byte[]> needles, int pieceBytes, CancellationToken ct = default)

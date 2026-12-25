@@ -7,6 +7,17 @@ namespace ILD.Data.Stores.Interfaces;
 public interface ILoopRunStore
 {
     Task<LoopRun?> GetByIdAsync(Guid id);
+
+    /// <summary>
+    /// Records what the sessions of one agent terminal have used since it opened. What earlier days hold of a session is
+    /// taken off, so the rest is that of the day of <paramref name="now"/>.
+    /// </summary>
+    Task RecordAgentTerminalUsageAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<(string SessionId, TokenUsage Used)> sessions,
+        DateTime now, CancellationToken ct = default);
+
+    /// <summary>What the agent terminals of the run used, one row per terminal, session and day.</summary>
+    Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId);
     Task<LoopRun?> GetByPrUrlAsync(string prUrl);
 
     /// <summary>

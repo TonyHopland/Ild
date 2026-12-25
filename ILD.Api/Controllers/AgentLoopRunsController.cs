@@ -200,8 +200,8 @@ public class AgentLoopRunsController : AgentControllerBase
     private sealed record RunCost(decimal? CostUsd, long InputTokens, long OutputTokens);
 
     /// <summary>
-    /// Roll up per-run token/cost totals from <c>LoopRunNode</c> rows for the
-    /// given run ids in one query. Backs the read-only run cost visibility the
+    /// Roll up per-run token/cost totals from <c>LoopRunNode</c> and
+    /// <c>AgentTerminalUsage</c> rows for the given run ids. Backs the read-only run cost visibility the
     /// chat agent gets (ADR-0011). Cost is null for a run whose nodes reported
     /// no monetary figure (e.g. subscription-auth providers).
     /// </summary>
@@ -221,6 +221,27 @@ public class AgentLoopRunsController : AgentControllerBase
             })
             .ToListAsync();
 
-        return rows.ToDictionary(r => r.RunId, r => new RunCost(r.CostUsd, r.InputTokens, r.OutputTokens));
+        var totals = rows.ToDictionary(r => r.RunId, r => new RunCost(r.CostUsd, r.InputTokens, r.OutputTokens));
+        var terminal = await _db.AgentTerminalUsages.AsNoTracking()
+            .Where(u => runIds.Contains(u.LoopRunId))
+            .GroupBy(u => u.LoopRunId)
+            .Select(g => new
+            {
+                RunId = g.Key,
+                CostUsd = g.Sum(u => u.CostUsd),
+                InputTokens = g.Sum(u => u.InputTokens),
+                OutputTokens = g.Sum(u => u.OutputTokens),
+                Costs = g.Count(u => u.CostUsd != null),
+            })
+            .ToListAsync();
+        foreach (var used in terminal)
+        {
+            var steps = totals.GetValueOrDefault(used.RunId) ?? new RunCost(null, 0, 0);
+            totals[used.RunId] = new RunCost(
+                used.Costs == 0 ? steps.CostUsd : (steps.CostUsd ?? 0m) + used.CostUsd,
+                steps.InputTokens + used.InputTokens,
+                steps.OutputTokens + used.OutputTokens);
+        }
+        return totals;
     }
 }

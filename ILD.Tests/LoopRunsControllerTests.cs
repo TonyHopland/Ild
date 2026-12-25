@@ -380,6 +380,7 @@ public class LoopRunsControllerTests
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(store.Object.DeleteAsync);
+        store.Setup(s => s.GetAgentTerminalUsageAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         return TestActors.SignedIn(new LoopRunsController(new Mock<ILoopEngine>().Object, new Mock<IEventLogService>().Object, store.Object,
             snapshots ?? new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),

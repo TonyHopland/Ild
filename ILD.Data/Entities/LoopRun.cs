@@ -304,6 +304,8 @@ public class LoopRun : IHasUpdatedAt
     [InverseProperty("LoopRun")]
     public ICollection<LoopRunNode> RunNodes { get; set; } = new List<LoopRunNode>();
 
+    public ICollection<AgentTerminalUsage> TerminalUsage { get; set; } = new List<AgentTerminalUsage>();
+
     [InverseProperty("LoopRun")]
     public ICollection<EventLog> EventLogs { get; set; } = new List<EventLog>();
 

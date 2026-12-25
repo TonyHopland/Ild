@@ -272,6 +272,51 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Claude_terminal_counts_only_what_it_added_and_a_later_step_does_not_count_it_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (loop, started) = (NewId("claude-code"), NewId("claude-code"));
+        string PathOf(string id) => $"{_home}/.claude/projects/-fake-worktrees-run/{id}.jsonl";
+        var earlier = DateTimeOffset.UtcNow.AddHours(-1);
+        var held = Message("m1", earlier, input: 100, output: 10) + CostState(loop, 1.00m, input: 100, output: 10);
+        _host.WithFile(PathOf(loop), held);
+        await using var agent = await Adapter().OpenInteractiveAsync(Context(loop, continued: true));
+        Assert.Empty(await agent.SaveSessionsAsync(ct));
+
+        // The second line is still being written, so only the first is read.
+        var added = held + Message("m2", DateTimeOffset.UtcNow.AddSeconds(1), input: 200, output: 20);
+        _host.WithFile(PathOf(loop), added + "{\"type\":\"assis");
+        var open = Assert.Single(await agent.SaveSessionsAsync(ct)).Used;
+        Assert.Equal((200L, 20L, (decimal?)null), (open.InputTokens, open.OutputTokens, open.CostUsd));
+
+        added += CostState(loop, 1.50m, input: 350, output: 35);
+        _host.WithFile(PathOf(loop), added);
+        // A session started in the terminal, which holds a copy of an earlier message as a fork does.
+        _host.WithFile(PathOf(started), Message("m1", earlier, input: 100, output: 10) + Message("m3", DateTimeOffset.UtcNow.AddSeconds(2), input: 7, output: 3));
+        var used = (await agent.SaveSessionsAsync(ct)).ToDictionary(u => u.SessionId, u => u.Used);
+        Assert.Equal((250L, 25L, 0.50m), (used[loop].InputTokens, used[loop].OutputTokens, used[loop].CostUsd));
+        Assert.Equal((7L, 3L), (used[started].InputTokens, used[started].OutputTokens));
+
+        // The loop then resumes the session: Claude counts on from the totals it recorded.
+        var before = await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(added.Split('\n').Reverse().ToAsyncEnumerable(), loop);
+        var step = AdapterUsageParser.ParseClaude(
+            """{"type":"result","total_cost_usd":1.7,"modelUsage":{"opus":{"inputTokens":390,"outputTokens":39,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":1.7}}}""", before)!;
+        Assert.Equal((40L, 4L, 0.20m), (step.InputTokens, step.OutputTokens, step.CostUsd));
+
+        static string Message(string id, DateTimeOffset at, long input, long output) => JsonSerializer.Serialize(new
+        {
+            type = "assistant", timestamp = at.ToString("O"),
+            message = new { id, model = "opus", usage = new { input_tokens = input, output_tokens = output } },
+        }) + "\n";
+
+        static string CostState(string sessionId, decimal cost, long input, long output) => JsonSerializer.Serialize(new
+        {
+            type = "cost-state", sessionId, totalCostUSD = cost,
+            modelUsage = new { opus = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, costUSD = cost } },
+        }) + "\n";
+    }
+
+    [Fact]
     public async Task A_Copilot_session_is_restored_from_the_store()
     {
         var id = NewId("copilot");
@@ -314,8 +359,8 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     {
         var turn = new FailingSaveTurn();
 
-        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
+        Assert.Single((await turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken)).Failures);
+        Assert.Single((await turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken)).Failures);
 
         Assert.Equal(["a", "b", "a"], turn.Tried);
     }

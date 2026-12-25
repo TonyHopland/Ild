@@ -236,15 +236,20 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         }
     }
 
-    private async Task SaveInteractiveSessionsAsync(CliAgentTurn turn, AgentExecutionContext ctx, CancellationToken ct)
+    private async Task<IReadOnlyList<SessionUsage>> SaveInteractiveSessionsAsync(CliAgentTurn turn, AgentExecutionContext ctx, CancellationToken ct)
     {
+        void Warn(Exception ex) => Logger.LogWarning(
+            ex, "Could not save or read a session of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
         try
         {
-            await turn.SaveInteractiveSessionsAsync(ct);
+            var (used, failures) = await turn.SaveInteractiveSessionsAsync(ct);
+            foreach (var failure in failures) Warn(failure);
+            return used;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Could not save the sessions of run {RunId}'s agent terminal: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
+            Warn(ex);
+            return [];
         }
     }
 
@@ -875,6 +880,13 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// <param name="to">The byte they end at; the file's end by default.</param>
     protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct, long from = 0, long? to = null)
         => SessionFileReader.ReadLinesFromEndAsync(RunHost, path, SessionPieceBytes, ct, from, to);
+
+    /// <summary>What a session of an agent terminal used, from what its file at <paramref name="path"/> gained.</summary>
+    /// <param name="from">The file's length when the terminal opened; zero for a session started in it.</param>
+    /// <param name="open">Makes the session's tally, on its first read; null when what it used cannot be told.</param>
+    internal Task<TokenUsage?> ReadTerminalUsageAsync(
+        TerminalSessionReader reader, string sessionId, string path, long from, Func<Task<AdapterUsageParser.SessionTally?>> open, CancellationToken ct)
+        => reader.ReadAsync(RunHost, SessionPieceBytes, sessionId, path, from, open, ct);
 
     /// <summary>
     /// Fork primitive shared by every CLI adapter: materialize a copy of the

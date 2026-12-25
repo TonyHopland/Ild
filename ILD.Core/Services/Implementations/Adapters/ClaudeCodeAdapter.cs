@@ -193,6 +193,17 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
             => adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
 
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override Task<TokenUsage?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        {
+            if (adapter.SessionFilePath(worktreePath, sessionId) is not { } path) return Task.FromResult<TokenUsage?>(null);
+            var from = opened ?? 0;
+            return adapter.ReadTerminalUsageAsync(_usage, sessionId, path, from, async () =>
+                new AdapterUsageParser.ClaudeTally(Terminal, sessionId, await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(
+                    adapter.SessionLinesFromEnd(path, ct, 0, from), sessionId)), ct);
+        }
+
         // The placeholder is new for every launch, so its approval goes with the terminal rather than piling up.
         public override async ValueTask DisposeAsync()
         {

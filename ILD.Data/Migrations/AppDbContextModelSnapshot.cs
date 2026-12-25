@@ -167,6 +167,62 @@ namespace ILD.Data.Migrations
                     b.ToTable("AgentAttachments");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.AgentTerminalUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgentName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long>("CacheReadTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("CacheWriteTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Day");
+
+                    b.HasIndex("LoopRunId");
+
+                    b.HasIndex("TerminalId", "SessionId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("AgentTerminalUsages");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AgentToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2200,6 +2256,17 @@ namespace ILD.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.AgentTerminalUsage", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.LoopRun", "LoopRun")
+                        .WithMany("TerminalUsage")
+                        .HasForeignKey("LoopRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LoopRun");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
                 {
                     b.HasOne("ILD.Data.Entities.AiProvider", "AiProvider")
@@ -2703,6 +2770,8 @@ namespace ILD.Data.Migrations
                     b.Navigation("EventLogs");
 
                     b.Navigation("RunNodes");
+
+                    b.Navigation("TerminalUsage");
 
                     b.Navigation("Variables");
                 });

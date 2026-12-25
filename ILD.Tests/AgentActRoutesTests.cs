@@ -73,7 +73,7 @@ public sealed class AgentActRoutesTests : IDisposable
         ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = user } },
     };
 
-    private static LoopRunDigest Digest() => new(Guid.NewGuid(), "WI", LoopRunStatus.Completed, false, false, null, null, false, Guid.NewGuid(), "t", 1, DateTime.UtcNow, null, null, 0, 0, 0, null, [], [], null);
+    private static LoopRunDigest Digest() => new(Guid.NewGuid(), "WI", LoopRunStatus.Completed, false, false, null, null, false, Guid.NewGuid(), "t", 1, DateTime.UtcNow, null, null, 0, 0, 0, null, [], [], null, []);
 
     private static int StatusOf(IActionResult result) => result is ObjectResult o ? o.StatusCode ?? 200 : 200;
 

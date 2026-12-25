@@ -154,6 +154,42 @@ public class RunAnalyticsServiceTests
     }
 
     [Fact]
+    public async Task Agent_terminal_usage_counts_on_its_own_day_under_its_agent_and_survives_run_deletion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var db = new TestDb();
+        var template = AddTemplate(db, "coder");
+        var version = AddVersion(db, template.Id);
+        var aiNode = AddNode(db, version.Id, NodeType.AI);
+        var t0 = new DateTime(2026, 6, 1, 9, 0, 0, DateTimeKind.Utc);
+        var run = AddRun(db, version.Id, LoopRunStatus.Completed, t0);
+        AddRunNode(db, run.Id, aiNode.Id, t0, t0.AddSeconds(2), incomingEdgeId: null, input: 100, output: 10, cost: 0.10m, aiProvider: "claude");
+        db.Context.SaveChanges();
+        // One on the run's own day with its agent, one the day after with another.
+        await db.LoopRuns.RecordAgentTerminalUsageAsync(run.Id, Guid.NewGuid(), "claude", [("s", new TokenUsage(20, 2, 0.20m))], t0, ct);
+        await db.LoopRuns.RecordAgentTerminalUsageAsync(run.Id, Guid.NewGuid(), "other", [("s", new TokenUsage(5, 1, 0.05m))], t0.AddDays(1), ct);
+        var dayAfter = new AnalyticsQuery(From: DateOnly.FromDateTime(t0.AddDays(1)));
+
+        foreach (var deleted in new[] { false, true })
+        {
+            if (deleted) Assert.True(await db.LoopRuns.DeleteAsync(run.Id));
+            var analytics = new RunAnalyticsService(db.Fresh());
+
+            var overview = await analytics.GetOverviewAsync(new AnalyticsQuery(), ct);
+            Assert.Equal((1, 125L, 0.35m), (overview.TotalRuns, overview.TotalInputTokens, overview.TotalCostUsd));
+            Assert.Equal(
+                [("claude", 1, 0.30m), ("other", 0, 0.05m)],
+                overview.Providers.Select(p => (p.Provider, p.TotalRuns, p.TotalCostUsd)));
+            var detail = Assert.Single(await analytics.GetTemplateAnalyticsAsync(new AnalyticsQuery(), template.Id, ct));
+            Assert.Equal((1, 1.0, 2.0, 0.35m), (detail.Totals.TotalRuns, detail.Totals.SuccessRate, detail.Totals.AvgNodeSeconds!.Value, detail.Totals.TotalCostUsd));
+
+            var later = await analytics.GetOverviewAsync(dayAfter, ct);
+            Assert.Equal((0, 0.05m), (later.TotalRuns, later.TotalCostUsd));
+            Assert.Equal(0.05m, Assert.Single(await analytics.GetTemplateAnalyticsAsync(dayAfter, template.Id, ct)).Totals.TotalCostUsd);
+        }
+    }
+
+    [Fact]
     public async Task Check_commands_that_got_past_the_shim_are_summed_per_template_and_per_node_and_survive_run_deletion()
     {
         using var db = new TestDb();

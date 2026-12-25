@@ -226,7 +226,7 @@ public sealed class AgentTerminalService(
 
             await using var interactive = await adapter.OpenInteractiveAsync(context);
             ct.ThrowIfCancellationRequested();
-            await BridgeAsync(socket, interactive, hold, cols, rows, aborted);
+            await BridgeAsync(socket, new OpenTerminal(runId, agent.Name, interactive), hold, cols, rows, aborted);
         }
         finally
         {
@@ -237,13 +237,20 @@ public sealed class AgentTerminalService(
         }
     }
 
-    private async Task BridgeAsync(
-        WebSocket socket, InteractiveAgent interactive, AgentTerminalHolds.Terminal hold, int cols, int rows, CancellationToken aborted)
+    /// <summary>One opening of an agent's CLI: what its usage is recorded for.</summary>
+    private sealed record OpenTerminal(Guid RunId, string AgentName, InteractiveAgent Agent)
     {
+        public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    private async Task BridgeAsync(
+        WebSocket socket, OpenTerminal opened, AgentTerminalHolds.Terminal hold, int cols, int rows, CancellationToken aborted)
+    {
+        var interactive = opened.Agent;
         AgentTerminal? terminal = null;
         CancellationTokenRegistration ending = default;
         using var closed = new CancellationTokenSource();
-        var saving = SaveWhileOpenAsync(interactive, closed.Token);
+        var saving = SaveWhileOpenAsync(opened, closed.Token);
         try
         {
             var options = new PtyOptions { Name = "ild-agent", App = interactive.Command.Start.FileName, Cols = cols, Rows = rows };
@@ -272,25 +279,37 @@ public sealed class AgentTerminalService(
             {
                 try { await terminal.EndAsync(); }
                 catch (Exception ex) { logger.LogWarning(ex, "Could not end an agent terminal: {Reason}", ex.Message); }
-                await SaveAsync(interactive);
+                await SaveAsync(opened);
             }
         }
     }
 
-    private async Task SaveWhileOpenAsync(InteractiveAgent interactive, CancellationToken closed)
+    private async Task SaveWhileOpenAsync(OpenTerminal opened, CancellationToken closed)
     {
         using var timer = new PeriodicTimer(SaveInterval);
         try
         {
             while (await timer.WaitForNextTickAsync(closed))
-                await SaveAsync(interactive);
+                await SaveAsync(opened);
         }
         catch (OperationCanceledException) { }
     }
 
-    private static async Task SaveAsync(InteractiveAgent interactive)
+    // Records what was used along with the sessions, so as little of it is lost as of them.
+    private async Task SaveAsync(OpenTerminal opened)
     {
         using var limit = new CancellationTokenSource(SaveLimit);
-        await interactive.SaveSessionsAsync(limit.Token);
+        var used = await opened.Agent.SaveSessionsAsync(limit.Token);
+        if (used.Count == 0) return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().RecordAgentTerminalUsageAsync(
+                opened.RunId, opened.Id, opened.AgentName, used.Select(u => (u.SessionId, u.Used)).ToList(), DateTime.UtcNow, limit.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not record what run {RunId}'s agent terminal used: {Reason}", opened.RunId, ex.Message);
+        }
     }
 }

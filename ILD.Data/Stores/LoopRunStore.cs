@@ -105,9 +105,47 @@ public class LoopRunStore : ILoopRunStore
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync();
 
+    public async Task RecordAgentTerminalUsageAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<(string SessionId, TokenUsage Used)> sessions,
+        DateTime now, CancellationToken ct = default)
+    {
+        var day = now.Date;
+        var rows = await _db.AgentTerminalUsages.Where(u => u.TerminalId == terminalId).ToListAsync(ct);
+        foreach (var (sessionId, used) in sessions)
+        {
+            var earlier = rows.Where(u => u.SessionId == sessionId && u.Day < day).ToList();
+            var input = Math.Max(0, used.InputTokens - earlier.Sum(u => u.InputTokens));
+            var output = Math.Max(0, used.OutputTokens - earlier.Sum(u => u.OutputTokens));
+            var cost = used.CostUsd is { } total ? Math.Max(0m, total - earlier.Sum(u => u.CostUsd ?? 0m)) : (decimal?)null;
+
+            var row = rows.FirstOrDefault(u => u.SessionId == sessionId && u.Day == day);
+            if (row is null)
+            {
+                if (input == 0 && output == 0 && (cost ?? 0m) == 0m) continue;
+                row = new AgentTerminalUsage
+                {
+                    Id = Guid.NewGuid(), LoopRunId = runId, TerminalId = terminalId, SessionId = sessionId, Day = day,
+                };
+                _db.AgentTerminalUsages.Add(row);
+            }
+            row.AgentName = agentName;
+            row.InputTokens = input;
+            row.OutputTokens = output;
+            row.CacheReadTokens = Math.Max(0, (used.CacheReadTokens ?? 0) - earlier.Sum(u => u.CacheReadTokens));
+            row.CacheWriteTokens = Math.Max(0, (used.CacheWriteTokens ?? 0) - earlier.Sum(u => u.CacheWriteTokens));
+            row.CostUsd = cost;
+            row.Model = used.Model;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId)
+        => await _db.AgentTerminalUsages.AsNoTracking().Where(u => u.LoopRunId == runId).ToListAsync();
+
     public async Task<IReadOnlyList<LoopRun>> GetAllAsync(int skip = 0, int take = 100)
         => await _db.LoopRuns
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
+            .Include(r => r.TerminalUsage)
             .Include(r => r.LoopTemplateVersion)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)
@@ -986,6 +1024,26 @@ public class LoopRunStore : ILoopRunStore
             edges,
             feedback);
 
+        var terminal = await _db.AgentTerminalUsages
+            .Where(u => u.LoopRunId == run.Id)
+            .Select(u => new TerminalFact(u.Day, u.AgentName, u.InputTokens, u.OutputTokens, u.CostUsd ?? 0m))
+            .ToListAsync();
+
+        // Grouped first: a bucket added here is not found by a query until it is saved.
+        var contributions = RunAnalyticsAggregator
+            .BuildTerminalContributions(contribution.TemplateId, contribution.TemplateName, terminal)
+            .Prepend(contribution)
+            .GroupBy(c => (c.BucketDate, c.AiProvider));
+        foreach (var group in contributions)
+        {
+            var metrics = new AnalyticsMetrics();
+            foreach (var part in group) metrics.Add(part.Metrics);
+            await AddToBucketAsync(group.First() with { Metrics = metrics });
+        }
+    }
+
+    private async Task AddToBucketAsync(RunContribution contribution)
+    {
         var bucket = await _db.LoopRunAnalyticsBuckets.FirstOrDefaultAsync(b =>
             b.BucketDate == contribution.BucketDate
             && b.LoopTemplateId == contribution.TemplateId
