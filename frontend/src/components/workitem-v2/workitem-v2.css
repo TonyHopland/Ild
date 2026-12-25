@@ -2723,13 +2723,6 @@
 }
 
 .wiv2-permissions-summary {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.wiv2-permissions-summary p {
-  flex: 1;
-  margin: 0;
+  margin: 0 0 var(--space-2);
   font-size: var(--fs-sm);
 }

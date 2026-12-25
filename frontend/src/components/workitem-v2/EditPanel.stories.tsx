@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 import "./workitem-v2.css";
 import EditPanel from "./EditPanel";
 import type { WorkItemDetail } from "./useWorkItemDetail";
@@ -114,6 +114,40 @@ export const Narrow: Story = {
       const box = button.getBoundingClientRect();
       await expect(box.left).toBeGreaterThanOrEqual(0);
       await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    }
+  },
+};
+
+/** An existing branch is warned about under Branch name, and both folds open inside the column. */
+export const ExistingBranchWithFoldsOpen: Story = {
+  ...New,
+  args: {
+    workItem: null,
+    detail: { ...detail, repositories: [repository] } as WorkItemDetail,
+  },
+  beforeEach: () => {
+    spyOn(workItemService, "getTagSuggestions").mockResolvedValue([]);
+    spyOn(workItemService, "getPage").mockResolvedValue({ items: [], total: 0 });
+    spyOn(workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+      state: "existing",
+      baseBranch: "main",
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.selectOptions(canvas.getByLabelText("Repository"), repository.id);
+    await userEvent.type(canvas.getByLabelText("Branch name (optional)"), "feature/export");
+    await expect(await canvas.findByText(/runs continue it/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Permissions: repository defaults"));
+    await userEvent.click(canvas.getByText(/^Overrides:/));
+    await expect(canvas.getByLabelText("Base branch (optional)")).toBeVisible();
+    const aside = canvasElement.querySelector<HTMLElement>(".wiv2-overview-aside")!;
+    const right = aside.getBoundingClientRect().right;
+    for (const fold of canvasElement.querySelectorAll(".wiv2-edit-advanced")) {
+      await expect(fold.getBoundingClientRect().right).toBeLessThanOrEqual(right);
+      await expect(fold.scrollWidth).toBeLessThanOrEqual(fold.clientWidth);
     }
   },
 };

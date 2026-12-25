@@ -445,11 +445,11 @@ function CreateWorkItemContent({
       <Chips label="Depends on" values={payload.dependencies?.map((d) => `#${d}`)} />
       {payload.branchNameOverride && (
         <p>
-          {payload.useExistingBranch ? "Works on the existing branch " : "On the new branch "}
+          {payload.useExistingBranch ? "Works on the existing branch " : "On branch "}
           <code>{payload.branchNameOverride}</code>
           {payload.baseBranchOverride && (
             <>
-              {" from "}
+              {", base "}
               <code>{payload.baseBranchOverride}</code>
             </>
           )}

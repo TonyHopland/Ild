@@ -10,9 +10,14 @@ test.describe("work item form", () => {
     await page.getByRole("button", { name: "New work item" }).first().click();
   });
 
-  test("shows Linked issue without opening More", { tag: "@phone" }, async ({ page }) => {
-    await expect(page.getByLabel("Linked issue (optional)")).toBeVisible();
-  });
+  test(
+    "shows Linked issue and Branch name without opening a fold",
+    { tag: "@phone" },
+    async ({ page }) => {
+      await expect(page.getByLabel("Linked issue (optional)")).toBeVisible();
+      await expect(page.getByLabel("Branch name (optional)")).toBeVisible();
+    },
+  );
 
   test("the loop picker selects a loop", { tag: "@phone" }, async ({ page }) => {
     const loops = page.getByRole("radiogroup", { name: "Loop" });
@@ -72,7 +77,7 @@ test.describe("work item form", () => {
     await dialog.getByRole("button", { name: "Create and queue" }).click();
     await expect(dialog.getByRole("alert")).toContainText("Created, but not queued");
 
-    await dialog.getByRole("button", { name: "Change" }).click();
+    await dialog.getByText("Permissions: repository defaults").click();
     const merge = dialog.getByRole("radiogroup", { name: "Merge PR" });
     await expect(merge.getByRole("radio", { name: "Allow" })).toBeChecked();
     await merge.getByRole("radio", { name: "Ask" }).check();

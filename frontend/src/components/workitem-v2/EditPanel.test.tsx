@@ -88,6 +88,8 @@ describe("EditPanel repository", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(saved);
     const onSave = vi.fn();
@@ -121,6 +123,8 @@ describe("EditPanel priority", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const update = vi
       .spyOn(authServices.workItemService, "update")
@@ -146,72 +150,38 @@ describe("EditPanel priority", () => {
   });
 });
 
-describe("EditPanel existing branch", () => {
-  test("ticking 'Continue an existing branch' saves the flag with the branch name", async () => {
-    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
-      error: null,
-      warning: null,
-    });
-    const update = vi
-      .spyOn(authServices.workItemService, "update")
-      .mockResolvedValue(makeWorkItem());
-    const onDone = vi.fn();
+describe("EditPanel branch name", () => {
+  test.each([
+    ["existing", /runs continue it and add commits/],
+    ["new", /creates it from develop/],
+    ["unknown", /remote could not be asked/],
+  ] as const)("says what a run does when the branch is %s", async (state, hint) => {
+    const check = vi
+      .spyOn(authServices.workItemService, "checkBranchName")
+      .mockResolvedValue({ error: null, warning: null, state, baseBranch: "develop" });
 
     render(
       <EditPanel
-        workItem={makeWorkItem({ branchNameOverride: "Planning" })}
+        workItem={makeWorkItem({
+          repositoryId: "repo-1",
+          branchNameOverride: "Planning",
+          baseBranchOverride: "develop",
+        })}
         detail={makeDetail()}
         onSave={vi.fn()}
-        onDone={onDone}
+        onDone={vi.fn()}
       />,
     );
 
-    const box = screen.getByLabelText(/Continue an existing branch/) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    fireEvent.click(box);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    });
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(update.mock.calls[0][1]).toMatchObject({
-      branchNameOverride: "Planning",
-      useExistingBranch: true,
-    });
-  });
-
-  test("the flag is not sent without a branch name", async () => {
-    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
-      error: null,
-      warning: null,
-    });
-    const update = vi
-      .spyOn(authServices.workItemService, "update")
-      .mockResolvedValue(makeWorkItem());
-    const onDone = vi.fn();
-
-    render(
-      <EditPanel
-        workItem={makeWorkItem({ branchNameOverride: "Planning", useExistingBranch: true })}
-        detail={makeDetail()}
-        onSave={vi.fn()}
-        onDone={onDone}
-      />,
+    expect(await screen.findByText(hint)).toBeTruthy();
+    expect(check).toHaveBeenLastCalledWith(
+      "Planning",
+      expect.objectContaining({ baseBranchOverride: "develop" }),
     );
-
-    expect((screen.getByLabelText(/Continue an existing branch/) as HTMLInputElement).checked).toBe(
-      true,
-    );
-    fireEvent.change(screen.getByLabelText("Branch name (optional)"), { target: { value: "" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    fireEvent.change(screen.getByLabelText("Branch name (optional)"), {
+      target: { value: "Plans" },
     });
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(update.mock.calls[0][1]).toMatchObject({
-      branchNameOverride: "",
-      useExistingBranch: false,
-    });
+    expect(screen.queryByText(hint)).toBeNull();
   });
 });
 
@@ -219,7 +189,7 @@ describe("EditPanel linked issue", () => {
   const checkBranch = () =>
     vi
       .spyOn(authServices.workItemService, "checkBranchName")
-      .mockResolvedValue({ error: null, warning: null });
+      .mockResolvedValue({ error: null, warning: null, state: "new", baseBranch: null });
 
   test("a pasted address is checked as typed and its refusal is shown beside the field", async () => {
     checkBranch();
@@ -341,7 +311,7 @@ describe("EditPanel permissions on a new item", () => {
     return detail;
   }
 
-  const openPermissions = () => fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  const openPermissions = () => fireEvent.click(screen.getByText(/^Permissions:/));
 
   const checked = (group: string, state: string) =>
     (
@@ -361,7 +331,7 @@ describe("EditPanel permissions on a new item", () => {
     );
 
     expect(screen.queryByRole("radiogroup", { name: "Open PR" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByText(/^Permissions:/)).toBeNull();
   });
 
   test("shows one sentence labelled as the repository's defaults, with the toggles folded away", () => {
@@ -369,13 +339,13 @@ describe("EditPanel permissions on a new item", () => {
       <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
     );
 
-    expect(screen.getByText("Repository defaults")).toBeTruthy();
+    const fold = screen.getByText("Permissions: repository defaults").closest("details")!;
+    expect(fold.open).toBe(false);
     expect(
       screen.getByText(
         "Opens PRs · comments on the PR · creates follow-up items. Asks you before merging or commenting on the issue.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByRole("radiogroup", { name: "Open PR" })).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     expect(screen.getByText("Asks you before doing anything.", { exact: false })).toBeTruthy();
@@ -393,7 +363,7 @@ describe("EditPanel permissions on a new item", () => {
         name: "Ask",
       }),
     );
-    expect(screen.getByText("Changed from repository defaults")).toBeTruthy();
+    expect(screen.getByText("Permissions: changed")).toBeTruthy();
     expect(screen.getByText(/Asks you before merging\./)).toBeTruthy();
   });
 
@@ -435,6 +405,8 @@ describe("EditPanel permissions on a new item", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const create = vi
       .spyOn(authServices.workItemService, "create")
@@ -475,6 +447,8 @@ describe("EditPanel permissions on a new item", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const create = vi
       .spyOn(authServices.workItemService, "create")
@@ -496,6 +470,8 @@ describe("EditPanel permissions on a new item", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const create = vi
       .spyOn(authServices.workItemService, "create")
@@ -525,6 +501,8 @@ describe("EditPanel permissions on a new item", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     const create = vi
       .spyOn(authServices.workItemService, "create")
@@ -559,6 +537,8 @@ describe("EditPanel current run's branch", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     vi.spyOn(authServices.loopRunService, "getBranchRename").mockResolvedValue(state);
     const update = vi
@@ -693,6 +673,8 @@ describe("EditPanel loop and tags", () => {
     vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: null,
+      state: "new",
+      baseBranch: null,
     });
     vi.spyOn(authServices.workItemService, "getTagSuggestions").mockResolvedValue([
       "frontend",
@@ -756,7 +738,9 @@ describe("EditPanel loop and tags", () => {
     const moveTo = vi.spyOn(authServices.workItemService, "moveTo");
     const onDone = setup(null, detailWithLoops(developer, reviewer));
     fillRequired();
-    expect(screen.getByRole("radiogroup").getAttribute("aria-required")).toBe("false");
+    expect(screen.getByRole("radiogroup", { name: /^Loop/ }).getAttribute("aria-required")).toBe(
+      "false",
+    );
     expect(screen.getByText("(needed to queue)")).toBeTruthy();
 
     await press("Create and queue");
@@ -955,12 +939,11 @@ describe("EditPanel loop and tags", () => {
 
   test.each<[string, Partial<WorkItem>]>([
     ["AI agent override", { aiProviderOverride: AiProviderOverrideMode.OverrideAll }],
-    ["branch name", { branchNameOverride: "feature/export" }],
-    ["existing branch", { useExistingBranch: true }],
-  ])("More opens by itself for an item that sets the %s", (_, field) => {
+    ["base branch", { baseBranchOverride: "release/1.0" }],
+  ])("Overrides opens by itself for an item that sets the %s", (_, field) => {
     setup(makeWorkItem(field), detailWithLoops(developer));
 
-    expect(screen.getByText(/^More/).closest("details")!.open).toBe(true);
+    expect(screen.getByText(/^Overrides:/).closest("details")!.open).toBe(true);
   });
 
   test("editing splits the loop tag from the other tags and keeps both on save", async () => {
@@ -972,7 +955,7 @@ describe("EditPanel loop and tags", () => {
 
     expect((loopCard("Reviewer") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Tags") as HTMLInputElement).value).toBe("frontend, urgent");
-    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByText(/^Permissions:/)).toBeNull();
     expect(screen.queryByLabelText("Status")).toBeNull();
 
     fireEvent.click(loopCard("Developer"));
@@ -1122,7 +1105,7 @@ describe("EditPanel loop and tags", () => {
     }
 
     const askBeforeMerging = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change" }));
+      fireEvent.click(screen.getByText(/^Permissions:/));
       fireEvent.click(
         within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
           name: "Ask",
@@ -1228,7 +1211,7 @@ describe("EditPanel loop and tags", () => {
     test("the branch name is not checked against the item itself", async () => {
       const check = vi
         .spyOn(authServices.workItemService, "checkBranchName")
-        .mockResolvedValue({ error: null, warning: null });
+        .mockResolvedValue({ error: null, warning: null, state: "new", baseBranch: null });
       await failToQueue(undefined, () =>
         fireEvent.change(screen.getByLabelText("Branch name (optional)"), {
           target: { value: "feature/export" },
@@ -1258,13 +1241,13 @@ describe("EditPanel loop and tags", () => {
     expect(moveTo).not.toHaveBeenCalled();
   });
 
-  test("the linked issue and base branch are always shown, the rarely used fields under More", () => {
+  test("the branch name is always shown, the base branch and agent under Overrides", () => {
     setup(null, detailWithLoops(developer));
 
-    const more = screen.getByText(/^More/).closest("details")!;
-    expect(more.open).toBe(false);
-    expect(more.contains(screen.getByLabelText("Linked issue (optional)"))).toBe(false);
-    expect(more.contains(screen.getByLabelText("Base branch (optional)"))).toBe(false);
-    expect(more.contains(screen.getByLabelText("Branch name (optional)"))).toBe(true);
+    const overrides = screen.getByText(/^Overrides:/).closest("details")!;
+    expect(overrides.open).toBe(false);
+    expect(overrides.contains(screen.getByLabelText("Linked issue (optional)"))).toBe(false);
+    expect(overrides.contains(screen.getByLabelText("Branch name (optional)"))).toBe(false);
+    expect(overrides.contains(screen.getByLabelText("Base branch (optional)"))).toBe(true);
   });
 });

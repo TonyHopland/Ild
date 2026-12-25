@@ -1391,6 +1391,8 @@ describe("WorkItemModalV2", () => {
     const checkSpy = vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
       warning: "Branch `feature/foo` already exists on origin.",
+      state: "unknown",
+      baseBranch: null,
     });
 
     await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
@@ -2011,10 +2013,10 @@ describe("WorkItemModalV2 creation", () => {
     expect(screen.getByRole("button", { name: "Save to backlog" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-    // The rarely used fields start folded under Advanced.
-    const advanced = screen.getByText(/^More/).closest("details")!;
-    expect(advanced.open).toBe(false);
-    expect(advanced.contains(screen.getByLabelText("Branch name (optional)"))).toBe(true);
+    // The rarely used fields start folded under Overrides.
+    const overrides = screen.getByText(/^Overrides:/).closest("details")!;
+    expect(overrides.open).toBe(false);
+    expect(overrides.contains(screen.getByLabelText("Base branch (optional)"))).toBe(true);
   });
 
   test("Create without a title or repository says so beside each and creates nothing", async () => {

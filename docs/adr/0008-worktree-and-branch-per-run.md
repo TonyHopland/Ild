@@ -71,3 +71,11 @@ The run's branch name was fixed when the run was created, so editing the work it
 - **Hosts.** The local host shares refs with the base clone, so `branch -m` is enough. A container keeps no saved request, and its checkpoint ref is keyed by the run id, so it needs nothing. The Kubernetes host patches the `branch` key of the run's owner ConfigMap, which `RecoverAsync` and the checkpoint restore read; a patch the cluster refuses refuses the rename.
 - **The reclaimer and the PR node** read `LoopRun.BranchName`, so they delete and push the new name.
 - **Agents** still go through the `workItemEdit` request, which changes only the work item's next-run name; applying an approved edit to the current run is not offered.
+
+## Amendment (2026-12): an existing custom branch is continued
+
+A work item could opt in to continuing a branch that already exists on `origin`; without the option the name was refused as a clash. The option is gone. At run start a custom name that is on `origin` is continued, one that is not is created from the base branch, and the answer is pinned as `LoopRun.UseExistingBranch`. This replaces the refusal above for names on `origin`: a run does start on a pre-existing branch, never rebased onto the base and never force-pushed.
+
+- **The base and default branch are refused**, on save and again at run start, since a run would push straight to them.
+- **No guessing.** If `origin` cannot be asked, no run is made and the item is parked.
+- **Still refused:** a branch another run holds, a local branch `origin` does not have, and renaming a live run's branch to a taken name.

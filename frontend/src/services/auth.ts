@@ -352,18 +352,18 @@ export const workItemService = {
 
   /**
    * Advice on a custom branch name while it is being typed: `error` is a name
-   * that cannot be saved, `warning` a name that is already taken. The warning is
-   * advisory only — the world moves between here and the run, so the binding
-   * check happens when the run starts.
+   * that cannot be saved, `warning` a name something holds, and `state` whether a
+   * run would continue or create it. Advisory only — the world moves between here
+   * and the run, so the binding check happens when the run starts.
    */
   checkBranchName: async (
     name: string,
-    opts?: { repositoryId?: string; workItemId?: string; useExistingBranch?: boolean },
+    opts?: { repositoryId?: string; workItemId?: string; baseBranchOverride?: string },
   ): Promise<BranchNameCheck> => {
     const params = new URLSearchParams({ name });
     if (opts?.repositoryId) params.set("repositoryId", opts.repositoryId);
     if (opts?.workItemId) params.set("workItemId", opts.workItemId);
-    if (opts?.useExistingBranch) params.set("useExistingBranch", "true");
+    if (opts?.baseBranchOverride) params.set("baseBranchOverride", opts.baseBranchOverride);
     return api.get<BranchNameCheck>(`/workitems/branch-name-check?${params}`);
   },
 

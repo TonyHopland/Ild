@@ -64,7 +64,6 @@ export default function EditPanel({
   // "base" here is the baseline-value prefix every field above uses, applied to
   // the field named baseBranchOverride — not a doubling of the branch's base.
   const baseBaseBranchOverride = workItem?.baseBranchOverride ?? "";
-  const baseUseExistingBranch = workItem?.useExistingBranch ?? false;
   const baseIssueUrl = workItem?.issueUrl ?? "";
 
   const [title, setTitle] = useState(baseTitle);
@@ -80,7 +79,6 @@ export default function EditPanel({
   const [loopTouched, setLoopTouched] = useState(false);
   const [recentLoop, setRecentLoop] = useState<string | null>(null);
   const [loopError, setLoopError] = useState<string | null>(null);
-  const [showPermissions, setShowPermissions] = useState(false);
   // Which of the two create buttons was pressed; read when the form submits.
   const queueAfterCreate = useRef(false);
   const [repositoryId, setRepositoryId] = useState(baseRepositoryId);
@@ -96,7 +94,6 @@ export default function EditPanel({
   // Only what the person changed; the rest follows the repository chosen.
   const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
-  const [useExistingBranch, setUseExistingBranch] = useState(baseUseExistingBranch);
   const [issueUrl, setIssueUrl] = useState(baseIssueUrl);
   const [issueUrlError, setIssueUrlError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -138,11 +135,9 @@ export default function EditPanel({
   const otherLoops = soleTypedLoop ? [] : typedLoops.filter((t) => !sameTag(t.name, loopName));
   const baseOtherTags = baseTags.filter((t) => !sameTag(t, baseLoop)).join(", ");
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
-  // Whether the item already sets any of the folded fields, so they open shown.
-  const hasAdvanced =
-    baseAiProviderOverride !== AiProviderOverrideMode.None ||
-    baseBranchNameOverride !== "" ||
-    baseUseExistingBranch;
+  // Whether the item already sets any of the folded overrides, so they open shown.
+  const hasOverrides =
+    baseAiProviderOverride !== AiProviderOverrideMode.None || baseBaseBranchOverride !== "";
   const attachments = detail.editAttachments;
   const repositoryDefaults =
     detail.repositories.find((r) => r.id === repositoryId)?.defaultWorkItemPermissions ??
@@ -241,37 +236,36 @@ export default function EditPanel({
   }, [loopName]);
 
   // Advice on the branch name, debounced while typing. Deliberately never gates
-  // the submit button: a warning means the name is taken *right now*, and the
-  // binding check is the one the engine takes when the run starts.
+  // the submit button: what counts is what the remote says when the run starts,
+  // and the server refuses on save a name that may not be used at all.
   useEffect(() => {
+    // An answer about another name, repository or base says nothing about these.
+    setBranchNameCheck(null);
     const name = branchNameOverride.trim();
-    if (!name) {
-      setBranchNameCheck(null);
-      return;
-    }
+    if (!name) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       workItemService
         .checkBranchName(name, {
           repositoryId,
           workItemId: workItem?.id ?? createdId ?? undefined,
-          useExistingBranch,
+          baseBranchOverride: baseBranchOverride.trim(),
         })
         .then((result) => {
           if (!cancelled) setBranchNameCheck(result);
         })
         .catch(() => {
           // Advice only — a failed lookup must not surface as a form error.
-          if (!cancelled) setBranchNameCheck(null);
         });
     }, 400);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [branchNameOverride, repositoryId, workItem?.id, createdId, useExistingBranch]);
+  }, [branchNameOverride, baseBranchOverride, repositoryId, workItem?.id, createdId]);
 
   const branchNameProblem = branchNameCheck?.error ?? branchNameCheck?.warning ?? null;
+  const branchState = repositoryId && !branchNameProblem ? (branchNameCheck?.state ?? null) : null;
 
   // A link must be on the provider of the repository's remote, so it is checked as it is typed and
   // again when the repository changes. The server refuses it on save all the same.
@@ -308,7 +302,6 @@ export default function EditPanel({
     aiProviderOverrideId !== baseAiProviderOverrideId ||
     branchNameOverride !== baseBranchNameOverride ||
     baseBranchOverride !== baseBaseBranchOverride ||
-    useExistingBranch !== baseUseExistingBranch ||
     issueUrl.trim() !== baseIssueUrl ||
     attachments.staged.length > 0 ||
     hasChangedPermissions;
@@ -359,8 +352,6 @@ export default function EditPanel({
       // Same convention: empty is a deliberate "back to the repository's
       // default branch", not "leave it alone".
       baseBranchOverride: baseBranchOverride.trim(),
-      // Only meaningful with a branch name, which the server insists on.
-      useExistingBranch: useExistingBranch && branchNameOverride.trim() !== "",
       // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
       // An item an earlier press created may hold a link the field no longer does, so it is always sent then.
       ...(createdId || issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
@@ -587,19 +578,46 @@ export default function EditPanel({
                 )}
               </div>
               <div className="form-group">
-                <label htmlFor="wiv2-base-branch">Base branch (optional)</label>
+                <label htmlFor="wiv2-branch-name">Branch name (optional)</label>
                 <input
-                  id="wiv2-base-branch"
+                  id="wiv2-branch-name"
                   type="text"
-                  value={baseBranchOverride}
-                  onChange={(e) => setBaseBranchOverride(e.target.value)}
-                  placeholder="Empty: the default branch"
-                  aria-describedby="wiv2-base-branch-hint"
+                  value={branchNameOverride}
+                  onChange={(e) => setBranchNameOverride(e.target.value)}
+                  placeholder="Empty: a new branch per run"
+                  aria-describedby={
+                    branchState
+                      ? "wiv2-branch-name-state wiv2-branch-name-hint"
+                      : "wiv2-branch-name-hint"
+                  }
                 />
-                <small id="wiv2-base-branch-hint" className="form-hint">
-                  Runs start from this branch and open their PR against it. It must exist on the
-                  remote when the run starts, or the run fails. Only the next run is affected.
+                {branchState && (
+                  <small
+                    id="wiv2-branch-name-state"
+                    className={branchState === "existing" ? "form-hint is-problem" : "form-hint"}
+                  >
+                    {branchState === "existing" &&
+                      "This branch exists on the remote: runs continue it and add commits to it."}
+                    {branchState === "new" &&
+                      `Not on the remote yet: the run creates it from ${branchNameCheck?.baseBranch ?? "the default branch"}.`}
+                    {branchState === "unknown" &&
+                      "The remote could not be asked. A run does not start until it answers."}
+                  </small>
+                )}
+                <small
+                  id="wiv2-branch-name-hint"
+                  className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
+                >
+                  {branchNameProblem ??
+                    (runBranch?.eligible
+                      ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
+                      : "Used verbatim by every run of this item. Only the next run is affected.")}
                 </small>
+                <BranchRenameOffer
+                  state={runBranch}
+                  checked={renameRunBranch}
+                  onChange={setRenameRunBranch}
+                />
               </div>
               <div className="form-group">
                 <label htmlFor="wiv2-tags">Tags</label>
@@ -666,37 +684,40 @@ export default function EditPanel({
 
               <AttachmentPicker staging={attachments} inputId="wiv2-attachments" />
               {creating && (
-                <div className="form-group">
-                  <span className="detail-label">
-                    {hasChangedPermissions
-                      ? "Changed from repository defaults"
-                      : "Repository defaults"}
-                  </span>
-                  <div className="wiv2-permissions-summary">
-                    <p>{summarizePermissions(chosenPermissions)}</p>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      aria-expanded={showPermissions}
-                      onClick={() => setShowPermissions((open) => !open)}
-                    >
-                      {showPermissions ? "Hide" : "Change"}
-                    </button>
+                <details className="wiv2-edit-advanced">
+                  <summary>
+                    Permissions: {hasChangedPermissions ? "changed" : "repository defaults"}
+                  </summary>
+                  <div className="form-group">
+                    <p className="wiv2-permissions-summary">
+                      {summarizePermissions(chosenPermissions)}
+                    </p>
+                    <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
+                    <small className="form-hint">
+                      Filled from the repository's defaults. Change them any time on the work item.
+                    </small>
                   </div>
-                  {showPermissions && (
-                    <>
-                      <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
-                      <small className="form-hint">
-                        Filled from the repository's defaults. Change them any time on the work
-                        item.
-                      </small>
-                    </>
-                  )}
-                </div>
+                </details>
               )}
-              {/* Rarely needed, so folded; open when the item already uses any of them. */}
-              <details className="wiv2-edit-advanced" open={hasAdvanced}>
-                <summary>More: AI agent, branch name, existing branch</summary>
+              {/* Rarely needed, so folded; open when the item already sets one of them. */}
+              <details className="wiv2-edit-advanced" open={hasOverrides}>
+                <summary>Overrides: base branch, AI agent</summary>
+                <div className="form-group">
+                  <label htmlFor="wiv2-base-branch">Base branch (optional)</label>
+                  <input
+                    id="wiv2-base-branch"
+                    type="text"
+                    value={baseBranchOverride}
+                    onChange={(e) => setBaseBranchOverride(e.target.value)}
+                    placeholder="Empty: the default branch"
+                    aria-describedby="wiv2-base-branch-hint"
+                  />
+                  <small id="wiv2-base-branch-hint" className="form-hint">
+                    New branches start from this branch, and PRs are opened against it. It must
+                    exist on the remote when the run starts, or the run fails. Only the next run is
+                    affected.
+                  </small>
+                </div>
                 <div className="form-group">
                   <label htmlFor="wiv2-ai-override">AI agent override</label>
                   <select
@@ -734,48 +755,6 @@ export default function EditPanel({
                       </option>
                     ))}
                   </select>
-                </div>
-                <div className="form-group">
-                  <label htmlFor="wiv2-branch-name">Branch name (optional)</label>
-                  <input
-                    id="wiv2-branch-name"
-                    type="text"
-                    value={branchNameOverride}
-                    onChange={(e) => setBranchNameOverride(e.target.value)}
-                    placeholder="Empty: a new branch per run"
-                    aria-describedby="wiv2-branch-name-hint"
-                  />
-                  <small
-                    id="wiv2-branch-name-hint"
-                    className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
-                  >
-                    {branchNameProblem ??
-                      (runBranch?.eligible
-                        ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
-                        : "Used verbatim by every run of this item. Only the next run is affected.")}
-                  </small>
-                  <BranchRenameOffer
-                    state={runBranch}
-                    checked={renameRunBranch}
-                    onChange={setRenameRunBranch}
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="wiv2-use-existing-branch">
-                    <input
-                      id="wiv2-use-existing-branch"
-                      type="checkbox"
-                      checked={useExistingBranch}
-                      onChange={(e) => setUseExistingBranch(e.target.checked)}
-                      aria-describedby="wiv2-use-existing-branch-hint"
-                    />{" "}
-                    Continue an existing branch
-                  </label>
-                  <small id="wiv2-use-existing-branch-hint" className="form-hint">
-                    The branch name above must already exist on the remote. Runs check it out,
-                    commit on top of it and push to it, never force-pushing; the base branch is only
-                    where the PR points. Only the next run is affected.
-                  </small>
                 </div>
               </details>
             </aside>

@@ -88,7 +88,7 @@ test.describe("work item dialog, Overview", () => {
     for (const label of ["Title", "Description"])
       await expect(main.getByLabel(label)).toBeVisible();
     await expect(main.getByRole("radiogroup", { name: "Loop" })).toBeVisible();
-    for (const label of ["Repository", "Base branch (optional)", "Tags", "Linked issue (optional)"])
+    for (const label of ["Repository", "Branch name (optional)", "Tags", "Linked issue (optional)"])
       await expect(aside.getByLabel(label)).toBeVisible();
   });
 
