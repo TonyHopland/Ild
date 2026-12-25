@@ -272,6 +272,110 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Claude_terminal_counts_only_what_it_added_and_a_later_step_does_not_count_it_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (loop, started) = (NewId("claude-code"), NewId("claude-code"));
+        string PathOf(string id) => $"{_home}/.claude/projects/-fake-worktrees-run/{id}.jsonl";
+        var earlier = DateTimeOffset.UtcNow.AddHours(-1);
+        var held = Message("m1", earlier, input: 100, output: 10) + CostState(loop, 1.00m, input: 100, output: 10);
+        _host.WithFile(PathOf(loop), held);
+        await using var agent = await Adapter().OpenInteractiveAsync(Context(loop, continued: true));
+        Assert.Empty(await agent.SaveSessionsAsync(ct));
+
+        // The second line is still being written, so only the first is read.
+        var added = held + Message("m2", DateTimeOffset.UtcNow.AddSeconds(1), input: 200, output: 20);
+        _host.WithFile(PathOf(loop), added + "{\"type\":\"assis");
+        var open = Assert.Single(await agent.SaveSessionsAsync(ct)).Used;
+        Assert.Equal((200L, 20L, (decimal?)null), (open.InputTokens, open.OutputTokens, open.CostUsd));
+
+        added += CostState(loop, 1.50m, input: 350, output: 35);
+        _host.WithFile(PathOf(loop), added);
+        // A session started in the terminal, which holds a copy of an earlier message as a fork does.
+        _host.WithFile(PathOf(started), Message("m1", earlier, input: 100, output: 10) + Message("m3", DateTimeOffset.UtcNow.AddSeconds(2), input: 7, output: 3));
+        var used = (await agent.SaveSessionsAsync(ct)).ToDictionary(u => u.SessionId, u => u.Used);
+        Assert.Equal((250L, 25L, 0.50m), (used[loop].InputTokens, used[loop].OutputTokens, used[loop].CostUsd));
+        Assert.Equal((7L, 3L), (used[started].InputTokens, used[started].OutputTokens));
+
+        // The loop then resumes the session: Claude counts on from the totals it recorded.
+        var before = await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(added.Split('\n').Reverse().ToAsyncEnumerable(), loop);
+        var step = AdapterUsageParser.ParseClaude(
+            """{"type":"result","total_cost_usd":1.7,"modelUsage":{"opus":{"inputTokens":390,"outputTokens":39,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":1.7}}}""", before)!;
+        Assert.Equal((40L, 4L, 0.20m), (step.InputTokens, step.OutputTokens, step.CostUsd));
+
+    }
+
+    private static string Message(string id, DateTimeOffset at, long input, long output) => JsonSerializer.Serialize(new
+    {
+        type = "assistant", timestamp = at.ToString("O"),
+        message = new { id, model = "opus", usage = new { input_tokens = input, output_tokens = output } },
+    }) + "\n";
+
+    private static string CostState(string sessionId, decimal cost, long input, long output) => JsonSerializer.Serialize(new
+    {
+        type = "cost-state", sessionId, totalCostUSD = cost,
+        modelUsage = new { opus = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, costUSD = cost } },
+    }) + "\n";
+
+    [Fact]
+    public async Task A_Codex_fork_whose_parent_is_gone_is_not_counted_and_that_is_logged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logger = new RecordingLogger<CodexAdapter>();
+        var adapter = new CodexAdapter(
+            _services.GetRequiredService<IServiceScopeFactory>(), logger, Environment());
+        var id = NewId("codex");
+        await using var agent = await adapter.OpenInteractiveAsync(Context(id, continued: false, "codex"));
+        WriteSession("codex", id, Worktree);
+        var rollout = Path.Combine(
+            AgentIsolation.ScratchRoot, "ild-codex-home", _run.Id.ToString("N"), "sessions", $"rollout-2026-01-01T00-00-00-{id}.jsonl");
+        _host.WithFile(rollout, JsonSerializer.Serialize(
+            new { type = "session_meta", payload = new { id, cwd = Worktree, forked_from_id = NewId("codex") } }) + "\n");
+
+        Assert.Empty(await agent.SaveSessionsAsync(ct));
+
+        Assert.Contains(logger.Warnings, m => m.Contains("forked from is not there"));
+    }
+
+    // A fork copies the message of the session it came from, which that session's total takes in.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_message_a_Claude_fork_copied_counts_once_whichever_session_is_read_first(bool forkFirst)
+    {
+        var terminal = new AdapterUsageParser.TerminalEntries(DateTimeOffset.UtcNow.AddMinutes(-1));
+        var original = new AdapterUsageParser.ClaudeTally(terminal, "original", ClaudeSessionTotals.None);
+        var fork = new AdapterUsageParser.ClaudeTally(terminal, "fork", ClaudeSessionTotals.None);
+        var message = Message("m", DateTimeOffset.UtcNow, input: 200, output: 20);
+        (AdapterUsageParser.SessionTally Tally, string Lines)[] files =
+            [(original, message + CostState("original", 1m, input: 200, output: 20)), (fork, message)];
+        foreach (var (tally, lines) in forkFirst ? files.Reverse() : files)
+            foreach (var line in lines.Split('\n'))
+                tally.AddLine(line);
+
+        Assert.Equal((200L, 0L), (original.Used!.InputTokens, fork.Used!.InputTokens));
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_partway_loses_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var line = """{"type":"usage","id":"a","timestamp":"2999-01-01T00:00:00Z","usage":{"input":10,"output":1}}""" + "\n";
+        _host.WithFile("/s.jsonl", line + line.Replace("\"a\"", "\"b\""));
+        var terminal = new AdapterUsageParser.TerminalEntries(DateTimeOffset.UtcNow);
+        var reader = new TerminalSessionReader();
+        Task<AdapterUsageParser.SessionTally> Read() => reader.ReadAsync(
+            _host, line.Length, "s", "/s.jsonl", 0, () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.PiTally(terminal)), ct);
+        // The second piece read forward fails, once the first line has been added.
+        var reads = 0;
+        _host.OnReadRange = (_, offset) => { if (offset == line.Length && ++reads == 2) throw new IOException("gone"); };
+
+        await Assert.ThrowsAsync<IOException>(Read);
+
+        Assert.Equal(20, (await Read()).Used!.InputTokens);
+    }
+
+    [Fact]
     public async Task A_Copilot_session_is_restored_from_the_store()
     {
         var id = NewId("copilot");
@@ -314,8 +418,8 @@ public sealed class AgentTerminalLaunchTests : IDisposable
     {
         var turn = new FailingSaveTurn();
 
-        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<AggregateException>(() => turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken));
+        Assert.Single((await turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken)).Failures);
+        Assert.Single((await turn.SaveInteractiveSessionsAsync(TestContext.Current.CancellationToken)).Failures);
 
         Assert.Equal(["a", "b", "a"], turn.Tried);
     }

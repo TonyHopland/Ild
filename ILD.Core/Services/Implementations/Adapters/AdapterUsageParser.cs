@@ -35,7 +35,7 @@ public sealed record ClaudeSessionTotals(decimal CostUsd, IReadOnlyDictionary<st
 ///   <c>result</c> carries the conversation's running total, which a resumed launch would count twice), read by <see cref="ParseAgy"/>.</item>
 /// </list>
 /// </summary>
-public static class AdapterUsageParser
+public static partial class AdapterUsageParser
 {
     /// <summary>
     /// The usage of one <c>claude --output-format stream-json</c> launch, read from its <c>result</c>
@@ -125,7 +125,7 @@ public static class AdapterUsageParser
     public static async Task<TokenUsage?> ParseClaudeStoppedAsync(
         IAsyncEnumerable<string> addedFromEnd, string sessionId, ClaudeSessionTotals sessionBefore)
     {
-        var messages = new Dictionary<string, (ClaudeModelTokens Tokens, string? Model)>();
+        var messages = new Dictionary<string, ClaudeMessage>();
         decimal? total = null;
         ModelTotals? models = null;
         await foreach (var line in addedFromEnd)
@@ -133,37 +133,54 @@ public static class AdapterUsageParser
             using var doc = ParseJsonObject(line);
             if (doc?.RootElement is not { } root) continue;
 
-            if (total is null
-                && StringProperty(root, "type") == "cost-state"
-                && StringProperty(root, "sessionId") == sessionId
-                && root.TryGetProperty("totalCostUSD", out var cost)
-                && TryGetDecimal(cost, out var sessionCost))
-            {
-                total = sessionCost;
-                models = ObjectProperty(root, "modelUsage") is { } modelUsage ? ReadModelTotals(modelUsage) : null;
-            }
-            else if (StringProperty(root, "type") == "assistant"
-                && ObjectProperty(root, "message") is { } message
-                && StringProperty(message, "id") is { } id
-                && ObjectProperty(message, "usage") is { } usage)
-            {
-                messages.TryAdd(id, (new ClaudeModelTokens(
-                    SumLongs(usage, "input_tokens"),
-                    SumLongs(usage, "output_tokens"),
-                    SumLongs(usage, "cache_read_input_tokens"),
-                    SumLongs(usage, "cache_creation_input_tokens")), StringProperty(message, "model")));
-            }
+            if (total is null && ReadClaudeCostState(root, sessionId) is { } state)
+                (total, models) = state;
+            else if (ReadClaudeMessage(root) is var (id, message))
+                messages.TryAdd(id, message);
         }
 
-        var launchCost = total >= sessionBefore.CostUsd ? total - sessionBefore.CostUsd : null;
-        var tokens = messages.Values.Select(m => m.Tokens).ToList();
-        var modelIds = messages.Values.Select(m => m.Model).OfType<string>().Where(m => m != "<synthetic>").Distinct().ToList();
+        return ClaudeUsageOf(messages.Values, [], models, total, sessionBefore);
+    }
+
+    private readonly record struct ClaudeMessage(ClaudeModelTokens Tokens, string? Model);
+
+    private static (decimal Total, ModelTotals? Models)? ReadClaudeCostState(JsonElement root, string sessionId)
+        => StringProperty(root, "type") == "cost-state"
+           && StringProperty(root, "sessionId") == sessionId
+           && root.TryGetProperty("totalCostUSD", out var cost)
+           && TryGetDecimal(cost, out var total)
+            ? (total, ObjectProperty(root, "modelUsage") is { } modelUsage ? ReadModelTotals(modelUsage) : null)
+            : null;
+
+    private static (string Id, ClaudeMessage Message)? ReadClaudeMessage(JsonElement root)
+        => StringProperty(root, "type") == "assistant"
+           && ObjectProperty(root, "message") is { } message
+           && StringProperty(message, "id") is { } id
+           && ObjectProperty(message, "usage") is { } usage
+            ? (id, new ClaudeMessage(new ClaudeModelTokens(
+                SumLongs(usage, "input_tokens"),
+                SumLongs(usage, "output_tokens"),
+                SumLongs(usage, "cache_read_input_tokens"),
+                SumLongs(usage, "cache_creation_input_tokens")), StringProperty(message, "model")))
+            : null;
+
+    /// <summary>
+    /// What a stretch of a session used: what the totals of its <c>cost-state</c> line gained over
+    /// <paramref name="before"/> plus the messages after that line, or the sum of the messages where that cannot be told.
+    /// </summary>
+    private static TokenUsage? ClaudeUsageOf(
+        IReadOnlyCollection<ClaudeMessage> messages, IReadOnlyCollection<ClaudeMessage> afterCostState,
+        ModelTotals? models, decimal? total, ClaudeSessionTotals before)
+    {
+        var launchCost = total >= before.CostUsd ? total - before.CostUsd : null;
+        var tokens = messages.Select(m => m.Tokens).ToList();
+        var modelIds = ModelsOf(messages);
         if (models is { } reported
-            && LaunchModelUsage(reported, sessionBefore, total, launchCost) is { } launch
+            && LaunchModelUsage(reported, before, total, launchCost) is { } launch
             && launch.Values.Any(t => t != default))
         {
-            tokens = launch.Values.ToList();
-            modelIds = launch.Keys.ToList();
+            tokens = launch.Values.Concat(afterCostState.Select(m => m.Tokens)).ToList();
+            modelIds = launch.Keys.Union(ModelsOf(afterCostState)).ToList();
         }
 
         var cacheRead = tokens.Sum(t => t.CacheRead);
@@ -173,6 +190,9 @@ public static class AdapterUsageParser
         if (input == 0 && output == 0 && launchCost is null) return null;
         return new TokenUsage(input, output, launchCost, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite,
             Model: modelIds.Count == 0 ? null : ModelIds.Join(modelIds));
+
+        static List<string> ModelsOf(IEnumerable<ClaudeMessage> messages)
+            => messages.Select(m => m.Model).OfType<string>().Where(m => m != "<synthetic>").Distinct().ToList();
     }
 
     /// <summary>This launch's part of <paramref name="reported"/>, per model id; null when it cannot be told apart.</summary>
@@ -453,7 +473,7 @@ public static class AdapterUsageParser
         return used.InputTokens >= 0 && used.OutputTokens >= 0 && used.HasData ? used : null;
     }
 
-    private static async Task<TokenUsage?> LastCodexTotalAsync(IAsyncEnumerable<string> linesFromEnd)
+    public static async Task<TokenUsage?> LastCodexTotalAsync(IAsyncEnumerable<string> linesFromEnd)
     {
         await foreach (var line in linesFromEnd)
         {

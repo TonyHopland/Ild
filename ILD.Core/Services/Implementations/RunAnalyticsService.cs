@@ -42,6 +42,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
         // archive reads would otherwise be counted in both.
         List<RunContribution> live;
         List<RunContribution> archived;
+        List<RunContribution> terminal;
         List<ChatContribution> filteredChats;
         List<string> storedProviders;
         Dictionary<Guid, string> schedules;
@@ -49,10 +50,12 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
         {
             live = (await BuildLiveContributionsAsync(runs: null, cancellationToken)).Select(r => r.Contribution).ToList();
             archived = await LoadArchivedContributionsAsync(filter, templateId: null, cancellationToken);
+            terminal = await LoadTerminalContributionsAsync(filter, templateId: null, cancellationToken);
             filteredChats = await LoadChatContributionsAsync(filter, cancellationToken);
             storedProviders = await _db.LoopRunAnalyticsBuckets.Select(b => b.AiProvider)
                 .Union(_db.ChatUsages.Select(u => u.AiProvider))
                 .Union(_db.ChatAnalyticsBuckets.Select(b => b.AiProvider))
+                .Union(_db.AgentTerminalUsages.Select(u => u.AgentName))
                 .ToListAsync(cancellationToken);
             schedules = await _db.ChatSchedules
                 .Select(s => new { s.Id, s.Name })
@@ -69,7 +72,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var filtered = live.Where(c => filter.Matches(c.BucketDate, c.AiProvider)).Concat(archived).ToList();
+        var filtered = live.Where(c => filter.Matches(c.BucketDate, c.AiProvider)).Concat(archived).Concat(terminal).ToList();
         var spend = filtered
             .Select(c => new Spend(
                 c.BucketDate, c.AiProvider, c.Metrics.RunCount,
@@ -134,6 +137,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
 
         List<LiveRun> liveRuns;
         List<RunContribution> archived;
+        List<RunContribution> terminal;
         List<TemplateNode> templateNodes;
         List<NodeVisit> visits;
         // One snapshot, as in GetOverviewAsync: a run deleted between the reads would otherwise count twice.
@@ -143,6 +147,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
                 .Where(r => filter.Matches(r.Contribution.BucketDate, r.Contribution.AiProvider))
                 .ToList();
             archived = await LoadArchivedContributionsAsync(filter, templateId, cancellationToken);
+            terminal = await LoadTerminalContributionsAsync(filter, templateId, cancellationToken);
             var runIds = liveRuns.Select(r => r.RunId).ToList();
             visits = await _db.LoopRunNodes
                 .Where(n => runIds.Contains(n.LoopRunId))
@@ -160,7 +165,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
         var runsByTemplate = liveRuns.ToLookup(r => r.Contribution.TemplateId);
         var nodesByTemplate = templateNodes.ToLookup(n => n.TemplateId);
         var visitsByNode = visits.ToLookup(v => v.LoopNodeId);
-        return RollUpTemplates(liveRuns.Select(r => r.Contribution).Concat(archived))
+        return RollUpTemplates(liveRuns.Select(r => r.Contribution).Concat(archived).Concat(terminal))
             .Select(totals =>
             {
                 var nodes = nodesByTemplate[totals.TemplateId]
@@ -286,6 +291,27 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
                     run.TemplateId, run.TemplateName, run.Status, run.Started, nodeFacts, edges, feedbackFacts)));
         }
         return result;
+    }
+
+    /// <summary>What agent terminals of live runs used in the range and provider, by the day it was spent, not the run's start.</summary>
+    private async Task<List<RunContribution>> LoadTerminalContributionsAsync(
+        StoredRowFilter filter, Guid? templateId, CancellationToken ct)
+    {
+        var rows = filter.Apply(_db.AgentTerminalUsages, u => u.Day, u => u.AgentName);
+        if (templateId is not null)
+            rows = rows.Where(u => u.LoopRun.LoopTemplateVersion.LoopTemplateId == templateId);
+        var usage = await rows
+            .Select(u => new
+            {
+                u.LoopRun.LoopTemplateVersion.LoopTemplateId,
+                u.LoopRun.LoopTemplateVersion.LoopTemplate.Name,
+                Fact = new TerminalFact(u.Day, u.AgentName, u.InputTokens, u.OutputTokens, u.CostUsd ?? 0m),
+            })
+            .ToListAsync(ct);
+        return usage
+            .GroupBy(u => (u.LoopTemplateId, u.Name))
+            .SelectMany(g => RunAnalyticsAggregator.BuildTerminalContributions(g.Key.LoopTemplateId, g.Key.Name, g.Select(u => u.Fact)))
+            .ToList();
     }
 
     private async Task<List<RunContribution>> LoadArchivedContributionsAsync(

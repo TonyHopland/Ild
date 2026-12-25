@@ -255,6 +255,15 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             => await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is { } rollout
                 && await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
 
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        {
+            if (await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is not { } rollout) return null;
+            return await adapter.ReadTerminalUsageAsync(
+                _usage, sessionId, rollout, opened ?? 0, () => adapter.OpenCodexTallyAsync(Terminal, _sessionsDirectory!, rollout, opened, ct), ct);
+        }
+
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -366,6 +375,30 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return await AdapterUsageParser.ParseCodexStoppedAsync(
                 adapter.SessionLinesFromEnd(rollout, ct, from, length), adapter.SessionLinesFromEnd(rollout, ct, 0, from));
         }
+    }
+
+    /// <summary>
+    /// The tally of a rollout an agent terminal writes: it counts on from the total the session had when the terminal
+    /// opened, or, for a session forked in it, from the total inherited. Throws when the rollout's first line or the
+    /// session it was forked from cannot be found, as what was inherited then cannot be told.
+    /// </summary>
+    private async Task<AdapterUsageParser.SessionTally> OpenCodexTallyAsync(
+        AdapterUsageParser.TerminalEntries terminal, string sessionsDirectory, string rollout, long? opened, CancellationToken ct)
+    {
+        if (opened is { } from)
+            return new AdapterUsageParser.CodexTally(
+                terminal, await AdapterUsageParser.LastCodexTotalAsync(SessionLinesFromEnd(rollout, ct, 0, from)), null);
+
+        var firstLine = (await RunHost.ListFilesAsync(sessionsDirectory, Path.GetFileName(rollout), ct))
+            .FirstOrDefault(file => file.Path == rollout).FirstLine;
+        if (firstLine is null)
+            throw new InvalidOperationException($"The codex rollout {rollout} cannot be listed, so what it used is not counted.");
+        if (AdapterUsageParser.CodexForkedFrom(firstLine) is not { } parent)
+            return new AdapterUsageParser.CodexTally(terminal, new TokenUsage(0, 0, null), null);
+        if (!IsSessionId(parent) || await FindRolloutAsync(sessionsDirectory, parent, ct) is not { } parentRollout)
+            throw new InvalidOperationException($"The codex session {parent} that {rollout} was forked from is not there, so what the fork used is not counted.");
+        return new AdapterUsageParser.CodexTally(
+            terminal, null, await AdapterUsageParser.CodexTotalsAsync(SessionLinesFromEnd(parentRollout, ct)));
     }
 
     /// <summary>The moves to a newer model that codex's catalog names. Throws for output that is no catalog.</summary>

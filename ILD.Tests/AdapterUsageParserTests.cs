@@ -551,4 +551,87 @@ public class AdapterUsageParserTests
             OpenCodeText,
             "{\"type\":\"step_finish\",\"timestamp\":3,\"sessionID\":\"ses_x\",\"part\":{\"type\":\"step-finish\",\"id\":\"prt_2\",\"messageID\":\"msg_1\",\"sessionID\":\"ses_x\"}}")));
     }
+
+    private static readonly DateTimeOffset Opened = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static TokenUsage? Tally(AdapterUsageParser.SessionTally tally, params string[] lines)
+    {
+        foreach (var line in lines) tally.AddLine(line);
+        return tally.Used;
+    }
+
+    [Fact]
+    public void A_Pi_terminal_counts_messages_and_compactions_since_it_opened_and_each_entry_once()
+    {
+        var terminal = new AdapterUsageParser.TerminalEntries(Opened);
+        string[] lines =
+        [
+            """{"type":"message","id":"a","timestamp":"2026-06-01T11:00:00Z","message":{"role":"assistant","usage":{"input":100,"output":100}}}""",
+            """{"type":"message","id":"b","timestamp":"2026-06-01T12:01:00Z","message":{"role":"assistant","model":"m","usage":{"input":10,"output":2,"cacheRead":5,"cost":{"total":0.01}}}}""",
+            """{"type":"compaction","id":"c","timestamp":"2026-06-01T12:02:00Z","usage":{"input":3,"output":1,"cost":{"total":0.02}}}""",
+        ];
+
+        var used = Tally(new AdapterUsageParser.PiTally(terminal), [.. lines, .. lines])!;
+
+        Assert.Equal((18L, 3L, 0.03m, "m"), (used.InputTokens, used.OutputTokens, used.CostUsd, used.Model));
+        // A fork copies the entries into another session.
+        Assert.Null(Tally(new AdapterUsageParser.PiTally(terminal), lines));
+    }
+
+    [Fact]
+    public void A_Codex_terminal_counts_on_from_the_total_a_session_or_its_fork_started_with()
+    {
+        static string Count(int input, int output, int lastInput, int lastOutput) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            timestamp = "2026-06-01T12:01:00Z", type = "event_msg",
+            payload = new
+            {
+                type = "token_count",
+                info = new
+                {
+                    total_token_usage = new { input_tokens = input, output_tokens = output },
+                    last_token_usage = new { input_tokens = lastInput, output_tokens = lastOutput },
+                },
+            },
+        });
+        var terminal = new AdapterUsageParser.TerminalEntries(Opened);
+
+        var resumed = Tally(new AdapterUsageParser.CodexTally(terminal, new TokenUsage(100, 10, null), null), Count(160, 15, 60, 5))!;
+        var forked = Tally(
+            new AdapterUsageParser.CodexTally(terminal, null, new HashSet<(long, long)> { (100, 10) }),
+            Count(100, 10, 100, 10), Count(130, 14, 30, 4), Count(150, 20, 20, 6))!;
+
+        Assert.Equal((60L, 5L, (decimal?)null), (resumed.InputTokens, resumed.OutputTokens, resumed.CostUsd));
+        Assert.Equal((50L, 10L), (forked.InputTokens, forked.OutputTokens));
+    }
+
+    [Fact]
+    public void A_Copilot_terminal_takes_the_totals_of_the_last_shutdown()
+    {
+        var used = Tally(
+            new AdapterUsageParser.CopilotTally(new AdapterUsageParser.TerminalEntries(Opened)),
+            """{"type":"session.shutdown","timestamp":"2026-06-01T12:00:30Z","data":{"modelMetrics":{"m":{"usage":{"inputTokens":30,"outputTokens":3}}}}}""",
+            """{"type":"session.shutdown","timestamp":"2026-06-01T12:01:00Z","data":{"modelMetrics":{"m":{"usage":{"inputTokens":50,"outputTokens":5,"cacheReadTokens":20},"requests":{"cost":3}}}}}""")!;
+
+        Assert.Equal((50L, 5L, 20L, (decimal?)null), (used.InputTokens, used.OutputTokens, used.CacheReadTokens, used.CostUsd));
+    }
+
+    [Theory]
+    // Created in the terminal: all of it. Read when the terminal opened: what was gained. Otherwise: the messages since.
+    [InlineData(true, false, 110, 0.5)]
+    [InlineData(false, true, 70, 0.3)]
+    [InlineData(false, false, 30, 0.1)]
+    public void An_OpenCode_export_says_what_the_terminal_used(bool created, bool readAtOpen, long input, double cost)
+    {
+        var since = Opened.ToUnixTimeMilliseconds() + 1000;
+        var export = $$$$"""
+            {"info":{"time":{"created":{{{{(created ? since : 0)}}}}},"cost":0.5,"tokens":{"input":100,"output":9,"cache":{"read":10,"write":0}}},
+             "messages":[{"type":"assistant","time":{"created":0},"cost":0.4,"tokens":{"input":80,"output":7}},
+                         {"type":"assistant","time":{"created":{{{{since}}}}},"cost":0.1,"tokens":{"input":30,"output":2}}]}
+            """.ReplaceLineEndings("");
+
+        var used = AdapterUsageParser.ParseOpenCodeExport(export, Opened, readAtOpen ? new TokenUsage(40, 4, 0.2m, CacheReadTokens: 0, CacheWriteTokens: 0) : null)!;
+
+        Assert.Equal((input, (decimal)cost), (used.InputTokens, used.CostUsd));
+    }
 }

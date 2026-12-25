@@ -49,6 +49,28 @@ describe("RunCostSummary", () => {
     expect(screen.getByText("10")).toBeTruthy();
   });
 
+  test("says which part of the totals Open agent spent, leaving out an unknown cost", () => {
+    render(
+      <RunCostSummary
+        run={makeRun({
+          totalInputTokens: 900,
+          totalOutputTokens: 90,
+          agentTerminalUsage: [
+            { agent: "Opus", inputTokens: 500, outputTokens: 50, costUsd: 0.5 },
+            { agent: "Codex", inputTokens: 100, outputTokens: 10, costUsd: null },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Open agent \(Opus\)/).textContent).toBe(
+      "of which Open agent (Opus): $0.50 · 500 in · 50 out",
+    );
+    expect(screen.getByText(/Open agent \(Codex\)/).textContent).toBe(
+      "of which Open agent (Codex): 100 in · 10 out",
+    );
+  });
+
   test("renders nothing when the run has no token or cost data", () => {
     const { container } = render(<RunCostSummary run={makeRun()} />);
     expect(container.firstChild).toBeNull();

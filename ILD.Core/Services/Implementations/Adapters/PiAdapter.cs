@@ -211,6 +211,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
             => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } sessionPath
                 && await _adapter.PersistSessionFileAsync(_ctx with { Cancel = ct }, sessionId, sessionPath, SessionSnapshotFormats.PiJsonl, _adapter._logger);
 
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } path
+                ? await _adapter.ReadTerminalUsageAsync(_usage, sessionId, path, opened ?? 0,
+                    () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.PiTally(Terminal)), ct)
+                : null;
+
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)

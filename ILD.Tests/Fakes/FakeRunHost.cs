@@ -196,8 +196,12 @@ internal sealed class FakeRunHost : IRunHost
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bytes) : null);
     }
 
+    /// <summary>Called before a range of a file is read, to fail it.</summary>
+    public Action<string, long>? OnReadRange { get; set; }
+
     public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
+        OnReadRange?.Invoke(path, offset);
         byte[] bytes;
         lock (_gate) bytes = _files.TryGetValue(path, out var found) ? found : throw new FileNotFoundException(path);
         await consume(new MemoryStream(bytes, (int)offset, (int)count, writable: false));

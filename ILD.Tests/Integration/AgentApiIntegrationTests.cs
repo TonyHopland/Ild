@@ -1,3 +1,5 @@
+using ILD.Data.DTOs;
+using ILD.Data.Stores.Interfaces;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -808,6 +810,10 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         var client = await factory.CreateAuthenticatedClientAsync();
 
         var (runId, workItemId) = await SeedRunWithUsageAsync(factory);
+        // What an agent terminal used is part of the run's totals.
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().RecordAgentTerminalUsageAsync(
+                runId, Guid.NewGuid(), "a", [("s", new TokenUsage(5, 7, 0.5m))], DateTime.UtcNow, TestContext.Current.CancellationToken);
 
         var resp = await client.GetAsync($"/api/v1/agent/loop-runs?workItemId={workItemId}", TestContext.Current.CancellationToken);
         resp.EnsureSuccessStatusCode();
@@ -816,10 +822,10 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         Assert.Equal(1, arr.GetArrayLength());
         var run = arr[0];
         Assert.Equal(runId.ToString(), run.GetProperty("id").GetString());
-        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens.
-        Assert.Equal(1.0m, run.GetProperty("costUsd").GetDecimal());
-        Assert.Equal(100, run.GetProperty("inputTokens").GetInt64());
-        Assert.Equal(200, run.GetProperty("outputTokens").GetInt64());
+        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens, the terminal 0.5 USD and 5 / 7.
+        Assert.Equal(1.5m, run.GetProperty("costUsd").GetDecimal());
+        Assert.Equal(105, run.GetProperty("inputTokens").GetInt64());
+        Assert.Equal(207, run.GetProperty("outputTokens").GetInt64());
     }
 
     [Fact]

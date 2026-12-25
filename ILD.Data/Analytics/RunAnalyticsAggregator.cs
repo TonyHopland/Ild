@@ -19,6 +19,9 @@ public sealed record NodeFact(
 /// <summary>A human-feedback request/response event used to compute turnaround.</summary>
 public sealed record FeedbackFact(EventType EventType, long Id, DateTime Timestamp);
 
+/// <summary>The slice of an <c>AgentTerminalUsage</c> the analytics rollup needs.</summary>
+public sealed record TerminalFact(DateTime Day, string AgentName, long InputTokens, long OutputTokens, decimal CostUsd);
+
 /// <summary>One run's contribution to a (day, template, provider) bucket.</summary>
 public sealed record RunContribution(DateTime BucketDate, Guid TemplateId, string TemplateName, string AiProvider, AnalyticsMetrics Metrics);
 
@@ -132,6 +135,21 @@ public static class RunAnalyticsAggregator
 
         return new RunContribution(startedAt.Date, templateId, templateName, PrimaryProvider(nodes), m);
     }
+
+    /// <summary>
+    /// What a run's agent terminals add beside <see cref="BuildContribution"/>: tokens and cost only, on the day they were
+    /// spent and under the agent that was opened. They are no run, node or routing of their own.
+    /// </summary>
+    public static IEnumerable<RunContribution> BuildTerminalContributions(
+        Guid templateId, string templateName, IEnumerable<TerminalFact> usage)
+        => usage
+            .GroupBy(u => (u.Day, u.AgentName))
+            .Select(g => new RunContribution(g.Key.Day, templateId, templateName, g.Key.AgentName, new AnalyticsMetrics
+            {
+                TotalInputTokens = g.Sum(u => u.InputTokens),
+                TotalOutputTokens = g.Sum(u => u.OutputTokens),
+                TotalCostUsd = g.Sum(u => u.CostUsd),
+            }));
 
     /// <summary>
     /// The provider that ran the most tokens for the run; the first node's

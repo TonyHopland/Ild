@@ -152,8 +152,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             var restored = await adapter.RestoreManagedSessionAsync(BinaryPath, worktreePath, ctx, sessionId);
             if (restored.SessionIdToUse is null) return false;
             // opencode starts a new session under an id it does not know, so a terminal is only opened on one it can export.
-            return !ctx.Interactive
-                || (await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId])).ExitCode == 0;
+            if (!ctx.Interactive) return true;
+            var export = await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId]);
+            if (export.ExitCode != 0) return false;
+            if (AdapterUsageParser.ParseOpenCodeExportTotal(export.Stdout) is { } total)
+                _atOpen = (sessionId, total);
+            return true;
         }
 
         // Listing runs opencode, so a failure must not keep the terminal from opening and saying what is wrong itself.
@@ -167,9 +171,21 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             }
         }
 
+        // What the session the terminal is opened on had used then, and what each has used since.
+        private (string SessionId, TokenUsage Total)? _atOpen;
+        private readonly Dictionary<string, TokenUsage> _used = new(StringComparer.Ordinal);
+
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => Task.FromResult<Func<TokenUsage?>?>(() => _used.GetValueOrDefault(sessionId));
+
         protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
         {
-            var (error, _) = await adapter.PersistManagedSessionAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, sessionId);
+            var (error, _) = await adapter.PersistManagedSessionAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, sessionId, json =>
+            {
+                var atOpen = _atOpen is { } held && held.SessionId == sessionId ? held.Total : null;
+                if (AdapterUsageParser.ParseOpenCodeExport(json, Terminal.OpenedAt, atOpen) is { } used)
+                    _used[sessionId] = used;
+            });
             if (error is not null)
                 adapter._logger.LogWarning("Could not save an agent terminal's session: {Error}", error);
             return error is null;
@@ -307,7 +323,9 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return ManagedSessionRestoreResult.Use(sessionId);
     }
 
-    private async Task<(string? Error, string? SessionJson)> PersistManagedSessionAsync(string binaryPath, string worktreePath, AgentExecutionContext ctx, string sessionId)
+    /// <param name="exported">Given the session's export before it is stored.</param>
+    private async Task<(string? Error, string? SessionJson)> PersistManagedSessionAsync(
+        string binaryPath, string worktreePath, AgentExecutionContext ctx, string sessionId, Action<string>? exported = null)
     {
         if (ScopeFactory is null)
             return (null, null);
@@ -321,6 +339,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         var sessionJson = exportResult.Stdout.Trim();
         if (!IsValidJson(sessionJson))
             return ($"[opencode-error] failed to export managed session '{sessionId}': invalid JSON returned ({sessionJson.Length} chars)", null);
+        exported?.Invoke(sessionJson);
 
         await using (var scope = ScopeFactory.CreateAsyncScope())
         using (var content = new MemoryStream(Encoding.UTF8.GetBytes(sessionJson)))

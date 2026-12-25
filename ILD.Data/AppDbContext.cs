@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
 
     public DbSet<LoopRun> LoopRuns => Set<LoopRun>();
     public DbSet<LoopRunNode> LoopRunNodes => Set<LoopRunNode>();
+    public DbSet<AgentTerminalUsage> AgentTerminalUsages => Set<AgentTerminalUsage>();
     public DbSet<LoopRunAnalyticsBucket> LoopRunAnalyticsBuckets => Set<LoopRunAnalyticsBucket>();
     public DbSet<AdapterSessionSnapshot> AdapterSessionSnapshots => Set<AdapterSessionSnapshot>();
     public DbSet<AdapterSessionSnapshotChunk> AdapterSessionSnapshotChunks => Set<AdapterSessionSnapshotChunk>();
@@ -245,6 +246,9 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<LoopRunAnalyticsBucket>()
             .Property(b => b.TotalCostUsd)
             .HasPrecision(18, 6);
+        modelBuilder.Entity<AgentTerminalUsage>()
+            .Property(u => u.CostUsd)
+            .HasPrecision(18, 6);
         modelBuilder.Entity<ChatUsage>()
             .Property(u => u.CostUsd)
             .HasPrecision(18, 6);
@@ -341,6 +345,14 @@ public class AppDbContext : DbContext
             e.HasIndex(l => l.LoopRunId);
             e.HasIndex(l => l.LoopNodeId);
             e.HasIndex(l => l.Status);
+        });
+
+        modelBuilder.Entity<AgentTerminalUsage>(e =>
+        {
+            e.HasOne(u => u.LoopRun).WithMany(r => r.TerminalUsage).HasForeignKey(u => u.LoopRunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(u => new { u.TerminalId, u.SessionId, u.Day }).IsUnique();
+            e.HasIndex(u => u.LoopRunId);
+            e.HasIndex(u => u.Day);
         });
 
         modelBuilder.Entity<LoopRunAnalyticsBucket>(e =>

@@ -61,24 +61,65 @@ public abstract class CliAgentTurn : IAsyncDisposable
     // What each session's stamp was when nothing more of it needed storing.
     private readonly Dictionary<string, long?> _saved = new(StringComparer.Ordinal);
 
+    // What each session's stamp was when the agent terminal opened.
+    private readonly Dictionary<string, long?> _opened = new(StringComparer.Ordinal);
+
+    /// <summary>What tells the entries of an agent terminal's sessions from those they held or copied.</summary>
+    protected AdapterUsageParser.TerminalEntries Terminal { get; private set; } = new(DateTimeOffset.UtcNow);
+
     /// <summary>
     /// Notes what the sessions hold before an agent terminal opens, to tell what it gained. The one it is opened on is not
     /// noted: it is stored once even if the terminal adds nothing to it, as no step may have got to store it.
     /// </summary>
     public async Task PrepareInteractiveAsync(string? openedOn, CancellationToken ct)
     {
+        Terminal = new(DateTimeOffset.UtcNow);
         foreach (var (sessionId, stamp) in await SessionStampsAsync(ct))
+        {
+            _opened[sessionId] = stamp;
             if (sessionId != openedOn) _saved[sessionId] = stamp;
+        }
     }
+
+    /// <summary>
+    /// Reads what a session has used since the agent terminal opened, as the CLI's own files say it; null where they say
+    /// nothing. Called for each session that changed since then, before the sessions are stored. What it returns is asked
+    /// after all sessions are read and stored, and says what the session used.
+    /// </summary>
+    /// <param name="opened">The session's stamp when the terminal opened; null when it did not exist then.</param>
+    protected virtual Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        => Task.FromResult<Func<TokenUsage?>?>(null);
 
     /// <summary>
     /// Stores the sessions an agent terminal's CLI has written since they were last stored: the one it was opened on, and any
     /// other it started or continued, as the CLI's own commands for that do. Called while it runs and after it ended.
     /// </summary>
-    public async Task SaveInteractiveSessionsAsync(CancellationToken ct)
+    /// <returns>What each session used since the terminal opened, and what could not be stored or read.</returns>
+    public async Task<(IReadOnlyList<SessionUsage> Used, IReadOnlyList<Exception> Failures)> SaveInteractiveSessionsAsync(CancellationToken ct)
     {
-        List<Exception>? failures = null;
-        foreach (var (sessionId, stamp) in await SessionStampsAsync(ct))
+        var failures = new List<Exception>();
+        var stamps = await SessionStampsAsync(ct);
+
+        // Read first: storing may run out of the time both share.
+        var reads = new List<(string SessionId, Func<TokenUsage?> Used)>();
+        foreach (var (sessionId, stamp) in stamps)
+        {
+            long? opened = null;
+            if (_opened.TryGetValue(sessionId, out var held))
+            {
+                // Without its stamp, what it held already cannot be told from what it gained.
+                if (held is null || held == stamp) continue;
+                opened = held;
+            }
+            try
+            {
+                if (await InteractiveUsageAsync(sessionId, opened, ct) is { } read)
+                    reads.Add((sessionId, read));
+            }
+            catch (Exception ex) { failures.Add(ex); }
+        }
+
+        foreach (var (sessionId, stamp) in stamps)
         {
             if (_saved.TryGetValue(sessionId, out var saved) && saved == stamp) continue;
             // One that cannot be saved leaves the others to save.
@@ -86,9 +127,14 @@ public abstract class CliAgentTurn : IAsyncDisposable
             {
                 if (await SaveInteractiveSessionAsync(sessionId, ct)) _saved[sessionId] = stamp;
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { (failures ??= []).Add(ex); }
+            catch (Exception ex) { failures.Add(ex); }
         }
-        if (failures is not null) throw new AggregateException(failures);
+
+        var used = new List<SessionUsage>();
+        foreach (var (sessionId, read) in reads)
+            if (read() is { } usage)
+                used.Add(new SessionUsage(sessionId, usage));
+        return (used, failures);
     }
 
     /// <summary>The CLI's sessions, each with a number that changes when it gains something, such as its length.</summary>

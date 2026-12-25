@@ -36,6 +36,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
     private readonly LoopRun _run;
     private int _released;
     private int _saved;
+    private IReadOnlyList<SessionUsage> _used = [];
     private IAgentTokenService? _tokens;
 
     public AgentTerminalServiceTests()
@@ -51,7 +52,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ReturnsAsync(() => new InteractiveAgent(
             RunCommand.Agent(new ProcessStartInfo("claude"), _run.Id, null, NetworkMode.Monitor, null),
-            "Install it.", _ => { _saved++; return Task.CompletedTask; }, () => { _released++; return ValueTask.CompletedTask; }));
+            "Install it.", _ => { _saved++; return Task.FromResult(_used); }, () => { _released++; return ValueTask.CompletedTask; }));
         _host.AgentTerminals = _ => new AgentTerminal(_pty, () => { _pty.Exit(0); return Task.CompletedTask; });
 
         var registry = _registry;
@@ -141,6 +142,39 @@ public sealed class AgentTerminalServiceTests : IDisposable
         Assert.Equal(way is "the provider is not signed in" or "the run is stopped during setup" ? 0 : 1, _released);
         // What the CLI wrote is saved once it has ended, however it ended.
         Assert.Equal(way is "the CLI exits" or "the connection is lost" or "the run is stopped" ? 1 : 0, _saved);
+    }
+
+    [Fact]
+    public async Task What_the_CLI_says_was_used_is_recorded_for_the_run_and_the_opened_agent()
+    {
+        _used = [new SessionUsage("s", new TokenUsage(10, 2, 0.5m))];
+        var (server, _) = WebSocketPair.Create();
+
+        var terminal = Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken);
+        await _pty.Read.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        _pty.Exit(0);
+        await terminal.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(await _db.Fresh().AgentTerminalUsages.ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal((_run.Id, "a", "s", 10L, 2L, 0.5m), (row.LoopRunId, row.AgentName, row.SessionId, row.InputTokens, row.OutputTokens, row.CostUsd));
+    }
+
+    [Fact]
+    public async Task A_later_record_updates_the_day_and_after_midnight_only_the_rest_is_the_new_days()
+    {
+        var terminal = Guid.NewGuid();
+        var evening = new DateTime(2026, 6, 1, 23, 59, 0, DateTimeKind.Utc);
+        Task Record(long input, decimal? cost, DateTime now) => _db.LoopRuns.RecordAgentTerminalUsageAsync(
+            _run.Id, terminal, "a", [("s", new TokenUsage(input, 0, cost))], now, TestContext.Current.CancellationToken);
+
+        await Record(10, null, evening.AddMinutes(-1));
+        await Record(30, 0.3m, evening);
+        await Record(70, 0.7m, evening.AddMinutes(2));
+
+        var rows = await _db.LoopRuns.GetAgentTerminalUsageAsync(_run.Id);
+        Assert.Equal(
+            [(evening.Date, 30L, 0.3m), (evening.Date.AddDays(1), 40L, 0.4m)],
+            rows.OrderBy(r => r.Day).Select(r => (r.Day, r.InputTokens, r.CostUsd!.Value)));
     }
 
     [Fact]
