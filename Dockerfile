@@ -230,9 +230,10 @@ ARG RUNNER_UID=10001
 # Pinned like Node and npm, so a new mise release cannot change the image without a commit. mise's apt repository
 # lists only its newest version, so apt cannot hold a pin: the .deb for the pinned version is downloaded from the
 # repository's pool and checked against the SHA-256 below, one per architecture. To bump, change the version and both sums.
-ARG MISE_VERSION=2026.12.6
-ARG MISE_SHA256_AMD64=f5cfc944a19267fee4470a042e4bb04cb61216e279485d1c36cb41b9c977f485
-ARG MISE_SHA256_ARM64=faaba60d553dc79e68a916ab2b2879b54bbf13ef0a63674597a89f4a28d1afff
+# Do not go back below 2026.12.15: older mise cannot install npm: tools when the toolchain store is on NFS.
+ARG MISE_VERSION=2026.12.15
+ARG MISE_SHA256_AMD64=c1ec0caaa8cb90e9786635d03b3e6142cda0f7535ba5e6cb324ecde67de8acd4
+ARG MISE_SHA256_ARM64=319aad30a4c41947e33b8847b00c25fb86ee240988f64f29822403e213c12539
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \

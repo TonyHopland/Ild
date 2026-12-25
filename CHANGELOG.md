@@ -114,10 +114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The loop map in a run's detail shows at full height again.**
 - **A new loop stays open in the Loop Editor after its first save.**
 - **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**
+- **Runs that need an `npm:` tool start again when the toolchain store is on NFS.**
 
 ### Upgrade notes
 
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
+- **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
 
 ## [0.32.0] - 2026-12-19
 
