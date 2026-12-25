@@ -36,7 +36,7 @@ const MODES: { value: NetworkMode; label: string; help: string }[] = [
   {
     value: "monitor",
     label: "Monitor",
-    help: "Every destination is logged and neither list is in effect. Only protected destinations, ILD's loopback and other runs' networks are refused.",
+    help: "Every destination is logged and neither list is in effect. Protected destinations, ILD's loopback and other runs' networks are still refused.",
   },
   {
     value: "whitelist",
