@@ -42,7 +42,6 @@ function makeWorkItem(): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     attachments: [attachment("att-1", "first.png"), attachment("att-2", "second.png")],
   };
 }

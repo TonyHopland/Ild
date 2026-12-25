@@ -20,7 +20,6 @@ const workItem = {
   completedAt: null,
   currentLoopRunId: null,
   dependencyIds: [],
-  dependentIds: [],
 } as unknown as WorkItem;
 
 function detailOf(handleLinkIssue: (url: string) => Promise<void>) {
@@ -28,6 +27,7 @@ function detailOf(handleLinkIssue: (url: string) => Promise<void>) {
     allWorkItems: [],
     currentRun: null,
     dependencies: [],
+    dependents: [],
     editAttachments: { staged: [] },
     repositories: [],
     repositoriesLoaded: true,

@@ -40,7 +40,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: "run-1",
     worktreePath: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }

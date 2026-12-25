@@ -32,6 +32,9 @@ public record WorkItemBoardReorderedPayload(string WorkItemId);
 /// <summary>Work item <paramref name="WorkItemId"/> was deleted; <paramref name="AffectedIds"/> had it as a dependency or dependent.</summary>
 public record WorkItemDeletedPayload(string WorkItemId, IReadOnlyList<string> AffectedIds);
 
+/// <summary>A dependency on work item <paramref name="WorkItemId"/> was added or removed.</summary>
+public record DependentsChangedPayload(string WorkItemId);
+
 public record RequestCreatedPayload(Guid RequestId, string Kind, string? WorkItemId);
 
 public record RequestDecidedPayload(Guid RequestId, string Kind, string? WorkItemId, string State);

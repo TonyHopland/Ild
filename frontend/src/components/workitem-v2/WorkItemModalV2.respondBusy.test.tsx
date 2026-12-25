@@ -42,7 +42,6 @@ function makeParkedWorkItem(): WorkItem {
     currentLoopRunId: "run-1",
     latestLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

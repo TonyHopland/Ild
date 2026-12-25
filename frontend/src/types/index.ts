@@ -122,7 +122,6 @@ export interface WorkItem {
   /** Why the run's worktree cannot be read, when its pod is gone. Null or absent otherwise. */
   worktreeProblem?: string | null;
   dependencyIds: string[];
-  dependentIds: string[];
   isPreviewRunning?: boolean;
   /** Overall preview state: running, partial, failed, starting or stopped. */
   previewState?: string;
@@ -1647,6 +1646,12 @@ export interface WorkItemRunProgressedPayload {
   workItemId: string;
 }
 
+/** An item that depends on another, as the other one lists it. */
+export interface WorkItemDependent {
+  id: string;
+  title: string;
+}
+
 export interface WorkItemPrStatusChangedPayload {
   workItemId: string;
 }
@@ -1660,6 +1665,11 @@ export interface WorkItemBoardReorderedPayload {
 export interface WorkItemDeletedPayload {
   workItemId: string;
   affectedIds: string[];
+}
+
+/** A dependency on `workItemId` was added or removed. */
+export interface DependentsChangedPayload {
+  workItemId: string;
 }
 
 export interface SchedulerStateChangedPayload {

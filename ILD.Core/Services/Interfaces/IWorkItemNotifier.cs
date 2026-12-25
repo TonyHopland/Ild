@@ -51,6 +51,11 @@ public interface IWorkItemNotifier
     /// lists changed; listeners re-fetch them.
     /// </summary>
     Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds);
+
+    /// <summary>
+    /// Signals that a dependency on a work item was added or removed, so the items it blocks are no longer the same. A hint only: listeners re-fetch.
+    /// </summary>
+    Task DependentsChangedAsync(string workItemId);
 }
 
 public sealed class NoopWorkItemNotifier : IWorkItemNotifier
@@ -66,4 +71,5 @@ public sealed class NoopWorkItemNotifier : IWorkItemNotifier
     public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => Task.CompletedTask;
     public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state) => Task.CompletedTask;
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds) => Task.CompletedTask;
+    public Task DependentsChangedAsync(string workItemId) => Task.CompletedTask;
 }

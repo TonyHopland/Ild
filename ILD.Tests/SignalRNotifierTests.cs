@@ -117,6 +117,9 @@ public class SignalRNotifierTests
         new("WorkItemRunProgressed", "work-items", typeof(WorkItemRunProgressedPayload),
             OnWorkItem(n => n.RunProgressedAsync(WorkItemId)),
             p => Assert.Equal(WorkItemId, ((WorkItemRunProgressedPayload)p!).WorkItemId)),
+        new("DependentsChanged", "work-items", typeof(DependentsChangedPayload),
+            OnWorkItem(n => n.DependentsChangedAsync(WorkItemId)),
+            p => Assert.Equal(WorkItemId, ((DependentsChangedPayload)p!).WorkItemId)),
         new("LogEntryAppended", "work-items", typeof(LogEntryPayload),
             OnLog(n => n.LogEntryAppendedAsync(new LogEntryPayload(1, DateTimeOffset.UtcNow, "Warning", "ILD.Core.LoopEngine", "Run 7f21 stalled", null))),
             p =>

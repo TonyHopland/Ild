@@ -38,7 +38,6 @@ const workItem: WorkItem = {
   currentLoopRunId: "run-1",
   worktreePath: "/tmp/wt",
   dependencyIds: [],
-  dependentIds: [],
 };
 
 const preview = (state: string): WorktreePreview => ({

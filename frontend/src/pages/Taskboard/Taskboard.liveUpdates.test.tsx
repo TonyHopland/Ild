@@ -49,7 +49,6 @@ function makeItem(id: string, tags: string[]): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

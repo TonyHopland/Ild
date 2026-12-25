@@ -8,6 +8,7 @@ import {
   LoopNode,
   LoopNodeEdge,
   AiAgent,
+  WorkItemDependent,
 } from "../../types";
 import type { TypedSignalRMessage } from "../../types/signalr";
 import {
@@ -102,6 +103,11 @@ export function useWorkItemDetail(
   const runLock = useRunActionLock();
   const versionOutputs = useRef(new Map<string, Promise<VersionOutputs>>());
   const [dependencies, setDependencies] = useState<WorkItem[]>([]);
+  // Kept with the id it was read for, so another item never shows it.
+  const [readDependents, setReadDependents] = useState<{
+    of: string;
+    items: WorkItemDependent[];
+  } | null>(null);
   const [allWorkItems, setAllWorkItems] = useState<WorkItem[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   // Whether the list has been read, so a repository missing from it is known missing.
@@ -323,6 +329,42 @@ export function useWorkItemDetail(
     };
   }, [workItem?.id, wiConnectionState, wiOn, wiOff, refetchWorkItem]);
 
+  // Read apart from the item, which is re-read far more often than these change.
+  useEffect(() => {
+    const id = workItem?.id;
+    if (!id) return;
+    let newest = 0;
+    const read = () => {
+      const mine = ++newest;
+      workItemService
+        .getDependents(id)
+        .then((items) => {
+          if (mine === newest && Array.isArray(items)) setReadDependents({ of: id, items });
+        })
+        .catch(() => {});
+    };
+    read();
+
+    const onDependentsChanged = (message: TypedSignalRMessage<"DependentsChanged">) => {
+      if (message.payload.workItemId === id) read();
+    };
+    const onWorkItemDeleted = (message: TypedSignalRMessage<"WorkItemDeleted">) => {
+      if (message.payload.affectedIds.includes(id)) read();
+    };
+    // Connecting reads again: a hint sent while disconnected is lost.
+    if (wiConnectionState === "connected") {
+      wiOn("DependentsChanged", onDependentsChanged);
+      wiOn("WorkItemDeleted", onWorkItemDeleted);
+    }
+    return () => {
+      newest++;
+      wiOff("DependentsChanged", onDependentsChanged);
+      wiOff("WorkItemDeleted", onWorkItemDeleted);
+    };
+  }, [workItem?.id, wiConnectionState, wiOn, wiOff]);
+  const dependents =
+    readDependents && readDependents.of === workItem?.id ? readDependents.items : [];
+
   const live = useRunLiveView(workItem, refetchWorkItem, refreshCurrentRun);
 
   // The PR/feedback/cleanup actions all share the same shape: invoke a service
@@ -471,6 +513,7 @@ export function useWorkItemDetail(
     refreshRuns,
     refreshCurrentRun,
     dependencies,
+    dependents,
     allWorkItems,
     repositories,
     repositoriesLoaded,

@@ -26,7 +26,6 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -35,6 +34,7 @@ const detail = {
   allWorkItems: [],
   currentRun: null,
   dependencies: [],
+  dependents: [],
   editAttachments: { staged: [] },
   repositories: [],
   repositoriesLoaded: true,

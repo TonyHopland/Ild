@@ -82,7 +82,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     // A run that is the item's current one is also its latest.
     latestLoopRunId: overrides.currentLoopRunId ?? null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -156,6 +155,7 @@ function mockServices(runs: LoopRun[] = [makeRun()]) {
   vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue(runs);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
+  vi.spyOn(authServices.workItemService, "getDependents").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getHistory").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopRunService, "getById").mockResolvedValue(runs[0] ?? makeRun());
@@ -1230,16 +1230,14 @@ describe("WorkItemModalV2", () => {
 
   test("items waiting on this one are listed under Blocks, by number and title", async () => {
     mockServices();
-    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
-      makeWorkItem({ id: "wi-9", title: "Waiting item" }),
+    vi.spyOn(authServices.workItemService, "getDependents").mockResolvedValue([
+      { id: "wi-9", title: "Waiting item" },
     ]);
-    await renderDialog(makeWorkItem({ dependentIds: ["wi-9", "wi-404"] }));
+    await renderDialog(makeWorkItem());
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
     await waitFor(() => expect(within(overview).getByText("Blocks")).toBeTruthy());
     expect(within(overview).getByRole("link", { name: "#wi-9 - Waiting item" })).toBeTruthy();
-    // One not among the loaded items is shown by its number, not guessed at.
-    expect(within(overview).getByRole("link", { name: "#wi-404" })).toBeTruthy();
   });
 
   test("without a worktree Files and Preview stay in the strip but do not open", async () => {

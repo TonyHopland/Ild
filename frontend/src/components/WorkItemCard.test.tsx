@@ -29,7 +29,6 @@ function makeItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: null,
     currentNodeLabel: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -470,7 +469,6 @@ function makeQueuedItem(overrides: Partial<WorkItem>): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   } as WorkItem;
 }

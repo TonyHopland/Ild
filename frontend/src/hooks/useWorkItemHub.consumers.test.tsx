@@ -116,7 +116,6 @@ describe("the work item detail on the shared work-item hub", () => {
       currentLoopRunId: "run-1",
       worktreePath: "/tmp/wt",
       dependencyIds: [],
-      dependentIds: [],
     };
 
     const { result } = renderHook(() => useWorkItemDetail(workItem, vi.fn()), {

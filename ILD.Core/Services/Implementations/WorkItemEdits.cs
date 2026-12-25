@@ -89,6 +89,8 @@ internal sealed class WorkItemEdits
     private async Task<WorkItemEditResult> AppliedAsync(RemoteWorkItem updated, RequestPayloads.WorkItemEdit edit)
     {
         await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
+        foreach (var dependency in (edit.AddDependencies ?? []).Concat(edit.RemoveDependencies ?? []))
+            await _notifier.DependentsChangedAsync(dependency);
         if (edit.LinkedIssueUrl is not null)
             await _issueLinks.StaleCommentRequestsAsync(updated.Id, updated.LinkedIssueUrl, CancellationToken.None);
         return new(WorkItemEditOutcome.Applied);

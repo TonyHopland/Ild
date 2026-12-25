@@ -26,6 +26,7 @@ import type {
   WorkItemPrStatusChangedPayload,
   WorkItemBoardReorderedPayload,
   WorkItemDeletedPayload,
+  DependentsChangedPayload,
   SchedulerStateChangedPayload,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
@@ -67,6 +68,7 @@ export interface SignalREventPayloads {
   WorkItemPrStatusChanged: WorkItemPrStatusChangedPayload;
   WorkItemBoardReordered: WorkItemBoardReorderedPayload;
   WorkItemDeleted: WorkItemDeletedPayload;
+  DependentsChanged: DependentsChangedPayload;
   SchedulerStateChanged: SchedulerStateChangedPayload;
   ChatMessageAppended: ChatMessageAppendedPayload;
   ChatTurnProgress: ChatTurnProgressPayload;

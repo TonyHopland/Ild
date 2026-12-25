@@ -35,7 +35,6 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
     worktreePath: "/tmp/wt",
     branchName: "ild/wi-1",
     ...overrides,

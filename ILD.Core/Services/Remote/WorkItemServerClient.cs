@@ -17,6 +17,7 @@ public interface IWorkItemServerClient
     Task<RemoteWorkItem?> GetAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default);
     /// <summary>The title and repository of each given item that exists, in one call; an id with no item is left out.</summary>
     Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default);
 
     Task<IReadOnlyList<RemoteWorkItem>> ListAsync(WorkItemServerOptions opts, RemoteWorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default);
@@ -165,6 +166,14 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
+    }
+
+    public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
+    {
+        var msg = Build(opts, HttpMethod.Get, $"/workitems/{id}/dependents");
+        using var resp = await _http.SendAsync(msg, ct);
+        EnsureSuccess(resp, msg);
+        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemDependent>>(JsonOpts, ct))!;
     }
 
     public async Task<IReadOnlyList<RemoteWorkItem>> ListAsync(WorkItemServerOptions opts, RemoteWorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default)

@@ -99,6 +99,7 @@ function stage({ items, runs = {}, review = reviewNode, prompt, message }: Stage
   spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   spyOn(workItemService, "getRuns").mockResolvedValue([]);
   spyOn(workItemService, "getDependencies").mockResolvedValue([]);
+  spyOn(workItemService, "getDependents").mockResolvedValue([]);
   spyOn(workItemService, "getEvery").mockResolvedValue([]);
   spyOn(workItemService, "getTurnVariables").mockResolvedValue([]);
 }

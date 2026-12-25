@@ -45,7 +45,6 @@ function makeWorkItem(permissions: WorkItemPermissions): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     attachments: [],
     permissions,
   };

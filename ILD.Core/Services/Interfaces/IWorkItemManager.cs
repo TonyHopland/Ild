@@ -160,6 +160,9 @@ public interface IWorkItemManager
     Task<IReadOnlyList<WorkItemView>> GetDependenciesAsync(string workItemId);
     Task<IReadOnlyList<WorkItemView>> GetDependentsAsync(string workItemId);
 
+    /// <summary>Only the ids and titles of the items that depend on this one, without reading every item.</summary>
+    Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId);
+
     /// <summary>
     /// The work item's history from the WorkItem server, newest first, each entry
     /// paired with the value it replaced. A Baseline save that names no loop run's
