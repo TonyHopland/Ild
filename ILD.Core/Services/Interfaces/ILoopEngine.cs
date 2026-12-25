@@ -28,7 +28,8 @@ public sealed record NodeSignal(ExternalActionResultType Type, string? Output = 
 /// <summary>
 /// Makes the signal for a parked run, called under the run's lock once the run is known to take it. What it writes through
 /// <paramref name="runs"/> or changes on <paramref name="run"/>, the row as it is now, commits with the signal or not at
-/// all. Null sends nothing.
+/// all. Null sends nothing and drops the changes to <paramref name="run"/>, but what was written through
+/// <paramref name="runs"/> still commits, so a source returning null must have handed nothing over.
 /// </summary>
 public delegate Task<(NodeSignal Signal, bool ByPerson)?> SignalSource(LoopRun run, ILoopRunStore runs);
 

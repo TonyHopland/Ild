@@ -278,7 +278,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     /// <summary>
     /// The collection in the response at <paramref name="url"/>, or null if it could not be read. Not
     /// <c>GetArrayAsync</c>, whose empty answer to a failure reads here as no comments, no policy in the way, or no CI.
-    /// One request: the whole list for threads and statuses, which are not paged, and one page of a paged collection.
+    /// One request: the whole list for threads, statuses and iterations, which are not paged, and one page of a paged collection.
     /// </summary>
     private static async Task<IReadOnlyList<JsonElement>?> TryReadCollectionAsync(HttpClient http, string url)
     {
@@ -602,17 +602,17 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
 
         int? newest = null;
         var read = true;
-        if (statuses.Any(s => ReadNumber(s, "iterationId") > 0))
+        if (statuses.Any(s => ReadInt(s, "iterationId") > 0))
         {
             var iterations = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/iterations"));
-            newest = iterations?.Max(i => ReadNumber(i, "id"));
+            newest = iterations?.Max(i => ReadInt(i, "id"));
             read = newest is not null;
         }
 
         var current = statuses
-            .Where(s => ReadNumber(s, "iterationId") is not > 0 || ReadNumber(s, "iterationId") >= newest)
+            .Where(s => ReadInt(s, "iterationId") is not > 0 || ReadInt(s, "iterationId") >= newest)
             .GroupBy(s => (ReadString(Child(s, "context"), "genre"), ReadString(Child(s, "context"), "name")))
-            .Select(context => context.MaxBy(s => ReadNumber(s, "id")))
+            .Select(context => context.MaxBy(s => ReadInt(s, "id")))
             .ToList();
         return (current, read);
     }
@@ -1075,12 +1075,6 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             JsonValueKind.String => value.Value.GetString(),
             _ => null,
         };
-    }
-
-    private static int? ReadNumber(JsonElement? element, string property)
-    {
-        var value = Child(element, property);
-        return value?.ValueKind == JsonValueKind.Number && value.Value.TryGetInt32(out var number) ? number : null;
     }
 
     private static DateTime? ReadDate(JsonElement? element, string property)

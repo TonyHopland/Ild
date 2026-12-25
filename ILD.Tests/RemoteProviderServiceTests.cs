@@ -1351,10 +1351,10 @@ public class RemoteProviderServiceTests
     [Theory]
     // A success posted for the push before the newest says nothing about the newest.
     [InlineData("""{"id":1,"state":"succeeded","iterationId":1,"context":{"name":"build"}}""", RemotePrCiStatus.None)]
-    // The latest of a context speaks for it, and an older push's failure does not.
+    // The latest of a context speaks for it, here one for the pull request as a whole, and an older push's failure does not.
     [InlineData("""
         {"id":1,"state":"pending","iterationId":2,"context":{"name":"build"}},
-        {"id":2,"state":"succeeded","iterationId":2,"context":{"name":"build"}},
+        {"id":2,"state":"succeeded","context":{"name":"build"}},
         {"id":3,"state":"failed","iterationId":1,"context":{"name":"lint"}}
         """, RemotePrCiStatus.Passed)]
     public async Task GetPullRequestSnapshotAsync_azure_devops_counts_only_the_statuses_of_the_newest_push(
