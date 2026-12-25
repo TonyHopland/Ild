@@ -189,7 +189,7 @@ public sealed partial class LoopEngine
             {
                 if (Interlocked.Exchange(ref headerEmitted, 1) == 0)
                 {
-                    var header = $"\n{NodeMarkerColor}[Ild: {NodeDisplayName(node)}]{AnsiReset}\n";
+                    var header = $"\n{NodeMarkerColor}[ILD: {NodeDisplayName(node)}]{AnsiReset}\n";
                     var headerSeq = _progressBuffer.Append(run.Id, header);
                     await _notifier.NodeProgressAsync(run.Id, node.Id, header, headerSeq);
                 }

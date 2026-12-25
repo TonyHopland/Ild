@@ -286,7 +286,7 @@ public class ChatController : ControllerBase
     }
 
     private ObjectResult WorkItemServerUnreachable(HttpRequestException ex)
-        => StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+        => StatusCode(503, new { error = "WorkItem Server unreachable", detail = ex.Message });
 
     private bool TryResolveUser(out string userId, out IActionResult error)
     {

@@ -55,9 +55,9 @@ public class AiProvidersController : ControllerBase
         if (_adapterRegistry.GetTraits(request.Type).CliAuth is null)
         {
             if (string.IsNullOrWhiteSpace(request.BaseUrl))
-                return new("baseUrl", "BaseUrl is required for this provider type.");
+                return new("baseUrl", "Base URL is required for this provider type.");
             if (!Uri.TryCreate(request.BaseUrl, UriKind.Absolute, out _))
-                return new("baseUrl", "BaseUrl must be an absolute URL.");
+                return new("baseUrl", "Base URL must be an absolute URL.");
         }
 
         return null;

@@ -696,8 +696,8 @@ public class WorkItemsController : ControllerBase
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogWarning(ex, "WorkItemServer unreachable for {Method} {Path}", Request.Method, Request.Path);
-            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+            _logger.LogWarning(ex, "WorkItem Server unreachable for {Method} {Path}", Request.Method, Request.Path);
+            return StatusCode(503, new { error = "WorkItem Server unreachable", detail = ex.Message });
         }
     }
 

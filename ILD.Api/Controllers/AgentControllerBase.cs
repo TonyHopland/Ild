@@ -222,5 +222,5 @@ public abstract class AgentControllerBase : ControllerBase, IAsyncActionFilter
     }
 
     protected static ObjectResult WorkItemServerUnreachable(Exception ex)
-        => new(new { error = "WorkItemServer unreachable", detail = ex.Message }) { StatusCode = 503 };
+        => new(new { error = "WorkItem Server unreachable", detail = ex.Message }) { StatusCode = 503 };
 }

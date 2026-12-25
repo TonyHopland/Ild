@@ -154,7 +154,7 @@ internal static class WorkItemMapper
     public static string? ValidateIld(IldBlockDto? ild)
     {
         if (ild == null) return null;
-        if (ild.Version < 1) return "The Ild block's version must be at least 1.";
+        if (ild.Version < 1) return "The ILD block's version must be at least 1.";
         if (ild.Permissions is { } p
             && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.CreateWorkItems == null))
             return "Permissions must give all of openPr, merge, prComments, issueComments and createWorkItems as \"ask\" or \"allow\".";
@@ -165,8 +165,8 @@ internal static class WorkItemMapper
     public static string? ValidateIldReplacement(IldBlockDto? stored, IldBlockDto next)
     {
         if (stored == null) return null;
-        if (next.Version < stored.Version) return $"The Ild block's version cannot go down from {stored.Version} to {next.Version}.";
-        if (stored.Permissions != null && next.Permissions == null) return "The Ild block cannot drop its permissions.";
+        if (next.Version < stored.Version) return $"The ILD block's version cannot go down from {stored.Version} to {next.Version}.";
+        if (stored.Permissions != null && next.Permissions == null) return "The ILD block cannot drop its permissions.";
         return null;
     }
 

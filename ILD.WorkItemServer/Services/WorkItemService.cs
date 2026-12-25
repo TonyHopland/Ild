@@ -869,7 +869,7 @@ public sealed class WorkItemFieldsConflictException(string workItemId)
 
 /// <summary>An update expected the item's Ild block to be one thing and it was another, so nothing was written.</summary>
 public sealed class IldBlockConflictException(string workItemId)
-    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.");
+    : Exception($"Work item {workItemId} no longer has the ILD block the update expected.");
 
 /// <summary>An update would have replaced the item's Ild block with one that loses what it holds, so nothing was written.</summary>
 public sealed class InvalidIldBlockException(string message) : Exception(message);

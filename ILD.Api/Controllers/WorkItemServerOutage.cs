@@ -26,8 +26,8 @@ internal static class WorkItemServerOutage
         {
             // Remote unreachable. Hard cut: do not silently fall back to
             // the local cache; the UI must reflect the outage.
-            logger.LogWarning(ex, "WorkItemServer unreachable for {Operation}", operation);
-            return (default, new ObjectResult(new { error = "WorkItemServer unreachable", detail = ex.Message }) { StatusCode = 503 });
+            logger.LogWarning(ex, "WorkItem Server unreachable for {Operation}", operation);
+            return (default, new ObjectResult(new { error = "WorkItem Server unreachable", detail = ex.Message }) { StatusCode = 503 });
         }
     }
 }

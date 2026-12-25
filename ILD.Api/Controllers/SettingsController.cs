@@ -265,7 +265,7 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.ThrottleAutoResume:
                 if (!bool.TryParse(value, out var autoResume))
                 {
-                    error = "Resume interrupted runs automatically must be 'true' or 'false'";
+                    error = "Resume throttled runs automatically must be 'true' or 'false'";
                     return false;
                 }
                 canonical = autoResume ? "true" : "false";

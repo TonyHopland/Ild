@@ -56,7 +56,7 @@ public sealed class WorkItemAttachmentOutageTests : IClassFixture<WorkItemAttach
     {
         Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
         var body = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
-        Assert.Equal("WorkItemServer unreachable", body.GetProperty("error").GetString());
+        Assert.Equal("WorkItem Server unreachable", body.GetProperty("error").GetString());
         Assert.Contains("Connection refused", body.GetProperty("detail").GetString()!, StringComparison.Ordinal);
     }
 
@@ -151,7 +151,7 @@ public sealed class WorkItemAttachmentTimeoutTests
         var resp = await http.PostAsync("/api/v1/agent/workitems/42/attachments", body, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
-        Assert.Equal("WorkItemServer unreachable",
+        Assert.Equal("WorkItem Server unreachable",
             JsonDocument.Parse(await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.GetProperty("error").GetString());
         client.Verify(c => c.UploadAttachmentsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(),
             It.IsAny<IReadOnlyList<RemoteAttachmentUpload>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);

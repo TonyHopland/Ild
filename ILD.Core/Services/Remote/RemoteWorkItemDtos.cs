@@ -437,7 +437,7 @@ public sealed class WorkItemEditConflictException(string workItemId)
 
 /// <summary>An update expected a different Ild block than the item holds (HTTP 409); nothing was written.</summary>
 public sealed class WorkItemIldConflictException(string workItemId)
-    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.")
+    : Exception($"Work item {workItemId} no longer has the ILD block the update expected.")
 {
     public string WorkItemId { get; } = workItemId;
 }

@@ -296,7 +296,7 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
         var resp = await human.GetAsync("/api/v1/workitems/42/history", Ct);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
-        Assert.Equal("WorkItemServer unreachable", Str(await ReadJsonAsync(resp), "error"));
+        Assert.Equal("WorkItem Server unreachable", Str(await ReadJsonAsync(resp), "error"));
     }
 
     [Fact]

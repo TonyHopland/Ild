@@ -71,7 +71,7 @@ public sealed class WorkItemsController : ControllerBase
         if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
             return BadRequest(new { error = ildError });
         if (req.ExpectedIld != null && req.ExpectNoIld)
-            return BadRequest(new { error = "Give an expected Ild block or expect none, not both." });
+            return BadRequest(new { error = "Give an expected ILD block or expect none, not both." });
         try
         {
             var dto = await _svc.UpdateAsync(id, req, ct);
