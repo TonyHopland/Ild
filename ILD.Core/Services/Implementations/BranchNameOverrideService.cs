@@ -120,9 +120,8 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)
             ? "this work item"
             : $"work item {holder.WorkItemId}";
-        // Neither way of freeing the branch will accept a run that is still
-        // going, so an active holder is told to end it first rather than
-        // sent to an action that would refuse it.
+        // Clean up refuses any unfinished run and Delete refuses a running one,
+        // so the advice names only what the holder's status accepts.
         var howToFree = holder.Status switch
         {
             LoopRunStatus.Running => "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. Then, in the same menu, choose Clean up worktree (keeps its history) or Delete run",

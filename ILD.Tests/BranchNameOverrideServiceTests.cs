@@ -81,14 +81,13 @@ public class BranchNameOverrideServiceTests : IDisposable
     }
 
     /// <summary>
-    /// Both ways of freeing the branch refuse a run that has not finished, so
-    /// the advice has to depend on the holder's status — pointing someone at
-    /// Clean up or Delete while the holder is live sends them to a 400.
+    /// Clean up refuses a run that has not finished and Delete refuses a running
+    /// one, so the advice has to depend on the holder's status.
     /// </summary>
     [Theory]
     [InlineData(LoopRunStatus.Running, "Cancel run")]
     [InlineData(LoopRunStatus.WaitingHuman, "Abandon run")]
-    public async Task An_active_holder_is_told_to_end_the_run_before_freeing_the_branch(LoopRunStatus status, string action)
+    public async Task An_unfinished_holder_is_offered_only_what_its_status_accepts(LoopRunStatus status, string action)
     {
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-1", "feature/foo", status);
