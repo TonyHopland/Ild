@@ -13,7 +13,7 @@ A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `P
 - **The agents you choose.** Each AI node picks its agent by tag, so one loop can plan with one model and review with another.
 - **A container per run.** Every run gets its own container (a pod on Kubernetes) and its own branch against a GitHub, Forgejo or Azure DevOps repository, and a live preview of the project's own services to test before merging.
 - **An AI chat on every page**, which knows the work item you have open, plus scheduled chats for retros and recurring checks.
-- **Guardrails and numbers.** Agents reach the network through an allow/block list with a traffic log; analytics show what each agent, loop and chat costs.
+- **Guardrails and numbers.** Agents reach the network through a Whitelist or Blacklist, with a traffic log; analytics show what each agent, loop and chat costs.
 - **Hands off or hands on.** Items start themselves from the Work queue or by hand, the UI updates live, and it works on a phone.
 
 ## Quickstart
@@ -55,7 +55,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ### Features
 
-**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; Ild starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
+**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
 
 ![Taskboard](docs/screenshots/TaskboardOverview.png)
 
@@ -67,7 +67,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Scheduled weekly retro](docs/screenshots/ScheduledChatRetro.png)
 
-**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops: `Develop`, which plans, develops, runs the repository's checks, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), asking you the planner's questions, while a triage step answers the developer's and reviewer's where it can, with named edges such as `changes_requested` and `send_back` carrying the work back to the right step; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
+**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops. `Develop` takes a work item from plan to pull request: it develops, runs the repository's checks and reviews, then runs a retro. It stops when an agent needs your answer, or before the pull request if Open PR is set to Ask. `Prototype` builds a prototype and refines it with you in a live preview. `Q&A` is a back-and-forth between an agent and you. The first two use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
@@ -83,17 +83,17 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 
-**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and Ild merges its pull request once its CI checks are green and no reviewer has requested changes. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while Ild is down.
+**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and ILD merges its pull request once its CI checks are green and no reviewer has requested changes. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while ILD is down.
 
 **Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened.
 
 ![Files diff](docs/screenshots/FilesDiffView.png)
 
-**QA preview** — the Preview tab boots the project's own services inside the run's worktree, on ports allocated for that run, and gives you a link to open and test the AI's changes live before they are merged. Which services, and how they start, comes from [`ild.config.json`](docs/configuration.md#ildconfigjson) in the repository root.
+**Preview** — the Preview tab boots the project's own services inside the run's worktree, on ports allocated for that run, and gives you a link to open and test the AI's changes live before they are merged. Which services, and how they start, comes from [`ild.config.json`](docs/configuration.md#ildconfigjson) in the repository root.
 
-![QA preview](docs/screenshots/PreviewRunning.png)
+![Preview](docs/screenshots/PreviewRunning.png)
 
-**Network** — agents reach the outside world through one proxy, and every attempt is on the record: an allow/block list, a live log of what was tried and what happened to it, and an **Allow** button on a blocked row that no rule covers yet. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
+**Network** — agents reach the outside world through one proxy, and every attempt is on the record: a Whitelist or a Blacklist, a live log of what was tried and what happened to it, and an **Allow** button on a blocked row that no rule covers yet. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
 
 ![Network](docs/screenshots/SettingsNetwork.png)
 
@@ -118,7 +118,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 | [Configuration](docs/configuration.md)     | Environment variables and build-time container options      |
 | [API surface](docs/api.md)                 | ILD and WorkItem Server endpoints, SignalR hubs, versioning |
 | [Deployment](docs/deployment.md)           | Compose stack, volumes, images, first-startup behavior      |
-| [Development](docs/development.md)         | Running from source, validation, migrations, QA preview     |
+| [Development](docs/development.md)         | Running from source, validation, migrations, Preview        |
 | [Troubleshooting](docs/troubleshooting.md) | Common operational issues                                   |
 | [CONTEXT.md](CONTEXT.md)                   | Deep engineering reference and domain glossary              |
 | [PRD.md](docs/PRD.md)                      | Product requirements and scope                              |
