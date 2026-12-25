@@ -488,8 +488,8 @@ export default function NetworkSettings() {
     } catch (err) {
       setMode(previous);
       setModeError(describeError(err, "Failed to change the mode."));
-      // The dropped read was the first one.
-      if (previous === null) void refreshMode();
+      // The value put back may be outdated, and a read in flight was dropped.
+      void refreshMode();
       return;
     }
     if (next === "whitelist" && previous !== "whitelist") void warnAboutUnallowed();

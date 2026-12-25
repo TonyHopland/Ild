@@ -282,9 +282,14 @@ describe("Network settings", () => {
     );
     expect(modeButton("Whitelist").getAttribute("aria-pressed")).toBe("true");
 
+    // The server's mode, read again after a refused save.
+    vi.spyOn(services.settingsService, "get").mockResolvedValue({
+      key: services.NetworkSettingKeys.Mode,
+      value: "off",
+    });
     fireEvent.click(modeButton("Blacklist"));
     await screen.findByText(/must be off, monitor, whitelist or blacklist/i);
-    expect(modeButton("Whitelist").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(modeButton("Off").getAttribute("aria-pressed")).toBe("true"));
   });
 
   test("adds a rule of either kind, scoped to a provider", async () => {
