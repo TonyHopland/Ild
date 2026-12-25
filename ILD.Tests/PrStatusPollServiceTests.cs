@@ -76,6 +76,7 @@ public class PrStatusPollServiceTests
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
 
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetPrAwaitingMergeRunsAsync()).ReturnsAsync(new[] { Run });
             PrRunSeed.SeedParked(Db, Run.Id, loopNodeId);
             Runs.RecordPollsOn(new LoopRunStore(Db.Fresh()));

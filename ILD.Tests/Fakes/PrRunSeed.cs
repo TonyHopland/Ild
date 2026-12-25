@@ -1,3 +1,4 @@
+using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -93,6 +94,18 @@ internal static class PrRunSeed
         runs.Setup(s => s.GetWithPrAutoMergeAsync(It.IsAny<IReadOnlyCollection<PrAutoMerge>>()))
             .Returns((IReadOnlyCollection<PrAutoMerge> states) => real.GetWithPrAutoMergeAsync(states));
     }
+
+    /// <summary>
+    /// Makes a signal built under the run's lock against <paramref name="row"/>, writing through <paramref name="runs"/>, and
+    /// passes it on to the plain overload, which the test sets up and verifies as for any signal.
+    /// </summary>
+    public static void RunsSignalSources(this Mock<ILoopEngine> engine, ILoopRunStore runs, LoopRun row)
+        => engine.Setup(e => e.SignalNodeResultAsync(row.Id, It.IsAny<Guid>(), It.IsAny<SignalSource>()))
+            .Returns(async (Guid run, Guid node, SignalSource source) =>
+            {
+                if (await source(row, runs) is { } made)
+                    await engine.Object.SignalNodeResultAsync(run, node, made.Signal, made.ByPerson);
+            });
 
     /// <summary>
     /// A store mock whose PR queue, ledger and poll writes go through to <paramref name="real"/>.

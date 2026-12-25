@@ -121,6 +121,7 @@ public class PRNodeExecutorPrCommentTests
                     Head, null));
 
             var engine = new Mock<ILoopEngine>();
+            engine.RunsSignalSources(runs.Object, run);
             await new PrStatusPollService(runs.Object, remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
                 NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync();
             return engine;

@@ -187,7 +187,7 @@ public class PrSyncService : IPrSyncService
         // Whether a person wrote the review is decided as the heartbeat decides it, from the pull request's own
         // reviews (ADR-0018): the webhook payload names no author. A review the stored result does not show yet is left
         // to the heartbeat, which reads the pull request itself, so the answer does not depend on which path is first.
-        var byPerson = false;
+        var signal = NodeSignal.Custom(edgeName, reason);
         if (edgeName == LoopOutputs.OnRejected)
         {
             var counted = snapshot is null ? null : PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt);
@@ -196,13 +196,16 @@ public class PrSyncService : IPrSyncService
                 _poller.Pulse();
                 return true;
             }
-            if (counted is { } at)
+            // Counted only with the signal, so a review the run was never told of still refills the budget.
+            await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, (row, _) =>
             {
-                await _loopRunStore.SetPrReviewCountedAtAsync(run.Id, at);
-                byPerson = true;
-            }
+                var at = PrAuthor.NewChangesRequestedByPerson(snapshot, row.PrReviewCountedAt);
+                row.PrReviewCountedAt = at ?? row.PrReviewCountedAt;
+                return Task.FromResult<(NodeSignal, bool)?>((signal, at is not null));
+            });
+            return true;
         }
-        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, NodeSignal.Custom(edgeName, reason), byPerson);
+        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson: false);
         return true;
     }
 

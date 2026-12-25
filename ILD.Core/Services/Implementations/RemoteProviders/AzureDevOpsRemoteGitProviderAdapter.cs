@@ -518,10 +518,10 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         var (approved, changesRequested, reviews) = ReadReviewers(pr);
         var conversation = await ReadConversationAsync(http, repo, prNumber, reviews);
         var evaluations = await ReadPolicyEvaluationsAsync(http, repo, pr, prNumber);
-        var statuses = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/statuses"));
-        var (ci, failedChecks) = ReadCiStatus(repo, evaluations ?? [], statuses ?? []);
+        var (statuses, statusesRead) = await ReadCurrentStatusesAsync(http, repo, prNumber);
+        var (ci, failedChecks) = ReadCiStatus(repo, evaluations ?? [], statuses);
         // What was not read may hold a check, so anything short of a failure is not finished.
-        if ((evaluations is null || statuses is null) && ci != RemotePrCiStatus.Failed)
+        if ((evaluations is null || !statusesRead) && ci != RemotePrCiStatus.Failed)
             ci = RemotePrCiStatus.Pending;
 
         return new RemotePrSnapshot(
@@ -542,7 +542,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         {
             Draft = pr.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
             MergeBlocked = mergeStatus == "rejectedbypolicy" || evaluations?.Any(BlocksMerge) == true,
-            Unreadable = evaluations is null ? "branch policies" : statuses is null ? "CI checks" : null,
+            Unreadable = evaluations is null ? "branch policies" : !statusesRead ? "CI checks" : null,
             HeadSha = ReadString(Child(pr, "lastMergeSourceCommit"), "commitId"),
         };
     }
@@ -586,6 +586,35 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             evaluations.AddRange(batch);
         }
         return null;
+    }
+
+    /// <summary>
+    /// The statuses that speak for the newest push: of each context the latest, among those posted for the pull request
+    /// as a whole or for its newest iteration. Not read when the statuses could not be, or when one names an iteration
+    /// and the newest cannot be read; only those for the pull request as a whole are returned then.
+    /// </summary>
+    private static async Task<(IReadOnlyList<JsonElement> Statuses, bool Read)> ReadCurrentStatusesAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    {
+        var statuses = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/statuses"));
+        if (statuses is null)
+            return ([], false);
+
+        int? newest = null;
+        var read = true;
+        if (statuses.Any(s => ReadNumber(s, "iterationId") > 0))
+        {
+            var iterations = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/iterations"));
+            newest = iterations?.Max(i => ReadNumber(i, "id"));
+            read = newest is not null;
+        }
+
+        var current = statuses
+            .Where(s => ReadNumber(s, "iterationId") is not > 0 || ReadNumber(s, "iterationId") >= newest)
+            .GroupBy(s => (ReadString(Child(s, "context"), "genre"), ReadString(Child(s, "context"), "name")))
+            .Select(context => context.MaxBy(s => ReadNumber(s, "id")))
+            .ToList();
+        return (current, read);
     }
 
     /// <summary>
@@ -1046,6 +1075,12 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             JsonValueKind.String => value.Value.GetString(),
             _ => null,
         };
+    }
+
+    private static int? ReadNumber(JsonElement? element, string property)
+    {
+        var value = Child(element, property);
+        return value?.ValueKind == JsonValueKind.Number && value.Value.TryGetInt32(out var number) ? number : null;
     }
 
     private static DateTime? ReadDate(JsonElement? element, string property)

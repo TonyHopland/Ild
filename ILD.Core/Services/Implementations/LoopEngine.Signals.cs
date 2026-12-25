@@ -14,7 +14,10 @@ public sealed partial class LoopEngine
     public Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal)
         => SignalNodeResultAsync(runId, runNodeId, signal, byPerson: false);
 
-    public async Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson)
+    public Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson)
+        => SignalNodeResultAsync(runId, runNodeId, (_, _) => Task.FromResult<(NodeSignal, bool)?>((signal, byPerson)));
+
+    public async Task SignalNodeResultAsync(Guid runId, Guid runNodeId, SignalSource source)
     {
         using var advancing = Advancing(runId);
         using var scope = _sp.CreateScope();
@@ -40,7 +43,9 @@ public sealed partial class LoopEngine
                 _logger.LogWarning("SignalNodeResult rejected: runNode {RunNodeId} not a WaitingHuman node for run {RunId}", runNodeId, runId);
                 return;
             }
-            ApplySignal(run, signal, byPerson);
+            if (await source(run, loopRunStore) is not { } made)
+                return;
+            ApplySignal(run, made.Signal, made.ByPerson);
             await loopRunStore.UpdateRunAsync(run);
             applied = true;
         });

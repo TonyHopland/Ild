@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -54,6 +55,7 @@ public class PrSyncServiceTests
             .ReturnsAsync(new[] { CustomEdge(runNode.LoopNodeId, LoopOutputs.OnRejected) });
 
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(loopRuns.Object, run);
         var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
             new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
             new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());

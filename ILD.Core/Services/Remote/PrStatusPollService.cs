@@ -216,7 +216,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // A run with no ledger yet records what is already on the pull request
         // and fires nothing this tick, whichever edge wins below.
         if (review is { Seeding: true })
-            await RecordHandoverAsync(run, review);
+            await RecordHandoverAsync(_runs, run.Id, review);
 
         // Ahead of the edges, so on the tick the pull request may be merged one
         // that went true alongside (a green CI, an approval) cannot take the
@@ -249,64 +249,70 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (review is { Seeding: false } && review.Decision.Items.Count > 0)
             candidates.Add(LoopOutputs.OnComment);
 
-        // Only the round that is actually being handed the items consumes them:
-        // a higher-priority state winning this tick leaves them outstanding.
-        string? detail = null;
-        IReadOnlyList<RemotePrReviewItem> handedItems = Array.Empty<RemotePrReviewItem>();
-        if (PrNodeEdges.HighestPriority(candidates) == LoopOutputs.OnComment)
-        {
-            // Describe what the WRITE handed over, not what this pass decided
-            // before the forge fetch. The write re-decides against the ledger as
-            // it stands, so the two disagree whenever the row moved inside that
-            // window — a drop putting a finding back, another writer taking one.
-            // Announcing the older batch records items as delivered that the
-            // agent was never told about, and on this head they never fire again.
-            // A write that never landed recorded nothing, so it consumed
-            // nothing, and this tick behaves exactly as it did before there was
-            // an effective batch to ask about.
-            var handed = await RecordHandoverAsync(run, review!) ?? review!.Decision.Items;
-            if (handed.Count == 0)
-            {
-                // The batch was gone by the time the write ran — another writer
-                // took it inside the window. Firing on_comment now would start a
-                // round on a reason naming findings it will never be handed, so
-                // it drops out of the running; but returning outright would
-                // strand whatever else went true this tick.
-                candidates.Remove(LoopOutputs.OnComment);
-            }
-            else
-            {
-                handedItems = handed;
-                detail = PrCommentDelivery.Describe(handed);
-            }
-        }
-
         var edge = PrNodeEdges.HighestPriority(candidates);
-        if (edge is null)
+        if (edge is LoopOutputs.OnRejected or LoopOutputs.OnComment)
         {
-            // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
-            if (announce)
-                await PublishChecksFinishedAsync(run, snapshot);
-            return;
+            // These two hand the run something that counts once, a comment or a person's review, so it is written
+            // with the signal: an interruption or a refusal leaves it to be handed over again.
+            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, async (row, runs) =>
+            {
+                // Only the round that is actually being handed the items consumes them:
+                // a higher-priority state winning this tick leaves them outstanding.
+                IReadOnlyList<RemotePrReviewItem> handed = Array.Empty<RemotePrReviewItem>();
+                if (edge == LoopOutputs.OnComment)
+                {
+                    // Describe what the WRITE handed over, not what this pass decided
+                    // before the forge fetch. The write re-decides against the ledger as
+                    // it stands, so the two disagree whenever the row moved inside that
+                    // window — a drop putting a finding back, another writer taking one.
+                    // Announcing the older batch records items as delivered that the
+                    // agent was never told about, and on this head they never fire again.
+                    // A write that never landed recorded nothing, so it consumed
+                    // nothing, and this tick behaves exactly as it did before there was
+                    // an effective batch to ask about.
+                    handed = await RecordHandoverAsync(runs, run.Id, review!) ?? review!.Decision.Items;
+                    if (handed.Count == 0)
+                    {
+                        // The batch was gone by the time the write ran — another writer
+                        // took it inside the window. Firing on_comment now would start a
+                        // round on a reason naming findings it will never be handed, so
+                        // it drops out of the running; but sending nothing outright would
+                        // strand whatever else went true this tick.
+                        candidates.Remove(LoopOutputs.OnComment);
+                        edge = PrNodeEdges.HighestPriority(candidates);
+                    }
+                }
+
+                return edge is null ? null : SignalFor(edge, row, snapshot, handed);
+            });
+        }
+        else if (edge is not null)
+        {
+            var (signal, byPerson) = SignalFor(edge, run, snapshot, Array.Empty<RemotePrReviewItem>());
+            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
         }
 
+        // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
+        if (edge is null && announce)
+            await PublishChecksFinishedAsync(run, snapshot);
+    }
+
+    /// <summary>
+    /// The signal for <paramref name="edge"/> and whether a person caused it. A person acting on the pull request is an
+    /// answer in the sense of ADR-0018 and refills the AI traversal budget as the run leaves the node; a bot's review, a
+    /// failing check or a conflict is not. A review that does is counted on <paramref name="row"/>, so it refills once.
+    /// </summary>
+    private static (NodeSignal Signal, bool ByPerson) SignalFor(
+        string edge, LoopRun row, RemotePrSnapshot snapshot, IReadOnlyList<RemotePrReviewItem> handed)
+    {
         // Carry why: the signal's output becomes the resumed node's output, so a
         // node wired to on_ci_failed reads the failing checks out of
         // {{Node.Input}} instead of guessing at red CI.
-        var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, run.WorkItemId));
-        // A person acting on the pull request is an answer in the sense of ADR-0018 and refills the AI traversal
-        // budget as the run leaves the node; a bot's review, a failing check or a conflict is not.
-        var countedReview = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt) : null;
-        var byPerson = edge switch
-        {
-            LoopOutputs.OnRejected => countedReview is not null,
-            LoopOutputs.OnComment => handedItems.Any(PrAuthor.IsPerson),
-            _ => false,
-        };
-        // The review is counted before the run leaves the node, so it can refill the budget only once.
-        if (countedReview is { } counted)
-            await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
-        await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+        var detail = handed.Count > 0 ? PrCommentDelivery.Describe(handed) : null;
+        var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, row.WorkItemId));
+        var counted = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, row.PrReviewCountedAt) : null;
+        row.PrReviewCountedAt = counted ?? row.PrReviewCountedAt;
+        return (signal, counted is not null || handed.Any(PrAuthor.IsPerson));
     }
 
     private async Task<bool> HasMovedPastAsync(LoopRun run, string? head, string pushed, CancellationToken ct)
@@ -624,10 +630,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
     /// round handed". Reports the items the winning write recorded, or null when
     /// no write landed at all.
     /// </summary>
-    private async Task<IReadOnlyList<RemotePrReviewItem>?> RecordHandoverAsync(LoopRun run, ReviewPass review)
+    private static async Task<IReadOnlyList<RemotePrReviewItem>?> RecordHandoverAsync(ILoopRunStore runs, Guid runId, ReviewPass review)
     {
         IReadOnlyList<RemotePrReviewItem> handed = Array.Empty<RemotePrReviewItem>();
-        var recorded = await PrCommentLedgerWriter.MutateAsync(_runs, run.Id, state =>
+        var recorded = await PrCommentLedgerWriter.MutateAsync(runs, runId, state =>
         {
             var decision = PrCommentDelivery.Decide(review.Fetched, review.Fetched.HeadSha, state);
             handed = decision.Items;
