@@ -78,7 +78,7 @@ internal sealed class WorkItemEdits
         }
         catch (Exception ex) when (SentWithoutAnswer(ex, ct))
         {
-            return new(WorkItemEditOutcome.Unanswered, "The WorkItem server did not answer, so the edit may have been made. Approve again to finish.");
+            return new(WorkItemEditOutcome.Unanswered, "The WorkItem Server did not answer, so the edit may have been made. Approve again to finish.");
         }
         if (updated is null)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
@@ -105,7 +105,7 @@ internal sealed class WorkItemEdits
             && (await _server.GetHistoryAsync(opts, workItemId, ct))?.Any(e => e.ActorDetail == detail) == true;
 
     /// <summary>
-    /// The WorkItem server knows nothing of cycles or of issue providers, so ILD checks an edit's dependency additions and
+    /// The WorkItem Server knows nothing of cycles or of issue providers, so ILD checks an edit's dependency additions and
     /// its linked issue before sending it. The check is not atomic with the write, the same as a human adding an edge.
     /// </summary>
     private async Task<string?> RefuseUnacceptableChangesAsync(RemoteWorkItem item, RequestPayloads.WorkItemEdit edit, CancellationToken ct)
@@ -135,7 +135,7 @@ internal sealed class WorkItemEdits
     };
 
     /// <summary>
-    /// Whether the item holds what the edit asks for, compared as the WorkItem server stores each value: text and tags as
+    /// Whether the item holds what the edit asks for, compared as the WorkItem Server stores each value: text and tags as
     /// sent, a branch or issue address trimmed with blank as none. An edit that asks for nothing is never "already applied".
     /// </summary>
     private static bool AlreadyApplied(RemoteWorkItem item, RequestPayloads.WorkItemEdit edit)

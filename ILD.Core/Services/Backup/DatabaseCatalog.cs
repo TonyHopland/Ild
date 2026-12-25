@@ -86,7 +86,7 @@ public sealed class DatabaseCatalog(IServiceScopeFactory scopes, ILogger<Databas
         {
             return await services.GetRequiredService<IWorkItemServerBackupClient>().GetInfoAsync(options, ct) is { } info
                 ? new DatabaseState(true, null, info)
-                : new DatabaseState(false, "This tracker does not support backup.", null);
+                : new DatabaseState(false, "This WorkItem Server does not support backup.", null);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException)
         {

@@ -36,6 +36,24 @@ public class LoopTemplateValidatorTests
     }
 
     [Fact]
+    public void A_node_is_named_by_its_label_and_also_by_its_id_when_another_shares_it()
+    {
+        LoopNodeDto Labelled(string id, string label)
+        {
+            var node = Node(id, "Cmd");
+            node.Label = label;
+            return node;
+        }
+        var g = new LoopTemplateGraph(Guid.NewGuid(),
+            new() { Node("s", "Start"), Node("c", "Cleanup"), Labelled("a", "Build"), Labelled("b", "Build"), Labelled("t", "Test") },
+            new() { Edge("s", "c") });
+
+        var errs = LoopTemplateValidator.Validate(g);
+
+        Assert.Contains("Unreachable nodes from Start: 'Build' (a), 'Build' (b), 'Test'", errs);
+    }
+
+    [Fact]
     public void Unreachable_node_is_invalid()
     {
         var g = new LoopTemplateGraph(Guid.NewGuid(),
@@ -161,7 +179,7 @@ public class LoopTemplateValidatorTests
             new() { Edge("s", "a"), Edge("a", "c") });
 
         var errs = LoopTemplateValidator.Validate(g);
-        Assert.Contains(errs, e => e.Contains("sessionPlaceholder"));
+        Assert.Contains(errs, e => e.Contains("give the session a name"));
     }
 
     private static LoopTemplateGraph TaggedAiGraph(string aiProviderTag)
@@ -242,14 +260,14 @@ public class LoopTemplateValidatorTests
     public void Session_placeholder_rejects_placeholders_other_than_loop_variables(string placeholder)
     {
         var errs = LoopTemplateValidator.Validate(SessionGraph(placeholder));
-        Assert.Contains(errs, e => e.Contains("sessionPlaceholder") && e.Contains("Var."));
+        Assert.Contains(errs, e => e.Contains("session name") && e.Contains("Var."));
     }
 
     [Fact]
     public void Fork_from_placeholder_rejects_placeholders_other_than_loop_variables()
     {
         var errs = LoopTemplateValidator.Validate(SessionGraph("dest", "{{PreviousNode.Output}}"));
-        Assert.Contains(errs, e => e.Contains("forkFromPlaceholder") && e.Contains("Var."));
+        Assert.Contains(errs, e => e.Contains("fork-from session") && e.Contains("Var."));
     }
 
     [Fact]

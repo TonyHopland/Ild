@@ -25,7 +25,7 @@ public static partial class ProviderSignIn
     }
 
     /// <summary>The message for a provider the gateway can no longer find.</summary>
-    public const string UnknownProviderMessage = "ILD holds no login for this provider. Sign in under Settings → AI Providers.";
+    public const string UnknownProviderMessage = "This AI provider no longer exists. Pick another agent.";
 
     /// <summary>Whether <paramref name="text"/> carries a message of <see cref="NotSignedInMessage"/>, in the agent's error or a result's.</summary>
     public static bool IsNotSignedIn(string? text)

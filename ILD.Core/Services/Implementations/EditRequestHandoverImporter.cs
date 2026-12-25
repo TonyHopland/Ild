@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// Takes over the edit proposals the WorkItem server held before edits became requests (ADR-0048): each is stored as a
+/// Takes over the edit proposals the WorkItem Server held before edits became requests (ADR-0048): each is stored as a
 /// <c>workItemEdit</c> request under its own id, then the server is told it can drop it. Storing skips ids already stored
 /// and the server forgets only what is acknowledged, so a crash anywhere between the two just repeats a harmless import.
 /// While the server cannot be reached or is not configured yet it tries again, so an upgrade does not need the two to start in order;
@@ -46,12 +46,12 @@ public sealed class EditRequestHandoverImporter : BackgroundService
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                _log.LogWarning(ex, "Could not import the WorkItem server's edit requests; trying again");
+                _log.LogWarning(ex, "Could not import the WorkItem Server's edit requests; trying again");
             }
             catch (Exception ex)
             {
                 // Not an outage, so waiting will not mend it; stopping the importer, not the host, and saying so.
-                _log.LogError(ex, "Importing the WorkItem server's edit requests failed and will not be retried until Ild restarts");
+                _log.LogError(ex, "Importing the WorkItem Server's edit requests failed and will not be retried until ILD restarts");
                 return;
             }
 
@@ -77,7 +77,7 @@ public sealed class EditRequestHandoverImporter : BackgroundService
             .ImportAsync(handed.OrderByDescending(h => h.CreatedAt).Select(RequestOf).ToList(), ct);
         if (stored.Count > 0)
             await client.AcknowledgeEditRequestHandoverAsync(opts, stored, _actor, ct);
-        _log.LogInformation("Imported {Count} of the WorkItem server's {Held} edit requests; the rest belong to other instances", stored.Count, handed.Count);
+        _log.LogInformation("Imported {Count} of the WorkItem Server's {Held} edit requests; the rest belong to other instances", stored.Count, handed.Count);
         return handed.Count;
     }
 

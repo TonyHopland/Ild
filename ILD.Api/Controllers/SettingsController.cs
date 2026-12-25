@@ -229,14 +229,14 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.SchedulerMaxConcurrent:
                 if (!int.TryParse(value, out var n) || n < 1 || n > 1000)
                 {
-                    error = "scheduler.maxConcurrent must be an integer between 1 and 1000";
+                    error = $"'Max concurrent running work items' ({key}) must be an integer between 1 and 1000";
                     return false;
                 }
                 break;
             case AppSettingKeys.SchedulerIsPaused:
                 if (!bool.TryParse(value, out var paused))
                 {
-                    error = "scheduler.isPaused must be 'true' or 'false'";
+                    error = $"'Scheduler paused' ({key}) must be 'true' or 'false'";
                     return false;
                 }
                 canonical = paused ? "true" : "false";
@@ -244,28 +244,28 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.RunRetentionDays:
                 if (!int.TryParse(value, out var days) || days < 0 || days > 3650)
                 {
-                    error = "run.retentionDays must be an integer between 0 (delete at the next cleanup) and 3650";
+                    error = $"'Keep finished runs for' ({key}) must be an integer between 0 (delete at the next cleanup) and 3650";
                     return false;
                 }
                 break;
             case AppSettingKeys.PrHeartbeatSeconds:
                 if (!int.TryParse(value, out var secs) || secs < 5 || secs > 3600)
                 {
-                    error = "pr.heartbeatSeconds must be an integer between 5 and 3600";
+                    error = $"'Poll PR state every' ({key}) must be an integer between 5 and 3600";
                     return false;
                 }
                 break;
             case AppSettingKeys.MaxAiTraversals:
                 if (!int.TryParse(value, out var aiSteps) || aiSteps < 1 || aiSteps > 1000)
                 {
-                    error = "ai.maxTraversals must be an integer between 1 and 1000";
+                    error = $"'Max AI steps without a person answering' ({key}) must be an integer between 1 and 1000";
                     return false;
                 }
                 break;
             case AppSettingKeys.ThrottleAutoResume:
                 if (!bool.TryParse(value, out var autoResume))
                 {
-                    error = "throttle.autoResume must be 'true' or 'false'";
+                    error = $"'Resume throttled runs automatically' ({key}) must be 'true' or 'false'";
                     return false;
                 }
                 canonical = autoResume ? "true" : "false";
@@ -273,49 +273,49 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.ThrottleRetryDelayMinutes:
                 if (!int.TryParse(value, out var retryMins) || retryMins < 1 || retryMins > 1440)
                 {
-                    error = "throttle.retryDelayMinutes must be an integer between 1 and 1440 (24 hours)";
+                    error = $"'Wait between attempts' ({key}) must be an integer between 1 and 1440 (24 hours)";
                     return false;
                 }
                 break;
             case AppSettingKeys.ThrottleMaxRetries:
                 if (!int.TryParse(value, out var retries) || retries < 1 || retries > 100)
                 {
-                    error = "throttle.maxRetries must be an integer between 1 and 100";
+                    error = $"'Attempts before asking you' ({key}) must be an integer between 1 and 100";
                     return false;
                 }
                 break;
             case AppSettingKeys.SessionIdleDays:
                 if (!int.TryParse(value, out var idle) || idle < 0 || idle > 3650)
                 {
-                    error = "session.idleDays must be an integer between 0 (never) and 3650";
+                    error = $"'Sign out after inactivity' ({key}) must be an integer between 0 (never) and 3650";
                     return false;
                 }
                 break;
             case AppSettingKeys.SessionMaxDays:
                 if (!int.TryParse(value, out var maxDays) || maxDays < 0 || maxDays > 3650)
                 {
-                    error = "session.maxDays must be an integer between 0 (never) and 3650";
+                    error = $"'Sign out after, however active' ({key}) must be an integer between 0 (never) and 3650";
                     return false;
                 }
                 break;
             case AppSettingKeys.NetworkMode:
                 if (!EgressRules.TryParseMode(value, out _))
                 {
-                    error = "network.mode must be 'off', 'monitor', 'whitelist' or 'blacklist'";
+                    error = $"'Network mode' ({key}) must be 'off', 'monitor', 'whitelist' or 'blacklist'";
                     return false;
                 }
                 break;
             case AppSettingKeys.NetworkLogRetentionDays:
                 if (!int.TryParse(value, out var logDays) || logDays < 0 || logDays > AppSettingKeys.MaxNetworkLogRetentionDays)
                 {
-                    error = $"network.logRetentionDays must be an integer between 0 (never) and {AppSettingKeys.MaxNetworkLogRetentionDays}";
+                    error = $"'Delete log entries after' ({key}) must be an integer between 0 (never) and {AppSettingKeys.MaxNetworkLogRetentionDays}";
                     return false;
                 }
                 break;
             case AppSettingKeys.ChatSmartTitles:
                 if (!bool.TryParse(value, out var smartTitles))
                 {
-                    error = "chat.smartTitles must be 'true' or 'false'";
+                    error = $"'Smart chat titles' ({key}) must be 'true' or 'false'";
                     return false;
                 }
                 canonical = smartTitles ? "true" : "false";
@@ -323,14 +323,14 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.ChatTitleMaxAttempts:
                 if (!int.TryParse(value, out var attempts) || attempts < 1 || attempts > AppSettingKeys.MaxChatTitleMaxAttempts)
                 {
-                    error = $"chat.titleMaxAttempts must be an integer between 1 and {AppSettingKeys.MaxChatTitleMaxAttempts}";
+                    error = $"'Stop trying after (messages)' ({key}) must be an integer between 1 and {AppSettingKeys.MaxChatTitleMaxAttempts}";
                     return false;
                 }
                 break;
             case AppSettingKeys.ChatAutoDeleteInactive:
                 if (!bool.TryParse(value, out var autoDelete))
                 {
-                    error = "chat.autoDeleteInactive must be 'true' or 'false'";
+                    error = $"'Delete inactive chats' ({key}) must be 'true' or 'false'";
                     return false;
                 }
                 canonical = autoDelete ? "true" : "false";
@@ -338,14 +338,14 @@ public class SettingsController : ControllerBase
             case AppSettingKeys.ChatAutoDeleteInactiveDays:
                 if (!int.TryParse(value, out var inactiveDays) || inactiveDays < 1 || inactiveDays > AppSettingKeys.MaxChatAutoDeleteInactiveDays)
                 {
-                    error = $"chat.autoDeleteInactiveDays must be an integer between 1 and {AppSettingKeys.MaxChatAutoDeleteInactiveDays}";
+                    error = $"'Delete chats inactive for' ({key}) must be an integer between 1 and {AppSettingKeys.MaxChatAutoDeleteInactiveDays}";
                     return false;
                 }
                 break;
             case AppSettingKeys.GlobalVariableMaxLength:
                 if (!int.TryParse(value, out var maxLength) || maxLength < 1 || maxLength > AppSettingKeys.MaxGlobalVariableMaxLength)
                 {
-                    error = $"globalVariables.maxLength must be an integer between 1 and {AppSettingKeys.MaxGlobalVariableMaxLength}";
+                    error = $"'Longest global variable value' ({key}) must be an integer between 1 and {AppSettingKeys.MaxGlobalVariableMaxLength}";
                     return false;
                 }
                 break;
@@ -353,7 +353,7 @@ public class SettingsController : ControllerBase
                 canonical = value.Trim();
                 if (AiAgentTag.Problem(canonical) is { } tagProblem)
                 {
-                    error = $"chat.titleProviderTag {tagProblem}";
+                    error = $"The agent tag for chat titles ({key}) {tagProblem}";
                     return false;
                 }
                 break;

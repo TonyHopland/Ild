@@ -247,7 +247,7 @@ public sealed class ChatServiceTests : IDisposable
 
         var last = _notifier.Appended[^1].Message;
         Assert.Equal(("assistant", false), (last.Role, last.Interrupted));
-        Assert.Equal("[chat-error] The chat's agent could not be started: read failed", last.Content);
+        Assert.Equal("The chat's agent could not be started: read failed", last.Content);
         Assert.Equal("agent-session", ReadSession(chat.Id).CurrentSessionId);
         using var verify = _db.Fresh();
         var firing = verify.ChatScheduleFirings.AsNoTracking().Single(f => f.Id == firingId);

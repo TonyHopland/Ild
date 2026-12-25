@@ -14,9 +14,9 @@ namespace ILD.Core.Services.Implementations;
 public sealed class RequestService : IRequestService
 {
     private const string LinkChanged = "The work item's linked issue changed, so the comment was not posted.";
-    private const string Unexpected = "Doing what was asked failed unexpectedly. Nothing is known to have been done.";
+    private const string Unexpected = "This failed unexpectedly, and part of it may have been done. Check before asking for it again.";
     private const string LeftTheAsk = "The run has left the question this was asked at, so nothing was sent.";
-    private const string WorkItemServerUnreachable = "The WorkItem server cannot be reached; nothing was changed. Try again.";
+    private const string WorkItemServerUnreachable = "The WorkItem Server cannot be reached; nothing was changed. Try again.";
 
     private readonly IRequestStore _requests;
     private readonly IRequestEvents _events;
@@ -367,7 +367,7 @@ public sealed class RequestService : IRequestService
         }
     }
 
-    /// <summary>A failed call or a timeout of the WorkItem server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
+    /// <summary>A failed call or a timeout of the WorkItem Server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
     private static bool IsOutage(Exception ex)
         => ex is HttpRequestException or TaskCanceledException;
 
@@ -398,7 +398,7 @@ public sealed class RequestService : IRequestService
         if (result.Merged || result.FiredEdge == LoopOutputs.OnMerged)
             return new(null, payload.PrUrl);
         if (result.FiredEdge is { } fired)
-            return new($"The run continued along {fired} instead of merging.");
+            return new($"The pull request was not merged: the run went on along {fired} to deal with it.");
         return new(result.Error ?? "The pull request was not merged.", KeepPending: !result.NoLongerHolds);
     }
 
@@ -490,7 +490,7 @@ public sealed class RequestService : IRequestService
         };
     }
 
-    /// <summary>Applies the edit if the item still holds what it did when asked, atomically on the WorkItem server.</summary>
+    /// <summary>Applies the edit if the item still holds what it did when asked, atomically on the WorkItem Server.</summary>
     private async Task<Applied> EditWorkItemAsync(Request request, WorkItemActor decider)
     {
         if (request.WorkItemId is null)
@@ -551,7 +551,7 @@ public sealed class RequestService : IRequestService
         catch (WorkItemCreateRefusedException ex)
         {
             // Answered, so this approval made nothing; the person may fix what was refused (an API key, say) and approve again.
-            return new($"The WorkItem server refused to create the work item: {ex.Message}", KeepPending: true);
+            return new($"The WorkItem Server refused to create the work item: {ex.Message}", KeepPending: true);
         }
         catch (WorkItemCreateUnansweredException ex)
         {
@@ -566,7 +566,7 @@ public sealed class RequestService : IRequestService
     }
 
     private const string CreateMayHaveBeenMade =
-        "The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.";
+        "The WorkItem Server cannot be reached, so the work item may have been created. Approve again to finish.";
 
     /// <summary>The work item exists by now, so a dependency that cannot be added is reported in the outcome and never makes the request ask to be approved again.</summary>
     private async Task<List<string>> AddDependenciesAsync(WorkItemActor actor, string id, IEnumerable<string> dependencies)

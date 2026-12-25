@@ -16,7 +16,7 @@ namespace ILD.Tests;
 public class LoopEngineThrottleParkTests
 {
     private const string ParkReason =
-        "Provider throttled this AI node — Resume will continue the same agent session where it left off.";
+        "The AI provider interrupted this node. Resume continues the same agent session where it left off.";
     private const string ProviderNotice = "You've hit your session limit · resets 9:40am (UTC)";
 
     private static LoopEngineHarness Harness(params NodeOutcome[] script)

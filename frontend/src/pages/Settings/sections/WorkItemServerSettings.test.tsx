@@ -15,8 +15,8 @@ const stored: WorkItemServerConfig = {
 const field = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
 const urlField = () => field(/url/i);
 const keyField = () => field(/api key/i);
-const pollField = () => field(/poll interval/i);
-const graceField = () => field(/grace interval/i);
+const pollField = () => field(/check for new work every/i);
+const graceField = () => field(/check while waiting for you every/i);
 
 async function renderLoaded(config: WorkItemServerConfig = stored) {
   vi.spyOn(services.workItemServerService, "get").mockResolvedValue(config);

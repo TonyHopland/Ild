@@ -199,7 +199,7 @@ public sealed class AgentTerminalService(
         var run = await runs.GetByIdAsync(runId) ?? throw new AgentTerminalRefusedException("The run no longer exists.");
         await runs.ReloadAsync(run);
         if (run.Status == LoopRunStatus.Running || (await engine.GetActiveRunIdsAsync()).Contains(runId))
-            throw new AgentTerminalRefusedException("The agent opens once the run stops executing: it is parked, done or failed.");
+            throw new AgentTerminalRefusedException("The agent opens once the run is waiting for you or has failed.");
         if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await sp.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, ct))
             throw new AgentTerminalRefusedException("The run has no worktree any more: it was cleaned up.");
         var workItem = await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(run.WorkItemId)

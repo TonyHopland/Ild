@@ -336,9 +336,9 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         {
             var reason = resolution.Kind switch
             {
-                LoopTemplateResolutionKind.None => "No loop found for existing tags",
+                LoopTemplateResolutionKind.None => "No loop found for existing tags. Edit the work item and pick one loop.",
                 LoopTemplateResolutionKind.Ambiguous =>
-                    $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}",
+                    $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}. Edit the work item and pick one loop.",
                 _ => "Unable to resolve template",
             };
             var transition = await _client.TransitionAsync(opts, ready.Id, new RemoteTransitionRequest

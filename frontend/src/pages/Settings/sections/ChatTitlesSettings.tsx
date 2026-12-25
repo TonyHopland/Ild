@@ -6,7 +6,7 @@ import { agentLabel } from "../../../utils/agentLabel";
 import { resolveAgentForTag } from "../../../utils/providerTags";
 import { NumericSettingField, SettingRow, Switch, useToggleSetting } from "../controls";
 
-const SmartTitlesLabel = "Smart session titles";
+const SmartTitlesLabel = "Smart chat titles";
 
 // The backend never asks an agent whose provider type cannot run without tools
 // for a title. An agent that does not report it is not assumed to be one.
@@ -82,10 +82,8 @@ export default function ChatTitlesSettings() {
         label={SmartTitlesLabel}
         help={
           <>
-            After a chat&apos;s first reply, ask a model for a short title that says what the chat
-            is about. While this is off, a chat is titled with the start of its first message and no
-            model is asked. Titles already made stay when it is turned off, and a chat you renamed
-            is never retitled.
+            A model writes a short title after a chat&apos;s first reply. Off, the title is the
+            start of the first message and no model is asked. Chats you renamed are never retitled.
             {smartTitles.error && (
               <span className="settings-error" role="alert">
                 {" "}
@@ -142,13 +140,13 @@ export default function ChatTitlesSettings() {
       </div>
       <NumericSettingField
         settingKey={ChatTitleSettingKeys.TitleMaxAttempts}
-        label="Title attempts"
+        label="Stop trying after (messages)"
         min={1}
         max={10}
         fallback={3}
         disabled={off}
       >
-        Try again after each reply until the chat has this many messages.
+        A title is tried after each reply until you have sent this many messages.
       </NumericSettingField>
     </section>
   );

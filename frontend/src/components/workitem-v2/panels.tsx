@@ -390,7 +390,7 @@ function FailedNodeCard({
         type="button"
         className="btn btn-sm btn-secondary"
         disabled={busy}
-        title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+        title="End the run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed."
         onClick={() => void cleanUpToBacklog()}
       >
         Clean up → Backlog
@@ -1125,11 +1125,9 @@ function RepoEnvEditor({
         <span className="preview-env-state">{repository.hasPreviewEnv ? "(set)" : "(none)"}</span>
       </summary>
       <div className="preview-message preview-env-warning" role="note">
-        ⚠ Repository-wide: stored encrypted in ILD on the <strong>{repository.name}</strong>{" "}
-        repository and applies to <strong>every</strong> work item that uses it, not just this one.
-        It is injected as environment variables when a preview starts — never written to a file in
-        the worktree, so it can't be committed to the repo — and takes effect on the next preview
-        start.
+        ⚠ Stored encrypted. Applies to <strong>every</strong> work item of the{" "}
+        <strong>{repository.name}</strong> repository, not just this one. Used from the next preview
+        start, and never written into the worktree.
       </div>
       <textarea
         className="preview-config-editor preview-env-editor"
@@ -1145,15 +1143,12 @@ function RepoEnvEditor({
         }
       />
       <div className="preview-message">
-        A preview reaches a database or anything else outside the container through a{" "}
-        <strong>forward</strong> declared in Settings → Network — point the connection string at{" "}
-        <code>127.0.0.1:&lt;local port&gt;</code>. Without one the attempt is dropped by the
-        firewall and times out with nothing recorded anywhere.
+        To reach a database or another service outside the container, add a forward in Settings →
+        Network and use <code>127.0.0.1:&lt;local port&gt;</code>.
       </div>
       <div className="preview-config-toolbar">
         <span className="preview-message">
-          {message ??
-            "Injected as env vars on preview start; these override the per-service ild.config env."}
+          {message ?? "These override the env in ild.config.json."}
         </span>
         <div className="preview-config-buttons">
           <button
@@ -1219,7 +1214,7 @@ export function PreviewPanel({
   if (!workItem.worktreePath) {
     return (
       <div className="wiv2-empty">
-        No worktree — QA preview is only available for items with an active worktree.
+        No worktree — preview is only available for items with an active worktree.
       </div>
     );
   }

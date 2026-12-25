@@ -120,12 +120,14 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)
             ? "this work item"
             : $"work item {holder.WorkItemId}";
-        // Neither way of freeing the branch will accept a run that is still
-        // going, so an active holder is told to end it first rather than
-        // sent to an action that would refuse it.
-        var howToFree = holder.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman
-            ? "That run is still active — let it finish or cancel it first, then clean it up (which keeps its history) or delete it"
-            : "Clean up that run to free the branch while keeping its history, or delete it outright";
+        // Clean up refuses any unfinished run and Delete refuses a running one,
+        // so the advice names only what the holder's status accepts.
+        var howToFree = holder.Status switch
+        {
+            LoopRunStatus.Running => "That run is still active. Let it finish, or choose Cancel run under Run actions on that work item's Runs tab. The branch is free once the run has ended. A pinned run, or one that ends as failed, keeps it until you then choose Clean up worktree (keeps its history) or Delete run in that menu",
+            LoopRunStatus.WaitingHuman => "That run is waiting for you. Open that work item's Runs tab and end it with Abandon run under Run actions (Clean up → Backlog if the run is halted), or remove it with Delete run. A pinned run keeps the branch after it is abandoned: then choose Clean up worktree (keeps its history) or Delete run",
+            _ => "Open that work item's Runs tab and, under Run actions, choose Clean up worktree (keeps its history) or Delete run",
+        };
         return Conflict(
             $"Branch `{name}` is already used locally by run {holder.Id} of {whose}. " +
             $"{howToFree}, or give this work item a different branch name.");

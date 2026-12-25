@@ -40,7 +40,16 @@ public sealed record RunTermination(
 
     /// <summary>What a command in a run whose <paramref name="noun"/> (pod or container) is gone is told, with the way on.</summary>
     public static string LostText(string noun)
-        => $"The run {noun} no longer exists. Retry the node: ILD makes the {noun} again with the work it kept. If the retry fails the same way, what the run had not pushed is lost and the work item has to be started again.";
+        => noun == "pod"
+            ? "The run pod no longer exists. Retry the node: ILD makes the pod again with the work it kept. If the retry fails the same way, what the run had not pushed is lost and the work item has to be started again."
+            // Only a Kubernetes run is made again from a record kept with it.
+            : $"The run {noun} no longer exists and ILD can't make it again. What the run had not pushed is still on its volume, but ILD can't reach it and cleaning up deletes it. Clean up the run and start the work item again.";
+
+    /// <summary><see cref="LostText"/> as a tab of the run shows it: beside the Restore pod button where the lost one was a pod.</summary>
+    public static string InTab(string lost)
+        => lost == LostText("pod")
+            ? "The run pod no longer exists. Press Restore pod to make it again with the work ILD kept. If that fails, what the run had not pushed is lost and the work item has to be started again."
+            : lost;
 
     /// <summary>The reason a node that failed this way is parked with: its own for an out-of-memory kill, the generic one for the rest.</summary>
     public string HumanFeedbackReason => Kind == RunTerminationKind.OutOfMemory ? HumanFeedbackReasons.OutOfMemory : HumanFeedbackReasons.NodeFailed;

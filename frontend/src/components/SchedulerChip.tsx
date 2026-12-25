@@ -11,7 +11,7 @@ function schedulerTitle(running: boolean, idle: boolean) {
     return "Nothing can run yet: a repository, an AI provider and a loop are needed. The scheduler is on and starts Ready items once they exist. Click to pause it.";
   }
   return running
-    ? "The scheduler is starting Ready items. Click to pause it: runs already going carry on to their next node."
+    ? "The scheduler is starting Ready items. Click to pause it: runs already going continue."
     : "The scheduler is paused: Ready items stay queued. Click to resume it.";
 }
 

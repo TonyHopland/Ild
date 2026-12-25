@@ -567,7 +567,7 @@ export default function EditPanel({
                 ) : (
                   workItem && (
                     <small id="wiv2-repository-hint" className="form-hint">
-                      Only the next run is affected.
+                      Used from the next run on.
                     </small>
                   )
                 )}
@@ -609,9 +609,7 @@ export default function EditPanel({
                   className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
                 >
                   {branchNameProblem ??
-                    (runBranch?.eligible
-                      ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
-                      : "Used verbatim by every run of this item. Only the next run is affected.")}
+                    (creating ? "Every run uses this branch." : "Used from the next run on.")}
                 </small>
                 <BranchRenameOffer
                   state={runBranch}
@@ -678,7 +676,7 @@ export default function EditPanel({
                   role={issueUrlError ? "alert" : undefined}
                 >
                   {issueUrlError ??
-                    "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
+                    "Agents can read this issue. Whether they may comment on it is set under Permissions."}
                 </small>
               </div>
 
@@ -713,9 +711,8 @@ export default function EditPanel({
                     aria-describedby="wiv2-base-branch-hint"
                   />
                   <small id="wiv2-base-branch-hint" className="form-hint">
-                    New branches start from this branch, and PRs are opened against it. It must
-                    exist on the remote when the run starts, or the run fails. Only the next run is
-                    affected.
+                    New branches start here and PRs target it. It must exist on the remote.
+                    {!creating && " Used from the next run on."}
                   </small>
                 </div>
                 <div className="form-group">

@@ -147,11 +147,9 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         </div>
       </div>
       <p className="gv-intro">
-        Values every loop prompt can read with <code>{"{{Global.<name>}}"}</code>, for conventions
-        that apply across all repositories. A run halts before a node that uses a global variable
-        that is missing or empty. Edits apply to the next prompt that is rendered; there is no
-        history. Agents cannot change them: they suggest a new value, which waits here for a human
-        to approve.
+        Values every loop prompt can read with <code>{"{{Global.<name>}}"}</code>. A run stops
+        before a node that uses a missing or empty one. Edits have no history. Agents can only
+        suggest changes, which you approve here.
       </p>
 
       {loadError && (

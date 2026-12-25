@@ -52,12 +52,12 @@ public sealed class PreviewResult<T>
     public async Task<PreviewResult<TOut>> MapAsync<TOut>(Func<T, Task<TOut>> map)
         => Refusal is { } refusal ? PreviewResult<TOut>.Failed(refusal, Message) : PreviewResult<TOut>.Ok(await map(_value!));
 
-    public IActionResult ToActionResult() => Refusal switch
+    public IActionResult ToActionResult(bool forPerson = false) => Refusal switch
     {
         null => new OkObjectResult(_value),
         PreviewRefusal.WorkItemNotFound => new NotFoundResult(),
         PreviewRefusal.ConfigNotFound => new NotFoundObjectResult(new { error = Message }),
-        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(Message ?? "")),
+        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(forPerson ? RunTermination.InTab(Message ?? "") : Message ?? "")),
         _ => new BadRequestObjectResult(new { error = Message }),
     };
 }

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>
@@ -23,6 +25,14 @@ internal static class AdapterFailureText
             return $"{text}{StdoutMarker}{Tail(stdout)}";
         return text;
     }
+
+    /// <summary>
+    /// The text without its leading <c>[name-error]</c> tag, for where a person reads it. Strip only after classifying:
+    /// <see cref="AiFailureClassifier"/> reads <c>error] 503</c> as a server error.
+    /// </summary>
+    public static string? WithoutCliTag(string? text) => text is null ? null : CliTag.Replace(text, string.Empty);
+
+    private static readonly Regex CliTag = new(@"^\[[a-z-]+-error\]\s*", RegexOptions.CultureInvariant);
 
     private const string StdoutMarker = " stdout=";
 

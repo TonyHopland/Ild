@@ -96,7 +96,7 @@ public sealed class StartNodeExecutor : INodeExecutor
             var (installError, warning) = await RunInstallAsync(preview, worktreePath, repo.PreviewEnv, feeds.Feeds, volumes, ctx.CancellationToken);
             if (installError is not null)
             {
-                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"ild.config install failed: {installError}");
+                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"ild.config.json install failed: {installError}");
                 yield break;
             }
             if (warning is not null)
@@ -119,7 +119,7 @@ public sealed class StartNodeExecutor : INodeExecutor
             // warning rather than failing the run on it.
             return result.Installed
                 ? (null, null)
-                : (null, $"ild.config install skipped: {result.Message}");
+                : (null, $"ild.config.json install skipped: {result.Message}");
         }
         catch (Exception ex)
         {
@@ -247,8 +247,8 @@ public sealed class StartNodeExecutor : INodeExecutor
             && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, baseBranch))
         {
             return (false, null,
-                $"base branch 'origin/{baseBranch}' does not exist on the remote — "
-                + "fix the work item's base branch or push it, then re-run");
+                $"The base branch '{baseBranch}' does not exist on the remote. Push it and retry this node, "
+                + "or send the item back to Backlog, change its base branch and start it again.");
         }
 
         // Unconditional: a fresh clone sits on the remote's default branch, so

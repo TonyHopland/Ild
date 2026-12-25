@@ -179,7 +179,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
             var name = (await scope.ServiceProvider.GetRequiredService<IProviderStore>().GetAiProviderByIdAsync(provider))!.Name;
             Assert.Contains($"provider '{name}'", body);
         }
-        Assert.Contains("Settings > Network", body);
+        Assert.Contains("Settings → Network", body);
         Assert.DoesNotContain("real", body);
         Assert.DoesNotContain("upstream\"", body);
         Assert.Empty(_hits);

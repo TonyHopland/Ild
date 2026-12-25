@@ -180,7 +180,7 @@ public class AiProvidersControllerTests : IDisposable
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
         var json = System.Text.Json.JsonSerializer.Serialize(badRequest.Value);
-        Assert.Contains("BaseUrl", json);
+        Assert.Contains("Base URL", json);
     }
 
     [Theory]

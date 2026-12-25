@@ -166,7 +166,7 @@ public class LoopRunsControllerTests
         var options = Assert.IsType<AgentTerminalOptions>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.Empty(options.Agents);
         Assert.Null(options.PreselectedAgentId);
-        Assert.Contains("stops executing", options.UnavailableReason);
+        Assert.Contains("waiting for you or has failed", options.UnavailableReason);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public class LoopRunsControllerTests
         var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), conflict.Value);
+        Assert.Equal(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod")), RunPodLostException.Code), conflict.Value);
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public class LoopRunsControllerTests
 
         var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
-        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
+        Assert.Equal(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod")), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
         pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         host.As<IRunHostOperator>().Verify(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>()), Times.Once);
     }

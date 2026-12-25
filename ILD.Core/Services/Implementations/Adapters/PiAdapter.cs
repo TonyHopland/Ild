@@ -152,7 +152,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override async Task PrepareAsync()
         {
             if (string.IsNullOrWhiteSpace(_settings.BinaryPath))
-                throw Failed("[pi-error] binaryPath is not configured");
+                throw Failed($"[pi-error] {LaunchRefusal.CustomCliPath(_ctx.Provider.Name)}");
 
             await _adapter.RunHost.CreateDirectoryAsync(_sessionDirectory, _ctx.Cancel);
             await _adapter.PrepareRuntimeFilesAsync(_settings, _ctx.Cancel);

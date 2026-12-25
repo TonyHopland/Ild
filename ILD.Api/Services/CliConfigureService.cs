@@ -83,7 +83,7 @@ public sealed class CliConfigureService(
                 throw new AgentTerminalRefusedException(InteractiveProviderSessionService.BuildUnavailableMessage(provider, binary));
         }
         else if (config.BinaryPath is not null)
-            throw new AgentTerminalRefusedException($"{provider.Name} has a custom binary path, which does not exist in the CLI's container or pod; clear the binary path to configure it with the managed CLI.");
+            throw new AgentTerminalRefusedException(LaunchRefusal.CustomCliPath(provider.Name));
         else if (managed is not null && ManagedAgentInstall.CurrentVersionId(ManagedAgentInstall.ResolveDataRoot(), managed) is null)
             throw new AgentTerminalRefusedException(InteractiveProviderSessionService.BuildUnavailableMessage(provider, binary));
 

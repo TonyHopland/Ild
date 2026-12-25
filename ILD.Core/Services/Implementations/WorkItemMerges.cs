@@ -14,6 +14,8 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>Merging a work item's pull request, and continuing the run on what became of it.</summary>
 internal sealed class WorkItemMerges
 {
+    internal const string HeadMovedRefusal = "New commits were pushed after this merge was asked for. Check them, then merge again.";
+
     private readonly IWorkItemServerClient _server;
     private readonly IWorkItemServerOptionsResolver _options;
     private readonly ILoopRunStore _loopRunStore;
@@ -147,7 +149,7 @@ internal sealed class WorkItemMerges
             await RecordMergeAsync(wi.Id, runId, wi.PrUrl);
         var headMoved = pinnedHeadSha is not null && current is not null && current.HeadSha != pinnedHeadSha;
         var refusal = current is null ? "The pull request's state could not be read. Try again."
-            : headMoved ? "The pull request's head moved past the commit that was asked to be merged."
+            : headMoved ? HeadMovedRefusal
             : PrMergeGate.Refusal(current);
         if (refusal is not null)
         {
@@ -173,7 +175,7 @@ internal sealed class WorkItemMerges
         catch (RemoteMergeQueueRequiredException)
         {
             await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} refused: {RemoteMergeQueueRequiredException.ForPerson}", _logger);
-            return new MergePullRequestResult(false, RemoteMergeQueueRequiredException.ForPerson, false, null);
+            return new MergePullRequestResult(false, $"{RemoteMergeQueueRequiredException.ForPerson} Please merge it yourself.", false, null);
         }
 
         // The history entry goes in first, ahead of the snapshot read, the branch and the edge: the WorkItem Server keeps

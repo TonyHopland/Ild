@@ -14,7 +14,7 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>Executing one node and interpreting the outcomes its executor yields.</summary>
 public sealed partial class LoopEngine
 {
-    /// <summary>ANSI SGR sequence (bold cyan) that wraps the <c>[Ild: &lt;label&gt;]</c>
+    /// <summary>ANSI SGR sequence (bold cyan) that wraps the <c>[ILD: &lt;label&gt;]</c>
     /// node transition marker so the xterm live view renders node hand-offs in a
     /// distinct colour from ordinary output, making node changes easy to spot.</summary>
     private const string NodeMarkerColor = "\u001b[1;36m";
@@ -179,7 +179,7 @@ public sealed partial class LoopEngine
         // Capture the complete live stream into the per-run buffer (which both
         // backs the mid-run replay and assigns the sequence number) before
         // broadcasting each chunk, so the live and backlog views stay in sync.
-        // The first chunk a node emits is preceded by an `[Ild: <label>]`
+        // The first chunk a node emits is preceded by an `[ILD: <label>]`
         // transition marker, wrapped in an ANSI colour (see NodeMarkerColor) so
         // the live view renders node hand-offs in a distinct colour and the
         // change between nodes is easy to spot.
@@ -189,7 +189,7 @@ public sealed partial class LoopEngine
             {
                 if (Interlocked.Exchange(ref headerEmitted, 1) == 0)
                 {
-                    var header = $"\n{NodeMarkerColor}[Ild: {NodeDisplayName(node)}]{AnsiReset}\n";
+                    var header = $"\n{NodeMarkerColor}[ILD: {NodeDisplayName(node)}]{AnsiReset}\n";
                     var headerSeq = _progressBuffer.Append(run.Id, header);
                     await _notifier.NodeProgressAsync(run.Id, node.Id, header, headerSeq);
                 }

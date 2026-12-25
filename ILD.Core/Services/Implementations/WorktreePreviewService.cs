@@ -295,8 +295,8 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         {
             return PreviewTarget.Failed(
                 PreviewTargetOutcome.NoWorktree,
-                $"Work item {workItemId} has no worktree yet, so there is nothing to preview. "
-                + "A worktree is created when a run reaches its Start node.");
+                $"Work item {workItemId} has no worktree now, so there is nothing to preview. "
+                + "It has one while a run is under way.");
         }
 
         if (_lifecycles.Find(PreviewPaths.Normalize(workItem.WorktreePath))?.Runtime is not { } runtime)

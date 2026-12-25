@@ -516,7 +516,7 @@ public class LoopRunsController : ControllerBase
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
-            return BadRequest(new { error = "Cannot delete a running loop. Cancel it first." });
+            return BadRequest(new { error = "This run is still running. Cancel it before deleting it." });
         if (User.Identity?.Name is not { Length: > 0 })
             return Unauthorized();
 
@@ -757,7 +757,7 @@ public class LoopRunsController : ControllerBase
     private async Task<string?> TerminalRefusalAsync(LoopRun run)
     {
         if (run.Status == LoopRunStatus.Running)
-            return "The terminal opens once the run stops executing: it is parked, done or failed.";
+            return "The terminal opens once the run is waiting for you or has failed.";
         if (PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath))
             return PredatesContainersException.Text;
         if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await HttpContext.RequestServices.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, HttpContext.RequestAborted))
@@ -889,7 +889,7 @@ public class LoopRunsController : ControllerBase
         // Only when there are no figures is the pod looked for: the tab then offers to restore it rather than read "unavailable" (ADR-0040).
         if (stats is not { Running: true } && !string.IsNullOrEmpty(run.WorktreePath)
             && await pods.LostRunAsync(run.WorktreePath, HttpContext.RequestAborted) is not null)
-            return Conflict(new RunPodLostResponse(RunTermination.LostText("pod")));
+            return Conflict(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod"))));
         if (failed) return Ok(new { state = "unavailable" });
         if (owner is null || stats is null)
             return Ok(new { state = "unsupported" });

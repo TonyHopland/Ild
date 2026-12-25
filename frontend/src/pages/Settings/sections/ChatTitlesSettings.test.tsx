@@ -45,8 +45,7 @@ describe("Chat titles card", () => {
 
     await waitFor(() =>
       expect(
-        (screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement)
-          .checked,
+        (screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     await waitFor(() => expect(field().tag.value).toBe("Fast"));
@@ -211,7 +210,7 @@ describe("Chat titles card", () => {
 
 describe("Saving the chat titles card", () => {
   const toggle = () =>
-    screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement;
+    screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement;
 
   function stored(smartTitles: string) {
     vi.spyOn(authServices.settingsService, "get").mockImplementation(async (key: string) => ({
@@ -339,9 +338,9 @@ describe("Chat titles card reads what the backend reports about the provider", (
   });
 });
 
-describe("Smart session titles switch", () => {
+describe("Smart chat titles switch", () => {
   const toggle = () =>
-    screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement;
+    screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement;
 
   test("a flip is not undone by a first read that arrives after it", async () => {
     let answer!: (value: { key: string; value: string }) => void;
@@ -458,7 +457,7 @@ describe("Smart session titles switch", () => {
   });
 });
 
-describe("Title attempts", () => {
+describe("Stop trying after (messages)", () => {
   test("are shut while the switch is off, and save once it is on", async () => {
     vi.spyOn(authServices.settingsService, "get").mockImplementation(async (key: string) => ({
       key,
@@ -476,11 +475,11 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.value).toBe("3"));
     expect(attempts.disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /smart session titles/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /smart chat titles/i }));
     await waitFor(() => expect(attempts.disabled).toBe(false));
 
     fireEvent.change(attempts, { target: { value: "5" } });
@@ -510,7 +509,7 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     fireEvent.change(attempts, { target: { value: "5" } });
     fireEvent.blur(attempts);
@@ -551,7 +550,7 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     // The default, retyped before the read says 5 is stored.
     fireEvent.change(attempts, { target: { value: "" } });
@@ -574,7 +573,7 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     fireEvent.change(attempts, { target: { value: "4" } });
     fireEvent.blur(attempts);

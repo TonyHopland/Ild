@@ -450,35 +450,35 @@ public class WorkItemsController : ControllerBase
 
     [HttpGet("{id}/preview")]
     public async Task<IActionResult> GetPreview(string id)
-        => (await _preview.GetStatusAsync(id)).ToActionResult();
+        => (await _preview.GetStatusAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/start")]
     public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
-        => (await _preview.StartAsync(id, request, ct)).ToActionResult();
+        => (await _preview.StartAsync(id, request, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/stop")]
     public async Task<IActionResult> StopPreview(string id)
-        => (await _preview.StopAsync(id)).ToActionResult();
+        => (await _preview.StopAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/start")]
     public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
-        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult();
+        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/stop")]
     public async Task<IActionResult> StopPreviewService(string id, string service)
-        => (await _preview.StopServiceAsync(id, service)).ToActionResult();
+        => (await _preview.StopServiceAsync(id, service)).ToActionResult(forPerson: true);
 
     [HttpGet("{id}/preview/services/{service}/config")]
     public async Task<IActionResult> GetPreviewServiceConfig(string id, string service)
-        => (await _preview.GetServiceConfigAsync(id, service)).ToActionResult();
+        => (await _preview.GetServiceConfigAsync(id, service)).ToActionResult(forPerson: true);
 
     [HttpPut("{id}/preview/services/{service}/config")]
     public async Task<IActionResult> UpdatePreviewServiceConfig(string id, string service, [FromBody] WorktreePreviewServiceConfigUpdateRequest? request)
-        => (await _preview.UpdateServiceConfigAsync(id, service, request)).ToActionResult();
+        => (await _preview.UpdateServiceConfigAsync(id, service, request)).ToActionResult(forPerson: true);
 
     [HttpGet("{id}/preview/logs")]
     public async Task<IActionResult> GetPreviewLog(string id, [FromQuery] string service)
-        => (await _preview.GetLogAsync(id, service)).ToActionResult();
+        => (await _preview.GetLogAsync(id, service)).ToActionResult(forPerson: true);
 
     [HttpGet("{id}/files/commits")]
     public async Task<IActionResult> GetFileCommits(string id)
@@ -696,8 +696,8 @@ public class WorkItemsController : ControllerBase
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogWarning(ex, "WorkItemServer unreachable for {Method} {Path}", Request.Method, Request.Path);
-            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+            _logger.LogWarning(ex, "WorkItem Server unreachable for {Method} {Path}", Request.Method, Request.Path);
+            return StatusCode(503, new { error = "WorkItem Server unreachable", detail = ex.Message });
         }
     }
 

@@ -31,22 +31,22 @@ const MODES: { value: NetworkMode; label: string; help: string }[] = [
   {
     value: "off",
     label: "Off",
-    help: "Neither list is in effect. Agents connect directly, to any host, any port and any protocol (SSH, UDP and raw TCP too), with no proxy, and nothing is logged except what goes through a forward.",
+    help: "Agents bypass the proxy, so no rule is in effect.",
   },
   {
     value: "monitor",
     label: "Monitor",
-    help: "Every destination is logged and neither list is in effect. Protected destinations, ILD's loopback and other runs' networks are still refused.",
+    help: "Every destination is logged and no rule is in effect. Protected destinations, ILD's loopback and other runs' networks are still refused.",
   },
   {
     value: "whitelist",
     label: "Whitelist",
-    help: "Only hosts on the allow list are reachable; everything else is refused.",
+    help: "Only hosts on the Whitelist are reachable; everything else is refused.",
   },
   {
     value: "blacklist",
     label: "Blacklist",
-    help: "Hosts on the block list are refused; everything else is reachable.",
+    help: "Hosts on the Blacklist are refused; everything else is reachable.",
   },
 ];
 
@@ -695,14 +695,14 @@ export default function NetworkSettings() {
       )}
       {mode === "off" && (
         <div className="net-banner">
-          <strong>Network mode is Off.</strong> Agents launched in it connect directly and can reach
-          any host, with no proxy, and only their connections through a forward are logged.
+          <strong>Network mode is Off.</strong> Agents connect directly, to any host and over any
+          protocol (SSH and UDP too), and only forwards are logged.
           {contained && (
             <>
               {" "}
-              In a run's container or pod that is a route out of the run itself, so every process of
-              that run can use it while it is attached, and the Protected destinations do not apply:
-              agents can reach ILD's database, the WorkItem Server and the Kubernetes API directly.
+              In a run's container or pod every process of that run can use this route, and
+              Protected destinations don't apply: agents can reach ILD's database, the WorkItem
+              Server and the Kubernetes API.
             </>
           )}
         </div>
@@ -711,9 +711,8 @@ export default function NetworkSettings() {
         <div className="net-banner" role="status">
           <strong>Direct route:</strong>{" "}
           {routes.map((r) => (r.chat ? "all chats" : `run ${r.ownerId.slice(0, 8)}`)).join(", ")}. A
-          run keeps its direct route until the next agent launch after Off, and then only once no
-          process launched in Off is still running in it. Chats share one container, so one chat
-          launched in Off opens it for all of them.
+          run keeps it until an agent is launched after Off and nothing launched in Off is still
+          running. Chats share one container, so one chat opens it for all of them.
         </div>
       )}
       {listError && <div className="settings-error">{listError}</div>}
@@ -726,9 +725,8 @@ export default function NetworkSettings() {
           label="Mode"
           help={
             <>
-              {activeMode?.help} Switching to or from Off applies to the next agent launch; running
-              agents keep the network they started with. A change between Monitor, Whitelist and
-              Blacklist, or to a list, applies to the next connection; nothing needs a restart.
+              {activeMode?.help} A change to or from Off applies from the next agent launch; running
+              agents keep their network. Other changes apply to the next connection.
               {filtering && (
                 <>
                   {" "}
@@ -778,7 +776,7 @@ export default function NetworkSettings() {
       <ConfirmModal
         isOpen={confirmingOff}
         title="Turn the network proxy off?"
-        message="Agents launched from now on are not filtered: they connect directly and can reach any host, including your LAN and cloud metadata. Protected destinations do not apply to a direct connection, so they can also reach ILD's database, the WorkItem Server and the Kubernetes API. In a container or pod the route belongs to the whole run, not just the agent. Agents already running keep the network they started with."
+        message="Agents launched from now on connect directly to any host, including your LAN, cloud metadata, ILD's database, the WorkItem Server and the Kubernetes API. In a container or pod the whole run gets that route. Running agents keep their network."
         confirmText="Turn off"
         onCancel={() => setConfirmingOff(false)}
         onConfirm={() => {
@@ -798,21 +796,9 @@ export default function NetworkSettings() {
           <h3 className="settings-card-title">Rules</h3>
         </div>
         <p className="settings-card-note">
-          ILD ships no allow list. Run in Monitor, review the traffic log, then allow the hosts you
-          want. The Installers scope covers what a toolchain installer downloads while it installs a
-          run's tools, which no provider's rules apply to.
+          ILD ships with an empty Whitelist: run in Monitor, then allow hosts from the traffic log.
+          Installers rules cover toolchain downloads, which provider rules don&apos;t.
         </p>
-        {mode === "monitor" && (
-          <p className="settings-card-note">
-            Monitor blocks nothing but protected destinations, ILD&apos;s loopback and other
-            runs&apos; networks, so no rule is in effect. Every destination is logged.
-          </p>
-        )}
-        {mode === "off" && (
-          <p className="settings-card-note">
-            Agents bypass the proxy, so no rule is in effect and only forwards are logged.
-          </p>
-        )}
         <div className="net-toolbar">
           <input
             type="search"
@@ -854,13 +840,8 @@ export default function NetworkSettings() {
           <h3 className="settings-card-title">Forwards</h3>
         </div>
         <p className="settings-card-note">
-          A named destination the orchestrator relays on loopback, for clients that cannot be
-          pointed at a proxy — databases, caches, mail. Point the client at{" "}
-          <code>127.0.0.1:&lt;local port&gt;</code>. In a run&apos;s container the
-          destination&apos;s own name and port also answer, so a TLS client can verify the host
-          name; in a Kubernetes pod, under <code>dotnet run</code> and for an IP address only the
-          loopback form exists. The rules above still decide whether the connection is made, and the
-          log below still records it under the destination&apos;s host name.
+          For clients that can&apos;t use a proxy, such as databases and mail: point them at{" "}
+          <code>127.0.0.1:&lt;local port&gt;</code>. The rules and the traffic log apply as usual.
         </p>
         {forwardError && <div className="settings-error">{forwardError}</div>}
         <ForwardTable

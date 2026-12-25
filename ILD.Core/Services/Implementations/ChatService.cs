@@ -482,7 +482,7 @@ public sealed class ChatService : IChatService
         catch (Exception ex)
         {
             var reason = $"The chat's agent could not be started: {ex.Message}";
-            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {reason}", interrupted: false, session.CurrentSessionId, ct);
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, reason, interrupted: false, session.CurrentSessionId, ct);
             await EndScheduledFiringAsync(session, turnId, reason);
             return;
         }
@@ -500,14 +500,14 @@ public sealed class ChatService : IChatService
         catch (IOException ex)
         {
             var reason = $"The chat's container could not be prepared: {ex.Message}";
-            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {reason}", interrupted: false, newSessionId: null, ct);
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, reason, interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, reason);
             return;
         }
 
         if (PredatesContainersException.Applies(_runHost, session.ScratchPath))
         {
-            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {PredatesContainersException.Text}", interrupted: false, newSessionId: null, ct);
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, PredatesContainersException.Text, interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, PredatesContainersException.Text);
             return;
         }
@@ -516,7 +516,7 @@ public sealed class ChatService : IChatService
         {
             var deleted = AgentDeletedMessage(session.ProviderType);
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] {deleted}", interrupted: false, newSessionId: null, ct);
+                deleted, interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, deleted);
             return;
         }
@@ -531,7 +531,7 @@ public sealed class ChatService : IChatService
         catch (Exception ex)
         {
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] no adapter for provider type '{provider.Type}': {ex.Message}", interrupted: false, newSessionId: null, ct);
+                $"No adapter for provider type '{provider.Type}': {ex.Message}", interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, $"No adapter for provider type '{provider.Type}': {ex.Message}");
             return;
         }
@@ -623,7 +623,7 @@ public sealed class ChatService : IChatService
         }
         catch (Exception ex)
         {
-            result = NodeExecutionResult.Fail($"[chat-error] {ex.Message}");
+            result = NodeExecutionResult.Fail(ex.Message);
         }
         finally
         {
@@ -638,7 +638,7 @@ public sealed class ChatService : IChatService
         else if (result.Success)
             content = string.IsNullOrEmpty(result.Output) ? streamed.ToString() : result.Output!;
         else
-            content = !string.IsNullOrWhiteSpace(result.Output) ? result.Output! : $"[chat-error] {result.Error}";
+            content = AdapterFailureText.WithoutCliTag(!string.IsNullOrWhiteSpace(result.Output) ? result.Output : result.Error) ?? string.Empty;
 
         // This turn's OWN binding, which is not the same thing as the session the
         // turn ends on: newSessionId below falls back to the binding we were already
@@ -664,7 +664,7 @@ public sealed class ChatService : IChatService
 
         // A stopped turn is recorded by whoever started it, which the runner tells.
         if (!interrupted)
-            await EndScheduledFiringAsync(session, turnId, result.Success ? null : result.Error ?? "The agent failed.");
+            await EndScheduledFiringAsync(session, turnId, result.Success ? null : AdapterFailureText.WithoutCliTag(result.Error) ?? "The agent failed.");
 
         // Whether the turn succeeded is known only here: a failed turn's reply may be
         // stored as the CLI's output, indistinguishable from an answer. Not awaited: a

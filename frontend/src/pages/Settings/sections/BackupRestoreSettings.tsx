@@ -20,12 +20,12 @@ const DATABASES: { key: BackupDatabaseKey; heading: string; what: string }[] = [
   {
     key: "core",
     heading: "ILD data (core database)",
-    what: "Templates, runs, chats, providers, settings and users.",
+    what: "Templates, runs, chats, requests, providers, settings and users.",
   },
   {
     key: "workitems",
     heading: "Work item data (WorkItem Server database)",
-    what: "Work items, their history, attachments and proposed edits.",
+    what: "Work items, their history and attachments.",
   },
 ];
 
@@ -316,18 +316,15 @@ export default function BackupRestoreSettings({ onChanged }: { onChanged: () => 
         <h3 className="settings-card-title">Backup and restore</h3>
       </div>
       <p className="settings-card-note">
-        A backup is one encrypted file per database. Its passphrase is never stored: without it the
-        file cannot be read, and ILD cannot recover it. A backup never contains ILD_SECRET_KEY, the
-        session pepper or the database passwords. Keep your .env safe separately, because a restore
-        needs the same ILD_SECRET_KEY.
+        One encrypted file per database. Without its passphrase it can&apos;t be read or recovered.
+        It never contains ILD_SECRET_KEY, the session pepper or database passwords: keep your .env
+        safe, since a restore needs the same ILD_SECRET_KEY.
       </p>
       <p className="settings-error backup-warning">
-        A restore replaces all current data in that database and restarts ILD for its own data.
-        Restoring one database without the other can leave them inconsistent. Restore both, in this
-        order: make sure the scheduler is paused and no run is executing, restore the work items
-        first, then the ILD data, within 15 minutes of each other. ILD cancels runs whose work item
-        is missing, and the WorkItem Server hands claimed items back to Ready after 15 minutes
-        without a heartbeat.
+        A restore replaces all data in that database, and restoring ILD data restarts ILD. One
+        database alone can leave them inconsistent: with the scheduler paused and no run executing,
+        restore the work items first, then the ILD data within 15 minutes, or runs can be cancelled
+        and claimed items handed back to Ready.
       </p>
 
       {error && (

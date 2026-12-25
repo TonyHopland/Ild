@@ -597,7 +597,7 @@ public class CheckNodeExecutorTests
 
         var wait = Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]);
         Assert.Equal(HumanFeedbackReasons.ChecksFailingUnchanged, wait.Reason);
-        Assert.Contains("The same checks (unit) failed again at the same tree", wait.Output);
+        Assert.Contains("The same checks (unit) failed again and no file has changed", wait.Output);
         Assert.Contains("- unit: failed", wait.Output);
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
     }

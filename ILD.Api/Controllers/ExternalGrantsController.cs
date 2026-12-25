@@ -148,7 +148,7 @@ public class ExternalGrantsController : ControllerBase
         }
         catch (HttpRequestException ex)
         {
-            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+            return StatusCode(503, new { error = "WorkItem Server unreachable", detail = ex.Message });
         }
     }
 

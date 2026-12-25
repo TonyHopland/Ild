@@ -279,8 +279,8 @@ describe("PreviewPanel against the services", () => {
     await renderPreview();
 
     const warning = await screen.findByRole("note");
-    expect(warning.textContent).toMatch(/Repository-wide/);
-    expect(warning.textContent).toMatch(/every.*work item that uses it, not just this one/);
+    expect(warning.textContent).toMatch(/Stored encrypted/);
+    expect(warning.textContent).toMatch(/every work item of the .* repository, not just this one/);
 
     // Egress out of the container is dropped silently, so the .env editor says
     // where a connection string is actually meant to point.

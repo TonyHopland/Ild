@@ -131,7 +131,7 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         // The adapter's raw output is what tells the human when the limit resets.
         Assert.Equal(SessionLimitNotice, parked.Output);
-        Assert.Contains("continue the same agent session", parked.Reason);
+        Assert.Contains("continues the same agent session", parked.Reason);
         // The session id captured mid-stream is what Resume will continue from,
         // and the park read it back from the row rather than from its own
         // (pre-node, still null) copy of the run.
@@ -152,7 +152,7 @@ public class AINodeExecutorThrottleParkTests
         var outcomes = await RunAsync(sp, run);
 
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
-        Assert.Contains("restart this node from the beginning", parked.Reason);
+        Assert.Contains("runs this node again from the beginning", parked.Reason);
         Assert.Null(db.Fresh().LoopRuns.First(r => r.Id == run.Id).CurrentAiSessionId);
     }
 
@@ -318,7 +318,7 @@ public class AINodeExecutorThrottleParkTests
         var run = SeedRun(db);
 
         var firstPark = Assert.IsType<NodeOutcome.Interrupted>((await RunAsync(sp, run)).Last());
-        Assert.Contains("continue the same agent session", firstPark.Reason);
+        Assert.Contains("continues the same agent session", firstPark.Reason);
 
         // Resume, as ResumeFromHaltAsync does: a non-null note is the flag that
         // makes the node continue the captured session.
@@ -332,7 +332,7 @@ public class AINodeExecutorThrottleParkTests
         var secondPark = Assert.IsType<NodeOutcome.Interrupted>((await RunAsync(sp, run)).Last());
 
         Assert.Equal("sess-live-3", db.Fresh().LoopRuns.First(r => r.Id == run.Id).CurrentAiSessionId);
-        Assert.Contains("continue the same agent session", secondPark.Reason);
+        Assert.Contains("continues the same agent session", secondPark.Reason);
         // ...and the resumed turn really did continue that session.
         Assert.Equal("sess-live-3", adapter.Calls.Last().SessionId);
     }
@@ -349,7 +349,7 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         Assert.Contains(message, parked.Reason);
         Assert.Contains("press Resume", parked.Reason);
-        Assert.DoesNotContain("throttled", parked.Reason);
+        Assert.DoesNotContain("interrupted", parked.Reason);
     }
 
     [Fact]
@@ -385,6 +385,6 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         Assert.Contains("signed out", parked.Reason);
         Assert.Contains("press Resume", parked.Reason);
-        Assert.DoesNotContain("throttled", parked.Reason);
+        Assert.DoesNotContain("interrupted", parked.Reason);
     }
 }

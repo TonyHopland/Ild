@@ -81,22 +81,21 @@ public class BranchNameOverrideServiceTests : IDisposable
     }
 
     /// <summary>
-    /// Both ways of freeing the branch refuse a run that has not finished, so
-    /// the advice has to depend on the holder's status — pointing someone at
-    /// Clean up or Delete while the holder is live sends them to a 400.
+    /// Clean up refuses a run that has not finished and Delete refuses a running
+    /// one, so the advice has to depend on the holder's status.
     /// </summary>
     [Theory]
-    [InlineData(LoopRunStatus.Running)]
-    [InlineData(LoopRunStatus.WaitingHuman)]
-    public async Task An_active_holder_is_told_to_end_the_run_before_freeing_the_branch(LoopRunStatus status)
+    [InlineData(LoopRunStatus.Running, "Cancel run")]
+    [InlineData(LoopRunStatus.WaitingHuman, "Abandon run")]
+    public async Task An_unfinished_holder_is_offered_only_what_its_status_accepts(LoopRunStatus status, string action)
     {
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Contains("still active", verdict.Conflict);
-        Assert.Contains("cancel it", verdict.Conflict);
+        Assert.Contains(action, verdict.Conflict);
+        Assert.Contains("A pinned run", verdict.Conflict);
     }
 
     [Theory]
@@ -110,8 +109,8 @@ public class BranchNameOverrideServiceTests : IDisposable
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Contains("Clean up that run", verdict.Conflict);
-        Assert.Contains("keeping its history", verdict.Conflict);
+        Assert.Contains("Clean up worktree", verdict.Conflict);
+        Assert.Contains("keeps its history", verdict.Conflict);
         Assert.DoesNotContain("still active", verdict.Conflict);
     }
 

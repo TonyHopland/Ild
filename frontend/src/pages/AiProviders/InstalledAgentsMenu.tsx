@@ -214,7 +214,7 @@ export default function InstalledAgentsMenu() {
         title={`Roll back ${confirming?.displayName ?? ""}?`}
         message={
           confirming
-            ? `Switch ${confirming.displayName} back to ${confirming.previousVersion} now. This takes effect immediately, even while the agent is in use; runs already going keep the version they started with. Automatic updates will then skip ${confirming.installedVersion} and anything older, until a newer version is out or you update by hand.`
+            ? `Switches to ${confirming.previousVersion} now, even while in use; runs already going keep their version. Automatic updates then skip ${confirming.installedVersion} and older until you update by hand or a newer version is out.`
             : ""
         }
         confirmText="Roll back"

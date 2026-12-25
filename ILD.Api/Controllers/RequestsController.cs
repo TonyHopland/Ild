@@ -90,12 +90,12 @@ public class RequestsController : ControllerBase
         RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected => Ok(await ViewOfAsync(decision.Request!, ct)),
         RequestDecisionOutcome.Stale => Conflict(new
         {
-            error = $"Nothing was done: {decision.Error} The request is now stale.",
+            error = $"{decision.Error} The request is closed.",
             request = await ViewOfAsync(decision.Request!, ct),
         }),
         RequestDecisionOutcome.StillPending => Conflict(new
         {
-            error = $"Not done yet: {decision.Error}",
+            error = decision.Error,
             code = decision.Code,
             request = await ViewOfAsync(decision.Request!, ct),
         }),
@@ -104,7 +104,7 @@ public class RequestsController : ControllerBase
         RequestDecisionOutcome.Invalid => BadRequest(new { error = decision.Error }),
         _ => Conflict(new
         {
-            error = $"This request was already decided ({decision.Request!.State}).",
+            error = $"This request is no longer waiting for an answer ({decision.Request!.State}).",
             request = await ViewOfAsync(decision.Request, ct),
         }),
     };

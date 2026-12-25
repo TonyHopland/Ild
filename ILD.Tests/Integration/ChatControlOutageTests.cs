@@ -60,7 +60,7 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
     {
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
-        Assert.Equal("WorkItemServer unreachable", body.GetProperty("error").GetString());
+        Assert.Equal("WorkItem Server unreachable", body.GetProperty("error").GetString());
     }
 
     [Fact]

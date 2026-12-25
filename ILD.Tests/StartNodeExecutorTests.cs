@@ -629,7 +629,7 @@ public class StartNodeExecutorTests : IDisposable
 
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
         var success = outcomes.OfType<NodeOutcome.Success>().Single();
-        Assert.Contains("ild.config install skipped", success.Output);
+        Assert.Contains("ild.config.json install skipped", success.Output);
         Assert.Contains("No ild.config.json found in worktree root.", success.Output);
     }
 

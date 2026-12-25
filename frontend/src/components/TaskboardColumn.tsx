@@ -19,7 +19,7 @@ const EMPTY_HINT: Record<TaskboardColumnKey, string> = {
 
 /** How the Work queue column's order is read: shown on it whether or not it has cards. */
 const QUEUE_ORDER_NOTE =
-  "Ild starts the top-most item that can start; a waiting item doesn't hold up the ones below it.";
+  "ILD starts the top-most item that can start; a waiting item doesn't hold up the ones below it.";
 
 interface TaskboardColumnProps {
   // The status the column is named by; a card dropped in from another column moves to it.
@@ -253,7 +253,7 @@ export default function TaskboardColumn({
                 className="taskboard-column-info"
                 role="img"
                 tabIndex={0}
-                aria-label={`How Ild picks from ${label}`}
+                aria-label={`How ILD picks from ${label}`}
                 aria-describedby={orderNoteId}
                 title={orderNote}
               >

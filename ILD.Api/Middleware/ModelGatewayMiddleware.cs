@@ -114,7 +114,8 @@ public sealed partial class ModelGatewayMiddleware
             return;
         }
 
-        var decision = (await services.GetRequiredService<IEgressPolicy>().GetAsync(context.RequestAborted)).DecideUpstream(target.Host, provider.Id);
+        var policy = await services.GetRequiredService<IEgressPolicy>().GetAsync(context.RequestAborted);
+        var decision = policy.DecideUpstream(target.Host, provider.Id);
         if (!GatewayRows.TryTake(grant.OwnerId))
         {
             await RefuseAsync(context, StatusCodes.Status429TooManyRequests, "The gateway is logging this run's model calls faster than it allows; wait a moment and try again.");
@@ -129,7 +130,7 @@ public sealed partial class ModelGatewayMiddleware
         }
         if (decision == NetworkDecision.Blocked)
         {
-            await RefuseAsync(context, StatusCodes.Status403Forbidden, $"ILD's network policy refused {target.Host}. Allow it under Settings > Network, in the scope of provider '{provider.Name}', or change the mode.");
+            await RefuseAsync(context, StatusCodes.Status403Forbidden, $"ILD's network policy refused {target.Host}. {WayPast(policy.Mode, provider.Name)}");
             return;
         }
 
@@ -152,6 +153,12 @@ public sealed partial class ModelGatewayMiddleware
             source.Rejected(provider, route);
         }
     }
+
+    // In Blacklist mode a rule allowing the host does not outweigh the one that blocks it.
+    private static string WayPast(NetworkMode mode, string provider)
+        => mode == NetworkMode.Blacklist
+            ? "Remove the rule that blocks it under Settings → Network."
+            : $"Allow it for provider '{provider}' under Settings → Network.";
 
     private static string? PresentedToken(HttpRequest request, IModelGatewayRegistry registry)
     {
