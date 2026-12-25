@@ -1284,7 +1284,7 @@ because they live in ILD, not in a target repo.
 Each provider and agent has one JSON object with **the CLI's own settings, under the
 CLI's own names**: the model, MCP servers, and anything else that CLI reads, such as
 hooks, permissions or every option of a server. ILD keeps no list of allowed names.
-**Configure in CLI** is the easy way to fill it; it can also be edited by hand on the
+**Configure in CLI** is the easy way to fill it; it can also be edited by hand under
 **Settings → AI Providers**. It is stored encrypted when `ILD_SECRET_KEY` is set.
 
 | CLI type (version)       | The JSON is what the CLI calls                                                | Model          | MCP servers under |

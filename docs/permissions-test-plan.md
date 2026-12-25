@@ -52,7 +52,7 @@ Further checks:
 
 ## 3. Repository defaults
 
-In **Repositories**, open a repository's default permissions.
+In **Settings → Repositories**, open a repository's default permissions.
 
 - Change the defaults, create a work item: its panel shows the new defaults. An existing item keeps its own values.
 - Switch the panel between repositories without saving: it shows the other repository's defaults and nothing is saved by the switch.

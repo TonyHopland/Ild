@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Six header tabs, and a username menu for the signed-in user.** The header shows Taskboard, Needs you, Chat, Loop Editor, Analytics and Settings; on a phone Settings is under More. Repositories and AI Providers are now Settings sections, and the old addresses redirect. The username menu holds User settings and Log out. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.
 - **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue stays in view.
 - **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider's agent becomes the default.
-- **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** A header bar holds Save, Versions and Export, a floating toolbar holds the nodes, and Shift+click selects several. The Develop example ships with its sections collapsed.
+- **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** A header bar holds Save, Versions and Export, a floating toolbar holds the nodes, and Shift+click selects several. In the loops list, Archive, Clone and Versions are in a ••• menu. The Develop example ships with its sections collapsed.
 - **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu.
 - **Page back through the whole network log and filter it by work item, run or chat.** Rows from earlier days show the date.
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
 - **A new loop stays open in the Loop Editor after its first save.**
 - **A node dropped from the palette lands under the pointer.**
+- **Saving a provider from a form opened earlier no longer takes the default mark back.**
+- **Dialog buttons line up with the content.**
+- **On a phone, "+ New Provider" fits on the screen, and a long repository name no longer pushes the Needs you filter off it.**
+- **Old `/global-variables` and `/work-item-server` links keep their query.**
 - **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
 - **Saving a loop with a connection to an unknown node is refused instead of dropping it.**
 - **A provider form can't be closed while it saves, so a finished save no longer closes another form.**
