@@ -97,14 +97,18 @@ public sealed partial class LoopEngine
             await ReopenToRetryAsync(run, target, prevOutput, resume, loopRunStore, workItems, eventLog);
         else
         {
-            PrepareRetry(run, target, prevOutput, resume);
             var retryNote = resume is not null ? null : WithNote(outOfMemory && await IsAiNodeAsync(scope.ServiceProvider, run, target) ? OutOfMemoryNote(target.Error, resumed: false) : "", note);
-            if (!string.IsNullOrWhiteSpace(retryNote))
-            {
-                run.SteeringNote = retryNote;
-                run.CurrentAiSessionId = null;
-            }
-            await loopRunStore.UpdateRunAsync(run);
+            // Asked again: the run may have been stopped or set going while the retry was prepared.
+            if (!await loopRunStore.TryChangeRunAsync(run,
+                    r => r.Status == oldStatus && (r.Status != LoopRunStatus.Running || r.IsPaused),
+                    r =>
+                    {
+                        PrepareRetry(r, target, prevOutput, resume);
+                        if (string.IsNullOrWhiteSpace(retryNote)) return;
+                        r.SteeringNote = retryNote;
+                        r.CurrentAiSessionId = null;
+                    }))
+                throw new InvalidOperationException("The run changed while the retry was being prepared; try again");
         }
         await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         if (onAccepted is not null)
@@ -130,9 +134,7 @@ public sealed partial class LoopEngine
     {
         run.CurrentNodeId = target.LoopNodeId;
         run.PreviousNodeOutput = prevOutput;
-        run.ExternalActionResult = null;
-        run.ExternalActionResultType = ExternalActionResultType.Success;
-        run.ExternalActionEdgeName = null;
+        ClearExternalAction(run);
         // Clear any halt state: retrying a node is a different way of restarting a
         // run that may have been parked by a Halt. Without this the steer/resume
         // dialog stays stuck on (it gates on IsHalted + WaitingHuman) the next time

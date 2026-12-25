@@ -1,15 +1,18 @@
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace ILD.Tests;
 
 /// <summary>
 /// The engine holds its LoopRun instance across an entire node execution
-/// (potentially hours for an AI node) and persists with full-entity writes.
-/// These tests pin the reload guard: control-plane changes made by other
-/// scopes while the node runs (cancel, retain-pin) must survive the engine's
-/// completion write instead of being silently reverted.
+/// (potentially hours for an AI node) and the checkpoint that follows it.
+/// These tests pin its guarded writes: control-plane changes made by other
+/// scopes meanwhile (cancel, pause, halt, retain-pin) must survive the
+/// engine's completion write instead of being silently reverted.
 /// </summary>
 public class LoopEngineStaleWriteTests
 {
@@ -101,6 +104,43 @@ public class LoopEngineStaleWriteTests
         // instead of running B.
         Assert.True(after.IsPaused);
         Assert.Equal(LoopRunStatus.Running, after.Status);
+        Assert.Single(h.ReloadRunNodes());
+    }
+
+    [Theory]
+    [InlineData(LoopRunStatus.Cancelled, false, false)]
+    [InlineData(LoopRunStatus.Running, true, false)]
+    [InlineData(LoopRunStatus.WaitingHuman, false, true)]
+    public async Task A_stop_accepted_during_the_checkpoint_holds(LoopRunStatus status, bool paused, bool halted)
+    {
+        var lifecycle = new Mock<IRunLifecycle>();
+        using var h = new LoopEngineHarness(configure: s => s.AddSingleton(lifecycle.Object));
+        h.AddNode("a", NodeType.AI);
+        h.AddNode("b", NodeType.Prompt);
+        h.AddEdge("a", "b", EdgeType.OnSuccess);
+        h.Registry.Register(new ScriptedExecutor(NodeType.AI,
+            new NodeOutcome.NodeStarting("a"), new NodeOutcome.Success(EdgeType.OnSuccess, "a done")));
+        h.Registry.Register(new ScriptedExecutor(NodeType.Prompt,
+            new NodeOutcome.NodeStarting("b"), new NodeOutcome.Success(EdgeType.OnSuccess, "b done")));
+        var run = h.SeedRun("a");
+        // Written through a context of its own: the harness's one would hand the engine the change.
+        lifecycle.Setup(l => l.CheckpointAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        {
+            using var fresh = h.Db.Fresh();
+            var r = fresh.LoopRuns.First(x => x.Id == run.Id);
+            r.Status = status;
+            r.IsPaused = paused;
+            r.IsHalted = halted;
+            fresh.SaveChanges();
+            return true;
+        });
+
+        await h.RunAsync();
+
+        var after = h.ReloadRun();
+        Assert.Equal(status, after.Status);
+        Assert.Equal(paused, after.IsPaused);
+        Assert.Equal(halted, after.IsHalted);
         Assert.Single(h.ReloadRunNodes());
     }
 

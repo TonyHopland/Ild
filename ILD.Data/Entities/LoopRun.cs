@@ -102,12 +102,12 @@ public class LoopRun : IHasUpdatedAt
 
     /// <summary>
     /// Parked on a failure rather than at a question or by a halt: a node failed
-    /// with nowhere to go, or the run loop crashed. Only a person's retry moves
+    /// with nowhere to go, out of memory or otherwise, or the run loop crashed. Only a person's retry moves
     /// it on.
     /// </summary>
     [NotMapped]
     public bool IsParkedOnFailure => Status == LoopRunStatus.WaitingHuman && !IsHalted
-        && HumanFeedbackReason is HumanFeedbackReasons.NodeFailed or HumanFeedbackReasons.RunCrashed;
+        && HumanFeedbackReason is HumanFeedbackReasons.NodeFailed or HumanFeedbackReasons.RunCrashed or HumanFeedbackReasons.OutOfMemory;
 
     /// <summary>
     /// The live AI session id captured mid-stream by the active adapter, so a

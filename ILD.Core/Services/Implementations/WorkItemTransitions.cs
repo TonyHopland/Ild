@@ -318,7 +318,8 @@ internal sealed class WorkItemTransitions
 
         await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, reason, _logger);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason,
-            currentLoopRunId: active.Id);
+            currentLoopRunId: active.Id,
+            humanFeedbackReason: active.Status == LoopRunStatus.WaitingHuman ? active.HumanFeedbackReason : null);
     }
 
     public Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
@@ -442,8 +443,13 @@ internal sealed class WorkItemTransitions
             var run = await _loopRunStore.GetByIdAsync(effectiveRunId.Value);
             if (run != null)
             {
+                // Another scope may have stopped the run since this one read it.
+                await _loopRunStore.ReloadAsync(run);
                 runWorktreePath = run.WorktreePath;
-                if (actual != RemoteWorkItemStatus.HumanFeedback || explicitRun)
+                // A waiting run's reason says what it waits for, and the pull request heartbeat finds it by
+                // that: it stays while the run waits, wherever the card is moved.
+                var clearsAWait = actual != RemoteWorkItemStatus.HumanFeedback && run.Status == LoopRunStatus.WaitingHuman;
+                if (!clearsAWait && (actual != RemoteWorkItemStatus.HumanFeedback || explicitRun))
                     await _loopRunStore.SetHumanFeedbackReasonAsync(run.Id,
                         actual == RemoteWorkItemStatus.HumanFeedback && reason != null
                             // Use the dedicated humanFeedbackReason for UI routing on

@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Cancel, Pause and Halt hold, and a run no longer gets stuck after a restart, a card moved on the board or running out of memory.**
 - **A work item's Overview lists the items it blocks.**
 - **Sending a run on to fix checks that failed again unchanged passes on the failure report along with your note.**
 - **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**

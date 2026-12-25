@@ -402,9 +402,7 @@ public class WorkItemManager : IWorkItemManager
         // that is what the PR heartbeat and the PR node's re-visit path read.
         if (run != null)
         {
-            run.PrUrl = prUrl;
-            run.UpdatedAt = DateTime.UtcNow;
-            await _loopRunStore.UpdateRunAsync(run);
+            await _loopRunStore.TryChangeRunAsync(run, _ => true, r => r.PrUrl = prUrl);
         }
 
         return await _merges.RecordPullRequestAsync(actor, workItemId, prUrl, run?.Id, merged: false,

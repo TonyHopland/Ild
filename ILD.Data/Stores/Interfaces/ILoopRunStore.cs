@@ -94,7 +94,7 @@ public interface ILoopRunStore
     /// every minute and only reads — hence untracked and filtered in SQL rather
     /// than <see cref="GetActiveRunsAsync"/> sifted in memory, which would drag
     /// every parked run into the change tracker each pass. A run it goes on to
-    /// heal is written through <see cref="UpdateRunAsync"/>, which attaches.
+    /// heal is written through <see cref="TryChangeRunAsync"/>, which attaches.
     /// </summary>
     Task<IReadOnlyList<LoopRun>> GetRecoverableRunsAsync();
 
@@ -301,6 +301,17 @@ public interface ILoopRunStore
     /// there is no such run.
     /// </summary>
     Task<bool> UnderRunLockAsync(Guid runId, Func<Task> body);
+
+    /// <summary>
+    /// Change a run only while it is still as the caller expects: under the
+    /// run's lock, <paramref name="run"/> is reloaded, asked of
+    /// <paramref name="stillValid"/>, changed and saved. Only the columns
+    /// <paramref name="change"/> alters are written, so whatever another writer
+    /// set meanwhile survives. False, with nothing written, when the run is
+    /// gone or no longer qualifies. Not for use inside
+    /// <see cref="UnderRunLockAsync"/>.
+    /// </summary>
+    Task<bool> TryChangeRunAsync(LoopRun run, Func<LoopRun, bool> stillValid, Action<LoopRun> change);
 
     /// <summary>
     /// Overwrite what the run has been handed of its PR's review, touching only

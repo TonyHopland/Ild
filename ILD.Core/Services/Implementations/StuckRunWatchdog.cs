@@ -180,7 +180,12 @@ public sealed class StuckRunWatchdog : BackgroundService
                 _log.LogDebug("Skipping orphaned run {RunId}: work item {WorkItemId} not found", run.Id, run.WorkItemId);
                 continue;
             }
-            if (wi.Status != RemoteWorkItemStatus.Running) continue;
+            // The one exception to the above: a run that stopped half way into or out
+            // of a wait for a person, which nobody can answer until it is recovered.
+            if (wi.Status != RemoteWorkItemStatus.Running
+                && !(wi.Status == RemoteWorkItemStatus.HumanFeedback
+                    && await ParkedNode.UnfinishedWaitAsync(runStore, run) is not null))
+                continue;
 
             _log.LogWarning(
                 "Recovering orphaned run {RunId} (work item {WorkItemId}): {Status} with no driving task since {LastTouched:o}",
@@ -213,10 +218,13 @@ public sealed class StuckRunWatchdog : BackgroundService
             "Reconciling run {RunId} (work item {WorkItemId}): Running with CompletedAt {CompletedAt:o} and no driver",
             run.Id, run.WorkItemId, run.CompletedAt);
 
+        if (!await runStore.TryChangeRunAsync(run, r => r.Status == LoopRunStatus.Running && r.CompletedAt is not null, r =>
+            {
+                r.Status = LoopRunStatus.Failed;
+                r.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
+            }))
+            return;
         await runStore.InterruptRunningNodesAsync(run.Id);
-        run.Status = LoopRunStatus.Failed;
-        run.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
-        await runStore.UpdateRunAsync(run);
         // Best-effort, and refused outright when the run already recorded its
         // end before it was left Running: the work item must leave the Running
         // column either way, and this sweep never sees the run again.

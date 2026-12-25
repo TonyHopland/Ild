@@ -222,10 +222,13 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private async Task FailStartedRunAsync(LoopRun run, ILoopRunStore store, IEventLogService eventLog, string reason)
     {
-        run.Status = LoopRunStatus.Failed;
-        run.CompletedAt = DateTime.UtcNow;
-        run.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
-        await store.UpdateRunAsync(run);
+        if (!await store.TryChangeRunAsync(run, r => r.Status == LoopRunStatus.Running, r =>
+            {
+                r.Status = LoopRunStatus.Failed;
+                r.CompletedAt = DateTime.UtcNow;
+                r.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
+            }))
+            return;
         await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunFailed, reason));
         if (_sp.GetService<IRunChecks>() is { } checks)
             await TrySafe(run.Id, () => checks.CancelRunAsync(run.Id));
@@ -352,8 +355,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         var cleanup = nodes.FirstOrDefault(n => n.NodeType == NodeType.Cleanup);
         if (cleanup is null) return;
-        run.CurrentNodeId = cleanup.Id;
-        await loopRunStore.UpdateRunAsync(run);
+        await loopRunStore.TryChangeRunAsync(run, _ => true, r => r.CurrentNodeId = cleanup.Id);
         await ExecuteSingleNodeAsync(run, cleanup, sp, CancellationToken.None);
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
     }
