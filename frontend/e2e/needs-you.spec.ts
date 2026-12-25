@@ -379,6 +379,34 @@ test.describe("needs you", () => {
   );
 
   test(
+    "on a phone many long answers scroll with the page, not in a box of their own",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      const names = ["Narrow the scope", "Widen the scope", "Ask for another design proposal"];
+      const outputs = [...names, ...names.map((name) => `${name} and start over from triage`)];
+      ask(server, item("92", { humanFeedbackActions: ["OnSuccess", ...outputs].join() }));
+      server.loops[0] = {
+        ...server.loops[0],
+        ...graph({
+          ...reviewNode,
+          config: { outputs: [{ name: "OnSuccess" }, ...outputs.map((name) => ({ name }))] },
+        }),
+      };
+      await page.goto("/needs-you?item=parked:92");
+      const detail = page.getByRole("region", { name: /Proposal 92/ });
+      const answers = detail.locator(".feedback-actions > button");
+      await expect(answers).toHaveCount(outputs.length + 1);
+      await expectOnScreen(page, answers, { scrolled: true });
+      await expectClearOfChat(page, answers);
+      for (const answer of await answers.all())
+        expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
+      const card = detail.locator(".wiv2-feedback");
+      expect(await card.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    },
+  );
+
+  test(
     "on a phone the setup checklist's Dismiss scrolls clear of the chat button",
     { tag: "@phone" },
     async ({ server, page }) => {

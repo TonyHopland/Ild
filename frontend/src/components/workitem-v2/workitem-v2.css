@@ -32,7 +32,8 @@
   min-width: 0;
 }
 
-/* The title wraps rather than being cut off; the pills go underneath it. */
+/* The title wraps rather than being cut off, except on a phone away from Overview; the pills go
+   underneath it. */
 .wiv2-title {
   font-size: var(--fs-lg);
   line-height: 1.3;
@@ -2282,6 +2283,39 @@
     justify-content: center;
     min-height: 44px;
     margin-left: 0;
+  }
+
+  .wiv2-feedback > .feedback-actions > .btn-primary:first-child {
+    flex-basis: 100%;
+  }
+
+  /* One line while empty, then as high as what is typed, up to the limit. A browser without
+     field-sizing keeps the field its rows ask for. */
+  @supports (field-sizing: content) {
+    .wiv2-feedback > .feedback-textarea {
+      field-sizing: content;
+      min-height: 44px;
+      max-height: 8rem;
+      resize: none;
+    }
+
+    /* A long placeholder would otherwise wrap and make the empty field higher. */
+    .wiv2-feedback > .feedback-textarea:placeholder-shown {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wiv2-feedback > .feedback-textarea::placeholder {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .wiv2-title-clipped {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* Runs: the run list is a strip that scrolls sideways; a step's status and

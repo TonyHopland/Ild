@@ -1,5 +1,5 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
-import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
+import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
 import {
   box,
@@ -180,6 +180,75 @@ test.describe("work item dialog, Overview", () => {
     await expectNoSidewaysScroll(page, dialog);
   });
 });
+
+test(
+  "on a phone, at the answers of a pull request, half the screen shows what they answer",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+    const title = "Export every row of the table, also the ones the filter hides from view";
+    server.items = [
+      workItem({
+        title,
+        status: WorkItemStatus.HumanFeedback,
+        humanFeedbackReason: "PR Awaiting Merge",
+        humanFeedbackActions: "Needs Work,OnFailure",
+      }),
+    ];
+    server.loops[0] = {
+      ...server.loops[0],
+      nodes: [
+        { id: "pr", type: NodeType.PR, label: "Pull request", config: {} },
+        { id: "build", type: NodeType.AI, label: "Develop", config: {} },
+      ],
+      edges: [
+        {
+          id: "e",
+          sourceNodeId: "pr",
+          targetNodeId: "build",
+          edgeType: EdgeType.Custom,
+          name: "Needs Work",
+        },
+      ],
+    };
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.WaitingHuman,
+        currentNodeId: "pr",
+        waitingRunNodeId: "exec-pr",
+      }),
+    ];
+    server.message = "The export button downloads every row of the table. ".repeat(40);
+    await page.goto("/taskboard/wi-1");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    const heading = dialog.getByRole("heading", { name: title });
+    const answers = dialog.getByRole("button", { name: /^(Merge|Needs Work|Reject)$/ });
+    const field = dialog.getByRole("textbox");
+    await expect(answers).toHaveCount(3);
+    await expectOnScreen(page, answers);
+
+    const tabs = await box(dialog.getByRole("tablist"));
+    const empty = await box(field);
+    expect(empty.y - (tabs.y + tabs.height)).toBeGreaterThanOrEqual(
+      page.viewportSize()!.height / 2,
+    );
+    for (const answer of await answers.all())
+      expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
+    expect(empty.height).toBe(44);
+
+    await field.fill("One more line\n".repeat(3));
+    const grown = (await box(field)).height;
+    expect(grown).toBeGreaterThan(empty.height);
+    await field.fill("One more line\n".repeat(30));
+    expect((await box(field)).height).toBeLessThan(160);
+    expect(await field.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+
+    const oneLine = (await box(heading)).height;
+    await dialog.getByRole("tab", { name: "Overview" }).click();
+    expect((await box(heading)).height).toBeGreaterThan(oneLine * 1.5);
+    expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  },
+);
 
 test.describe("work item dialog, Runs", () => {
   test.beforeEach(async ({ server, page }) => {

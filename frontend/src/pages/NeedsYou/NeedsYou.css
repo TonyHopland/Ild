@@ -271,6 +271,12 @@ a.needs-you-chip:hover {
     display: inline-flex;
   }
 
+  /* The detail scrolls as one: a box of its own would leave the question and answers very little. */
+  .needs-you-answer .wiv2-feedback {
+    max-height: none;
+    overflow: visible;
+  }
+
   /* No keyboard to hint at. */
   .needs-you .needs-you-keys,
   .needs-you kbd {
