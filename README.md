@@ -39,15 +39,15 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ### Getting started
 
-**1. Add a provider and its agents** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally its settings (the model, MCP servers and anything else, as that CLI writes them). The provider gets its first agent; add more with their own settings, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once with the provider's **Sign in** button. **Configure in CLI** opens that CLI to change its settings in its own menus, and saves what you approve.
+**1. Add a provider and its agents** — under **Settings → AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally its settings (the model, MCP servers and anything else, as that CLI writes them). The provider gets its first agent; add more with their own settings, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once with the provider's **Sign in** button. **Configure in CLI** opens that CLI to change its settings in its own menus, and saves what you approve.
 
 ![Add an agent](docs/screenshots/AddAgent.png)
 
-**2. Add a repository** — **Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository.
+**2. Add a repository** — **Settings → Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository.
 
 ![Add a repository](docs/screenshots/AddRepository.png)
 
-**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags. A tag that names a loop template decides which loop runs the item. Move it to the Work queue and the scheduler starts it.
+**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags, and you pick the loop that runs it from cards. Move it to the Work queue and the scheduler starts it.
 
 ![Create a work item](docs/screenshots/NewWorkItem.png)
 
@@ -69,7 +69,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
-**Run timeline** — the Runs tab replays a run node by node: what each one was given, what it produced and how long it took, with what the run's AI nodes cost in dollars and tokens on top. **Retry** on a node runs the loop again from there with the same input.
+**Run timeline** — the Runs tab replays a run node by node: what each one was given, what it produced and how long it took, with what the run's AI nodes cost in dollars and tokens on top. **Retry**, on the node a run can go on from, runs the loop again from there with the same input.
 
 ![Run timeline](docs/screenshots/RunTimeline.png)
 

@@ -255,13 +255,15 @@ export default function HaltSteerControls({
                       <code>{name}</code>
                     </span>
                   ))}
-                  . Set them on the <Link to={ROUTES.GLOBAL_VARIABLES}>Global Variables page</Link>,
-                  then resume.
+                  . Set them under{" "}
+                  <Link to={ROUTES.GLOBAL_VARIABLES}>Settings → Global variables</Link>, then
+                  resume.
                 </>
               ) : (
                 <>
-                  The next step uses global variables that were missing or empty. Set them on the{" "}
-                  <Link to={ROUTES.GLOBAL_VARIABLES}>Global Variables page</Link>, then resume.
+                  The next step uses global variables that were missing or empty. Set them under{" "}
+                  <Link to={ROUTES.GLOBAL_VARIABLES}>Settings → Global variables</Link>, then
+                  resume.
                 </>
               )}
             </div>

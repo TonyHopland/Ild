@@ -263,7 +263,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
 
         // Fast path: already present on /data or PATH — nothing to do. We do NOT
         // upgrade a present-but-behind install here; that stays a user-triggered
-        // action on the AI Provider page.
+        // action under Settings → AI Providers.
         if (await GetInstalledVersionAsync(agent, ct) is not null)
             return await GetStatusAsync(agent, ct);
 

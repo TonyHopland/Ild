@@ -9,56 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Open agent shows which agent each session ran with last, and says when continuing it switches to another.**
-- **What you spend with Open agent now counts in the run's totals and in Analytics, where the agent's CLI records it.**
+- **AI providers now hold agents, listed under each provider in Settings → AI Providers, and you pick an agent wherever you choose what to run on.** An agent can be moved to another provider of its type, and agents and providers that have none can be deleted.
+- **Configure in CLI opens a provider's or agent's own CLI, where you change its settings in its menus, then review each old and new value and save.** OpenCode and Pi providers can now be saved without a model.
+- **MCP servers can be reached by a web address with headers, and Pi takes MCP servers too.**
+- **The Container tab can open any configured agent in the run's worktree, signed in and ready to use, and the run waits until you close it.** It offers the run's sessions, says when continuing one switches agent, and counts what you spend in the run's totals and Analytics where the CLI records it.
 - **A run continues its work item's branch when that branch already exists, and creates it otherwise; the "Continue an existing branch" checkbox is gone.** The work item form shows Branch name up front, with Base branch under Overrides.
-- **Configure in CLI opens a provider's or agent's own CLI, where you pick a model or have it add MCP servers, then review and save what changed; OpenCode and Pi providers can now be saved without a model.**
-- **Custom MCP servers can be reached by a web address with headers, and Pi takes custom MCP servers too.**
-- **The Container tab can open any configured agent in the run's worktree, signed in and ready to use, and the run waits until you close it.**
-- **Move an agent to another provider of its type, and delete agents and providers that have none.**
-- **AI Providers lists agents under each provider, and you pick an agent wherever you choose what to run on.**
 - **Six header tabs, and a username menu for the signed-in user.** The header shows Taskboard, Needs you, Chat, Loop Editor, Analytics and Settings; on a phone Settings is under More. Repositories and AI Providers are now Settings sections, and the old addresses redirect. The username menu holds User settings and Log out. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.
 - **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue stays in view.
-- **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider becomes the default.
-- **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** The Develop example ships with its sections collapsed.
+- **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider's agent becomes the default.
+- **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** A header bar holds Save, Versions and Export, a floating toolbar holds the nodes, and Shift+click selects several. In the loops list, Archive, Clone and Versions are in a ••• menu. The Develop example ships with its sections collapsed.
 - **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu.
-- **Page back through the whole network log and filter it by work item, run or chat.**
+- **Page back through the whole network log and filter it by work item, run or chat.** Rows from earlier days show the date.
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 - **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
 
 ### Changed
 
-- **A work item that is done leaves the selected work items of chats and external agents by itself.**
-- **A check that keeps changing its own files is no longer started again before a person is asked.**
+- **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
+- **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
+- **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields.** The forms name the settings ILD sets itself and so does not use, a provider's type changes only once it and its agents have no settings, and Claude Code providers and agents with `--settings` in their extra CLI arguments are refused.
 - **The provider button "Open terminal" is now "Sign in", and shows only where signing in has an effect.**
+- **The default agent can't be unticked; choose another default instead.**
+- **A work item needs a loop to be queued or started.**
+- **New and Edit use the Overview's layout, and Edit shows only on the Overview tab,** with the dialog's other actions.
+- **A work item's dependencies, blocked items and attachments take one line each, and long lists show the first five.**
+- **A work item that is done leaves the selected work items of chats and external agents by itself.**
+- **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
+- **A working chat shows the same pulsing dot in the chat list as in the conversation, and "Needs you" is an amber "!".** Clicking it takes you to the request waiting for your decision.
+- **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
+- **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
 - **Finished runs take far less database space, and an open Runs view loads less while checks run.**
 - **Opening a work item shows its run's checks faster.**
-- **A work item's dependencies, blocked items and attachments take one line each, and long lists show the first five.**
-- **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields, and are converted by the update; back up first, since an older ILD cannot read the converted settings.**
-- **Configure in CLI keeps every setting you change and shows each one's old and new value.**
-- **The provider and agent forms name the settings ILD sets itself and so does not use, and a provider's type changes only once it and its agents have no settings.**
-- **The work item dialog shows Edit only on the Overview tab.**
-- **The default AI provider can no longer be unticked; choose another default instead.**
-- **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
-- **A run that lacks a test tool such as `vp` now says how to declare it.**
-- **A working chat shows the same pulsing dot in the chat list as in the conversation, and "Needs you" is an amber "!".**
-- **Clicking "Needs you" in the chat list takes you to the request waiting for your decision.**
-- **New and Edit use the Overview's layout,** and Edit sits with the dialog's other actions.
-- **A work item needs a loop only to be queued or started.**
-- **Shift+click selects nodes in the Loop Editor, its toolbar keeps the same buttons in the same places, and opening groups or searching no longer counts as an unsaved change.**
-- **Needs you keeps the same layout when nothing is waiting.**
-- **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
-- **The Loop Editor has a header bar with the loop's name, version, "Unsaved changes", Save, Versions and Export, and a floating toolbar for the nodes.** In the loops list, Archive, Clone and Versions are in a ••• menu.
-- **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
-- **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
-- **The network log shows the date on rows from earlier days.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
-- **A review or answer is no longer lost when the agent is woken by background work after replying.**
-- **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
-- **Claude Code providers and agents with `--settings` in their extra CLI arguments are refused; put those settings in the settings JSON instead.**
 
 ### Removed
 
@@ -67,65 +52,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
+- **A refused move says why.**
 - **A lost connection, a killed check or a failed restore no longer counts as a result or loses a run's work, and a preview can be stopped whatever its config file holds.**
 - **A pull request's merge or new state is no longer missed after someone else's push or an interruption, a merge is recorded however it was made, and Azure DevOps is not merged when its policies or checks cannot be read or a check result belongs to an earlier push.**
 - **Cancel, Pause and Halt hold, and a run no longer gets stuck after a restart, a card moved on the board or running out of memory.**
-- **A work item's Overview lists the items it blocks.**
-- **Sending a run on to fix checks that failed again unchanged passes on the failure report along with your note.**
-- **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
+- **A failed node shows one set of Retry and Resume buttons in the Action tab,** also for a run that ran out of memory, and a refused retry or resume says why.
+- **A Check node waits for a result for every check at the current tree, lists only the checks that failed with their logs, and stops for a person instead of sending the same failure round again.** A stopped run can be answered from Needs you and the Action tab.
+- **A check that writes temporary files is no longer restarted over and over, and one that keeps changing its own files asks a person at once, naming them.**
+- **Check results count every test, including tests that share a name.**
+- **A run can test a single component file with `vp test --run`,** and a run that lacks a test tool says how to declare it.
+- **A review or answer is no longer lost, and a node no longer fails, when background work wakes an agent after its reply.**
+- **A chat turn that is stopped or fails while starting its agent now ends as interrupted or with an error.**
 - **Analytics counts the tokens and cost of AI steps and chat turns that did not finish, as far as the agent's CLI reported them.**
 - **A step that continues a Claude Code session now counts its sub-agents' tokens and names its models.**
-- **Configure in CLI no longer changes your own Claude Code or OpenCode settings when ILD runs on your machine.**
-- **Saving an agent no longer takes the default mark back from an agent made the default in the meantime.**
-- **A chat turn that is stopped or fails while starting its agent now ends as interrupted or with an error.**
-- **Editing a work item keeps its loop when the loop's name contains a comma.**
-- **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
-- **A terminal no longer cuts off the bottom line of a full-screen CLI.**
-- **Open agent offers every session of a run, and it and the Runs tab name them as the loop does.**
-- **Normal use of the web UI no longer logs errors in the browser console when the live connection drops or Open agent is used on an executing run.**
-- **Dialog buttons line up with the content, attachment rows stay tidy, and "Needs you" says "Open work item".**
-- **The taskboard shows as soon as you create your first work item, without the setup checklist lingering.**
-- **An agent or provider form can't be closed while it saves, so a finished save no longer closes another form.**
-- **A line that stands for several connections of a collapsed group can't be selected or deleted; expand the group to edit them.** Deleting a node now removes every connection to it, and saving a loop with a connection to an unknown node is refused instead of dropping it.
-- **A node pushed aside by an opened group goes back when the group closes, also after a save and reload, and stays where you put it if you moved it.**
-- **A check that writes and removes temporary files is no longer restarted over and over, and a check given up on names the files that kept changing.**
-- **A preview service no longer fails to start now and then because another program took the port ILD had picked for it.**
-- **Number keys and J/K in Needs you do nothing while you are in the chat or have an image or menu open.**
-- **Pressing an answer twice in Needs you no longer shows a false "not delivered" message or answers the next question.**
-- **The item Needs you opens by itself stays open when another one arrives.**
-- **Needs you no longer sends an answer from a key you meant for the text box, or loses what you typed.**
-- **Changes made after a failed Create and queue, permissions included, are saved before the item is queued.**
 - **A turn on a long session is no longer recorded at the whole session's cost, and the session is still saved.**
-- **A run can test a single component file with `vp test --run`.**
-- **Save to backlog and Create and queue do what they say in a repository whose new items start in Work Queue,** and an item without a loop no longer lands in the queue.
-- **"Network log of this run" opens at the log, and the log's work item filter applies as you type.**
-- **The setup checklist's "Add an AI provider" opens the new provider form.**
-- **"+ New Provider" and the Loop Editor's Save fit on a phone.**
-- **Old `/global-variables` and `/work-item-server` links keep their query.**
-- **Check results count every test, including tests that share a name.**
-- **Loop Editor groups open on a phone and in old versions, and Ctrl+F finds a node as soon as the editor is open.**
-- **A node dropped from the palette lands under the pointer, and an old version shows the loop's name and version.**
-- **The Tags field suggests the most recently used tags first,** and never a loop's name.
-- **A refused move says why.**
-- **Needs you keeps a half-typed answer while you look at other items.**
-- **Needs you keeps your edits to a request, and a half-typed reason for rejecting, while you look at other items.**
-- **A link to an item that no longer waits says so instead of showing another item's question.**
-- **Needs you shows an agent's question and a long reason once.**
-- **On a phone, the chat button no longer covers answers, and a long repository name no longer pushes the filter off screen.**
-- **A run its Check node stopped can be answered.** Needs you and the Action tab show which checks failed, with the end of their logs, and the node's outputs as buttons.
-- **A failed node shows one set of Retry and Resume buttons in the Action tab,** also for a run that ran out of memory, and a refused retry or resume says why.
-- **The Runs tab's loop map is fitted to the nodes the run visited** instead of being cut off in a corner, and a view you zoomed or panned is left alone.
-- **The ••• menu stays on the screen on a phone.**
+- **The Runs tab names a run's AI sessions as the loop does.**
+- **A work item's Overview lists the items it blocks.**
 - **A work item's description uses the full width of its Overview, and wide tables and images stay inside it.**
-- **A Check node waits for a result for every check at the current tree, lists only the checks that failed with their logs, and stops for a person instead of sending the same failure round again.**
-- **The chat keeps following new messages at the bottom when a long reply arrives.**
-- **The loop map in a run's detail shows at full height again.**
+- **Editing a work item keeps its loop when the loop's name contains a comma.**
+- **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
 - **A new loop stays open in the Loop Editor after its first save.**
-- **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**
+- **A node dropped from the palette lands under the pointer.**
+- **Saving a provider from a form opened earlier no longer takes the default mark back.**
+- **Dialog buttons line up with the content.**
+- **On a phone, "+ New Provider" fits on the screen, and a long repository name no longer pushes the Needs you filter off it.**
+- **Old `/global-variables` and `/work-item-server` links keep their query.**
+- **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
+- **Saving a loop with a connection to an unknown node is refused instead of dropping it.**
+- **A provider form can't be closed while it saves, so a finished save no longer closes another form.**
+- **A terminal no longer cuts off the bottom line of a full-screen CLI.**
+- **Normal use of the web UI no longer logs errors in the browser console when the live connection drops.**
+- **A preview service no longer fails to start now and then because another program took the port ILD had picked for it.**
 - **Runs that need an `npm:` tool start again when the toolchain store is on NFS.**
 
 ### Upgrade notes
 
+- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and update ILD and the WorkItem Server together.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
 

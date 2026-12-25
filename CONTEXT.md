@@ -123,7 +123,7 @@ _Avoid_: teardown, end node
 ### Execution & Recovery
 
 **AI Provider**:
-A login to one provider type (sign-in or token, base URL, binary path) with the default settings of its **AI Agents** (model, MCP servers, extra CLI arguments, OpenCode config), a parallel limit counting all of them, and the network rules scoped to it. See [ADR-0054](docs/adr/0054-ai-providers-have-agents.md). The defaults and an agent's own values can also be made in the CLI's menus and saved after review ([ADR-0056](docs/adr/0056-provider-settings-can-be-made-in-the-clis-own-menus.md)).
+A login to one provider type (sign-in or token, base URL, binary path) with the default settings of its **AI Agents** (one settings JSON as the CLI writes it, holding the model, MCP servers and the rest, and extra CLI arguments), a parallel limit counting all of them, and the network rules scoped to it. See [ADR-0054](docs/adr/0054-ai-providers-have-agents.md). The defaults and an agent's own values can also be made in the CLI's menus and saved after review ([ADR-0056](docs/adr/0056-provider-settings-can-be-made-in-the-clis-own-menus.md)).
 _Avoid_: account, connection
 
 **AI Agent**:
@@ -135,7 +135,7 @@ The coding-agent program a launch runs (`claude`, `codex`, `opencode`, …). Whe
 _Avoid_: agent (alone, for the program)
 
 **Installed Agent CLI**:
-An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Installed agent CLIs** menu on the AI Providers page). Installed per type, not per **AI Agent**.
+An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Installed agent CLIs** menu under Settings → AI Providers). Installed per type, not per **AI Agent**.
 _Avoid_: installed agent
 
 **Agent Adapter**:
@@ -384,9 +384,6 @@ Both emit messages of shape `{ type: string; payload: T; timestamp: string }`. A
 - `WorkItemStateChanged`
 - `HumanFeedbackRequired`
 - `EventLogged` — `{ runId, id, eventType, nodeId, runNodeId, timestamp }` on `/hubs/loop-run`, to the run's group: sent once for every event stored on the run, after it is stored; `id` is the event's Id, so a client reads the conversation on from the last event it has
-- `RunPaused`
-- `RunResumed`
-- `DependencyResolved`
 - `NodeProgress` — real-time progress lines during node execution, consumed by the LiveStream component
 - `ChatUnreadChanged` — `{ chatSessionId }` on `/hubs/chat`, to the owner's inbox group only (joined with `SubscribeToChatInbox`): a reply in that chat was stored, its read marker rose, or it was deleted; the chat bubble re-reads its history
 - `ChatTitleChanged` — `{ chatSessionId }` on `/hubs/chat`, to the owner's inbox group only: a title was generated for that chat or it was renamed; the chat bubble re-reads its history, which also gives the open chat's header its title

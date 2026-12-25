@@ -5,13 +5,6 @@ export const APP_NAME = "ILD";
 // How many cards each Taskboard column fetches from the server per page.
 export const TASKBOARD_PAGE_SIZE = 20;
 
-export const WORK_ITEM_PRIORITIES = [
-  { value: "Low", label: "Low", color: "#6b7280" },
-  { value: "Medium", label: "Medium", color: "#f59e0b" },
-  { value: "High", label: "High", color: "#ef4444" },
-  { value: "Critical", label: "Critical", color: "#dc2626" },
-] as const;
-
 export const ROUTES = {
   HOME: "/",
   LOGIN: "/login",
@@ -40,5 +33,3 @@ export const NAV_ITEMS: readonly { label: string; path: string; icon: IconName; 
   { label: "Analytics", path: ROUTES.ANALYTICS, icon: "chart", tab: "Analytics" },
   { label: "Settings", path: ROUTES.SETTINGS, icon: "gear" },
 ];
-
-export const DEFAULT_PAGE_SIZE = 20;

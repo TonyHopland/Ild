@@ -22,7 +22,7 @@ Only ports published by compose are reachable from the host browser. An internal
 
 **A preview service starts, but the app behaves as if it has no configuration**
 
-A preview gets an environment ILD constructs, not one it inherits, so a service that used to come up on values nobody wrote down was reading ILD's own — and no longer does. Put what your app needs in the repository's preview `.env` (Repositories page, or a work item's **Preview** tab) or the service's `env` block; see [Configuration](configuration.md#giving-a-preview-its-own-configuration). A database connection string is the usual one.
+A preview gets an environment ILD constructs, not one it inherits, so a service that used to come up on values nobody wrote down was reading ILD's own — and no longer does. Put what your app needs in the repository's preview `.env` (Settings → Repositories, or a work item's **Preview** tab) or the service's `env` block; see [Configuration](configuration.md#giving-a-preview-its-own-configuration). A database connection string is the usual one.
 
 **A preview build fails with `MSB3021` or `MSB3374`**
 
@@ -59,4 +59,4 @@ The button on a work item's **Container** tab (which also holds the terminal and
 
 **A chat or an AI step says a provider "isn't signed in"**
 
-ILD holds no login for that provider, so it did not start the agent. Use the provider's **Sign in** button under AI Providers (Claude, Codex, Copilot), or add its API key (Antigravity, OpenCode, Pi), then send the message again or press Resume on the parked step. If the login goes while an agent runs, the gateway answers 403 with the same message and the step parks the same way.
+ILD holds no login for that provider, so it did not start the agent. Use the provider's **Sign in** button under Settings → AI Providers (Claude, Codex, Copilot), or add its API key (Antigravity, OpenCode, Pi), then send the message again or press Resume on the parked step. If the login goes while an agent runs, the gateway answers 403 with the same message and the step parks the same way.

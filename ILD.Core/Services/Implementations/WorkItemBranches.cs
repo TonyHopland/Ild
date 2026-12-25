@@ -149,7 +149,7 @@ internal sealed class WorkItemBranches
             return new PullBranchResult(
                 PullBranchOutcome.Failed,
                 ctx.Branch,
-                "Failed to fetch origin — run Test on this repository in Repositories to see why.",
+                "Failed to fetch origin — run Test on this repository in Settings → Repositories to see why.",
                 []);
 
         if (!await _repoManager.RemoteBranchExistsAsync(ctx.WorktreePath, ctx.Branch))

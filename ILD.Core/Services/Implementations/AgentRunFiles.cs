@@ -25,6 +25,7 @@ namespace ILD.Core.Services.Implementations;
 ///   <item>the package feed npm configs, <c>AgentReadRoot/ild-package-feeds/*.npmrc</c>,
 ///   which their launch or preview also deletes when it ends; only a run's own
 ///   (<c>&lt;id&gt;-*.npmrc</c>) go with the run;</item>
+///   <item>the throwaway homes of <b>Configure in CLI</b>, <c>ScratchRoot/ild-configure/&lt;session&gt;/</c>, which hold logins and the settings' secrets and which the terminal deletes when it closes;</item>
 ///   <item>the HTTP-calling <c>extensions/ild.ts</c> older builds left in pi's agent
 ///   directories in shared scratch, which the agent owns.</item>
 /// </list>
@@ -57,7 +58,7 @@ public static class AgentRunFiles
 
     /// <summary>
     /// Clear what a killed process left behind. Run at startup, before any run can
-    /// resume: MCP configs, package feed npm configs and pi extensions written
+    /// resume: MCP configs, package feed npm configs, pi extensions and Configure in CLI homes written
     /// before this process started — the extensions also only for runs and chats not in
     /// <paramref name="activeRunAndChatIds"/> — and every legacy
     /// <c>extensions/ild.ts</c>. Each is handled on its own: one that cannot be

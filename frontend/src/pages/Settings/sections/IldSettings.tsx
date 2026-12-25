@@ -181,7 +181,7 @@ export default function IldSettings() {
           fallback={4000}
           unit="characters"
         >
-          The most characters a value on the Global Variables page may have. Lowering it leaves
+          The most characters a value under Settings → Global variables may have. Lowering it leaves
           longer values as they are until they are next edited.
         </NumericSettingField>
       </section>

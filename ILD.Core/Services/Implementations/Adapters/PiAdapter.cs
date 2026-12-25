@@ -102,7 +102,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         "authorization|cookie|key|token|secret", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     protected override string CliName => "pi";
-    protected override string StartHelp => "install or update Pi from the AI Provider page, or make sure the pi binary is on PATH.";
+    protected override string StartHelp => "install or update Pi from Settings → AI Providers, or make sure the pi binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

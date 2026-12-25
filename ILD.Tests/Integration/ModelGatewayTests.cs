@@ -233,7 +233,9 @@ public class ModelGatewayTests(SharedApiFactory factory) : IClassFixture<SharedA
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("Sonnet isn't signed in. Use its Sign in button under AI Providers.", body);
+        Assert.Equal(
+            "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.",
+            JsonDocument.Parse(body).RootElement.GetProperty("error").GetProperty("message").GetString());
         Assert.DoesNotContain(lease.Token, body);
     }
 

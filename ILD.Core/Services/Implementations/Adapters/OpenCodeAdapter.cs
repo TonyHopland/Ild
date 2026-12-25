@@ -48,7 +48,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         => ModelCredentialSource.UpstreamKey(provider) is not null && Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
 
     protected override string CliName => "opencode";
-    protected override string StartHelp => "install or update OpenCode from the AI Provider page, or make sure the opencode binary is on PATH.";
+    protected override string StartHelp => "install or update OpenCode from Settings → AI Providers, or make sure the opencode binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

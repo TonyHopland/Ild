@@ -453,7 +453,7 @@ public class ManagedAgentServiceTests : IDisposable
     public async Task EnsureInstalled_is_a_noop_when_already_installed_even_if_behind()
     {
         // Present but behind: ensure must NOT install/update — updating an
-        // existing agent stays a user-triggered action on the AI Provider page.
+        // existing agent stays a user-triggered action under Settings → AI Providers.
         var runner = new FakeRunner { InstalledVersion = "0.80.1" };
         var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" });
 

@@ -1518,12 +1518,6 @@ export interface ApiError {
   code?: string;
 }
 
-export interface SignalRMessage {
-  type: string;
-  payload: unknown;
-  timestamp: string;
-}
-
 // SignalR payloads (mirror ILD.Data.DTOs.SignalRPayloads).
 export interface NodeStateChangedPayload {
   runId: string;
@@ -1546,14 +1540,6 @@ export interface EventLoggedPayload {
   nodeId: string | null;
   runNodeId: string | null;
   timestamp: string;
-}
-
-export interface RunPausedPayload {
-  runId: string;
-}
-
-export interface RunResumedPayload {
-  runId: string;
 }
 
 export interface RunHaltedPayload {
@@ -1599,10 +1585,6 @@ export interface ChatSettingsChangedPayload {
 /** A hint that one of the user's chat schedules, or one of its firings, changed. */
 export interface ChatSchedulesChangedPayload {
   scheduleId: string;
-}
-
-export interface DependencyResolvedPayload {
-  workItemId: string;
 }
 
 export interface HumanFeedbackRequiredPayload {

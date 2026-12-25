@@ -271,7 +271,7 @@ The days run from 1 to 3650. A chat's last activity is its newest message, from 
 
 ## AI provider updates
 
-The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu on the AI Providers page.
+The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu under Settings → AI Providers.
 
 `ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1` with a warning in the log. Compose passes it to the `ild` container from `.env`.
 
@@ -283,7 +283,7 @@ The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub
 
 **Rollback and the hold.** Every switch to a new version remembers the version it replaced, so an agent normally keeps two installs: the current one and the previous one (more only while it is in use). **Roll back** switches the agent back to the previous one at once, even while it is in use; runs already going keep the install they started in, and the version rolled back from is removed at the first wake that finds the agent idle. After a rollback there is nothing to roll back to until the next update, and the version rolled back from is _held_: automatic updates install only a version newer than it (and past the cooldown), which lifts the hold. **Update** by hand installs the latest version and lifts the hold too. Installs made before this existed have no previous version until their next update.
 
-**Installed agent CLIs menu.** The menu on the AI Providers page reads the current state when it opens; nothing is pushed live. Each CLI shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
+**Installed agent CLIs menu.** The menu under Settings → AI Providers reads the current state when it opens; nothing is pushed live. Each CLI shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
 
 ## Background work and leftover processes
 
@@ -527,7 +527,7 @@ error, reported before any step runs. Each volume's folder exists before the
 first install step, and a `cwd` inside one is allowed.
 
 Where the folder is depends on the repository's **Keep preview data between
-runs** setting (Repositories page, next to the custom `.env`; off by default). It
+runs** setting (Settings → Repositories, next to the custom `.env`; off by default). It
 is read when a run starts, and when a preview or a Start node's install begins;
 changing it does not affect a run or preview that is already running.
 
@@ -675,7 +675,7 @@ Three things follow that are worth knowing when you write a profile:
 
 Nothing is inherited on your behalf, so anything your app needs — a database URL,
 an API key, a bucket name — you supply, in the repository's encrypted preview
-`.env` (Repositories page, or a work item's **Preview** tab) or in a service's
+`.env` (Settings → Repositories, or a work item's **Preview** tab) or in a service's
 `env` block. The `.env` is the better of the two for a credential: it is stored
 encrypted, never written into the worktree, and never returned through the agent
 API, so it does not end up committed to your repository or readable straight out
@@ -929,7 +929,7 @@ agent a configured AI provider needs is
 **installed automatically** — at startup for any provider that already exists,
 and when a provider using a not-yet-installed agent is added — so a fresh or
 upgraded deployment doesn't fail its first AI run on a missing CLI. Installs run
-in the background; the **Installed agent CLIs** menu on the AI Providers page shows each CLI's current/latest
+in the background; the **Installed agent CLIs** menu under Settings → AI Providers shows each CLI's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
 
@@ -1149,7 +1149,7 @@ no proxy and the lists are not applied at all.
 
 ## Repository clone URLs
 
-A repository's clone URL must not contain credentials. Put the token in the remote provider's API key: ILD hands it to git itself and never to an agent. Creating a repository, or changing its clone URL, with a `user:token@` in the URL is refused. A URL saved with credentials before this rule keeps working, shows a warning on the Repositories page, and is never shown to an agent or returned by the API without them; remove the credential from the URL once the provider's key holds it.
+A repository's clone URL must not contain credentials. Put the token in the remote provider's API key: ILD hands it to git itself and never to an agent. Creating a repository, or changing its clone URL, with a `user:token@` in the URL is refused. A URL saved with credentials before this rule keeps working, shows a warning under Settings → Repositories, and is never shown to an agent or returned by the API without them; remove the credential from the URL once the provider's key holds it.
 
 ## Package feeds
 
@@ -1266,7 +1266,7 @@ Known limits:
 
 ## AI provider configuration
 
-A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). The **AI Providers** page lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
@@ -1284,8 +1284,8 @@ because they live in ILD, not in a target repo.
 Each provider and agent has one JSON object with **the CLI's own settings, under the
 CLI's own names**: the model, MCP servers, and anything else that CLI reads, such as
 hooks, permissions or every option of a server. ILD keeps no list of allowed names.
-**Configure in CLI** is the easy way to fill it; it can also be edited by hand on the
-**AI Providers** page. It is stored encrypted when `ILD_SECRET_KEY` is set.
+**Configure in CLI** is the easy way to fill it; it can also be edited by hand under
+**Settings → AI Providers**. It is stored encrypted when `ILD_SECRET_KEY` is set.
 
 | CLI type (version)       | The JSON is what the CLI calls                                                | Model          | MCP servers under |
 | ------------------------ | ----------------------------------------------------------------------------- | -------------- | ----------------- |
@@ -1338,7 +1338,7 @@ The settings are one CLI's own, so a provider's type changes only once neither i
 of its agents has settings, or settings from before the update that are not converted:
 empty, save or dismiss them, change the type, then add those of the new CLI.
 
-Nothing is started, and the **AI Providers** page says why, for a Claude Code deny or
+Nothing is started, and **Settings → AI Providers** says why, for a Claude Code deny or
 ask rule that takes ILD's tools along with others (`*`, `mcp__*`), for `--settings` in
 Claude Code's extra CLI arguments, for a stored setting or a used API key that
 `ILD_SECRET_KEY` cannot decrypt, or while old settings wait to be converted (below).
@@ -1408,7 +1408,7 @@ one-letter flag counts with its value attached too (`-mgpt-5`).
 
 The arguments are added, after ILD's own flags and before the prompt, to every
 launch of the agent: loop AI nodes, chat turns and the agent terminal that **Open agent** opens on a
-run. **Configure in CLI** on the AI Providers page opens the CLI with them too
+run. **Configure in CLI** under Settings → AI Providers opens the CLI with them too
 (and with none of a run's flags): the provider's button with the provider's
 arguments, an agent's with the ones the agent ends up with. It keeps the CLI's
 error output and exit code on screen if it rejects them, so use it after saving

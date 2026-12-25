@@ -8,15 +8,9 @@ public record LoopRunStateChangedPayload(Guid RunId, LoopRunStatus OldStatus, Lo
 
 public record EventLoggedPayload(Guid RunId, long Id, string EventType, Guid? NodeId, Guid? RunNodeId, DateTime Timestamp);
 
-public record RunPausedPayload(Guid RunId);
-
-public record RunResumedPayload(Guid RunId);
-
 public record RunHaltedPayload(Guid RunId);
 
 public record WorkItemStateChangedPayload(string WorkItemId, WorkItemStatus OldStatus, WorkItemStatus NewStatus);
-
-public record DependencyResolvedPayload(string WorkItemId);
 
 public record HumanFeedbackRequiredPayload(string WorkItemId, string Reason);
 

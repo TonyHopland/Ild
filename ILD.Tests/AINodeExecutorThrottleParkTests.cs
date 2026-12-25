@@ -341,7 +341,7 @@ public class AINodeExecutorThrottleParkTests
     public async Task A_provider_that_is_not_signed_in_parks_with_its_message_and_a_resume_hint()
     {
         using var db = new TestDb();
-        var message = "Sonnet isn't signed in. Use its Sign in button under AI Providers.";
+        var message = "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.";
         var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail(message, failure: FailureKind.Interrupted)));
 
         var outcomes = await RunAsync(sp, SeedRun(db));
@@ -357,7 +357,7 @@ public class AINodeExecutorThrottleParkTests
     {
         using var db = new TestDb();
         var adapter = new ScriptedAdapter(
-            _ => NodeExecutionResult.Fail("Sonnet isn't signed in. Use its Sign in button under AI Providers.", failure: FailureKind.Interrupted),
+            _ => NodeExecutionResult.Fail("Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.", failure: FailureKind.Interrupted),
             _ => NodeExecutionResult.Ok("reviewed"));
         var sp = BuildServices(db, adapter);
         var run = SeedRun(db, sessionId: "sess-of-the-earlier-node");
@@ -377,7 +377,7 @@ public class AINodeExecutorThrottleParkTests
     public async Task A_login_lost_mid_run_parks_with_a_sign_in_reason_not_a_throttle_one()
     {
         using var db = new TestDb();
-        var notice = "API Error: 403 Sonnet isn't signed in. Use its Sign in button under AI Providers.";
+        var notice = "API Error: 403 Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.";
         var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail("exit=1 stderr=", notice)));
 
         var outcomes = await RunAsync(sp, SeedRun(db));
