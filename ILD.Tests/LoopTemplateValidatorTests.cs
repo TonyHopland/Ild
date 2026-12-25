@@ -161,7 +161,7 @@ public class LoopTemplateValidatorTests
             new() { Edge("s", "a"), Edge("a", "c") });
 
         var errs = LoopTemplateValidator.Validate(g);
-        Assert.Contains(errs, e => e.Contains("sessionPlaceholder"));
+        Assert.Contains(errs, e => e.Contains("give the session a name"));
     }
 
     private static LoopTemplateGraph TaggedAiGraph(string aiProviderTag)
@@ -242,14 +242,14 @@ public class LoopTemplateValidatorTests
     public void Session_placeholder_rejects_placeholders_other_than_loop_variables(string placeholder)
     {
         var errs = LoopTemplateValidator.Validate(SessionGraph(placeholder));
-        Assert.Contains(errs, e => e.Contains("sessionPlaceholder") && e.Contains("Var."));
+        Assert.Contains(errs, e => e.Contains("session name") && e.Contains("Var."));
     }
 
     [Fact]
     public void Fork_from_placeholder_rejects_placeholders_other_than_loop_variables()
     {
         var errs = LoopTemplateValidator.Validate(SessionGraph("dest", "{{PreviousNode.Output}}"));
-        Assert.Contains(errs, e => e.Contains("forkFromPlaceholder") && e.Contains("Var."));
+        Assert.Contains(errs, e => e.Contains("fork-from session") && e.Contains("Var."));
     }
 
     [Fact]

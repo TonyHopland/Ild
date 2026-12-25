@@ -53,7 +53,7 @@ public static class LoopTemplateValidator
     /// are left alone.
     /// </summary>
     private static void ValidateMatchRulePattern(
-        string nodeId, NodeConfig.AiMatchRule rule, List<string> errors)
+        string node, NodeConfig.AiMatchRule rule, List<string> errors)
     {
         if (string.IsNullOrWhiteSpace(rule.Pattern)) return;
 
@@ -64,7 +64,7 @@ public static class LoopTemplateValidator
         }
         catch (ArgumentException ex)
         {
-            errors.Add($"AI node {nodeId} has a match rule whose pattern '{rule.Pattern}' is not a valid regex: {ex.Message}");
+            errors.Add($"AI node {node} has a match rule whose pattern '{rule.Pattern}' is not a valid regex: {ex.Message}");
             return;
         }
 
@@ -78,19 +78,23 @@ public static class LoopTemplateValidator
             // Too slow on a 23-character probe means hopeless against a real AI
             // output, where the executor would time out and skip it silently.
             // Reject it here, where the author still gets told why.
-            errors.Add($"AI node {nodeId} has a match rule whose pattern '{rule.Pattern}' is too slow to evaluate (it backtracks excessively). Simplify it — nested quantifiers such as (a+)+ are the usual cause.");
+            errors.Add($"AI node {node} has a match rule whose pattern '{rule.Pattern}' is too slow to evaluate (it backtracks excessively). Simplify it — nested quantifiers such as (a+)+ are the usual cause.");
             return;
         }
 
         if (matchesNothing)
-            errors.Add($"AI node {nodeId} has a match rule whose pattern '{rule.Pattern}' can match an empty string, so it would match every AI output and always win. Make it match the verdict text itself.");
+            errors.Add($"AI node {node} has a match rule whose pattern '{rule.Pattern}' can match an empty string, so it would match every AI output and always win. Make it match the verdict text itself.");
     }
+
+    /// <summary>A node as the editor shows it: by its label, or by its bare id where it has none of its own.</summary>
+    private static string Name(LoopNodeDto node) => string.IsNullOrWhiteSpace(node.Label) || node.Label == node.Id ? node.Id : $"'{node.Label}'";
 
     public static IReadOnlyList<string> Validate(LoopTemplateGraph graph)
     {
         var errors = new List<string>();
         var nodes = graph.Nodes ?? new();
         var edges = graph.Edges ?? new();
+        string NameOf(string? nodeId) => nodes.FirstOrDefault(n => n.Id == nodeId) is { } node ? Name(node) : $"'{nodeId}'";
 
         if (!nodes.Any(n => string.Equals(n.NodeType, "Start", StringComparison.OrdinalIgnoreCase)))
             errors.Add("Graph must contain a Start node.");
@@ -118,7 +122,7 @@ public static class LoopTemplateValidator
 
             var unreachable = nodes.Select(n => n.Id).Except(reachable).ToList();
             if (unreachable.Count > 0)
-                errors.Add($"Unreachable nodes from Start: {string.Join(",", unreachable)}");
+                errors.Add($"Unreachable nodes from Start: {string.Join(", ", unreachable.Select(NameOf))}");
 
             // At least one path leads to a Cleanup node
             var cleanupNodeIds = nodes
@@ -170,7 +174,7 @@ public static class LoopTemplateValidator
 
             if (srcType == NodeType.Cleanup)
             {
-                errors.Add($"Node {src.Key} ({srcTypeName}) must not have outgoing edges.");
+                errors.Add($"Node {NameOf(src.Key)} ({srcTypeName}) must not have outgoing edges.");
                 continue;
             }
 
@@ -182,7 +186,7 @@ public static class LoopTemplateValidator
             {
                 if (!Enum.TryParse<EdgeType>(e.EdgeType, ignoreCase: true, out var role))
                 {
-                    errors.Add($"Edge {e.Id} has an invalid or missing EdgeType ('{e.EdgeType}').");
+                    errors.Add($"The edge from node {NameOf(e.SourceNodeId)} to node {NameOf(e.TargetNodeId)} has an invalid or missing EdgeType ('{e.EdgeType}').");
                     continue;
                 }
 
@@ -190,35 +194,35 @@ public static class LoopTemplateValidator
                 {
                     case EdgeType.OnSuccess:
                         if (++successCount > 1)
-                            errors.Add($"Node {src.Key} has duplicate OnSuccess edges.");
+                            errors.Add($"Node {NameOf(src.Key)} has duplicate OnSuccess edges.");
                         break;
                     case EdgeType.OnFailure:
                         if (++failureCount > 1)
-                            errors.Add($"Node {src.Key} has duplicate OnFailure edges.");
+                            errors.Add($"Node {NameOf(src.Key)} has duplicate OnFailure edges.");
                         break;
                     case EdgeType.Custom:
                         if (string.IsNullOrWhiteSpace(e.Name))
                         {
-                            errors.Add($"Custom edge {e.Id} on node {src.Key} must have a Name.");
+                            errors.Add($"Custom edge on node {NameOf(src.Key)} must have a Name.");
                             break;
                         }
                         if (LoopOutputs.IsSuccessOrFailure(e.Name))
                         {
-                            errors.Add($"Custom edge {e.Id} on node {src.Key} is named '{e.Name}', which is a fixed output; wire it as an {e.Name} edge instead of a Custom one.");
+                            errors.Add($"Custom edge on node {NameOf(src.Key)} is named '{e.Name}', which is a fixed output; wire it as an {e.Name} edge instead of a Custom one.");
                             break;
                         }
                         if (!NamedOutputNodeTypes.Contains(srcType))
                         {
-                            errors.Add($"Node {src.Key} ({srcTypeName}) has a Custom edge '{e.Name}', but only Human, AI, PR and Condition nodes have named outputs; remove the edge.");
+                            errors.Add($"Node {NameOf(src.Key)} ({srcTypeName}) has a Custom edge '{e.Name}', but only Human, AI, PR and Condition nodes have named outputs; remove the edge.");
                             break;
                         }
                         if (!declared.Contains(e.Name))
                         {
-                            errors.Add($"Node {src.Key} has a Custom edge from output '{e.Name}', which is not declared in outputs; add {{ \"name\": \"{e.Name}\" }} to the node's outputs.");
+                            errors.Add($"Node {NameOf(src.Key)} has a Custom edge from output '{e.Name}', which is not declared in outputs; add {{ \"name\": \"{e.Name}\" }} to the node's outputs.");
                             break;
                         }
                         if (!seenCustomNames.Add(e.Name))
-                            errors.Add($"Node {src.Key} has duplicate custom edge '{e.Name}'.");
+                            errors.Add($"Node {NameOf(src.Key)} has duplicate custom edge '{e.Name}'.");
                         break;
                 }
             }
@@ -242,10 +246,10 @@ public static class LoopTemplateValidator
             {
                 var cfg = NodeConfig.Parse<NodeConfig.Ai>(System.Text.Json.JsonSerializer.Serialize(node.Config));
                 if (cfg.UseSession == true && string.IsNullOrWhiteSpace(cfg.SessionPlaceholder))
-                    errors.Add($"AI node {node.Id} with useSession=true must set sessionPlaceholder.");
+                    errors.Add($"AI node {Name(node)}: give the session a name.");
 
                 if (cfg.AiProviderTag?.Trim() is { } tag && AiAgentTag.Problem(tag) is { } tagProblem)
-                    errors.Add($"AI node {node.Id} aiProviderTag '{tag}' {tagProblem}.");
+                    errors.Add($"AI node {Name(node)}: agent tag '{tag}' {tagProblem}.");
 
                 // Session fields are templated, but on a narrower grammar than a
                 // prompt: {{Var.<name>}} only. They are checked here rather than
@@ -254,19 +258,19 @@ public static class LoopTemplateValidator
                 // mint a new, unbounded session on every turn.
                 foreach (var (field, value) in new[]
                          {
-                             ("sessionPlaceholder", cfg.SessionPlaceholder),
-                             ("forkFromPlaceholder", cfg.ForkFromPlaceholder),
+                             ("session name", cfg.SessionPlaceholder),
+                             ("fork-from session", cfg.ForkFromPlaceholder),
                          })
                 {
                     foreach (var bad in SessionPlaceholderTemplate.DisallowedPlaceholders(value))
-                        errors.Add($"AI node {node.Id} {field} may only use {{{{Var.<name>}}}} placeholders; '{{{{{bad}}}}}' is not one.");
+                        errors.Add($"AI node {Name(node)}: the {field} may only use {{{{Var.<name>}}}} placeholders; '{{{{{bad}}}}}' is not one.");
                 }
 
                 foreach (var rule in cfg.MatchRules ?? new())
                 {
                     if (!string.IsNullOrWhiteSpace(rule.EdgeName))
-                        CheckOutputReference(node.Id, "AI", "matchRules", rule.EdgeName, declaredById[node.Id], WiredFrom(node.Id), "remove the rule", errors);
-                    ValidateMatchRulePattern(node.Id, rule, errors);
+                        CheckOutputReference(Name(node), "AI", "matchRules", rule.EdgeName, declaredById[node.Id], WiredFrom(node.Id), "remove the rule", errors);
+                    ValidateMatchRulePattern(Name(node), rule, errors);
                 }
             }
             else if (string.Equals(node.NodeType, "Condition", StringComparison.OrdinalIgnoreCase))
@@ -281,15 +285,15 @@ public static class LoopTemplateValidator
                 // OnSuccess default.
                 if (edges.Any(e => e.SourceNodeId == node.Id
                         && Enum.TryParse<EdgeType>(e.EdgeType, ignoreCase: true, out var role) && role == EdgeType.OnSuccess))
-                    errors.Add($"Condition node {node.Id} must not have an OnSuccess edge; it routes via its cases and default edge.");
+                    errors.Add($"Condition node {Name(node)} must not have an OnSuccess edge; it routes via its cases and default edge.");
 
                 // A switch must name its default edge and have at least one case.
                 if (defaultEdge.Length == 0)
-                    errors.Add($"Condition node {node.Id} must set a default edge.");
+                    errors.Add($"Condition node {Name(node)} must set a default edge.");
                 else
-                    CheckOutputReference(node.Id, "Condition", "defaultEdge", defaultEdge, declaredById[node.Id], WiredFrom(node.Id), "make a wired output the default edge", errors);
+                    CheckOutputReference(Name(node), "Condition", "defaultEdge", defaultEdge, declaredById[node.Id], WiredFrom(node.Id), "make a wired output the default edge", errors);
                 if (cases.Count == 0)
-                    errors.Add($"Condition node {node.Id} must have at least one case.");
+                    errors.Add($"Condition node {Name(node)} must have at least one case.");
 
                 // Names are trimmed, as the executor trims them before routing.
                 for (var i = 0; i < cases.Count; i++)
@@ -297,30 +301,30 @@ public static class LoopTemplateValidator
                     var c = cases[i];
                     var edgeName = (c.EdgeName ?? string.Empty).Trim();
                     if (edgeName.Length == 0)
-                        errors.Add($"Condition node {node.Id} case {i + 1} must set an edge name.");
+                        errors.Add($"Condition node {Name(node)} case {i + 1} must set an edge name.");
                     else
-                        CheckOutputReference(node.Id, "Condition", $"case {i + 1}", edgeName, declaredById[node.Id], WiredFrom(node.Id), "remove the case", errors);
+                        CheckOutputReference(Name(node), "Condition", $"case {i + 1}", edgeName, declaredById[node.Id], WiredFrom(node.Id), "remove the case", errors);
 
                     var variant = (c.Variant ?? string.Empty).Trim();
                     if (string.Equals(variant, "TextMatches", StringComparison.OrdinalIgnoreCase))
                     {
                         conditionTemplates.Add(c.Subject ?? ConditionNodeExecutor.DefaultTemplate);
                         if (string.IsNullOrWhiteSpace(c.Pattern))
-                            errors.Add($"Condition node {node.Id} case {i + 1} (TextMatches) must set a non-empty pattern.");
+                            errors.Add($"Condition node {Name(node)} case {i + 1} (TextMatches) must set a non-empty pattern.");
                         else
                         {
                             try { _ = new Regex(c.Pattern); }
-                            catch (ArgumentException ex) { errors.Add($"Condition node {node.Id} case {i + 1} has an invalid regex pattern: {ex.Message}"); }
+                            catch (ArgumentException ex) { errors.Add($"Condition node {Name(node)} case {i + 1} has an invalid regex pattern: {ex.Message}"); }
                         }
                     }
                     else if (string.Equals(variant, "HasTag", StringComparison.OrdinalIgnoreCase))
                     {
                         if (string.IsNullOrWhiteSpace(c.Tag))
-                            errors.Add($"Condition node {node.Id} case {i + 1} (HasTag) must set a non-empty tag.");
+                            errors.Add($"Condition node {Name(node)} case {i + 1} (HasTag) must set a non-empty tag.");
                     }
                     else if (!string.Equals(variant, "PrExists", StringComparison.OrdinalIgnoreCase))
                     {
-                        errors.Add($"Condition node {node.Id} case {i + 1} has an unknown variant '{c.Variant}'.");
+                        errors.Add($"Condition node {Name(node)} case {i + 1} has an unknown variant '{c.Variant}'.");
                     }
                 }
             }
@@ -345,7 +349,7 @@ public static class LoopTemplateValidator
                 {
                     var key = m.Groups[1].Value;
                     if (!PromptPlaceholderRegistry.IsKnown(key))
-                        errors.Add($"Unknown placeholder '{{{{{key}}}}}' in node {node.Id}.");
+                        errors.Add($"Unknown placeholder '{{{{{key}}}}}' in node {Name(node)}.");
                 }
             }
         }
@@ -361,7 +365,7 @@ public static class LoopTemplateValidator
         if (config?["checks"] is null) return;
         if (config["checks"] is not JsonArray names)
         {
-            errors.Add($"Check node {node.Id} checks must be a list of check names, e.g. {Example}; leave it out to run every check.");
+            errors.Add($"Check node {Name(node)} checks must be a list of check names, e.g. {Example}; leave it out to run every check.");
             return;
         }
 
@@ -369,7 +373,7 @@ public static class LoopTemplateValidator
         {
             var name = names[i] is JsonValue v && v.TryGetValue<string>(out var text) ? text.Trim() : null;
             if (name is null || !PreviewConfigLoader.IsSafeServiceName(name))
-                errors.Add($"Check node {node.Id} checks entry {i + 1} must be a check name: a letter or digit followed by letters, digits, '.', '_' or '-'.");
+                errors.Add($"Check node {Name(node)} checks entry {i + 1} must be a check name: a letter or digit followed by letters, digits, '.', '_' or '-'.");
         }
     }
 
@@ -386,7 +390,7 @@ public static class LoopTemplateValidator
         var config = JsonSerializer.SerializeToNode(node.Config) as JsonObject;
         if (config?["assignments"] is not JsonArray assignments || assignments.Count == 0)
         {
-            errors.Add($"SetVariable node {node.Id} must have at least one assignment in assignments, e.g. [{Example}].");
+            errors.Add($"SetVariable node {Name(node)} must have at least one assignment in assignments, e.g. [{Example}].");
             return values;
         }
 
@@ -395,20 +399,20 @@ public static class LoopTemplateValidator
         {
             if (assignments[i] is not JsonObject assignment)
             {
-                errors.Add($"SetVariable node {node.Id} assignment {i + 1} must be an object with a name and a value, e.g. {Example}.");
+                errors.Add($"SetVariable node {Name(node)} assignment {i + 1} must be an object with a name and a value, e.g. {Example}.");
                 continue;
             }
 
             var name = assignment["name"] is JsonValue n && n.TryGetValue<string>(out var text) ? text : null;
             if (name is null || !PromptPlaceholderRegistry.IsValidVariableName(name))
-                errors.Add($"SetVariable node {node.Id} assignment {i + 1} name '{name}' is not a valid loop variable name: a letter followed by up to 127 letters, digits or underscores.");
+                errors.Add($"SetVariable node {Name(node)} assignment {i + 1} name '{name}' is not a valid loop variable name: a letter followed by up to 127 letters, digits or underscores.");
             else if (!seen.Add(name))
-                errors.Add($"SetVariable node {node.Id} assignment {i + 1} sets '{name}' again; each variable may be assigned once per node (names ignore case).");
+                errors.Add($"SetVariable node {Name(node)} assignment {i + 1} sets '{name}' again; each variable may be assigned once per node (names ignore case).");
 
             if (assignment["mode"] is { } mode
                 && !(mode is JsonValue m && m.TryGetValue<string>(out var modeText)
                     && (modeText == SetVariableNodeExecutor.ReplaceMode || modeText == SetVariableNodeExecutor.AppendMode)))
-                errors.Add($"SetVariable node {node.Id} assignment {i + 1} mode must be \"{SetVariableNodeExecutor.ReplaceMode}\" or \"{SetVariableNodeExecutor.AppendMode}\".");
+                errors.Add($"SetVariable node {Name(node)} assignment {i + 1} mode must be \"{SetVariableNodeExecutor.ReplaceMode}\" or \"{SetVariableNodeExecutor.AppendMode}\".");
 
             switch (assignment["value"])
             {
@@ -418,7 +422,7 @@ public static class LoopTemplateValidator
                     values.Add(value);
                     break;
                 default:
-                    errors.Add($"SetVariable node {node.Id} assignment {i + 1} value must be text.");
+                    errors.Add($"SetVariable node {Name(node)} assignment {i + 1} value must be text.");
                     break;
             }
         }
@@ -438,37 +442,37 @@ public static class LoopTemplateValidator
 
         var config = JsonSerializer.SerializeToNode(node.Config) as JsonObject;
         if (config?.ContainsKey("customEdges") == true)
-            errors.Add($"Node {node.Id} has customEdges, which is no longer supported; declare outputs in config.outputs, e.g. [{Example}], and remove customEdges.");
+            errors.Add($"Node {Name(node)} has customEdges, which is no longer supported; declare outputs in config.outputs, e.g. [{Example}], and remove customEdges.");
 
         var outputs = config?["outputs"];
         if (outputs is not null and not JsonArray)
-            errors.Add($"Node {node.Id} outputs must be an array of output objects, e.g. [{Example}].");
+            errors.Add($"Node {Name(node)} outputs must be an array of output objects, e.g. [{Example}].");
 
         var entries = (outputs as JsonArray ?? new JsonArray()).ToList();
         for (var i = 0; i < entries.Count; i++)
         {
             if (entries[i] is not JsonObject output)
             {
-                errors.Add($"Node {node.Id} outputs entry {i + 1} must be an object with a name, e.g. {Example}.");
+                errors.Add($"Node {Name(node)} outputs entry {i + 1} must be an object with a name, e.g. {Example}.");
                 continue;
             }
             var name = LoopOutputs.NameOf(output);
             if (string.IsNullOrWhiteSpace(name))
             {
-                errors.Add($"Node {node.Id} outputs entry {i + 1} must have a non-empty string \"name\", e.g. {Example}.");
+                errors.Add($"Node {Name(node)} outputs entry {i + 1} must have a non-empty string \"name\", e.g. {Example}.");
                 continue;
             }
             if (!declared.Add(name))
-                errors.Add($"Node {node.Id} declares output '{name}' more than once; remove the duplicate from outputs.");
+                errors.Add($"Node {Name(node)} declares output '{name}' more than once; remove the duplicate from outputs.");
         }
 
         if (type == NodeType.Cleanup && declared.Count > 0)
-            errors.Add($"Cleanup node {node.Id} must not declare outputs ({string.Join(", ", declared.Select(n => $"'{n}'"))}); set outputs to [].");
+            errors.Add($"Cleanup node {Name(node)} must not declare outputs ({string.Join(", ", declared.Select(n => $"'{n}'"))}); set outputs to [].");
         else if (type == NodeType.Condition && declared.Contains(LoopOutputs.OnSuccess))
-            errors.Add($"Condition node {node.Id} must not declare an OnSuccess output; it routes via its cases and default edge. Remove {{ \"name\": \"OnSuccess\" }} from outputs.");
+            errors.Add($"Condition node {Name(node)} must not declare an OnSuccess output; it routes via its cases and default edge. Remove {{ \"name\": \"OnSuccess\" }} from outputs.");
         else if (!NamedOutputNodeTypes.Contains(type))
             foreach (var name in declared.Where(n => !LoopOutputs.IsSuccessOrFailure(n)))
-                errors.Add($"{type} node {node.Id} declares output '{name}', but only Human, AI, PR and Condition nodes can have named outputs; remove it from outputs.");
+                errors.Add($"{type} node {Name(node)} declares output '{name}', but only Human, AI, PR and Condition nodes can have named outputs; remove it from outputs.");
 
         declared.UnionWith(LoopOutputs.Fixed(type));
         return declared;
@@ -480,14 +484,14 @@ public static class LoopTemplateValidator
     /// or failure, which are taken by the edge's own type rather than by name.
     /// </summary>
     private static void CheckOutputReference(
-        string nodeId, string kind, string field, string name, HashSet<string> declared, HashSet<string> wired,
+        string node, string kind, string field, string name, HashSet<string> declared, HashSet<string> wired,
         string otherFix, List<string> errors)
     {
         if (LoopOutputs.IsSuccessOrFailure(name))
-            errors.Add($"{kind} node {nodeId} {field} references '{name}', which is a fixed output and cannot be routed to by name; declare a named output in outputs and reference that instead.");
+            errors.Add($"{kind} node {node} {field} references '{name}', which is a fixed output and cannot be routed to by name; declare a named output in outputs and reference that instead.");
         else if (!declared.Contains(name))
-            errors.Add($"{kind} node {nodeId} {field} references output '{name}', which is not declared in outputs; add {{ \"name\": \"{name}\" }} to outputs.");
+            errors.Add($"{kind} node {node} {field} references output '{name}', which is not declared in outputs; add {{ \"name\": \"{name}\" }} to outputs.");
         else if (!wired.Contains(name))
-            errors.Add($"{kind} node {nodeId} {field} routes to output '{name}', which has no edge; connect '{name}' to a target node or {otherFix}.");
+            errors.Add($"{kind} node {node} {field} routes to output '{name}', which has no edge; connect '{name}' to a target node or {otherFix}.");
     }
 }
