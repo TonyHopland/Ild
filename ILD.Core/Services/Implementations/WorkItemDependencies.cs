@@ -16,6 +16,7 @@ internal sealed class WorkItemDependencies
     private readonly ILogger _logger;
     private readonly WorkItemReader _reader;
     private readonly WorkItemPermissionDefaults _permissions;
+    private readonly IWorkItemNotifier _notifier;
 
     public WorkItemDependencies(
         IWorkItemServerClient server,
@@ -24,7 +25,8 @@ internal sealed class WorkItemDependencies
         IWorktreePreviewService previewService,
         ILogger logger,
         WorkItemReader reader,
-        WorkItemPermissionDefaults permissions)
+        WorkItemPermissionDefaults permissions,
+        IWorkItemNotifier notifier)
     {
         _server = server;
         _options = options;
@@ -33,6 +35,7 @@ internal sealed class WorkItemDependencies
         _logger = logger;
         _reader = reader;
         _permissions = permissions;
+        _notifier = notifier;
     }
 
     public async Task<bool> AddDependencyAsync(WorkItemActor actor, string workItemId, string dependsOnWorkItemId)
@@ -47,7 +50,10 @@ internal sealed class WorkItemDependencies
             throw new InvalidOperationException(problem);
 
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        return await _server.AddDependencyAsync(opts, workItemId, dependsOnWorkItemId, actor);
+        if (!await _server.AddDependencyAsync(opts, workItemId, dependsOnWorkItemId, actor))
+            return false;
+        await _notifier.DependentsChangedAsync(dependsOnWorkItemId);
+        return true;
     }
 
     private const string SelfDependencyError = "A work item cannot depend on itself.";
@@ -67,7 +73,10 @@ internal sealed class WorkItemDependencies
     public async Task<bool> RemoveDependencyAsync(WorkItemActor actor, string workItemId, string dependsOnWorkItemId)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        return await _server.RemoveDependencyAsync(opts, workItemId, dependsOnWorkItemId, actor);
+        if (!await _server.RemoveDependencyAsync(opts, workItemId, dependsOnWorkItemId, actor))
+            return false;
+        await _notifier.DependentsChangedAsync(dependsOnWorkItemId);
+        return true;
     }
 
     public async Task<IReadOnlyList<WorkItemView>> GetDependenciesAsync(string workItemId)
@@ -89,6 +98,9 @@ internal sealed class WorkItemDependencies
         var all = await _server.ListAsync(opts, status: null, tags: null);
         return await RelatedViewsAsync(DependentsIn(all, workItemId));
     }
+
+    public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId)
+        => await _server.GetDependentsAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId);
 
     private static List<RemoteWorkItem> DependentsIn(IEnumerable<RemoteWorkItem> all, string workItemId)
         => all.Where(w => w.Dependencies.Contains(workItemId)).ToList();

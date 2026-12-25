@@ -345,6 +345,8 @@ public sealed class RemoteReorderWorkItemResponse
 /// <summary>The title and repository of a work item, as the WorkItem server gives them without the rest of the item.</summary>
 public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId);
 
+public sealed record RemoteWorkItemDependent(string Id, string Title);
+
 public sealed class RemotePollResponse
 {
     public IReadOnlyList<RemoteWorkItem> ActiveItems { get; set; } = Array.Empty<RemoteWorkItem>();

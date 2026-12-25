@@ -28,7 +28,6 @@ function workItem(n: number): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

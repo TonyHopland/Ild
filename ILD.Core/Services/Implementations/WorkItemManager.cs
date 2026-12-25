@@ -85,7 +85,7 @@ public class WorkItemManager : IWorkItemManager
         var log = logger ?? NullLogger<WorkItemManager>.Instance;
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
         _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
-        _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions);
+        _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
@@ -381,6 +381,9 @@ public class WorkItemManager : IWorkItemManager
 
     public Task<IReadOnlyList<WorkItemView>> GetDependentsAsync(string workItemId)
         => _dependencies.GetDependentsAsync(workItemId);
+
+    public Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId)
+        => _dependencies.GetDependentBriefsAsync(workItemId);
 
     public Task<bool> IsReadyAsync(string workItemId)
         => _dependencies.IsReadyAsync(workItemId);

@@ -38,7 +38,6 @@ function makeItem(id: string, title: string, overrides: Partial<WorkItem> = {}):
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }

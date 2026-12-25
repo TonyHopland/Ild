@@ -870,6 +870,10 @@ public class WorkItemsController : ControllerBase
         });
     }
 
+    [HttpGet("{id}/dependents")]
+    public async Task<IActionResult> GetDependents(string id)
+        => Ok(await _workItemManager.GetDependentBriefsAsync(id));
+
     [HttpGet("{id}/dependencies")]
     public async Task<IActionResult> GetDependencies(string id, [FromQuery] int skip = 0, [FromQuery] int take = 100)
     {

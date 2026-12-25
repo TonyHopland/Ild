@@ -18,6 +18,7 @@ public interface IWorkItemService
 
     /// <summary>The title and repository of each given item that exists, in one query; an id that does not exist is left out.</summary>
     Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     /// <summary>
     /// Updates the item; null when it does not exist. Throws <see cref="IldBlockConflictException"/>, having
@@ -162,6 +163,16 @@ public sealed class WorkItemService : IWorkItemService
             ? []
             : await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
                 .Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId)).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default)
+    {
+        // The SQL match only narrows the rows; the list itself decides.
+        var quoted = WorkItemMapper.SerializeDependencies([id])[1..^1];
+        var candidates = await InBoardOrder(_db.WorkItems.AsNoTracking().Where(w => w.DependenciesJson.Contains(quoted)))
+            .Select(w => new { w.Id, w.Title, w.DependenciesJson }).ToListAsync(ct);
+        return candidates.Where(w => WorkItemMapper.DeserializeDependencies(w.DependenciesJson).Contains(id))
+            .Select(w => new WorkItemDependentDto(w.Id, w.Title)).ToList();
+    }
 
     public async Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default)
     {

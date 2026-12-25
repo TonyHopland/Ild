@@ -40,7 +40,6 @@ function makeParkedWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: "run-1",
     latestLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }

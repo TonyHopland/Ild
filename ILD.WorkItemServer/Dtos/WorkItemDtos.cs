@@ -316,6 +316,8 @@ public sealed class AddDependencyRequest
 /// <summary>The little of an item a list of requests needs to name it and place it: its title and repository.</summary>
 public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId);
 
+public sealed record WorkItemDependentDto(string Id, string Title);
+
 public sealed class PollResponse
 {
     public IReadOnlyList<WorkItemDto> ActiveItems { get; set; } = Array.Empty<WorkItemDto>();

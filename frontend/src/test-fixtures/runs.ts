@@ -103,6 +103,5 @@ export const workItem = (overrides: Partial<WorkItem>): WorkItem =>
     currentLoopRunId: RUN_ID,
     latestLoopRunId: RUN_ID,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   }) as WorkItem;

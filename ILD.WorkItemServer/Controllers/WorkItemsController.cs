@@ -124,6 +124,10 @@ public sealed class WorkItemsController : ControllerBase
         return history == null ? NotFound() : Ok(history);
     }
 
+    [HttpGet("{id}/dependents")]
+    public async Task<ActionResult<IReadOnlyList<WorkItemDependentDto>>> GetDependents(string id, CancellationToken ct)
+        => Ok(await _svc.GetDependentsAsync(id, ct));
+
     [HttpGet("{id}/dependencies")]
     public async Task<ActionResult<IReadOnlyList<string>>> GetDependencies(string id, CancellationToken ct)
     {

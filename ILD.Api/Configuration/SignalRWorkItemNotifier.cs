@@ -29,6 +29,10 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("DependencyResolved", new DependencyResolvedPayload(workItemId));
 
+    public Task DependentsChangedAsync(string workItemId)
+        => _hub.Clients.Group(WorkItemGroup)
+            .SendAsync("DependentsChanged", new DependentsChangedPayload(workItemId));
+
     public Task PreviewStateChangedAsync(string workItemId)
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("PreviewStateChanged", new PreviewStateChangedPayload(workItemId));

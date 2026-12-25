@@ -50,7 +50,6 @@ const workItem: WorkItem = {
   currentLoopRunId: null,
   latestLoopRunId: "run-1",
   dependencyIds: [],
-  dependentIds: [],
   attachments: [],
 };
 

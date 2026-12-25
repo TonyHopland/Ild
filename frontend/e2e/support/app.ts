@@ -150,7 +150,6 @@ export class FakeServer {
         id: "wi-new",
         status: WorkItemStatus.Backlog,
         dependencyIds: [],
-        dependentIds: [],
         createdAt: new Date().toISOString(),
       } as WorkItem;
       this.items.push(created);
@@ -174,6 +173,7 @@ export class FakeServer {
       this.runs.filter((r) => r.workItemId === id),
     );
     this.get("/workitems/*/dependencies", () => []);
+    this.get("/workitems/*/dependents", () => []);
     this.get("/workitems/*/turn-variables", () => []);
     this.get("/workitems/*/history", () => []);
     this.get("/workitems/*/preview", () => this.preview);

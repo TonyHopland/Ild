@@ -5,6 +5,7 @@ import type { NeedsYouParked } from "../utils/needsYou";
 import {
   User,
   WorkItem,
+  WorkItemDependent,
   WorkItemStatus,
   WorkItemPermissions,
   WorkItemHistoryEntry,
@@ -489,6 +490,10 @@ export const workItemService = {
     opts?: { skip?: number; take?: number },
   ): Promise<WorkItem[]> => {
     return api.get<WorkItem[]>(`/workitems/${id}/dependencies${pageQuery(opts)}`);
+  },
+
+  getDependents: async (id: string): Promise<WorkItemDependent[]> => {
+    return api.get<WorkItemDependent[]>(`/workitems/${id}/dependents`);
   },
 
   addDependency: async (id: string, dependencyId: string): Promise<void> => {

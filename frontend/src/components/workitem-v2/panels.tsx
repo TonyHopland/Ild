@@ -1360,6 +1360,7 @@ export function MetaPanel({
       | "allWorkItems"
       | "currentRun"
       | "dependencies"
+      | "dependents"
       | "editAttachments"
       | "handleAddDependency"
       | "handleLinkIssue"
@@ -1384,11 +1385,6 @@ export function MetaPanel({
   // has loaded nothing is claimed either way.
   const repoName =
     repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
-  // Items waiting on this one, by number and title when it is one of the items loaded here.
-  const blocks = (workItem.dependentIds ?? []).map((id) => ({
-    id,
-    title: detail.allWorkItems.find((w) => w.id === id)?.title ?? null,
-  }));
   const baseOverride = workItem.baseBranchOverride?.trim();
   const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
   const baseBranch = baseOverride
@@ -1706,18 +1702,15 @@ export function MetaPanel({
           </button>
         )}
       </div>
-      {blocks.length > 0 && (
+      {detail.dependents.length > 0 && (
         <div className="wiv2-meta-row wiv2-meta-col">
           <span className="detail-label">Blocks</span>
-          <FoldedList items={blocks} buttonClassName="wiv2-meta-btn">
+          <FoldedList items={detail.dependents} buttonClassName="wiv2-meta-btn">
             {(shown) => (
               <ul className="wiv2-dep-list">
                 {shown.map((b) => (
                   <li key={b.id} className="wiv2-dep-row">
-                    <DependencyLink
-                      id={b.id}
-                      label={b.title === null ? `#${b.id}` : numberedTitle(b.id, b.title)}
-                    />
+                    <DependencyLink id={b.id} label={numberedTitle(b.id, b.title)} />
                   </li>
                 ))}
               </ul>

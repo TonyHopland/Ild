@@ -36,7 +36,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: null,
     latestLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }

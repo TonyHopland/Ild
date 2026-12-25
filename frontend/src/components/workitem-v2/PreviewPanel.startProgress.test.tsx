@@ -20,7 +20,6 @@ const workItem = {
   repositoryId: "repo-a",
   worktreePath: "/tmp/wt",
   dependencyIds: [],
-  dependentIds: [],
 } as unknown as WorkItem;
 
 const service = (name: string, status: string, extra: Record<string, unknown> = {}) => ({

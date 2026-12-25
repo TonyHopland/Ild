@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A work item's Overview lists the items it blocks.**
 - **Sending a run on to fix checks that failed again unchanged passes on the failure report along with your note.**
 - **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
 - **Analytics counts the tokens and cost of AI steps and chat turns that did not finish, as far as the agent's CLI reported them.**

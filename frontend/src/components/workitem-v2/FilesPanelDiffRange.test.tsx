@@ -51,7 +51,6 @@ function makeWorkItem(): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     worktreePath: "/tmp/wt",
     branchName: "ild/wi-1",
   };

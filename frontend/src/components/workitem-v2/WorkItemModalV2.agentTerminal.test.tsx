@@ -52,7 +52,6 @@ test("an agent goes with its run's worktree and is not opened on the item's next
     status: WorkItemStatus.HumanFeedback,
     tags: [],
     dependencyIds: [],
-    dependentIds: [],
     worktreePath: "/w",
     currentLoopRunId: "run-1",
   } as unknown as WorkItem;

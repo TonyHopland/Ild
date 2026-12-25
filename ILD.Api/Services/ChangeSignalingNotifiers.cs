@@ -33,6 +33,7 @@ public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, IWo
     }
 
     public Task DependencyResolvedAsync(string workItemId) => inner.DependencyResolvedAsync(workItemId);
+    public Task DependentsChangedAsync(string workItemId) => inner.DependentsChangedAsync(workItemId);
     public Task PreviewStateChangedAsync(string workItemId) => inner.PreviewStateChangedAsync(workItemId);
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent) => inner.SchedulerStateChangedAsync(isPaused, maxConcurrent);
     public Task PrStatusChangedAsync(string workItemId) => inner.PrStatusChangedAsync(workItemId);
