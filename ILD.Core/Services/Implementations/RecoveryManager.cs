@@ -61,17 +61,25 @@ public class RecoveryManager : IRecoveryManager
             return true;
         }
 
+        var unprepared = false;
         try
         {
             await LostRunEnvironment.RestoreAsync(_host, _eventLog, _logger, run, run.CurrentNodeId, CancellationToken.None);
         }
         catch (RunEnvironmentUnpreparedException ex)
         {
-            _logger.LogWarning(ex, "Run {RunId} is not resumed", run.Id);
-            await ParkForReviewAsync(run, $"{HumanFeedbackReasons.RecoveryRequiresReview}: {ex.Message}");
-            return true;
+            _logger.LogWarning(ex, "Run {RunId}: its environment could not be prepared", run.Id);
+            // A halted run waits on a person as it is, and takes a resume. A Running one parked for review would take no retry:
+            // it is resumed instead, where the node tries again and, failing, is parked as Node Failed.
+            if (shutdownHalted)
+            {
+                await ParkForReviewAsync(run, $"{HumanFeedbackReasons.RecoveryRequiresReview}: {ex.Message}");
+                return true;
+            }
+            unprepared = true;
         }
-        if (!string.IsNullOrWhiteSpace(run.WorktreePath)
+        // An unprepared environment may hold no checkout yet, which says nothing of the run.
+        if (!unprepared && !string.IsNullOrWhiteSpace(run.WorktreePath)
             && !await _repo.ValidateWorktreeHealthAsync(run.WorktreePath))
         {
             await ParkForReviewAsync(run,

@@ -17,11 +17,11 @@ public interface IRunChecks
     /// container. <paramref name="rerun"/> runs again even when a result is stored, which adds an attempt. A tree that
     /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at
     /// the new tree: the tree is read every 10 seconds, and the process is killed once two readings in a row hold the
-    /// same change; a tree that differs when the process ends is run again too. One that cannot be run ends Cancelled
-    /// with the reason in its error.
+    /// same change; a tree that differs when the process ends is run again too. One that cannot be run, is killed or
+    /// loses the connection to the run ends Cancelled with the reason in its error.
     /// Cancelling <paramref name="ct"/> stops the wait, not the execution; the run owns that.
     /// </summary>
-    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, its cwd is not a directory in the worktree, the worktree could not be hashed, or the tree kept changing.</exception>
+    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, its cwd is not a directory in the worktree, the worktree could not be hashed, the tree kept changing, or the process was killed or lost its connection.</exception>
     /// <exception cref="OperationCanceledException">The run was cancelled while the check was waiting or running.</exception>
     Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default);
 

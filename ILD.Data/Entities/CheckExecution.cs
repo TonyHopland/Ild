@@ -52,7 +52,7 @@ public class CheckExecution
     /// <summary>The longest <see cref="Error"/> kept.</summary>
     public const int MaxErrorLength = 2000;
 
-    /// <summary>Why the check could not be run at all (a bad working directory, a worktree that never held still); null otherwise. Such an execution ends Cancelled and is never a hit.</summary>
+    /// <summary>Why the check gave no result (a bad working directory, a worktree that never held still, a process killed or cut off before it ended); null otherwise. Such an execution ends Cancelled and is never a hit.</summary>
     [MaxLength(MaxErrorLength)]
     public string? Error { get; set; }
 

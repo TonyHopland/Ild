@@ -1,6 +1,7 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -17,14 +18,14 @@ public class RecoveryManagerTests
         Mock<IProviderStore> provStore,
         Mock<IRepositoryManager> repo,
         Mock<ILoopEngine> engine
-    ) Build()
+    ) Build(IRunLifecycle? host = null)
     {
         var wi = new Mock<IWorkItemManager>();
         var rn = new Mock<ILoopRunStore>();
         var pr = new Mock<IProviderStore>();
         var rp = new Mock<IRepositoryManager>();
         var en = new Mock<ILoopEngine>();
-        return (new RecoveryManager(wi.Object, rn.Object, pr.Object, rp.Object, en.Object, new Mock<IEventLogService>().Object, TestActors.Instance), wi, rn, pr, rp, en);
+        return (new RecoveryManager(wi.Object, rn.Object, pr.Object, rp.Object, en.Object, new Mock<IEventLogService>().Object, TestActors.Instance, host: host), wi, rn, pr, rp, en);
     }
 
     [Fact]
@@ -83,6 +84,27 @@ public class RecoveryManagerTests
         var ok = await mgr.RecoverRunAsync(runId);
 
         Assert.True(ok);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_running_run_whose_environment_cannot_be_prepared_is_resumed_so_the_node_parks_it_for_a_retry()
+    {
+        var runId = Guid.NewGuid();
+        var host = new Mock<IRunLifecycle>();
+        host.Setup(h => h.RecoverAsync(runId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RunEnvironmentUnpreparedException("no restore", new InvalidOperationException()));
+        var (mgr, _, runStore, _, _, engine) = Build(host.Object);
+        runStore.Setup(s => s.GetByIdAsync(runId)).ReturnsAsync(new LoopRun
+        {
+            Id = runId,
+            Status = LoopRunStatus.Running,
+            RecoveryPolicy = RecoveryPolicy.AutoResume,
+            WorktreePath = "/ild-run/x/repo",
+        });
+
+        Assert.True(await mgr.RecoverRunAsync(runId));
+
         engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
     }
 

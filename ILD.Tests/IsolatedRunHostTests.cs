@@ -287,6 +287,20 @@ public class IsolatedRunHostTests
     }
 
     [Fact]
+    public async Task A_run_that_cannot_say_whether_it_is_prepared_is_neither_used_nor_prepared_over()
+    {
+        var host = Host();
+        var run = Guid.NewGuid();
+        host.Ready.Add(run);
+        host.OnExec = exec => exec.ExitAsync(255);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.CreateAsync(new RunEnvironmentRequest(run, "/base", "main", Guid.NewGuid()), Ct));
+
+        Assert.Empty(host.Made);
+        Assert.Equal(2, host.Execs.Count);
+    }
+
+    [Fact]
     public async Task A_run_that_cannot_be_made_ready_to_work_in_loses_what_was_made_for_it()
     {
         var basePath = Directory.CreateTempSubdirectory("ild-isolated-host-");

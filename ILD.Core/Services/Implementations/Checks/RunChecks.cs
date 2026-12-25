@@ -903,7 +903,7 @@ public sealed class RunChecks : IRunChecks
                 throw;
             }
             // Neither is the check's own result, so neither may be stored as one: the next request runs it again.
-            if (process.ExitCode is ExecRunProcess.ConnectionLostExitCode or KilledExitCode)
+            if (process.ExitCode is ExecRunProcess.ConnectionLostExitCode or ExecRunProcess.KilledExitCode)
                 throw new CheckUnavailableException(CouldNotRun(setup.Check, process));
             return process.ExitCode;
         }
@@ -914,15 +914,12 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    // What a process ended by SIGKILL exits with, as a shell and a container runtime report it.
-    private const int KilledExitCode = 137;
-
     private static string CouldNotRun(string check, IRunProcess process)
     {
         var why = process.Termination?.Describe()
             ?? (process.ExitCode == ExecRunProcess.ConnectionLostExitCode
                 ? "The connection to the run was lost before the check ended."
-                : $"It was killed (exit code {KilledExitCode}), often for lack of memory.");
+                : $"It was killed (exit code {ExecRunProcess.KilledExitCode}), often for lack of memory.");
         return $"Check '{check}' could not run to its end. {why}";
     }
 

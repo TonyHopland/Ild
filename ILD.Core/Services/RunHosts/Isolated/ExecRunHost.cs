@@ -594,7 +594,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     {
         var owner = request.OwnerId;
         var environment = new RunEnvironment(owner, RunPaths.WorkingDirectory(owner));
-        if (await IsRunReadyAsync(owner, ct) && !await IsUnfinishedAsync(owner, ct)) return (environment, RunCheckout.Kept);
+        if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
         using var making = BeingMade(owner);
         var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), request.RepositoryId, ct);
@@ -607,13 +607,13 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch (Exception ex)
         {
             await undo();
-            if (recovering && ex is not OperationCanceledException) throw Unprepared(owner, ex);
+            if (recovering && ex is not OperationCanceledException) throw Unprepared(ex);
             throw;
         }
     }
 
-    private RunEnvironmentUnpreparedException Unprepared(Guid run, Exception failure)
-        => new(run, $"The run's {Noun} could not be prepared, so nothing is run in it until a retry prepares it: {failure.Message}", failure);
+    private RunEnvironmentUnpreparedException Unprepared(Exception failure)
+        => new($"The run's {Noun} could not be prepared, so nothing is run in it until a retry prepares it: {failure.Message}", failure);
 
     // The runs whose environment is being made or revived now, counted: their pod is missing for a while without being lost.
     private readonly ConcurrentDictionary<Guid, int> _beingMade = new();
@@ -648,22 +648,30 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         mkdir -p -- "$(dirname -- "$marker")" && : > "$marker"
         """;
 
-    private Task<RunHostOutput> ProbePreparedAsync(Guid run, CancellationToken ct)
-        => RunScriptAsync(run, PreparedScript, [RunPaths.WorkingDirectory(run)], ct);
-
-    // A probe that cannot be answered says nothing: only one that ran and found the preparation unfinished counts.
-    private async Task<bool> IsUnfinishedAsync(Guid run, CancellationToken ct)
+    // Whether the run's preparation finished; null when it cannot be told, which counts as neither answer: taken for finished,
+    // a half-made checkout is worked in, and taken for unfinished, one with work in it is deleted. Asked twice before giving up.
+    private async Task<bool?> ProbePreparedAsync(Guid run, CancellationToken ct)
     {
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            return (await ProbePreparedAsync(run, ct)).ExitCode == 1;
+            try
+            {
+                var probed = await RunScriptAsync(run, PreparedScript, [RunPaths.WorkingDirectory(run)], ct);
+                if (probed.ExitCode is 0 or 1) return probed.ExitCode == 0;
+                Logger?.LogWarning("The {Noun} of {Owner} gave no answer to whether its preparation finished: {Error}", Noun, run, probed.StdErr.Trim());
+            }
+            // A pod that is gone is not an unanswered question: it is said as it is.
+            catch (Exception ex) when (ex is not (OperationCanceledException or RunPodLostException))
+            {
+                Logger?.LogWarning(ex, "Could not ask the {Noun} of {Owner} whether its preparation finished", Noun, run);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Logger?.LogWarning(ex, "Could not ask the {Noun} of {Owner} whether its preparation finished", Noun, run);
-            return false;
-        }
+        return null;
     }
+
+    private async Task<bool> IsPreparedAsync(Guid run, CancellationToken ct)
+        => await ProbePreparedAsync(run, ct)
+            ?? throw new InvalidOperationException($"could not ask the run's {Noun} whether its preparation finished");
 
     public async Task DeleteAsync(RunEnvironment environment, CancellationToken ct = default)
     {
@@ -1068,11 +1076,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         // A retry reaches an environment that already holds the run's checkout, with commits the bundle does not have:
         // cloning into it would fail and checking the branch out again would throw those commits away.
         var workingDirectory = RunPaths.WorkingDirectory(owner);
-        var probed = await ProbePreparedAsync(owner, ct);
-        // Any other answer is no answer: taking it for unfinished could delete a checkout with work in it.
-        if (probed.ExitCode is not (0 or 1))
-            throw new InvalidOperationException($"could not ask the run's {Noun} whether it holds a checkout: {probed.StdErr.Trim()}");
-        var finished = probed.ExitCode == 0;
+        var finished = await IsPreparedAsync(owner, ct);
         var marker = $"{RunPaths.RunRoot(owner)}/{RunPaths.PreparingMarker}";
         if (!finished)
         {
@@ -1252,21 +1256,21 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public async Task<string?> RecoverAsync(Guid run, CancellationToken ct = default)
     {
         var found = (await ReadRunStateAsync(run, ct)).Found;
-        if (await ReadRunRequestAsync(run, ct) is not { } request || found && !await IsUnfinishedAsync(run, ct)) return null;
+        if (await ReadRunRequestAsync(run, ct) is not { } request || found && await ProbePreparedAsync(run, ct) == true) return null;
         using var making = BeingMade(run);
         // As the start of a run does: the base repository is held while its branches are bundled into the new checkout.
         using var held = await BaseRepoClone.LockAsync(request.RepositoryId, ct);
         found = (await ReadRunStateAsync(run, ct)).Found;
-        if (found && !await IsUnfinishedAsync(run, ct)) return null;
         RunCheckout checkout;
         try
         {
+            if (found && await IsPreparedAsync(run, ct)) return null;
             (_, checkout) = await CreateCoreAsync(request, ct, recovering: true);
         }
         // With no pod at all, a failure to make one is left to the command that finds none.
         catch (Exception ex) when (found && ex is not (OperationCanceledException or RunEnvironmentUnpreparedException))
         {
-            throw Unprepared(run, ex);
+            throw Unprepared(ex);
         }
         var recovered = checkout switch
         {
