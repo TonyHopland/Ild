@@ -12,8 +12,8 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         // so the Preview tab can show and individually start services that are stopped.
         // Started services map from their process; the rest report as stopped with the
         // runtime's already-allocated port.
-        var profileServices = loaded.Config?.Preview?.Profiles.TryGetValue(runtime.ProfileName, out var profile) == true
-            ? WithUnnamedRunning(profile.Services, runtime)
+        var profileServices = loaded.Config?.Preview?.Profiles.TryGetValue(runtime.ProfileName, out var profile) == true && profile?.Services != null
+            ? WithUnnamedRunning(ServicesOf(profile), runtime)
             : runtime.Processes.Select(p => p.Service).ToList();
 
         // The bare wi-{id} hostname names one service, so it can only be advertised
@@ -31,7 +31,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         }).ToList();
 
         foreach (var row in serviceResponses)
-            row.DependsOn = PreviewTemplates.DependsOnOf(profileServices.First(s => s.Name == row.Name), profileServices);
+            row.DependsOn = PreviewTemplates.DependsOnOf(profileServices.First(s => string.Equals(s.Name, row.Name, StringComparison.OrdinalIgnoreCase)), profileServices);
 
         return new WorktreePreviewResponse
         {
@@ -155,15 +155,22 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         };
     }
 
-    private static List<WorktreePreviewServiceResponse> StoppedRows(PreviewProfileConfig profile)
-        => profile.Services.Select(service => new WorktreePreviewServiceResponse
+    // Status and stop answers read a file as it is, which may hold null where a profile or a service belongs; a start stays strict.
+    private static List<PreviewServiceConfig> ServicesOf(PreviewProfileConfig? profile)
+        => profile?.Services?.Where(service => service != null).ToList() ?? new();
+
+    private static List<WorktreePreviewServiceResponse> StoppedRows(PreviewProfileConfig? profile)
+    {
+        var services = ServicesOf(profile);
+        return services.Select(service => new WorktreePreviewServiceResponse
         {
             Name = service.Name,
             PortAlias = service.Port,
             Status = "stopped",
             SuggestedPort = service.SuggestedPort,
-            DependsOn = PreviewTemplates.DependsOnOf(service, profile.Services),
+            DependsOn = PreviewTemplates.DependsOnOf(service, services),
         }).ToList();
+    }
 
     private static List<WorktreePreviewProfileResponse> ProfilesOf(LoadedPreviewConfig loaded)
         => loaded.Config?.Preview?.Profiles

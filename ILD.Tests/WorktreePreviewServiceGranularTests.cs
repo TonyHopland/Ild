@@ -128,7 +128,20 @@ public class WorktreePreviewServiceGranularTests : IDisposable
         var service = BuildService(PreviewProxyBase.Parse("https://preview.example.test"));
         await service.StartServiceAsync(_worktree, "web", new WorktreePreviewStartOptions(WorkItemId: "12"), ct);
 
-        File.WriteAllText(config, File.ReadAllText(config).Replace("\"name\": \"web\"", "\"name\": \"site\""));
+        var written = File.ReadAllText(config);
+        foreach (var edit in new[]
+        {
+            written.Replace("\"name\": \"web\"", "\"name\": \"Web\""),
+            """{ "preview": { "profiles": { "app": null } } }""",
+            """{ "preview": { "profiles": { "app": { "services": null } } } }""",
+            """{ "preview": { "profiles": { "app": { "services": [null] } } } }""",
+        })
+        {
+            File.WriteAllText(config, edit);
+            Assert.Contains((await service.GetStatusAsync(_worktree, ct)).Services, s => s.Status == "running");
+        }
+
+        File.WriteAllText(config, written.Replace("\"name\": \"web\"", "\"name\": \"site\""));
         var renamed = await service.GetStatusAsync(_worktree, ct);
         File.Delete(config);
         var deleted = await service.GetStatusAsync(_worktree, ct);
