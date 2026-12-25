@@ -111,7 +111,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             Name = service.Name,
             PortAlias = service.Port,
             Status = "stopped",
-            Port = runtime.Ports.TryGetValue(service.Port, out var port) ? port : null,
+            Port = service.Port is { } alias && runtime.Ports.TryGetValue(alias, out var port) ? port : null,
             SuggestedPort = service.SuggestedPort,
         };
 

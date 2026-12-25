@@ -135,6 +135,7 @@ public class WorktreePreviewServiceGranularTests : IDisposable
             """{ "preview": { "profiles": { "app": null } } }""",
             """{ "preview": { "profiles": { "app": { "services": null } } } }""",
             """{ "preview": { "profiles": { "app": { "services": [null] } } } }""",
+            """{ "preview": { "profiles": { "app": { "services": [{ "name": "api", "port": null }] } } } }""",
         })
         {
             File.WriteAllText(config, edit);
