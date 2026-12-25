@@ -29,6 +29,11 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     /// </summary>
     private const string ApiVersion = "7.1";
 
+    /// <summary>Policy evaluations are a preview API, which the service serves only under a preview version.</summary>
+    private const string PolicyEvaluationsApiVersion = "7.1-preview.1";
+    private const int PolicyEvaluationPageSize = 100;
+    private const int MaxPolicyEvaluationPages = 20;
+
     private const string GitPathSegment = "_git";
     private const string LegacyHostSuffix = ".visualstudio.com";
     private const string SharedHost = "dev.azure.com";
@@ -271,19 +276,15 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     }
 
     /// <summary>
-    /// Every comment thread on the pull request, or null if the whole list could
-    /// not be read. Azure DevOps serves this endpoint unpaged — there is no
-    /// continuation token and no <c>$top</c>/<c>$skip</c> on PR threads, so the
-    /// one response is the complete list and there is no tail to follow. What
-    /// there is to get wrong is the failure: a refused or unparsable response
-    /// must make the ledger unreadable, not an empty one.
+    /// The collection in the response at <paramref name="url"/>, or null if it could not be read. Not
+    /// <c>GetArrayAsync</c>, whose empty answer to a failure reads here as no comments, no policy in the way, or no CI.
+    /// One request: the whole list for threads, statuses and iterations, which are not paged, and one page of a paged collection.
     /// </summary>
-    private static async Task<IReadOnlyList<JsonElement>?> ReadThreadsAsync(
-        HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    private static async Task<IReadOnlyList<JsonElement>?> TryReadCollectionAsync(HttpClient http, string url)
     {
         try
         {
-            using var resp = await http.GetAsync(Versioned($"{PrApi(repo, prNumber)}/threads"));
+            using var resp = await http.GetAsync(url);
             if (!resp.IsSuccessStatusCode)
                 return null;
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -354,12 +355,9 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
                 $"Could not read pull request {prNumber} from Azure DevOps.");
         var headSha = ReadString(Child(pr, "lastMergeSourceCommit"), "commitId");
 
-        // Not GetArrayAsync: its contract is to answer an empty list for any
-        // failure, and an empty list here is indistinguishable from "this pull
-        // request has no comments". A transient error would then look like a
-        // valid, empty ledger — and on a run's first watch that silently records
-        // the entire existing review as history it has already seen.
-        var threads = await ReadThreadsAsync(http, repo, prNumber);
+        // A transient error must not look like a valid, empty ledger: on a run's first watch that
+        // silently records the entire existing review as history it has already seen.
+        var threads = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/threads"));
         if (threads is null)
             return RemotePrReviewLedger.Unavailable(
                 $"Could not read the comment threads on pull request {prNumber} from Azure DevOps.");
@@ -520,7 +518,11 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         var (approved, changesRequested, reviews) = ReadReviewers(pr);
         var conversation = await ReadConversationAsync(http, repo, prNumber, reviews);
         var evaluations = await ReadPolicyEvaluationsAsync(http, repo, pr, prNumber);
-        var (ci, failedChecks) = await ReadCiStatusAsync(http, repo, evaluations, prNumber);
+        var (statuses, statusesRead) = await ReadCurrentStatusesAsync(http, repo, prNumber);
+        var (ci, failedChecks) = ReadCiStatus(repo, evaluations ?? [], statuses);
+        // What was not read may hold a check, so anything short of a failure is not finished.
+        if ((evaluations is null || !statusesRead) && ci != RemotePrCiStatus.Failed)
+            ci = RemotePrCiStatus.Pending;
 
         return new RemotePrSnapshot(
             ReadString(pr, "title"),
@@ -539,7 +541,8 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             DateTime.UtcNow)
         {
             Draft = pr.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
-            MergeBlocked = mergeStatus == "rejectedbypolicy" || evaluations.Any(BlocksMerge),
+            MergeBlocked = mergeStatus == "rejectedbypolicy" || evaluations?.Any(BlocksMerge) == true,
+            Unreadable = evaluations is null ? "branch policies" : !statusesRead ? "CI checks" : null,
             HeadSha = ReadString(Child(pr, "lastMergeSourceCommit"), "commitId"),
         };
     }
@@ -559,19 +562,59 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     }
 
     /// <summary>
-    /// The branch-policy evaluations on the pull request, or none when the
-    /// response does not name its project.
+    /// The branch-policy evaluations on the pull request, or null when they could not be read, which includes a
+    /// response that does not name the project they are asked for under.
     /// </summary>
-    private async Task<IReadOnlyList<JsonElement>> ReadPolicyEvaluationsAsync(
+    private static async Task<IReadOnlyList<JsonElement>?> ReadPolicyEvaluationsAsync(
         HttpClient http, ResolvedRemoteRepository repo, JsonElement pr, string prNumber)
     {
         var projectId = ReadString(Child(Child(pr, "repository"), "project"), "id");
         if (projectId is null)
-            return Array.Empty<JsonElement>();
+            return null;
 
         var artifactId = $"vstfs:///CodeReview/CodeReviewId/{projectId}/{prNumber}";
-        return await GetArrayAsync(http, Versioned(
-            $"{repo.ApiBase}/_apis/policy/evaluations", $"artifactId={Uri.EscapeDataString(artifactId)}"), CollectionProperty);
+        var url = $"{repo.ApiBase}/_apis/policy/evaluations?artifactId={Uri.EscapeDataString(artifactId)}&api-version={PolicyEvaluationsApiVersion}";
+        var evaluations = new List<JsonElement>();
+        // Only an empty page ends the list: the service may answer fewer than asked for and still have more.
+        for (var page = 0; page < MaxPolicyEvaluationPages; page++)
+        {
+            var batch = await TryReadCollectionAsync(http, $"{url}&$top={PolicyEvaluationPageSize}&$skip={evaluations.Count}");
+            if (batch is null)
+                return null;
+            if (batch.Count == 0)
+                return evaluations;
+            evaluations.AddRange(batch);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The statuses that speak for the newest push: of each context the latest, among those posted for the pull request
+    /// as a whole or for its newest iteration. Not read when the statuses could not be, or when one names an iteration
+    /// and the newest cannot be read; only those for the pull request as a whole are returned then.
+    /// </summary>
+    private static async Task<(IReadOnlyList<JsonElement> Statuses, bool Read)> ReadCurrentStatusesAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    {
+        var statuses = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/statuses"));
+        if (statuses is null)
+            return ([], false);
+
+        int? newest = null;
+        var read = true;
+        if (statuses.Any(s => ReadInt(s, "iterationId") > 0))
+        {
+            var iterations = await TryReadCollectionAsync(http, Versioned($"{PrApi(repo, prNumber)}/iterations"));
+            newest = iterations?.Max(i => ReadInt(i, "id"));
+            read = newest is not null;
+        }
+
+        var current = statuses
+            .Where(s => ReadInt(s, "iterationId") is not > 0 || ReadInt(s, "iterationId") >= newest)
+            .GroupBy(s => (ReadString(Child(s, "context"), "genre"), ReadString(Child(s, "context"), "name")))
+            .Select(context => context.MaxBy(s => ReadInt(s, "id")))
+            .ToList();
+        return (current, read);
     }
 
     /// <summary>
@@ -941,8 +984,8 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     /// posts. Non-build policies — reviewer counts, linked work items — are not
     /// CI and are left out of the verdict.
     /// </summary>
-    private async Task<(RemotePrCiStatus Status, IReadOnlyList<RemotePrCheck> FailedChecks)> ReadCiStatusAsync(
-        HttpClient http, ResolvedRemoteRepository repo, IReadOnlyList<JsonElement> evaluations, string prNumber)
+    private static (RemotePrCiStatus Status, IReadOnlyList<RemotePrCheck> FailedChecks) ReadCiStatus(
+        ResolvedRemoteRepository repo, IReadOnlyList<JsonElement> evaluations, IReadOnlyList<JsonElement> statuses)
     {
         var anyPresent = false;
         var anyPending = false;
@@ -973,7 +1016,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             }
         }
 
-        foreach (var status in await GetArrayAsync(http, Versioned($"{PrApi(repo, prNumber)}/statuses"), CollectionProperty))
+        foreach (var status in statuses)
         {
             var state = (ReadString(status, "state") ?? string.Empty).ToLowerInvariant();
             if (state is "" or "notset" or "notapplicable")

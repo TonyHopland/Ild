@@ -82,6 +82,7 @@ public class PrStatusPollServiceReviewFailureTests
                     Run.PrCommentLedger = json;
                     return true;
                 });
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetRunNodeAsync(Run.Id, loopNodeId)).ReturnsAsync(runNode);
             Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new[]
             {

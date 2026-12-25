@@ -1060,6 +1060,9 @@ public class RemoteProviderServiceTests
         private readonly List<(Func<string, bool> Match, Func<HttpRequestMessage, HttpResponseMessage> Respond)> _rules = new();
         public List<(HttpMethod Method, string Url, string? Auth, string Body)> Calls { get; } = new();
 
+        /// <summary>Unless set, policy evaluations are one page: whatever follows it is empty.</summary>
+        public bool PagesEvaluations { get; init; }
+
         public AzureHandler On(Func<string, bool> match, string body)
             => OnRequest(match, _ => Json(body));
 
@@ -1074,6 +1077,9 @@ public class RemoteProviderServiceTests
             var url = request.RequestUri!.ToString();
             var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
             Calls.Add((request.Method, url, request.Headers.Authorization?.ToString(), body));
+
+            if (!PagesEvaluations && url.Contains("/policy/evaluations") && !url.EndsWith("$skip=0", StringComparison.Ordinal))
+                return Json("{\"value\":[]}");
 
             foreach (var (match, respond) in _rules)
             {
@@ -1314,6 +1320,77 @@ public class RemoteProviderServiceTests
 
         Assert.Equal(expectedBlocked, snapshot!.MergeBlocked);
         Assert.False(snapshot.Draft);
+    }
+
+    [Theory]
+    [InlineData("/_apis/policy/evaluations", "branch policies")]
+    [InlineData("/pullrequests/7/statuses", "CI checks")]
+    [InlineData("/pullrequests/7/iterations", "CI checks")]
+    public async Task GetPullRequestSnapshotAsync_azure_devops_lets_nothing_merge_on_a_read_that_failed(string refused, string unread)
+    {
+        using var db = new TestDb();
+        AddAzureDevOps(db);
+
+        // Green on whatever is served.
+        var handler = new AzureHandler()
+            .OnRequest(u => u.Contains(refused), _ => new HttpResponseMessage(HttpStatusCode.InternalServerError))
+            .On(u => u.Contains("/statuses"), "{\"value\":[{\"state\":\"succeeded\",\"iterationId\":1}]}")
+            .On(u => u.Contains("/iterations"), "{\"value\":[{\"id\":1}]}")
+            .On(u => u.Contains("/evaluations"), "{\"value\":[" + Evaluation(BuildPolicyTypeIdForTests, true, "approved") + "]}")
+            .On(u => u.Contains("/threads"), "{\"value\":[]}")
+            .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"lastMergeSourceCommit\":{\"commitId\":\"az-head\"},"
+                + "\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
+
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
+
+        Assert.Equal(unread, snapshot!.Unreadable);
+        Assert.Contains(unread, PrMergeGate.Refusal(snapshot));
+        Assert.NotEqual(RemotePrCiStatus.Passed, snapshot.Ci);
+    }
+
+    [Theory]
+    // A success posted for the push before the newest says nothing about the newest.
+    [InlineData("""{"id":1,"state":"succeeded","iterationId":1,"context":{"name":"build"}}""", RemotePrCiStatus.None)]
+    // The latest of a context speaks for it, here one for the pull request as a whole, and an older push's failure does not.
+    [InlineData("""
+        {"id":1,"state":"pending","iterationId":2,"context":{"name":"build"}},
+        {"id":2,"state":"succeeded","context":{"name":"build"}},
+        {"id":3,"state":"failed","iterationId":1,"context":{"name":"lint"}}
+        """, RemotePrCiStatus.Passed)]
+    public async Task GetPullRequestSnapshotAsync_azure_devops_counts_only_the_statuses_of_the_newest_push(
+        string statuses, RemotePrCiStatus expected)
+    {
+        using var db = new TestDb();
+        AddAzureDevOps(db);
+
+        var handler = new AzureHandler()
+            .On(u => u.Contains("/statuses"), "{\"value\":[" + statuses + "]}")
+            .On(u => u.Contains("/iterations"), "{\"value\":[{\"id\":1},{\"id\":2}]}")
+            .On(u => u.Contains("/threads") || u.Contains("/evaluations"), "{\"value\":[]}")
+            .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
+
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
+
+        Assert.Equal(expected, snapshot!.Ci);
+        Assert.Null(snapshot.Unreadable);
+    }
+
+    [Fact]
+    public async Task GetPullRequestSnapshotAsync_azure_devops_reads_every_page_of_policy_evaluations()
+    {
+        using var db = new TestDb();
+        AddAzureDevOps(db);
+
+        var handler = new AzureHandler { PagesEvaluations = true }
+            .On(u => u.Contains("$skip=0"), "{\"value\":[" + Evaluation(BuildPolicyTypeIdForTests, true, "approved") + "]}")
+            .On(u => u.Contains("$skip=1"), "{\"value\":[" + Evaluation(MinimumReviewersPolicyTypeId, true, "rejected") + "]}")
+            .On(u => u.Contains("/threads") || u.Contains("/statuses") || u.Contains("/evaluations"), "{\"value\":[]}")
+            .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
+
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
+
+        Assert.True(snapshot!.MergeBlocked);
+        Assert.Null(snapshot.Unreadable);
     }
 
     [Fact]

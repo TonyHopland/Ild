@@ -147,6 +147,8 @@ public class PrAutoMergeStateTests
             .ReturnsAsync(mergedMeanwhile ? Green() with { State = "closed", Merged = true } : Green());
         var events = new Mock<IEventLogService>();
         var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id, It.IsAny<NodeSignal>(), It.IsAny<bool>()))
+            .Returns(() => MoveOnAsync(db, seeded.Run.Id));
 
         await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
         await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
@@ -232,9 +234,13 @@ public class PrAutoMergeStateTests
         remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(status);
         var events = new Mock<IEventLogService>();
 
-        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        var workItems = MergeAllowed();
+
+        await Poller(db, remote.Object, workItems.Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(PrAutoMerge.Disarmed, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        workItems.Verify(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, null, It.IsAny<DateTime?>()),
+            status == RemotePrStatus.Merged ? Times.Once() : Times.Never());
         remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         VerifyAsked(events, Times.Never());
     }
@@ -505,8 +511,11 @@ public class PrAutoMergeStateTests
                 await MoveOnAsync(db, seeded.Run.Id);
                 return 1L;
             });
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()))
+            .Returns(() => new LoopRunStore(db.Fresh()).SetPrMergedAsync(seeded.Run.Id));
         var service = new PrSyncService(
-            new LoopRunStore(db.Fresh()), events.Object, Mock.Of<IWorkItemManager>(), Mock.Of<ILoopEngine>(),
+            new LoopRunStore(db.Fresh()), events.Object, workItems.Object, Mock.Of<ILoopEngine>(),
             Mock.Of<IPrStatusPoller>(), TestActors.Instance,
             new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 

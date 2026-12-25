@@ -218,6 +218,19 @@ internal sealed class GitMirror
             return push.Success ? (true, null) : (false, RepositoryManager.RedactUserInfo(push.StdErr));
         }
 
+        /// <summary>Null when the mirror does not hold <paramref name="descendant"/>; a commit it lacks is no ancestor of one it holds.</summary>
+        public async Task<bool?> IsAncestorAsync(string ancestor, string descendant, CancellationToken ct)
+        {
+            if (!await HasCommitAsync(descendant, ct))
+                return null;
+            // Without ^{commit}, git exits 1 only for an object it does not hold; a failure of its own is no answer.
+            var held = await GitAsync(["cat-file", "-e", ancestor], null, ct);
+            if (!held.Success)
+                return held.ExitCode == 1 ? false : null;
+            var result = await GitAsync(["merge-base", "--is-ancestor", ancestor, descendant], null, ct);
+            return result.ExitCode switch { 0 => true, 1 => false, _ => null };
+        }
+
         private async Task<bool> HasCommitAsync(string sha, CancellationToken ct)
             => (await GitAsync(["cat-file", "-e", $"{sha}^{{commit}}"], null, ct)).Success;
 

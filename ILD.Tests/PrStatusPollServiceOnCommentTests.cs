@@ -91,6 +91,7 @@ public class PrStatusPollServiceOnCommentTests
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
 
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetPrAwaitingMergeRunsAsync()).ReturnsAsync(new[] { Run });
             PrRunSeed.SeedParked(Db, Run.Id, loopNodeId);
             Runs.RecordPollsOn(new LoopRunStore(Db.Fresh()));
@@ -124,7 +125,8 @@ public class PrStatusPollServiceOnCommentTests
         public bool? FiredByPerson { get; private set; }
 
         /// <summary>How many times the run was signalled, by either overload.</summary>
-        public int SignalCount => Engine.Invocations.Count(i => i.Method.Name == nameof(ILoopEngine.SignalNodeResultAsync));
+        public int SignalCount => Engine.Invocations.Count(i =>
+            i.Method.Name == nameof(ILoopEngine.SignalNodeResultAsync) && i.Arguments[2] is NodeSignal);
 
         public Harness CaptureSignal()
         {
@@ -380,7 +382,7 @@ public class PrStatusPollServiceOnCommentTests
         await first.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         Assert.True(first.FiredByPerson);
         var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
-        first.Runs.Verify(s => s.SetPrReviewCountedAtAsync(first.Run.Id, at), Times.Once);
+        Assert.Equal(at, first.Run.PrReviewCountedAt);
 
         // The run came back to the node after its fix and the forge still reports the same review.
         using var again = new Harness(ChangesRequestedBy("a-reviewer"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
@@ -388,7 +390,7 @@ public class PrStatusPollServiceOnCommentTests
         await again.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         Assert.Equal(LoopOutputs.OnRejected, again.Fired!.EdgeName);
         Assert.False(again.FiredByPerson);
-        again.Runs.Verify(s => s.SetPrReviewCountedAtAsync(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
+        Assert.Equal(at, again.Run.PrReviewCountedAt);
     }
 
     [Fact]

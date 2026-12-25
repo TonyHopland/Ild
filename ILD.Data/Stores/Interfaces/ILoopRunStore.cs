@@ -321,9 +321,6 @@ public interface ILoopRunStore
     /// </summary>
     Task SetPrCommentLedgerAsync(Guid runId, string? json);
 
-    /// <summary>Records the time of the newest pull request review by a person that refilled the AI step budget (ADR-0018).</summary>
-    Task SetPrReviewCountedAtAsync(Guid runId, DateTime at);
-
     /// <summary>
     /// The ledger as the row holds it now, bypassing the change tracker — what a
     /// compare-and-set has to start from.
@@ -377,8 +374,8 @@ public interface ILoopRunStore
     /// <summary>
     /// After the PR node pushed to a pull request that already exists: drops the
     /// stored snapshot (it describes the previous commit) and records
-    /// <paramref name="pushedCommit"/>, the commit the heartbeat must see as the
-    /// pull request's head before it stores anything again. One update.
+    /// <paramref name="pushedCommit"/>, the commit the heartbeat waits to see as the
+    /// pull request's head before it stores anything of an open one again. One update.
     /// </summary>
     Task RecordPrPushAsync(Guid runId, string? pushedCommit);
 
@@ -400,8 +397,8 @@ public interface ILoopRunStore
     Task SetPrMergedAsync(Guid runId);
 
     /// <summary>
-    /// Forgets the recorded pushed commit once the heartbeat has read it as the
-    /// head. Only if the column still holds <paramref name="expected"/>, so a newer
+    /// Forgets the recorded pushed commit once the heartbeat has read it, or one past
+    /// it, as the head. Only if the column still holds <paramref name="expected"/>, so a newer
     /// push's record is never cleared by an older poll.
     /// </summary>
     Task ClearPrPushedCommitAsync(Guid runId, string expected);

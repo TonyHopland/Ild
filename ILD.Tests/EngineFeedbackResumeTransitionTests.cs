@@ -1,3 +1,5 @@
+using ILD.Data.Entities;
+using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
@@ -119,6 +121,100 @@ public class EngineFeedbackResumeTransitionTests
     }
 
     [Fact]
+    public async Task A_signalled_run_is_driven_on_when_its_work_item_cannot_be_moved()
+    {
+        using var h = new LoopEngineHarness();
+        h.AddNode("h", NodeType.Human);
+        h.AddNode("after", NodeType.Cmd);
+        h.AddEdge("h", "after", EdgeType.Custom, "Respond");
+        var humanExec = new ScriptedExecutor(NodeType.Human,
+            new NodeOutcome.NodeStarting("ask"),
+            new NodeOutcome.WaitingAction("Awaiting input", "prompt"));
+        humanExec.Then(
+            new NodeOutcome.NodeStarting("re-entry"),
+            new NodeOutcome.Success(EdgeType.Custom, "human-said-yes", "Respond"));
+        h.Registry.Register(humanExec);
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cmd,
+            new NodeOutcome.NodeStarting("after"),
+            new NodeOutcome.Terminal("done")));
+        h.SeedRun("h");
+        await h.RunAsync();
+        var waitingNode = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
+        h.WorkItemsMock.Setup(m => m.TransitionAsync(
+                It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.Running,
+                It.IsAny<string?>(), It.IsAny<string?>(), h.RunId, It.IsAny<string?>()))
+            .ThrowsAsync(new HttpRequestException("unreachable"));
+
+        await h.Engine.SignalNodeResultAsync(h.RunId, waitingNode.Id, NodeSignal.Custom("Respond", "user-text"));
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(LoopRunStatus.Completed, h.ReloadRun().Status);
+    }
+
+    [Theory]
+    [InlineData(LoopOutputs.OnComment)]
+    [InlineData(LoopOutputs.OnRejected)]
+    public async Task What_an_interrupted_signal_was_to_hand_over_is_handed_over_on_the_next_poll(string edge)
+    {
+        using var h = new LoopEngineHarness();
+        h.AddNode("pr", NodeType.PR);
+        h.AddNode("coder", NodeType.Cmd);
+        h.AddEdge("pr", "coder", EdgeType.Custom, edge);
+        var prExec = new ScriptedExecutor(NodeType.PR,
+            new NodeOutcome.NodeStarting("open pr"),
+            new NodeOutcome.WaitingAction(HumanFeedbackReasons.PrAwaitingMerge, "prompt"));
+        prExec.Then(
+            new NodeOutcome.NodeStarting("re-entry"),
+            new NodeOutcome.Success(EdgeType.Custom, "handed", edge));
+        h.Registry.Register(prExec);
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cmd,
+            new NodeOutcome.NodeStarting("coder"),
+            new NodeOutcome.Terminal("done")));
+        h.SeedRun("pr");
+        await h.RunAsync();
+        var tracked = h.Db.Context.LoopRuns.First(r => r.Id == h.RunId);
+        tracked.PrUrl = PrUrl;
+        h.Db.Context.SaveChanges();
+        await h.Db.LoopRuns.SetPrCommentLedgerAsync(h.RunId, PrCommentLedgerJson.Serialize(PrCommentLedger.Empty));
+        // The harness shares one context, whose tracked run would not show the ledger just written.
+        h.Db.Context.ChangeTracker.Clear();
+
+        var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync("https://github.com/team/repo", "7"))
+            .ReturnsAsync(new RemotePrSnapshot("t", "b", "open", false, null, null, RemotePrCiStatus.None,
+                Array.Empty<RemotePrCheck>(), false, edge == LoopOutputs.OnRejected,
+                new[] { new RemotePrConversationEntry("review", "alice", "no", at, "CHANGES_REQUESTED") }, DateTime.UtcNow));
+        remote.Setup(r => r.GetPullRequestReviewLedgerAsync("https://github.com/team/repo", "7"))
+            .ReturnsAsync(new RemotePrReviewLedger([],
+                [new("issue", "10", null, null, null, null, "please rename it", "alice", null, at, false, false)], "head", null));
+        var poller = new PrStatusPollService(
+            h.Db.LoopRuns, remote.Object, h.Engine, new Mock<IRunNotifier>().Object,
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
+        LoopRun Row() => h.Db.Fresh().LoopRuns.Single(r => r.Id == h.RunId);
+
+        // The write that resumes the run fails, after whatever was to be handed over has been written.
+        await h.Db.Context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER interrupt BEFORE UPDATE ON LoopRuns WHEN NEW.Status <> OLD.Status BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+            TestContext.Current.CancellationToken);
+        await poller.PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LoopRunStatus.WaitingHuman, Row().Status);
+        Assert.Empty(PrCommentLedgerJson.TryParse(Row().PrCommentLedger)!.DeliveredIds);
+        Assert.Null(Row().PrReviewCountedAt);
+
+        await h.Db.Context.Database.ExecuteSqlRawAsync("DROP TRIGGER interrupt", TestContext.Current.CancellationToken);
+        await poller.PollOnceAsync(TestContext.Current.CancellationToken);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(LoopRunStatus.Completed, Row().Status);
+        if (edge == LoopOutputs.OnComment)
+            Assert.NotEmpty(PrCommentLedgerJson.TryParse(Row().PrCommentLedger)!.DeliveredIds);
+        else
+            Assert.Equal(at, Row().PrReviewCountedAt);
+    }
+
+    [Fact]
     public async Task Rejected_signal_does_not_transition_work_item()
     {
         // Edge case: a signal targeting a node that is not WaitingHuman is rejected
@@ -135,6 +231,9 @@ public class EngineFeedbackResumeTransitionTests
 
         await h.Engine.SignalNodeResultAsync(h.RunId, Guid.NewGuid(),
             new NodeSignal(ExternalActionResultType.Success, Output: "user-text"));
+        // A refused signal is not even made, so nothing it was to hand over is used up.
+        await h.Engine.SignalNodeResultAsync(h.RunId, Guid.NewGuid(),
+            (_, _) => throw new InvalidOperationException("made a signal the run cannot take"));
 
         await h.WaitUntilIdleAsync();
         Assert.Equal(LoopRunStatus.WaitingHuman, h.ReloadRun().Status);

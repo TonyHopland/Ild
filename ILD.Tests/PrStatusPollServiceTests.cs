@@ -50,6 +50,8 @@ public class PrStatusPollServiceTests
         public Mock<IWorkItemManager> WorkItems { get; } = new();
         public Mock<IEventLogService> EventLog { get; } = new();
         public Mock<IWorkItemNotifier> Board { get; } = new();
+        public Mock<IProviderStore> Providers { get; } = new();
+        public Mock<IRepositoryManager> Repositories { get; } = new();
 
         public Harness(RemotePrSnapshot snapshot, string? baseline, params LoopNodeEdge[] edges)
         {
@@ -62,7 +64,10 @@ public class PrStatusPollServiceTests
                 Status = LoopRunStatus.WaitingHuman,
                 CurrentNodeId = loopNodeId,
                 PrPolledEdgeStates = baseline,
+                RepositoryId = Guid.NewGuid(),
             };
+            Providers.Setup(p => p.GetRepositoryByIdAsync(Run.RepositoryId.Value))
+                .ReturnsAsync(new Repository { CloneUrl = "https://github.com/team/repo.git" });
             RunNode = new LoopRunNode
             {
                 Id = Guid.NewGuid(),
@@ -71,6 +76,7 @@ public class PrStatusPollServiceTests
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
 
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetPrAwaitingMergeRunsAsync()).ReturnsAsync(new[] { Run });
             PrRunSeed.SeedParked(Db, Run.Id, loopNodeId);
             Runs.RecordPollsOn(new LoopRunStore(Db.Fresh()));
@@ -87,7 +93,8 @@ public class PrStatusPollServiceTests
 
         public PrStatusPollService Build() => new(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), WorkItems.Object, EventLog.Object, Board.Object);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), WorkItems.Object, EventLog.Object, Board.Object,
+            providers: Providers.Object, repositories: Repositories.Object);
 
         public void Dispose() => Db.Dispose();
     }
@@ -223,6 +230,55 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
+    public async Task Someone_elses_push_after_ILDs_ends_the_wait()
+    {
+        using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Failed, headSha: "theirs"), baseline: null);
+        h.Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
+            .ReturnsAsync(new[] { CustomEdge(h.RunNode.LoopNodeId, LoopOutputs.OnCiFailed) });
+        h.Repositories.Setup(r => r.IsAncestorAsync("https://github.com/team/repo.git", "theirs", "pushed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        h.Run.PrPushedCommit = "pushed";
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Runs.Verify(s => s.ClearPrPushedCommitAsync(h.Run.Id, "pushed"), Times.Once);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_merge_read_with_the_old_head_is_recorded_without_the_old_commits_CI()
+    {
+        using var h = new Harness(Snapshot(state: "closed", merged: true, ci: RemotePrCiStatus.Failed, headSha: "old"), baseline: null);
+        h.Repositories.Setup(r => r.IsAncestorAsync(It.IsAny<string>(), "old", "pushed", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        h.Run.PrPushedCommit = "pushed";
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(RemotePrCiStatus.None, PrSnapshotJson.TryParse(h.Run.PrSnapshot)!.Ci);
+        h.Runs.Verify(s => s.ClearPrPushedCommitAsync(It.IsAny<Guid>(), It.IsAny<string>()), Times.Never);
+        h.WorkItems.Verify(w => w.RecordMergeAsync("wi-1", h.Run.Id, PrUrl, null, It.IsAny<DateTime?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_state_whose_signal_was_interrupted_is_sent_again_on_the_next_poll()
+    {
+        using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Failed), baseline: null);
+        h.Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
+            .ReturnsAsync(new[] { CustomEdge(h.RunNode.LoopNodeId, LoopOutputs.OnCiFailed) });
+        h.Engine.SetupSequence(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id, It.IsAny<NodeSignal>(), It.IsAny<bool>()))
+            .ThrowsAsync(new InvalidOperationException("interrupted"))
+            .Returns(Task.CompletedTask);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task A_run_with_no_recorded_commit_is_polled_whatever_head_the_forge_reports()
     {
         using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Pending, headSha: "anything"), baseline: null);
@@ -338,20 +394,6 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
-    public async Task A_poll_after_the_merge_button_recorded_on_merged_does_not_fire_it_again()
-    {
-        // The merge button fires on_merged and writes the state into the baseline;
-        // the next tick reading the same merged pull request finds nothing new.
-        using var h = new Harness(Snapshot(state: "closed", merged: true), baseline: LoopOutputs.OnMerged);
-        h.Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
-            .ReturnsAsync(new[] { CustomEdge(h.RunNode.LoopNodeId, LoopOutputs.OnMerged) });
-
-        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
-
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
-    }
-
-    [Fact]
     public async Task Does_not_fire_when_edge_unconnected_but_still_persists()
     {
         using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Failed), baseline: null);
@@ -461,8 +503,10 @@ public class PrStatusPollServiceTests
         h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>()), Times.Once);
         h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
-        // The tick still records what it saw.
-        h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.AtLeastOnce);
+        // The tick still records what it saw, all of it as seen, and the merge as a merge.
+        h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null),
+            It.Is<string?>(x => PrNodeEdges.ParseStates(x).Contains(LoopOutputs.OnCiPassed))), Times.Once);
+        h.WorkItems.Verify(w => w.RecordMergeAsync("wi-1", h.Run.Id, PrUrl, null, It.IsAny<DateTime?>()), Times.Once);
         h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.PrMerged, It.IsAny<string>(),
             It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
         // The same branch the manual merge would delete.

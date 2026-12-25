@@ -99,6 +99,16 @@ public class RepositoryManagerMirrorTests : IDisposable
         Assert.True((await mgr.PushAsync(wt, "ild/wi-9-run-1", TestContext.Current.CancellationToken, auth)).Success);
         Assert.Equal(GitCli.Out(wt, "rev-parse", "HEAD"), GitCli.Out(remote, "rev-parse", "refs/heads/ild/wi-9-run-1"));
 
+        // The mirror says which heads are older than the pushed one; a commit it never saw is not.
+        var pushed = GitCli.Out(wt, "rev-parse", "HEAD");
+        var unseen = new string('1', 40);
+        Task<bool?> IsAncestor(string ancestor, string descendant)
+            => mgr.IsAncestorAsync(auth.RemoteUrl, ancestor, descendant, TestContext.Current.CancellationToken);
+        Assert.True(await IsAncestor(head, pushed));
+        Assert.False(await IsAncestor(pushed, head));
+        Assert.False(await IsAncestor(unseen, pushed));
+        Assert.Null(await IsAncestor(head, unseen));
+
         // The pushed stream is held in a file only the orchestrator can reach, and
         // is gone afterwards.
         Assert.NotEmpty(runner.BundlesSeen);

@@ -516,8 +516,8 @@ public sealed class PRNodeExecutor : INodeExecutor
 
     /// <summary>
     /// Drops the previous commit's stored result and records the commit just pushed, so the
-    /// heartbeat stores nothing until the forge reports that commit as the pull request's
-    /// head. The detail dialog is told; the board card shows no PR badges outside the PR node.
+    /// heartbeat stores nothing until the forge reports that commit, or one past it, as the
+    /// pull request's head. The detail dialog is told; the board card shows no PR badges outside the PR node.
     /// </summary>
     private static async Task RecordPrPushAsync(NodeExecutionContext ctx, IServiceProvider sp, IRepositoryManager repoManager)
     {

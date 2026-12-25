@@ -251,7 +251,9 @@ public class LoopRun : IHasUpdatedAt
     // Comma-separated set of PR edge-state names (on_*) that were true at the
     // previous poll, used to fire custom edges only on state transitions. Reset
     // to null when the run (re)parks at a PR node so an already-true state
-    // counts as a transition on the first poll after parking. It also carries one
+    // counts as a transition on the first poll after parking. A newly true state
+    // with a wired edge is left out, so it is signalled again until the run has
+    // left the node on it. It also carries one
     // "checks:<head>:<standing>" entry: the last CI standing announced to the chats
     // following the item, so the same standing of a head is announced once. It is
     // cleared with the edge states on a re-park.
@@ -280,7 +282,7 @@ public class LoopRun : IHasUpdatedAt
     // The commit the PR node last pushed to a pull request that already existed,
     // while the heartbeat has yet to read the pull request with that commit as its
     // head. Set together with clearing PrSnapshot, cleared by the heartbeat once the
-    // forge reports this head. Targeted-only like the columns above.
+    // forge reports this head or one past it. Targeted-only like the columns above.
     [MaxLength(64)]
     public string? PrPushedCommit { get; set; }
 

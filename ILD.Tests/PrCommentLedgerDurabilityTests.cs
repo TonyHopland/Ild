@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Implementations.Executors;
@@ -186,6 +187,7 @@ public class PrCommentLedgerDurabilityTests
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Snapshot());
         remote.Setup(r => r.GetPullRequestReviewLedgerAsync(RepoUrl, "7")).ReturnsAsync(fetched);
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(new LoopRunStore(db.Fresh()), seeded.Run);
 
         var service = new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
@@ -213,6 +215,7 @@ public class PrCommentLedgerDurabilityTests
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Snapshot());
         remote.Setup(r => r.GetPullRequestReviewLedgerAsync(RepoUrl, "7")).ReturnsAsync(alreadySeen);
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(new LoopRunStore(db.Fresh()), seeded.Run);
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),

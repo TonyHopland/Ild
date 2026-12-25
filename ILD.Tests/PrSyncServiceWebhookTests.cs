@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
@@ -60,6 +61,7 @@ public class PrSyncServiceWebhookTests
                 LoopNodeId = loopNodeId,
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetByPrUrlAsync(PrUrl)).ReturnsAsync(Run);
             Runs.Setup(s => s.GetActiveByWorkItemAsync(Run.WorkItemId)).ReturnsAsync(Run);
             Runs.Setup(s => s.GetRunNodeAsync(Run.Id, loopNodeId)).ReturnsAsync(RunNode);
@@ -127,7 +129,7 @@ public class PrSyncServiceWebhookTests
         await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id, It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnRejected), true), Times.Once);
-        h.Runs.Verify(s => s.SetPrReviewCountedAtAsync(h.Run.Id, at), Times.Once);
+        Assert.Equal(at, h.Run.PrReviewCountedAt);
     }
 
     [Fact]
@@ -228,7 +230,7 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.VerifySignalled(LoopOutputs.OnMerged);
     }
 
@@ -242,7 +244,7 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.VerifyNothingSignalled();
         h.Poller.Verify(p => p.Pulse(), Times.Never);
     }
@@ -262,8 +264,8 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
-        h.Runs.Verify(s => s.SetPrMergedAsync(currentRun.Id), Times.Never);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(It.IsAny<string>(), currentRun.Id, It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Never);
         h.WorkItems.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
         Assert.False(currentRun.IsPrMerged);
@@ -282,7 +284,7 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.WorkItems.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), "wi-1", RemoteWorkItemStatus.Done,
             It.IsAny<string?>(), It.IsAny<string?>(), h.Run.Id, It.IsAny<string?>()), Times.Once);
     }

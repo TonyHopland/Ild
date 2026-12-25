@@ -1,3 +1,4 @@
+using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
@@ -23,6 +24,14 @@ public sealed record NodeSignal(ExternalActionResultType Type, string? Output = 
     /// <summary>Back-compat alias: the historical "respond" outlet is the output named "Respond".</summary>
     public static NodeSignal Respond(string? output = null) => Custom("Respond", output);
 }
+
+/// <summary>
+/// Makes the signal for a parked run, called under the run's lock once the run is known to take it. What it writes through
+/// <paramref name="runs"/> or changes on <paramref name="run"/>, the row as it is now, commits with the signal or not at
+/// all. Null sends nothing and drops the changes to <paramref name="run"/>, but what was written through
+/// <paramref name="runs"/> still commits, so a source returning null must have handed nothing over.
+/// </summary>
+public delegate Task<(NodeSignal Signal, bool ByPerson)?> SignalSource(LoopRun run, ILoopRunStore runs);
 
 public interface ILoopEngine
 {
@@ -146,6 +155,12 @@ public interface ILoopEngine
     /// review or comment a person wrote on the pull request). Only then is the AI traversal budget refilled (ADR-0018).
     /// </summary>
     Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson);
+
+    /// <summary>
+    /// As <see cref="SignalNodeResultAsync(Guid, Guid, NodeSignal, bool)"/>, for a signal that hands the run something
+    /// which must count as handed over only if the run is told: <paramref name="source"/> makes it.
+    /// </summary>
+    Task SignalNodeResultAsync(Guid runId, Guid runNodeId, SignalSource source);
 
     /// <summary>
     /// Deliver a person's answer to the parked node <paramref name="runNodeId"/>:

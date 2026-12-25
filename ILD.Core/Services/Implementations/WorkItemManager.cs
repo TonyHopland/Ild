@@ -89,7 +89,7 @@ public class WorkItemManager : IWorkItemManager
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
-        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers);
+        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance);
         _edits = new WorkItemEdits(server, options, notifier, issueLinks, _dependencies);
     }
 
@@ -411,6 +411,9 @@ public class WorkItemManager : IWorkItemManager
 
     public Task<bool> RecordPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl, Guid? loopRunId, bool merged = false, DateTime? createdAt = null)
         => _merges.RecordPullRequestAsync(actor, workItemId, prUrl, loopRunId, merged, createdAt);
+
+    public Task RecordMergeAsync(string workItemId, Guid runId, string prUrl, WorkItemActor? mergedBy = null, DateTime? createdAt = null)
+        => _merges.RecordMergeAsync(workItemId, runId, prUrl, mergedBy, createdAt);
 
     public Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
         => _transitions.CleanupToDoneAsync(actor, workItemId);

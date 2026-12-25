@@ -559,6 +559,15 @@ public class RepositoryManager : IRepositoryManager
         return code == 0 && stdout.Trim() is { Length: > 0 } sha ? sha : null;
     }
 
+    public async Task<bool?> IsAncestorAsync(string cloneUrl, string ancestor, string descendant, CancellationToken cancellationToken = default)
+    {
+        if (!IsCommitSha(ancestor) || !IsCommitSha(descendant)) return null;
+        var (mirror, _) = await _mirrors.OpenAsync(cloneUrl, cancellationToken);
+        if (mirror is null) return null;
+        using (mirror)
+            return await mirror.IsAncestorAsync(ancestor, descendant, cancellationToken);
+    }
+
     public async Task<int> GetCommitsBehindCountAsync(string worktreePath, string upstreamRef)
     {
         var (code, stdout, _) = await RunAsync(worktreePath, "rev-list", "--count", $"HEAD..{upstreamRef}");

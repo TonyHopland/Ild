@@ -202,6 +202,14 @@ public interface IWorkItemManager
     /// of the item re-reports anything its runs still carry.
     /// </summary>
     Task<bool> RecordPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl, Guid? loopRunId, bool merged = false, DateTime? createdAt = null);
+
+    /// <summary>
+    /// Record that the pull request of run <paramref name="runId"/> is merged: on the work item's own record under
+    /// <paramref name="mergedBy"/> (ILD itself when null) and on the run. Every way of making or noticing a merge goes
+    /// through here. The WorkItem Server not taking it is logged, never thrown: the merge is made either way, and the
+    /// next read of the item re-reports it from the run.
+    /// </summary>
+    Task RecordMergeAsync(string workItemId, Guid runId, string prUrl, WorkItemActor? mergedBy = null, DateTime? createdAt = null);
     Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId);
     Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId);
 
