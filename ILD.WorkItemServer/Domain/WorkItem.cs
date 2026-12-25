@@ -115,14 +115,6 @@ public class WorkItem
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// When true, <see cref="BranchNameOverride"/> names a branch that already
-    /// exists on origin: runs check it out, commit on top of it and push to it,
-    /// instead of refusing because the name is taken. Only meaningful with a
-    /// <see cref="BranchNameOverride"/>.
-    /// </summary>
-    public bool UseExistingBranch { get; set; }
-
-    /// <summary>
     /// The issue this work item is linked to, on the provider of its repository, or null. The first Ild-specific fact
     /// the server keeps with the work item (ADR-0046); it never checks the address against a provider, which is the
     /// client's to do wherever it sets one.

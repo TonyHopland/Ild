@@ -29,91 +29,70 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         _log = log;
     }
 
-    public Task<BranchNameVerdict> InspectAsync(
+    public async Task<BranchNameVerdict> InspectAsync(
         string? branchName,
         Guid? repositoryId,
         string? workItemId,
+        string? baseBranchOverride,
         CancellationToken cancellationToken = default)
-        => InspectAsync(branchName, repositoryId, workItemId, useExisting: false, excludeRunId: null, cancellationToken);
+    {
+        var name = BranchNameRules.Normalize(branchName);
+        if (name is null || BranchNameRules.Validate(name) is not null)
+            return new BranchNameVerdict(BranchNameRules.Validate(name), null);
 
-    public Task<BranchNameVerdict> InspectForRunAsync(
+        var repo = repositoryId is { } id ? await _providers.GetRepositoryByIdAsync(id) : null;
+        if (BranchNameRules.RefuseReservedBranch(name, baseBranchOverride, repo?.DefaultBranch) is { } reserved)
+            return new BranchNameVerdict(reserved, null);
+        if (await HeldByRunAsync(name, repositoryId, workItemId, excludeRunId: null) is { } held)
+            return held;
+        if (repo is null)
+            return BranchNameVerdict.Usable with
+            {
+                UnknownReason = repositoryId is null
+                    ? "The work item has no repository attached."
+                    : $"Repository not found: {repositoryId}",
+            };
+
+        var auth = await ResolveAuthAsync(repo);
+        switch (await _git.RemoteHasBranchAsync(repo.CloneUrl, name, cancellationToken, auth))
+        {
+            case true:
+                // The stored default can be empty or out of date, and continuing the real one would push to it.
+                var remote = await _git.InspectRemoteAsync(repo.CloneUrl, cancellationToken, auth);
+                if (remote is null)
+                    return BranchNameVerdict.Usable;
+                // A HEAD that names no branch says nothing: the stored default, checked above, stands.
+                return remote.DefaultBranch is { } live && BranchNameRules.RefuseReservedBranch(name, null, live) is { } liveDefault
+                    ? new BranchNameVerdict(liveDefault, null)
+                    : new BranchNameVerdict(null, null, RemoteBranchState.Existing);
+            case false:
+                return await LeftoverLocalBranchAsync(name, repo) ?? new BranchNameVerdict(null, null, RemoteBranchState.New);
+            default:
+                return BranchNameVerdict.Usable;
+        }
+    }
+
+    public async Task<BranchNameVerdict> InspectForRunAsync(
         string? branchName,
         Guid? repositoryId,
         string? workItemId,
         Guid excludeRunId,
         CancellationToken cancellationToken = default)
-        => InspectAsync(branchName, repositoryId, workItemId, useExisting: false, excludeRunId, cancellationToken);
-
-    public Task<BranchNameVerdict> InspectExistingAsync(
-        string? branchName,
-        Guid? repositoryId,
-        string? workItemId,
-        CancellationToken cancellationToken = default)
-        => InspectAsync(branchName, repositoryId, workItemId, useExisting: true, excludeRunId: null, cancellationToken);
-
-    private async Task<BranchNameVerdict> InspectAsync(
-        string? branchName,
-        Guid? repositoryId,
-        string? workItemId,
-        bool useExisting,
-        Guid? excludeRunId,
-        CancellationToken cancellationToken)
     {
         var name = BranchNameRules.Normalize(branchName);
-        if (name is null)
-            return new BranchNameVerdict("Branch name cannot be empty.", null);
+        if (name is null || BranchNameRules.Validate(name) is not null)
+            return new BranchNameVerdict(BranchNameRules.Validate(name), null);
 
-        var validationError = BranchNameRules.Validate(name);
-        if (validationError is not null)
-            return new BranchNameVerdict(validationError, null);
-
-        // A run row is the strongest local claim and the most useful one to
-        // report: it names who is holding the branch and how to let go of it.
-        //
-        // Scoped to the repository: a branch name only clashes within one
-        // repository, and each repository's worktrees live in a folder of
-        // their own (RepositoryManager.CreateWorktreeAsync), so the same name
-        // can be held in two repositories at once.
-        var holder = await _runs.GetByBranchNameAsync(name, repositoryId);
-        if (holder is not null && holder.Id != excludeRunId)
-        {
-            var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)
-                ? "this work item"
-                : $"work item {holder.WorkItemId}";
-            // Neither way of freeing the branch will accept a run that is still
-            // going, so an active holder is told to end it first rather than
-            // sent to an action that would refuse it.
-            var howToFree = holder.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman
-                ? "That run is still active — let it finish or cancel it first, then clean it up (which keeps its history) or delete it"
-                : "Clean up that run to free the branch while keeping its history, or delete it outright";
-            return Conflict(
-                $"Branch `{name}` is already used locally by run {holder.Id} of {whose}. " +
-                $"{howToFree}, or give this work item a different branch name.");
-        }
-
-        if (repositoryId is null)
-            return BranchNameVerdict.Usable;
-        var repo = await _providers.GetRepositoryByIdAsync(repositoryId.Value);
+        if (await HeldByRunAsync(name, repositoryId, workItemId, excludeRunId) is { } held)
+            return held;
+        var repo = repositoryId is { } id ? await _providers.GetRepositoryByIdAsync(id) : null;
         if (repo is null)
             return BranchNameVerdict.Usable;
+        if (await LeftoverLocalBranchAsync(name, repo) is { } leftover)
+            return leftover;
 
-        // The base clone may not be on disk yet (the Start node clones on
-        // demand), in which case there are no local branches to collide with.
-        var basePath = BaseRepoPath.Existing(repo, _config);
-        if (!useExisting && basePath is not null && await _git.LocalBranchExistsAsync(basePath, name))
-            return Conflict(
-                $"Branch `{name}` already exists locally in the repository. " +
-                "Delete it, or give this work item a different branch name.");
-
-        var auth = await ResolveAuthAsync(repo);
-        var onOrigin = await _git.RemoteHasBranchAsync(repo.CloneUrl, name, cancellationToken, auth);
-        if (useExisting)
-        {
-            if (onOrigin == false)
-                return Conflict(
-                    $"Branch `{name}` does not exist on origin — push it, or clear 'use existing branch' on this work item.");
-        }
-        else if (onOrigin == true)
+        var onOrigin = await _git.RemoteHasBranchAsync(repo.CloneUrl, name, cancellationToken, await ResolveAuthAsync(repo));
+        if (onOrigin == true)
             return Conflict(
                 $"Branch `{name}` already exists on origin. " +
                 "ILD never deletes remote branches — remove it yourself, or give this work item a different branch name.");
@@ -123,6 +102,45 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
                 name, repo.Id);
 
         return BranchNameVerdict.Usable;
+    }
+
+    private async Task<BranchNameVerdict?> HeldByRunAsync(string name, Guid? repositoryId, string? workItemId, Guid? excludeRunId)
+    {
+        // A run row is the strongest local claim and the most useful one to
+        // report: it names who is holding the branch and how to let go of it.
+        //
+        // Scoped to the repository: a branch name only clashes within one
+        // repository, and each repository's worktrees live in a folder of
+        // their own (RepositoryManager.CreateWorktreeAsync), so the same name
+        // can be held in two repositories at once.
+        var holder = await _runs.GetByBranchNameAsync(name, repositoryId);
+        if (holder is null || holder.Id == excludeRunId)
+            return null;
+
+        var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)
+            ? "this work item"
+            : $"work item {holder.WorkItemId}";
+        // Neither way of freeing the branch will accept a run that is still
+        // going, so an active holder is told to end it first rather than
+        // sent to an action that would refuse it.
+        var howToFree = holder.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman
+            ? "That run is still active — let it finish or cancel it first, then clean it up (which keeps its history) or delete it"
+            : "Clean up that run to free the branch while keeping its history, or delete it outright";
+        return Conflict(
+            $"Branch `{name}` is already used locally by run {holder.Id} of {whose}. " +
+            $"{howToFree}, or give this work item a different branch name.");
+    }
+
+    private async Task<BranchNameVerdict?> LeftoverLocalBranchAsync(string name, ILD.Data.Entities.Repository repo)
+    {
+        // The base clone may not be on disk yet (the Start node clones on
+        // demand), in which case there are no local branches to collide with.
+        var basePath = BaseRepoPath.Existing(repo, _config);
+        return basePath is not null && await _git.LocalBranchExistsAsync(basePath, name)
+            ? Conflict(
+                $"Branch `{name}` already exists locally in the repository. " +
+                "Delete it, or give this work item a different branch name.")
+            : null;
     }
 
     private static BranchNameVerdict Conflict(string message) => new(null, message);
@@ -136,10 +154,8 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         }
         catch (Exception ex)
         {
-            // Without credentials a private remote does not answer, so the
-            // upstream half of the check goes unanswered and — like any
-            // unreachable origin — is not counted as a conflict, letting the run
-            // proceed to the Start node, which fails it on the same fetch.
+            // Without credentials a private remote does not answer, which is
+            // handled like any unreachable origin.
             _log?.LogDebug(ex, "Could not resolve git credentials for repository {RepositoryId}", repo.Id);
             return null;
         }

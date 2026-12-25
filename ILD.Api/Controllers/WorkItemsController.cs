@@ -223,6 +223,9 @@ public class WorkItemsController : ControllerBase
         return Ok(workItem);
     }
 
+    private async Task<string?> DefaultBranchOfAsync(Guid repositoryId)
+        => (await _providerStore.GetRepositoryByIdAsync(repositoryId))?.DefaultBranch;
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] WorkItemCreateBody request)
     {
@@ -242,10 +245,10 @@ public class WorkItemsController : ControllerBase
         // directory, so an illegal one is refused rather than mangled. The base
         // branch reaches git as a ref too, so the same rules apply; whether it
         // actually exists is not settled here — it is checked against origin when
-        // the run starts, which is the only moment that binds. Continuing an
-        // existing branch needs a name to continue.
-        if (BranchNameRules.ValidateOverrides(
-                request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch) is { } branchError)
+        // the run starts, which is the only moment that binds.
+        if ((BranchNameRules.ValidateOverrides(request.BranchNameOverride, request.BaseBranchOverride)
+             ?? BranchNameRules.RefuseReservedBranch(
+                 request.BranchNameOverride, request.BaseBranchOverride, await DefaultBranchOfAsync(rGuid))) is { } branchError)
             return BadRequest(new { error = branchError });
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
@@ -269,7 +272,6 @@ public class WorkItemsController : ControllerBase
                 tags: request.Tags,
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
-                useExistingBranch: request.UseExistingBranch == true,
                 issueUrl: request.IssueUrl,
                 permissions: permissions);
         }
@@ -314,10 +316,10 @@ public class WorkItemsController : ControllerBase
         // Same rules as create, and the same reason they must be enforced here:
         // editing the branch name is how a human clears a conflict, so the edit
         // path is a first-class way to introduce an illegal one. A blank name or
-        // base is a deliberate "go back to the default" and passes through; a
-        // flag to continue an existing branch needs a name, sent or already held.
+        // base is a deliberate "go back to the default" and passes through.
         if (await BranchNameRules.ValidateEditAsync(
-                _workItemManager, id, request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch) is { } branchError)
+                _workItemManager, DefaultBranchOfAsync, id, request.BranchNameOverride, request.BaseBranchOverride,
+                Guid.TryParse(request.RepositoryId, out var sentRepositoryId) ? sentRepositoryId : null) is { } branchError)
             return BadRequest(new { error = branchError });
 
         // A blank repository leaves the stored one alone, so agent edits and
@@ -337,7 +339,7 @@ public class WorkItemsController : ControllerBase
         {
             ok = await _workItemManager.UpdateAsync(
                 user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
-                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.UseExistingBranch, request.IssueUrl);
+                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl);
         }
         catch (IssueLinkRefusedException ex)
         {
@@ -394,15 +396,24 @@ public class WorkItemsController : ControllerBase
         [FromQuery] string? name,
         [FromQuery] string? repositoryId,
         [FromQuery] string? workItemId,
-        [FromQuery] bool useExistingBranch,
+        [FromQuery] string? baseBranchOverride,
         CancellationToken cancellationToken)
     {
         if (BranchNameRules.Normalize(name) is null)
-            return Ok(new { error = (string?)null, warning = (string?)null });
+            return Ok(new { error = (string?)null, warning = (string?)null, state = (string?)null, baseBranch = (string?)null });
 
         Guid? repoId = Guid.TryParse(repositoryId, out var parsed) ? parsed : null;
-        var verdict = await _branchNames.InspectAsync(name, repoId, workItemId, useExistingBranch, cancellationToken);
-        return Ok(new { error = verdict.ValidationError, warning = verdict.Conflict });
+        var verdict = await _branchNames.InspectAsync(name, repoId, workItemId, baseBranchOverride, cancellationToken);
+        var repo = repoId is { } id ? await _providerStore.GetRepositoryByIdAsync(id) : null;
+        var baseBranch = BranchNameRules.Normalize(baseBranchOverride)
+            ?? (repo is null ? null : BranchNameRules.EffectiveDefaultBranch(repo.DefaultBranch));
+        return Ok(new
+        {
+            error = verdict.ValidationError,
+            warning = verdict.Conflict,
+            state = verdict.State.ToString().ToLowerInvariant(),
+            baseBranch,
+        });
     }
 
     /// <summary>

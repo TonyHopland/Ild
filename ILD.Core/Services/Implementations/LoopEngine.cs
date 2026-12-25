@@ -134,22 +134,28 @@ public sealed partial class LoopEngine : ILoopEngine
         }
 
         // A work item with a custom branch name opts out of per-run naming, so
-        // its branch is not unique per run and could already be taken — by an
-        // earlier run of this item, by another item, or on origin. Settle that
-        // before the run exists: an override needs no run id, so the answer is
-        // known early enough to park the item without leaving a LoopRun row, a
-        // worktree, or a held concurrency slot behind. See ADR-0008.
+        // its branch may already exist: on origin, where the run continues it,
+        // or held by an earlier run or another item. Settle that before the run
+        // exists: an override needs no run id, so the answer is known early
+        // enough to park the item without leaving a LoopRun row, a worktree, or
+        // a held concurrency slot behind. See ADR-0008.
         var branchOverride = BranchNameRules.Normalize(wi.BranchNameOverride);
+        var useExistingBranch = false;
         if (branchOverride is not null)
         {
             var branchNames = sp.GetRequiredService<IBranchNameOverrideService>();
             var verdict = await branchNames.InspectAsync(
-                branchOverride, wi.RepositoryId, workItemId, wi.UseExistingBranch, cancellationToken);
-            if (!verdict.IsUsable)
+                branchOverride, wi.RepositoryId, workItemId, wi.BaseBranchOverride, cancellationToken);
+            var problem = verdict.Problem ?? (verdict.State == RemoteBranchState.Unknown
+                ? verdict.UnknownReason
+                    ?? $"Could not ask origin about branch `{branchOverride}`, so no run was started. Check the repository's connection and start the work item again."
+                : null);
+            if (problem is not null)
             {
-                await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, verdict.Problem!);
+                await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, problem);
                 return;
             }
+            useExistingBranch = verdict.State == RemoteBranchState.Existing;
         }
 
         var run = new LoopRun
@@ -170,8 +176,9 @@ public sealed partial class LoopEngine : ILoopEngine
             // work item there would let an edit in between open a PR against a
             // branch the run was never rebased onto.
             BaseBranchOverride = BranchNameRules.Normalize(wi.BaseBranchOverride),
-            // Pinned like the name it qualifies, and only when there is a name.
-            UseExistingBranch = branchOverride is not null && wi.UseExistingBranch,
+            // Decided once, from the remote's answer above: the Start and PR
+            // nodes and the branch rename all go by it.
+            UseExistingBranch = useExistingBranch,
             // The per-template setting controls crash recovery; pin it on the
             // run the same way the template version is pinned.
             RecoveryPolicy = template?.RecoveryPolicy ?? RecoveryPolicy.AutoResume,

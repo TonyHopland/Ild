@@ -251,7 +251,6 @@ public class AgentWorkItemsController : AgentControllerBase
             // holds is what the item's next run will check out.
             branchNameOverride = wi.BranchNameOverride,
             baseBranchOverride = wi.BaseBranchOverride,
-            useExistingBranch = wi.UseExistingBranch,
             createdAt = wi.CreatedAt,
             updatedAt = wi.UpdatedAt,
             // Where a run parked on a person can be answered: only the outputs that lead somewhere, and where each leads.
@@ -320,14 +319,16 @@ public class AgentWorkItemsController : AgentControllerBase
         // Convert that into a clean 400 instead.
         if (!Guid.TryParse(request.RepositoryId, out var repositoryId))
             return BadRequest(new { error = "repositoryId is required. Call list_repositories first to obtain a valid id." });
-        var repoExists = await _db.Repositories.AsNoTracking().AnyAsync(r => r.Id == repositoryId);
-        if (!repoExists)
+        var repository = await _db.Repositories.AsNoTracking().FirstOrDefaultAsync(r => r.Id == repositoryId);
+        if (repository is null)
             return BadRequest(new { error = $"Repository not found: {repositoryId}" });
 
         // A custom branch name is used verbatim as a branch and a worktree
         // directory, so an illegal one is refused rather than mangled. The base
         // branch is a ref too; whether it exists on origin is settled at run start.
-        if (BranchNameRules.ValidateOverrides(request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch) is { } branchError)
+        if ((BranchNameRules.ValidateOverrides(request.BranchNameOverride, request.BaseBranchOverride)
+             ?? BranchNameRules.RefuseReservedBranch(
+                 request.BranchNameOverride, request.BaseBranchOverride, repository.DefaultBranch)) is { } branchError)
             return BadRequest(new { error = branchError });
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
@@ -370,7 +371,7 @@ public class AgentWorkItemsController : AgentControllerBase
                 RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
                 new RequestPayloads.CreateWorkItem(
                     request.Title, request.Description ?? string.Empty, repositoryId, request.Tags, dependencyIds,
-                    branchNameOverride, baseBranchOverride, request.UseExistingBranch == true, request.IssueUrl).ToJson(), snapshot: null,
+                    branchNameOverride, baseBranchOverride, request.IssueUrl).ToJson(), snapshot: null,
                 proposer!, HttpContext.RequestAborted);
             return asked.Request is { } stored
                 ? StatusCode(StatusCodes.Status202Accepted, new
@@ -400,7 +401,6 @@ public class AgentWorkItemsController : AgentControllerBase
                 createdByExternalGrantId: createdByExternalGrantId,
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
-                useExistingBranch: request.UseExistingBranch == true,
                 issueUrl: request.IssueUrl);
         }
         catch (InvalidOperationException ex)
@@ -437,8 +437,10 @@ public class AgentWorkItemsController : AgentControllerBase
         var wi = await _workItems.GetWorkItemAsync(id);
         if (wi == null) return NotFound();
 
-        if (BranchNameRules.ValidateOverrides(
-                request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch, wi.BranchNameOverride) is { } branchError)
+        if (await BranchNameRules.ValidateEditAsync(
+                _workItems,
+                repositoryId => _db.Repositories.AsNoTracking().Where(r => r.Id == repositoryId).Select(r => r.DefaultBranch).FirstOrDefaultAsync(),
+                id, request.BranchNameOverride, request.BaseBranchOverride) is { } branchError)
             return BadRequest(new { error = branchError });
 
         // A chat or a grant follows its actor permissions and scope (ADR-0051); a run edits what it created unless its own item asks
@@ -458,7 +460,6 @@ public class AgentWorkItemsController : AgentControllerBase
                 actor, id, request.Title ?? wi.Title, request.Description ?? wi.Description ?? string.Empty, request.Tags,
                 branchNameOverride: request.BranchNameOverride,
                 baseBranchOverride: request.BaseBranchOverride,
-                useExistingBranch: request.UseExistingBranch,
                 issueUrl: request.IssueUrl);
         }
         catch (IssueLinkRefusedException ex)
@@ -477,7 +478,6 @@ public class AgentWorkItemsController : AgentControllerBase
             status = updated?.Status.ToString(),
             branchNameOverride = updated?.BranchNameOverride,
             baseBranchOverride = updated?.BaseBranchOverride,
-            useExistingBranch = updated?.UseExistingBranch,
             issueUrl = updated?.IssueUrl,
         });
     }
@@ -501,11 +501,10 @@ public class AgentWorkItemsController : AgentControllerBase
             Tags = update.Tags is { } tags && !tags.SequenceEqual(workItem.Tags) ? tags : null,
             BranchNameOverride = update.BranchNameOverride is null ? null : Changed(workItem.BranchNameOverride, update.BranchNameOverride),
             BaseBranchOverride = update.BaseBranchOverride is null ? null : Changed(workItem.BaseBranchOverride, update.BaseBranchOverride),
-            UseExistingBranch = update.UseExistingBranch is { } existing && existing != workItem.UseExistingBranch ? existing : null,
             IssueUrl = update.IssueUrl is null ? null : Changed(workItem.IssueUrl, update.IssueUrl),
             Rationale = update.Rationale,
         };
-        if (edit is { Title: null, Description: null, Tags: null, BranchNameOverride: null, BaseBranchOverride: null, UseExistingBranch: null, IssueUrl: null })
+        if (edit is { Title: null, Description: null, Tags: null, BranchNameOverride: null, BaseBranchOverride: null, IssueUrl: null })
             return Ok(new { id = workItem.Id, note = "nothing to change: the work item already has these values." });
         return await AskForEditAsync(workItem.Id, edit, requests, cancellationToken);
     }

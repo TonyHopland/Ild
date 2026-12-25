@@ -534,7 +534,7 @@ public sealed class RequestService : IRequestService
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
-                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
+                issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
                 issueLinkChecked: request.WriteUnansweredAt is not null);
             var created = $"Created work item {id}";
             var notAdded = await AddDependenciesAsync(actor, id, payload.Dependencies ?? []);

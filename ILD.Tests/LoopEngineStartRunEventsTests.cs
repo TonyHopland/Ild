@@ -72,8 +72,8 @@ public class LoopEngineStartRunEventsTests
             Db.Context.Repositories.Add(repo);
             Db.Context.SaveChanges();
             RepoId = repo.Id;
-            Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(BranchNameVerdict.Usable);
+            Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
 
             var registry = new ScriptedExecutorRegistry();
             registry.Register(new AlwaysTerminal(NodeType.Start));
@@ -233,7 +233,7 @@ public class LoopEngineStartRunEventsTests
     [InlineData(PreRun.AmbiguousTemplates, "Multiple loop templates match tags: build, deploy")]
     [InlineData(PreRun.NoVersion, "Matched loop template has no version")]
     [InlineData(PreRun.NoStartNode, "Matched loop template has no Start node")]
-    [InlineData(PreRun.BranchTaken, "Branch `feature/taken` already exists on origin.")]
+    [InlineData(PreRun.BranchTaken, "Branch `feature/taken` is already used locally by run 12 of this work item.")]
     public async Task A_start_that_cannot_make_a_run_parks_the_item_with_its_reason_and_leaves_earlier_runs_alone(
         PreRun failure, string reason)
     {
@@ -254,7 +254,7 @@ public class LoopEngineStartRunEventsTests
             case PreRun.NoStartNode: rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(withStart: false), "t"); break;
             case PreRun.BranchTaken:
                 rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
-                rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new BranchNameVerdict(null, reason));
                 break;
         }
@@ -279,8 +279,8 @@ public class LoopEngineStartRunEventsTests
         Assert.Equal(view.StatusReasonAt, listed.StatusReasonAt);
 
         rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
-        rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BranchNameVerdict.Usable);
+        rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
 
         await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
         await rig.DrainAsync();

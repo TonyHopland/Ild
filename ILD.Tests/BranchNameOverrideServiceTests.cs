@@ -7,10 +7,8 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>
-/// The conflict check that stands between a custom branch name and a run. It
-/// has to cover both sides — nothing local holding the name, and nothing on
-/// origin — because either one would put the run on a branch that already has
-/// history on it.
+/// The check that stands between a custom branch name and a run: what may not be
+/// that name, what holds it, and whether origin already has it.
 /// </summary>
 public class BranchNameOverrideServiceTests : IDisposable
 {
@@ -35,25 +33,11 @@ public class BranchNameOverrideServiceTests : IDisposable
     {
         var (svc, _, _, _) = Setup();
 
-        var verdict = await svc.InspectAsync("feature foo", null, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature foo", null, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.NotNull(verdict.ValidationError);
         Assert.Null(verdict.Conflict);
-        Assert.False(verdict.IsUsable);
-    }
-
-    [Fact]
-    public async Task A_free_name_is_usable()
-    {
-        var (svc, db, repoId, git) = Setup();
-        git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
-        git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync(false);
-
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
-
-        Assert.True(verdict.IsUsable);
-        _ = db;
+        Assert.NotNull(verdict.Problem);
     }
 
     [Fact]
@@ -74,9 +58,9 @@ public class BranchNameOverrideServiceTests : IDisposable
         git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
             .ReturnsAsync(false);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.True(verdict.IsUsable);
+        Assert.Null(verdict.Problem);
     }
 
     [Fact]
@@ -85,7 +69,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         var (svc, db, repoId, git) = Setup();
         var run = SeedRun(db, repoId, "WI-1", "feature/foo", LoopRunStatus.Completed);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Null(verdict.ValidationError);
         Assert.Contains("`feature/foo`", verdict.Conflict);
@@ -109,7 +93,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains("still active", verdict.Conflict);
         Assert.Contains("cancel it", verdict.Conflict);
@@ -124,7 +108,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains("Clean up that run", verdict.Conflict);
         Assert.Contains("keeping its history", verdict.Conflict);
@@ -137,111 +121,112 @@ public class BranchNameOverrideServiceTests : IDisposable
         var (svc, db, repoId, _) = Setup();
         SeedRun(db, repoId, "WI-9", "feature/foo", LoopRunStatus.Running);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains("work item WI-9", verdict.Conflict);
     }
 
     [Fact]
-    public async Task A_local_branch_with_no_run_behind_it_is_still_a_conflict()
+    public async Task A_local_branch_that_origin_does_not_have_is_a_conflict()
     {
         var (svc, _, repoId, git) = Setup(baseRepoOnDisk: true);
         git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), "feature/foo")).ReturnsAsync(true);
+        OriginAnswers(git, "feature/foo", false);
 
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains("already exists locally", verdict.Conflict);
     }
 
     [Fact]
-    public async Task A_branch_on_origin_is_a_conflict_naming_origin()
-    {
-        var (svc, _, repoId, git) = Setup();
-        git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
-        git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", "feature/foo", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync(true);
-
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
-
-        Assert.Contains("`feature/foo` already exists on origin", verdict.Conflict);
-    }
-
-    [Fact]
-    public async Task An_unreachable_origin_is_not_treated_as_a_conflict()
-    {
-        // Refusing to start over an unanswered question would park work items
-        // on a flaky network; the Start node fails the run on an unreachable
-        // origin anyway.
-        var (svc, _, repoId, git) = Setup();
-        git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
-        git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync((bool?)null);
-
-        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
-
-        Assert.True(verdict.IsUsable);
-    }
-
-    [Fact]
-    public async Task An_existing_branch_on_origin_and_in_the_base_clone_is_usable_when_continuing_it()
+    public async Task A_branch_on_origin_is_continued_even_when_the_base_clone_has_it()
     {
         var (svc, _, repoId, git) = Setup(baseRepoOnDisk: true);
         git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
-        git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", "Planning", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync(true);
+        OriginAnswers(git, "Planning", true);
 
-        var verdict = await svc.InspectExistingAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("Planning", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.True(verdict.IsUsable);
+        Assert.Null(verdict.Problem);
+        Assert.Equal(RemoteBranchState.Existing, verdict.State);
     }
 
     [Fact]
-    public async Task The_same_branch_is_a_conflict_when_the_item_did_not_ask_to_continue_it()
+    public async Task A_branch_missing_from_origin_is_a_new_one()
     {
         var (svc, _, repoId, git) = Setup();
-        git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", "Planning", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync(true);
+        OriginAnswers(git, "Planning", false);
 
-        var verdict = await svc.InspectAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("Planning", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Contains("already exists on origin", verdict.Conflict);
+        Assert.Null(verdict.Problem);
+        Assert.Equal(RemoteBranchState.New, verdict.State);
     }
 
     [Fact]
-    public async Task A_branch_missing_from_origin_is_a_clear_conflict_when_continuing_it()
+    public async Task An_origin_that_does_not_answer_leaves_the_state_unknown()
     {
         var (svc, _, repoId, git) = Setup();
-        git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", "Planning", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync(false);
+        OriginAnswers(git, "Planning", null);
 
-        var verdict = await svc.InspectExistingAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("Planning", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Null(verdict.ValidationError);
-        Assert.Contains("`Planning` does not exist on origin", verdict.Conflict);
-        Assert.Contains("use existing branch", verdict.Conflict);
+        Assert.Null(verdict.Problem);
+        Assert.Equal(RemoteBranchState.Unknown, verdict.State);
     }
 
     [Fact]
-    public async Task An_unreachable_origin_is_not_a_conflict_when_continuing_a_branch()
+    public async Task The_default_branch_origin_names_is_refused_even_when_the_stored_one_is_stale()
     {
         var (svc, _, repoId, git) = Setup();
-        git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
-            .ReturnsAsync((bool?)null);
+        OriginAnswers(git, "trunk", true, liveDefault: "trunk");
 
-        var verdict = await svc.InspectExistingAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("trunk", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.True(verdict.IsUsable);
+        Assert.Contains("default branch", verdict.ValidationError);
     }
 
     [Fact]
-    public async Task A_run_holding_the_branch_still_conflicts_when_continuing_it()
+    public async Task The_base_branch_is_refused_before_origin_is_asked()
     {
-        var (svc, db, repoId, _) = Setup();
-        var run = SeedRun(db, repoId, "WI-9", "Planning", LoopRunStatus.Running);
+        var (svc, _, repoId, git) = Setup();
 
-        var verdict = await svc.InspectExistingAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
+        var verdict = await svc.InspectAsync("release/1.0", repoId, "WI-1", "release/1.0", TestContext.Current.CancellationToken);
 
-        Assert.Contains(run.Id.ToString(), verdict.Conflict);
+        Assert.Contains("base branch", verdict.ValidationError);
+        git.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_origin_whose_head_names_no_branch_does_not_make_main_the_default()
+    {
+        var (svc, db, repoId, git) = Setup();
+        db.Context.Repositories.Single(r => r.Id == repoId).DefaultBranch = "develop";
+        db.Context.SaveChanges();
+        OriginAnswers(git, "main", true, liveDefault: null);
+
+        var verdict = await svc.InspectAsync("main", repoId, "WI-1", null, TestContext.Current.CancellationToken);
+
+        Assert.Null(verdict.Problem);
+        Assert.Equal(RemoteBranchState.Existing, verdict.State);
+    }
+
+    [Fact]
+    public async Task A_missing_repository_is_named_as_why_the_state_is_unknown()
+    {
+        var (svc, _, _, _) = Setup();
+
+        var verdict = await svc.InspectAsync("feature/foo", null, "WI-1", null, TestContext.Current.CancellationToken);
+
+        Assert.Contains("no repository attached", verdict.UnknownReason);
+    }
+
+    private static void OriginAnswers(Mock<IRepositoryManager> git, string branch, bool? has, string? liveDefault = "main")
+    {
+        git.Setup(g => g.RemoteHasBranchAsync("https://example/repo.git", branch, It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .ReturnsAsync(has);
+        git.Setup(g => g.InspectRemoteAsync("https://example/repo.git", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .ReturnsAsync(new RemoteRepositoryInfo(liveDefault, "repo"));
     }
 
     private static LoopRun SeedRun(TestDb db, Guid repositoryId, string workItemId, string branchName, LoopRunStatus status)

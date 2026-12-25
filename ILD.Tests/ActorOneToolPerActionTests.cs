@@ -42,7 +42,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         _requests = new RequestService(
             _store, events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _editRequests = new WorkItemEditRequestService(
-            _manager.Object, new RequestAsker(_requests, AgentSessions.Resolver(_db, _manager.Object), _db.LoopRuns), NoIssueLinks.Instance);
+            _manager.Object, new RequestAsker(_requests, AgentSessions.Resolver(_db, _manager.Object), _db.LoopRuns), NoIssueLinks.Instance, _db.Providers);
 
         var allow = RemoteWorkItemPermissionState.Allow;
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
@@ -53,7 +53,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         _manager.Setup(m => m.GetWorkItemAsync(Other)).ReturnsAsync(new WorkItemView { Id = Other, Title = "Other" });
         _manager.Setup(m => m.GetDependenciesAsync(It.IsAny<string>())).ReturnsAsync([]);
         _manager.Setup(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()))
+            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(true);
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), Item, Other)).ReturnsAsync(true);
         _manager.Setup(m => m.RemoveDependencyAsync(It.IsAny<WorkItemActor>(), Item, Other)).ReturnsAsync(true);
@@ -128,7 +128,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
         _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()), Times.Never);
+            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
 
         await AssertAskedAsync(result, RequestKinds.WorkItemEdit);
         _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()), Times.Never);
+            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
 
         Assert.IsType<OkObjectResult>(result);
         _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), Item, "Renamed", "body", It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()), Times.Once);
+            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
         await AssertNothingStoredAsync();
     }
 

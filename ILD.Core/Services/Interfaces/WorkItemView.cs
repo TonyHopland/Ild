@@ -45,13 +45,6 @@ public sealed class WorkItemView
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// When true, <see cref="BranchNameOverride"/> names a branch that already
-    /// exists on origin, and the item's runs check it out and push to it rather
-    /// than refusing the name as taken. Pinned onto each run at creation.
-    /// </summary>
-    public bool UseExistingBranch { get; set; }
-
-    /// <summary>
     /// The issue this work item is linked to, on the provider of its repository, or null. Stored with the work item on the WorkItem server
     /// (ADR-0046).
     /// </summary>

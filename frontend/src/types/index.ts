@@ -89,13 +89,6 @@ export interface WorkItem {
    * must exist on the remote when that run starts.
    */
   baseBranchOverride?: string | null;
-  /**
-   * When true, {@link branchNameOverride} names a branch that already exists on
-   * origin: runs check it out, commit on top of it and push to it (never
-   * force-pushing), and its PR targets {@link baseBranchOverride}. Only takes
-   * effect on the item's next run.
-   */
-  useExistingBranch?: boolean;
   prUrl: string | null;
   pullRequestBranch: string | null;
   humanFeedbackReason: string | null;
@@ -449,12 +442,16 @@ export interface WorkItemPage {
 
 /**
  * What the server makes of a custom branch name. `error` means it cannot be
- * saved at all; `warning` means it is legal but already taken, which is advice
+ * saved at all; `warning` means it is legal but held by something, which is advice
  * rather than a refusal — the binding check happens when the run starts.
  */
 export interface BranchNameCheck {
   error: string | null;
   warning: string | null;
+  /** Whether the branch is on the remote; `unknown` when the remote was not heard from. */
+  state: "existing" | "new" | "unknown" | null;
+  /** The base a new branch is created from, or null when no repository is known. */
+  baseBranch: string | null;
 }
 
 export interface WorktreeFileContent {

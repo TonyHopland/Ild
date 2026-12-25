@@ -51,7 +51,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync)));
         var dependency = await SeedAsync("Dependency");
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, [dependency], null, null, false, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, [dependency], null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
@@ -76,7 +76,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync),
             () => new HttpRequestException($"POST /workitems was refused: {(int)status}.", null, status), reaches: false));
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
@@ -120,7 +120,7 @@ public sealed class RequestRetryTests : IDisposable
         var (repository, links) = IssueLinks(IssueProvider(down: () => true));
         var service = Service(_db.ServerClient, links);
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, Issue).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, Issue).ToJson());
 
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
@@ -138,7 +138,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync)), links);
         var dependency = await SeedAsync("Dependency");
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, [dependency], null, null, false, Issue).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, [dependency], null, null, Issue).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         down = true;
@@ -158,7 +158,7 @@ public sealed class RequestRetryTests : IDisposable
             u => u.Contains("/issues/12", StringComparison.Ordinal), _ => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)));
         var service = Service(_db.ServerClient, links);
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, Issue).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, Issue).ToJson());
 
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
@@ -174,7 +174,7 @@ public sealed class RequestRetryTests : IDisposable
         var (repository, links) = IssueLinks(IssueProvider(() => down));
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync), reaches: false), links);
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, $" {Issue}#issuecomment-1 ").ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, $" {Issue}#issuecomment-1 ").ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         down = true;
@@ -191,11 +191,11 @@ public sealed class RequestRetryTests : IDisposable
     {
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync)));
         var item = await SeedAsync("Old");
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
-        var edit = new RequestPayloads.WorkItemEdit("New", "Why", ["b", "a"], " feature/x ", null, null, null, null, null, "clearer").ToJson();
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, null, null).ToJson();
+        var edit = new RequestPayloads.WorkItemEdit("New", "Why", ["b", "a"], " feature/x ", null, null, null, null, "clearer").ToJson();
         var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item, edit, snapshot);
         var other = await AskAsync(service, RequestKinds.WorkItemEdit, item,
-            new RequestPayloads.WorkItemEdit("Other", null, null, null, null, null, null, null, null, "other").ToJson(), snapshot);
+            new RequestPayloads.WorkItemEdit("Other", null, null, null, null, null, null, null, "other").ToJson(), snapshot);
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
@@ -216,9 +216,9 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync),
             () => new HttpRequestException("Gateway Timeout", null, System.Net.HttpStatusCode.GatewayTimeout)), notifier: notifier.Object);
         var item = await SeedAsync("Old");
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, null, null).ToJson();
         var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item,
-            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
+            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
@@ -234,9 +234,9 @@ public sealed class RequestRetryTests : IDisposable
     {
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync), reaches: false));
         var item = await SeedAsync("Old");
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, null, null).ToJson();
         var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item,
-            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
+            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         await _db.Server.Service.UpdateAsync(item, new UpdateWorkItemRequest { Title = "New" }, Ct);
@@ -251,11 +251,11 @@ public sealed class RequestRetryTests : IDisposable
     {
         var service = Service(_db.ServerClient);
         var item = await SeedAsync("Old");
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, null, null).ToJson();
         var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item,
-            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
+            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
         var other = await AskAsync(service, RequestKinds.WorkItemEdit, item,
-            new RequestPayloads.WorkItemEdit("Other", null, null, null, null, null, null, null, null, "other").ToJson(), snapshot);
+            new RequestPayloads.WorkItemEdit("Other", null, null, null, null, null, null, null, "other").ToJson(), snapshot);
         await _db.Server.Service.UpdateAsync(item, new UpdateWorkItemRequest { Title = "New" }, Ct);
 
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);

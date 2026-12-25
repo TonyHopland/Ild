@@ -375,7 +375,6 @@ internal sealed class WorkItemReader
             AiProviderOverrideId = remote.AiProviderOverrideId,
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,
-            UseExistingBranch = remote.UseExistingBranch,
             IssueUrl = remote.LinkedIssueUrl,
             Permissions = remote.Ild?.Permissions,
             RepositoryId = remote.RepositoryId,

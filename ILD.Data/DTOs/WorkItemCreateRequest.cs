@@ -48,11 +48,6 @@ public class WorkItemCreateRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// When true, <see cref="BranchNameOverride"/> names a branch that already exists on origin and runs continue it instead of refusing the name as taken. Null leaves it unchanged on update.
-    /// </summary>
-    public bool? UseExistingBranch { get; set; }
-
-    /// <summary>
     /// The issue the work item is linked to, on the provider of its repository. Null leaves the link unchanged on
     /// update; an empty string removes it.
     /// </summary>

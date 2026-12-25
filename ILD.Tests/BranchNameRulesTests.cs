@@ -11,18 +11,18 @@ public class BranchNameRulesTests
         => Assert.Null(BranchNameRules.Validate(name));
 
     [Theory]
-    [InlineData("Planning", null, true, null, null)]
-    [InlineData(null, null, true, "Planning", null)]
-    [InlineData(null, null, true, null, "useExistingBranch needs a branchNameOverride")]
-    [InlineData("", null, true, "Planning", "useExistingBranch needs a branchNameOverride")]
-    [InlineData(null, null, false, null, null)]
-    public void Using_an_existing_branch_needs_a_branch_name_to_name_it(
-        string? requested, string? baseBranch, bool? useExisting, string? stored, string? error)
+    [InlineData("release/1.0", "release/1.0", "master", "the base branch")]
+    [InlineData(" master ", "release/1.0", "master", "the repository's default branch")]
+    [InlineData("main", null, null, "the repository's default branch")]
+    [InlineData("main", null, "master", null)]
+    [InlineData("Master", null, "master", null)]
+    public void The_base_and_default_branch_are_no_branch_name(
+        string name, string? baseBranch, string? defaultBranch, string? refusedAs)
     {
-        var problem = BranchNameRules.ValidateOverrides(requested, baseBranch, useExisting, stored);
+        var problem = BranchNameRules.RefuseReservedBranch(name, baseBranch, defaultBranch);
 
-        if (error is null) Assert.Null(problem);
-        else Assert.StartsWith(error, problem);
+        if (refusedAs is null) Assert.Null(problem);
+        else Assert.Contains(refusedAs, problem);
     }
 
     [Theory]
