@@ -1,5 +1,6 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
 import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
+import type { Locator } from "playwright/test";
 import { expect, test } from "./support/app";
 import {
   box,
@@ -198,7 +199,12 @@ test(
     server.loops[0] = {
       ...server.loops[0],
       nodes: [
-        { id: "pr", type: NodeType.PR, label: "Pull request", config: {} },
+        {
+          id: "pr",
+          type: NodeType.PR,
+          label: "Pull request",
+          config: { outputs: [{ name: "Needs Work", confirm: true }] },
+        },
         { id: "build", type: NodeType.AI, label: "Develop", config: {} },
       ],
       edges: [
@@ -253,10 +259,38 @@ test(
     expect((await box(field)).height).toBeLessThan(160);
     expect(await field.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
 
+    const expectThumbSized = async (controls: Locator) => {
+      for (const control of await controls.all())
+        expect((await box(control)).height, await control.innerText()).toBeGreaterThanOrEqual(44);
+    };
+    const press = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+    const confirmation = (name: string) =>
+      dialog.getByRole("button", { name: new RegExp(`^(${name}|Cancel)$`) });
+    await press("Merge");
+    await expectThumbSized(confirmation("Confirm Merge"));
+    await expectThumbSized(dialog.locator(".merge-confirm-option"));
+    await press("Cancel");
+    await press("Needs Work");
+    await expectThumbSized(confirmation("Needs Work"));
+    await press("Cancel");
+
     const oneLine = (await box(heading)).height;
     await dialog.getByRole("tab", { name: "Overview" }).click();
     expect((await box(heading)).height).toBeGreaterThan(oneLine * 1.5);
     expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+    server.items[0].humanFeedbackReason = "Node Failed";
+    server.runs[0] = {
+      ...server.runs[0],
+      currentNodeId: "build",
+      waitingRunNodeId: null,
+      nodes: visits(["build", LoopRunNodeStatus.Failed]),
+    };
+    await page.reload();
+    await dialog.getByRole("tab", { name: "Action" }).click();
+    await press("Retry node");
+    await expectThumbSized(confirmation("Confirm retry"));
+    await expectThumbSized(dialog.locator(".wiv2-footer .btn"));
   },
 );
 

@@ -2266,7 +2266,7 @@
   .wiv2-footer .btn {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-2);
   }
 
@@ -2276,13 +2276,20 @@
     order: -1;
   }
 
-  /* Answers fill the width row by row, each as wide as its label needs, with
-     room for a thumb. */
+  /* Answers fill the width row by row, each as wide as its label needs. */
   .wiv2-feedback .feedback-actions > .btn {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: 44px;
     margin-left: 0;
+  }
+
+  /* Room for a thumb on the answers and on what confirms them. */
+  .wiv2-feedback .feedback-actions > .btn,
+  .wiv2-feedback .wiv2-abandon-confirm > .btn,
+  .wiv2-pr-details .feedback-actions > .btn,
+  .merge-confirm-actions > .btn,
+  .merge-confirm-option {
+    min-height: 44px;
   }
 
   .wiv2-feedback > .feedback-actions > .btn-primary:first-child {
