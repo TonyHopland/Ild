@@ -24,6 +24,7 @@ function SessionLabel({ session }: { session: AgentTerminalSession }) {
       {session.kind === "run"
         ? `Continue ${session.name ?? "the run's session"}`
         : "Continue a terminal session"}
+      {session.lastAgent && ` · ${session.lastAgent}`}
       {session.updatedAt && (
         <>
           {" "}
@@ -63,6 +64,7 @@ export default function OpenAgentPicker({ loopRunId, onOpen, onCancel }: Props) 
   }, [loopRunId]);
 
   const agent = options?.agents.find((a) => a.id === agentId && !a.unavailableReason);
+  const lastAgent = agent?.sessions.find((s) => s.id === sessionId)?.lastAgent;
 
   return (
     <form
@@ -138,6 +140,11 @@ export default function OpenAgentPicker({ loopRunId, onOpen, onCancel }: Props) 
               {agent.sessions.length === 0 && (
                 <p className="wiv2-terminal-hint">
                   The run has no {agent.cli} session to continue.
+                </p>
+              )}
+              {lastAgent && lastAgent !== agent.name && (
+                <p className="wiv2-terminal-hint">
+                  Last ran with {lastAgent}. It continues with {agent.name} and its model.
                 </p>
               )}
             </fieldset>

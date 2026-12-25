@@ -110,7 +110,7 @@ public class LoopRunStore : ILoopRunStore
         DateTime now, CancellationToken ct = default)
     {
         var day = now.Date;
-        var rows = await _db.AgentTerminalUsages.Where(u => u.TerminalId == terminalId).ToListAsync(ct);
+        var rows = await TerminalRowsAsync(terminalId, ct);
         foreach (var (sessionId, used) in sessions)
         {
             var earlier = rows.Where(u => u.SessionId == sessionId && u.Day < day).ToList();
@@ -122,11 +122,7 @@ public class LoopRunStore : ILoopRunStore
             if (row is null)
             {
                 if (input == 0 && output == 0 && (cost ?? 0m) == 0m) continue;
-                row = new AgentTerminalUsage
-                {
-                    Id = Guid.NewGuid(), LoopRunId = runId, TerminalId = terminalId, SessionId = sessionId, Day = day,
-                };
-                _db.AgentTerminalUsages.Add(row);
+                row = AddTerminalRow(runId, terminalId, sessionId, now);
             }
             row.AgentName = agentName;
             row.InputTokens = input;
@@ -139,8 +135,36 @@ public class LoopRunStore : ILoopRunStore
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task RecordAgentTerminalSessionsAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<string> sessionIds, DateTime now, CancellationToken ct = default)
+    {
+        var rows = await TerminalRowsAsync(terminalId, ct);
+        foreach (var sessionId in sessionIds)
+        {
+            if (rows.Any(u => u.SessionId == sessionId && u.Day == now.Date)) continue;
+            AddTerminalRow(runId, terminalId, sessionId, now).AgentName = agentName;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private Task<List<AgentTerminalUsage>> TerminalRowsAsync(Guid terminalId, CancellationToken ct)
+        => _db.AgentTerminalUsages.IgnoreQueryFilters().Where(u => u.TerminalId == terminalId).ToListAsync(ct);
+
+    private AgentTerminalUsage AddTerminalRow(Guid runId, Guid terminalId, string sessionId, DateTime now)
+    {
+        var row = new AgentTerminalUsage
+        {
+            Id = Guid.NewGuid(), LoopRunId = runId, TerminalId = terminalId, SessionId = sessionId, Day = now.Date, RecordedAt = now,
+        };
+        _db.AgentTerminalUsages.Add(row);
+        return row;
+    }
+
     public async Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId)
         => await _db.AgentTerminalUsages.AsNoTracking().Where(u => u.LoopRunId == runId).ToListAsync();
+
+    public async Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId)
+        => await _db.AgentTerminalUsages.IgnoreQueryFilters().AsNoTracking().Where(u => u.LoopRunId == runId).ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetAllAsync(int skip = 0, int take = 100)
         => await _db.LoopRuns
