@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -142,6 +143,15 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                             // below adds up to the number of runs seen.
                             reconciled++;
                         }
+                        break;
+
+                    // Stopped half way into or out of a wait: nobody can answer it until it is recovered.
+                    case RemoteWorkItemStatus.HumanFeedback when await ParkedNode.UnfinishedWaitAsync(loopRunStore, run) is not null:
+                        await recovery.RecoverRunAsync(run.Id);
+                        resumed++;
+                        _log.LogInformation(
+                            "Startup reconcile: run {RunId} stopped part way through a wait for a person — recovering",
+                            run.Id);
                         break;
 
                     case RemoteWorkItemStatus.HumanFeedback:

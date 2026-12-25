@@ -1808,6 +1808,9 @@ public class WorkItemManagerTests
         var (id, runId, _) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
         using var terminal = holds.TryOpen(runId);
+        // Moving the card off the wait does not take the run out of the pull request heartbeat.
+        await mgr.TransitionToRunningAsync(TestActors.Human, id);
+        Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
 
         await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
 

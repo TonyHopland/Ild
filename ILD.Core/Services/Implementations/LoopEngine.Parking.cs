@@ -44,12 +44,12 @@ public sealed partial class LoopEngine
         // resumed node cold-start on its own rendered prompt (with the human's
         // note appended) instead of dropping "Continue where you left off." into
         // an earlier node's conversation. See AINodeExecutor's steering path.
-        run.CurrentAiSessionId = null;
         await ParkForHumanAsync(run, node.Id, node.Label, HaltReason.MaxAiTraversals,
             HumanFeedbackReasons.MaxAiTraversalsReached,
             $"The AI ran {run.AiTraversalCount} steps without human input (limit {limit}). "
                 + "Continue, continue with guidance, or abandon the run.",
-            store, sp.GetRequiredService<IWorkItemManager>(), sp.GetService<IEventLogService>(), runNodeId: null);
+            store, sp.GetRequiredService<IWorkItemManager>(), sp.GetService<IEventLogService>(), runNodeId: null,
+            alsoSet: r => r.CurrentAiSessionId = null);
         return ParkResult.Stop;
     }
 
@@ -74,12 +74,12 @@ public sealed partial class LoopEngine
 
         // Parked before the node starts, as for the AI traversal cap: the session
         // on the row belongs to a node that already finished.
-        run.CurrentAiSessionId = null;
         await ParkForHumanAsync(run, node.Id, node.Label, HaltReason.GlobalVariableMissing,
             HumanFeedbackReasons.GlobalVariableMissing,
             $"Global variable(s) {string.Join(", ", missing)} used by \"{node.Label}\" are missing or empty. "
                 + "Set them under Settings → Global variables (/settings/global-variables), then resume.",
-            store, sp.GetRequiredService<IWorkItemManager>(), sp.GetService<IEventLogService>(), runNodeId: null);
+            store, sp.GetRequiredService<IWorkItemManager>(), sp.GetService<IEventLogService>(), runNodeId: null,
+            alsoSet: r => r.CurrentAiSessionId = null);
         return ParkResult.Stop;
     }
 
@@ -104,14 +104,19 @@ public sealed partial class LoopEngine
     private async Task ParkForHumanAsync(
         LoopRun run, Guid? nodeId, string? nodeLabel, HaltReason? haltReason, string feedbackReason,
         string reason, ILoopRunStore store, IWorkItemManager workItems, IEventLogService? eventLog, Guid? runNodeId,
-        string? recordedReason = null)
+        string? recordedReason = null, Action<LoopRun>? alsoSet = null, LoopRunStatus? expected = null)
     {
-        var old = run.Status;
-        run.Status = LoopRunStatus.WaitingHuman;
-        run.IsHalted = haltReason is not null;
-        run.HaltReason = haltReason;
-        run.HumanFeedbackReason = feedbackReason;
-        await store.UpdateRunAsync(run);
+        // A stop accepted since the caller looked holds: nothing is parked, moved or announced.
+        var old = expected ?? run.Status;
+        if (!await store.TryChangeRunAsync(run, r => r.Status == old, r =>
+            {
+                r.Status = LoopRunStatus.WaitingHuman;
+                r.IsHalted = haltReason is not null;
+                r.HaltReason = haltReason;
+                r.HumanFeedbackReason = feedbackReason;
+                alsoSet?.Invoke(r);
+            }))
+            return;
         if (eventLog is not null)
             await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.RunParked, recordedReason ?? reason, nodeId, runNodeId));
         await _notifier.RunStateChangedAsync(run.Id, old, LoopRunStatus.WaitingHuman);
@@ -126,12 +131,14 @@ public sealed partial class LoopEngine
     }
 
     private async Task<ParkResult> CompleteRunAsync(
-        LoopRun run, ILoopRunStore store, IWorkItemManager workItems, IEventLogService? eventLog)
+        LoopRun run, LoopRunStatus old, ILoopRunStore store, IWorkItemManager workItems, IEventLogService? eventLog)
     {
-        var old = run.Status;
-        run.Status = LoopRunStatus.Completed;
-        run.CompletedAt = DateTime.UtcNow;
-        await store.UpdateRunAsync(run);
+        if (!await store.TryChangeRunAsync(run, r => r.Status == old, r =>
+            {
+                r.Status = LoopRunStatus.Completed;
+                r.CompletedAt = DateTime.UtcNow;
+            }))
+            return ParkResult.Stop;
         _progressBuffer.Clear(run.Id);
         // CleanupRunAsync drives a run that has already ended through here too;
         // only the run's own end is its completion.

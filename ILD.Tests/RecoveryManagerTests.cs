@@ -150,7 +150,7 @@ public class RecoveryManagerTests
     }
 
     [Fact]
-    public async Task RecoverRunAsync_with_AutoResume_and_WaitingHuman_node_does_not_resume()
+    public async Task RecoverRunAsync_parks_a_half_parked_run_again_by_re_running_its_node()
     {
         var (mgr, wiMgr, runStore, _, _, engine) = Build();
         var runId = Guid.NewGuid();
@@ -178,8 +178,35 @@ public class RecoveryManagerTests
         var ok = await mgr.RecoverRunAsync(runId);
 
         Assert.True(ok);
-        engine.Verify(e => e.ResumeRecoveredRunAsync(It.IsAny<Guid>()), Times.Never);
-        engine.Verify(e => e.CancelRunAsync(It.IsAny<Guid>()), Times.Never);
+        runStore.Verify(s => s.UpdateRunNodeAsync(It.Is<LoopRunNode>(n => n.Id == prRunNodeId && n.Status == LoopRunNodeStatus.Interrupted)), Times.Once);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
+    }
+
+    [Fact]
+    public async Task RecoverRunAsync_uses_an_answer_stored_before_the_restart()
+    {
+        var (mgr, wiMgr, runStore, _, _, engine) = Build();
+        var runId = Guid.NewGuid();
+        var currentNodeId = Guid.NewGuid();
+        runStore.Setup(s => s.GetByIdAsync(runId)).ReturnsAsync(new LoopRun
+        {
+            Id = runId,
+            WorkItemId = "wi-1",
+            Status = LoopRunStatus.Running,
+            CurrentNodeId = currentNodeId,
+            ExternalActionResult = "yes",
+        });
+        runStore.Setup(s => s.GetRunNodeAsync(runId, currentNodeId))
+            .ReturnsAsync(new LoopRunNode { Status = LoopRunNodeStatus.WaitingHuman });
+        wiMgr.Setup(s => s.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView { Id = "wi-1", Status = RemoteWorkItemStatus.HumanFeedback });
+
+        Assert.True(await mgr.RecoverRunAsync(runId));
+
+        // The waiting execution is left for the node to take the answer on.
+        runStore.Verify(s => s.UpdateRunNodeAsync(It.IsAny<LoopRunNode>()), Times.Never);
+        wiMgr.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), "wi-1", RemoteWorkItemStatus.Running,
+            It.IsAny<string?>(), It.IsAny<string?>(), runId, It.IsAny<string?>()), Times.Once);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
     }
 
     // ----- shutdown-halted runs -----

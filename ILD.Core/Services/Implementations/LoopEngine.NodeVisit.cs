@@ -198,15 +198,22 @@ public sealed partial class LoopEngine
         };
         await visit.Store.CreateRunNodeAsync(rn);
         visit.RunNodeId = rn.Id;
-        visit.Run.CurrentNodeId = visit.Node.Id;
-        visit.Run.IncomingEdgeId = null;
-        visit.Run.NodeExecutionCount++;
-        // The AI budget is spent here rather than at the gate that
-        // reads it, so a node the provider capacity gate defers
-        // (WaitingIld, yielded before this point) costs nothing:
-        // it never ran, and the scheduler will re-drive it.
-        if (visit.Node.NodeType == NodeType.AI) visit.Run.AiTraversalCount++;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        var started = await TryWriteVisitAsync(visit, run =>
+        {
+            run.CurrentNodeId = visit.Node.Id;
+            run.IncomingEdgeId = null;
+            run.NodeExecutionCount++;
+            // The AI budget is spent here rather than at the gate that
+            // reads it, so a node the provider capacity gate defers
+            // (WaitingIld, yielded before this point) costs nothing:
+            // it never ran, and the scheduler will re-drive it.
+            if (visit.Node.NodeType == NodeType.AI) run.AiTraversalCount++;
+        });
+        if (!started)
+        {
+            await CompleteRunNodeAsync(visit.Store, rn.Id, LoopRunNodeStatus.Interrupted, null, "Run stopped");
+            return ParkResult.Stop;
+        }
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Pending, LoopRunNodeStatus.Running);
         // The work item's current step just changed; nudge the
         // taskboard (which listens on the work-item hub, not the
@@ -219,24 +226,15 @@ public sealed partial class LoopEngine
 
     private async Task<ParkResult?> OnSuccessAsync(NodeVisit visit, NodeOutcome.Success ok)
     {
-        // Reload before persisting: the node may have run for
-        // hours and the user may have paused/cancelled/pinned
-        // the run meanwhile — a stale full-entity write would
-        // silently revert those. Record the node's result
-        // either way (the work happened), but stop without
-        // routing when the run state changed underneath us.
-        var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
+        // The node's result is recorded whatever became of the run (the work
+        // happened); the run itself is only written, and routed, while it is
+        // still in the status this visit entered with.
         await visit.EndNodeAsync(LoopRunNodeStatus.Succeeded, ok.Output, null, ok.Usage);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Succeeded);
         if (visit.EventLog is not null && visit.RunNodeId is Guid id)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeCompleted, ok.Output ?? string.Empty, visit.Node.Id, runNodeId: id));
-        if (!stillCurrent)
+        if (!await TryRecordResultAsync(visit, ok.Output))
             return ParkResult.Stop;
-        visit.Run.PreviousNodeOutput = ok.Output;
-        visit.Run.ExternalActionResult = null;
-        visit.Run.ExternalActionResultType = ExternalActionResultType.Success;
-        visit.Run.ExternalActionEdgeName = null;
-        await visit.Store.UpdateRunAsync(visit.Run);
         var successEdge = await ResolveNextEdgeAsync(visit.Store, visit.Node.Id, ok.Edge, ok.EdgeName);
         if (successEdge is null)
         {
@@ -250,9 +248,8 @@ public sealed partial class LoopEngine
                 named ? null : visit.RunNodeId);
             return ParkResult.Stop;
         }
-        visit.Run.CurrentNodeId = successEdge.TargetNodeId;
-        visit.Run.IncomingEdgeId = successEdge.Id;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        if (!await TryFollowAsync(visit, successEdge))
+            return ParkResult.Stop;
         // Surface the edge taken so the run timeline/log shows the
         // edge's name ("true"/"false", "Respond", a custom edge
         // name) instead of only the node's Succeeded/Failed status.
@@ -276,30 +273,22 @@ public sealed partial class LoopEngine
                 await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
             return ParkResult.Stop;
         }
-        // Same stale-write guard as the Success branch.
-        var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
         await visit.EndNodeAsync(LoopRunNodeStatus.Failed, f.Output, f.Reason, f.Usage);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Failed);
         if (visit.EventLog is not null && visit.RunNodeId is Guid endedId && f.Termination is { } ended)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.RunContainerEnded, ended.Describe(), visit.Node.Id, runNodeId: endedId));
         if (visit.EventLog is not null && visit.RunNodeId is Guid id)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeFailed, f.Reason, visit.Node.Id, runNodeId: id));
-        if (!stillCurrent)
+        if (!await TryRecordResultAsync(visit, f.Output ?? f.Reason))
             return ParkResult.Stop;
-        visit.Run.PreviousNodeOutput = f.Output ?? f.Reason;
-        visit.Run.ExternalActionResult = null;
-        visit.Run.ExternalActionResultType = ExternalActionResultType.Success;
-        visit.Run.ExternalActionEdgeName = null;
-        await visit.Store.UpdateRunAsync(visit.Run);
         var failEdge = await ResolveNextEdgeAsync(visit.Store, visit.Node.Id, f.Edge);
         if (failEdge is null)
         {
             await ParkOnFailedNodeAsync(visit.Run, f.Reason, visit.Store, visit.Services, visit.Node, visit.RunNodeId, f.Termination?.HumanFeedbackReason ?? HumanFeedbackReasons.NodeFailed);
             return ParkResult.Stop;
         }
-        visit.Run.CurrentNodeId = failEdge.TargetNodeId;
-        visit.Run.IncomingEdgeId = failEdge.Id;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        if (!await TryFollowAsync(visit, failEdge))
+            return ParkResult.Stop;
         // Surface the edge taken on the failure route too (see the
         // Success branch). Best-effort.
         if (visit.EventLog is not null && visit.RunNodeId is Guid failFromId)
@@ -316,21 +305,13 @@ public sealed partial class LoopEngine
         // startup leaves alone the way it leaves a human's halt
         // alone. Deliberately NOT HaltRunAsync: that cancels the
         // run's CTS to kill a live agent, and there is none here.
-        var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
         await visit.EndNodeAsync(LoopRunNodeStatus.Interrupted, intr.Output, intr.Reason, intr.Usage);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
         if (visit.EventLog is not null && visit.RunNodeId is Guid interruptedId)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeInterrupted, intr.Reason, visit.Node.Id, runNodeId: interruptedId));
-        if (!stillCurrent)
-            return ParkResult.Stop;
         _logger.LogInformation(
             "Run {RunId}: AI provider interrupted node {NodeLabel}; parked for a human Resume ({Reason}, resets {ResetAt})",
             visit.Run.Id, visit.Node.Label, intr.Reason, intr.ResetAt?.ToString("o") ?? "unstated");
-        // Assigned unconditionally, including back to null: a
-        // reset time left over from an earlier interruption would
-        // hold this one's retry to a deadline that has nothing to
-        // do with it.
-        visit.Run.ThrottleResetAt = intr.ResetAt;
         // HumanFeedback, not WaitingForIld: the scheduler
         // auto-resumes what it finds waiting on ILD, and this park
         // is waiting on a person deciding the limit has reset.
@@ -338,15 +319,20 @@ public sealed partial class LoopEngine
         // provider cut off a node that HAD started, so Resume
         // should continue that same session.
         await ParkForHumanAsync(visit.Run, visit.Node.Id, visit.Node.Label, HaltReason.Throttled,
-            HumanFeedbackReasons.AiProviderThrottled, intr.Reason, visit.Store, visit.WorkItems, visit.EventLog, visit.RunNodeId);
+            HumanFeedbackReasons.AiProviderThrottled, intr.Reason, visit.Store, visit.WorkItems, visit.EventLog, visit.RunNodeId,
+            // Assigned unconditionally, including back to null: a
+            // reset time left over from an earlier interruption would
+            // hold this one's retry to a deadline that has nothing to
+            // do with it.
+            alsoSet: run => run.ThrottleResetAt = intr.ResetAt, expected: visit.EntryStatus);
         return ParkResult.Stop;
     }
 
     private async Task<ParkResult?> OnWaitingActionAsync(NodeVisit visit, NodeOutcome.WaitingAction wa)
     {
-        var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
         await visit.EndNodeAsync(LoopRunNodeStatus.WaitingHuman, wa.Output, null);
-        if (!stillCurrent)
+        // Read after the checkpoint above, so a run stopped during it does not have its item moved.
+        if (!await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus))
             return ParkResult.Stop;
         var outEdges = await visit.Store.GetEdgesForNodeIdsAsync(new[] { visit.Node.Id });
         // Custom edges surface by their name (the Human node's button
@@ -393,12 +379,9 @@ public sealed partial class LoopEngine
 
     private async Task<ParkResult?> OnTerminalAsync(NodeVisit visit, NodeOutcome.Terminal t)
     {
-        var stillCurrent = await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus);
         await CompleteRunNodeAsync(visit.Store, visit.RunNodeId, LoopRunNodeStatus.Succeeded, t.Output, null);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Succeeded);
-        if (!stillCurrent)
-            return ParkResult.Stop;
-        await CompleteRunAsync(visit.Run, visit.Store, visit.WorkItems, visit.EventLog);
+        await CompleteRunAsync(visit.Run, visit.EntryStatus, visit.Store, visit.WorkItems, visit.EventLog);
         return ParkResult.Stop;
     }
 
@@ -407,10 +390,11 @@ public sealed partial class LoopEngine
         // Record the worktree/branch even if the run was cancelled
         // mid-node — without these fields on the row the retention
         // sweeper can never reclaim what was just created.
-        await TrySafe(visit.Run.Id, () => visit.Store.ReloadAsync(visit.Run));
-        visit.Run.WorktreePath = wr.WorktreePath;
-        visit.Run.BranchName = wr.BranchName;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        await visit.Store.TryChangeRunAsync(visit.Run, _ => true, run =>
+        {
+            run.WorktreePath = wr.WorktreePath;
+            run.BranchName = wr.BranchName;
+        });
         return null;
     }
 
@@ -434,9 +418,12 @@ public sealed partial class LoopEngine
 
     private async Task<ParkResult?> OnPrCreatedAsync(NodeVisit visit, NodeOutcome.PrCreated pc)
     {
-        await TrySafe(visit.Run.Id, () => visit.Store.ReloadAsync(visit.Run));
-        visit.Run.PrUrl = pc.PrUrl;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        await visit.Store.TryChangeRunAsync(visit.Run, _ => true, run =>
+        {
+            run.PrUrl = pc.PrUrl;
+            // A stored answer was the yes to open it: replayed by recovery it would read as one about the pull request.
+            ClearExternalAction(run);
+        });
         // The run row is throwaway; the PR is not. Tell the
         // work item straight away so the link survives the run
         // being reclaimed and this instance being reset — the
@@ -448,10 +435,11 @@ public sealed partial class LoopEngine
 
     private async Task<ParkResult?> OnWorktreeDestroyedAsync(NodeVisit visit)
     {
-        await TrySafe(visit.Run.Id, () => visit.Store.ReloadAsync(visit.Run));
-        visit.Run.WorktreePath = null;
-        visit.Run.BranchName = null;
-        await visit.Store.UpdateRunAsync(visit.Run);
+        await visit.Store.TryChangeRunAsync(visit.Run, _ => true, run =>
+        {
+            run.WorktreePath = null;
+            run.BranchName = null;
+        });
         return null;
     }
 
@@ -471,13 +459,34 @@ public sealed partial class LoopEngine
         return null;
     }
 
+    private static Task<bool> TryWriteVisitAsync(NodeVisit visit, Action<LoopRun> change)
+        => visit.Store.TryChangeRunAsync(visit.Run, run => run.Status == visit.EntryStatus, change);
+
+    private static Task<bool> TryRecordResultAsync(NodeVisit visit, string? output)
+        => TryWriteVisitAsync(visit, run =>
+        {
+            run.PreviousNodeOutput = output;
+            ClearExternalAction(run);
+        });
+
+    private static Task<bool> TryFollowAsync(NodeVisit visit, LoopNodeEdge edge)
+        => TryWriteVisitAsync(visit, run =>
+        {
+            run.CurrentNodeId = edge.TargetNodeId;
+            run.IncomingEdgeId = edge.Id;
+        });
+
+    private static void ClearExternalAction(LoopRun run)
+    {
+        run.ExternalActionResult = null;
+        run.ExternalActionResultType = ExternalActionResultType.Success;
+        run.ExternalActionEdgeName = null;
+    }
+
     /// <summary>
-    /// Refresh the engine's (possibly long-held) run instance with the row's
-    /// current column values so persisting node results can't clobber
-    /// concurrent control-plane writes (pause, cancel, retain-pin) made by
-    /// other scopes while the node was executing. Returns false when the
-    /// run's status changed underneath the engine — the caller must stop
-    /// without routing or overwriting that state.
+    /// Refresh the engine's (possibly long-held) run instance and say whether
+    /// the run is still in the status this visit entered with. False means
+    /// stop: it was stopped or ended meanwhile.
     /// </summary>
     private static async Task<bool> ReloadRunStillCurrentAsync(ILoopRunStore store, LoopRun run, LoopRunStatus entryStatus)
     {
@@ -496,28 +505,24 @@ public sealed partial class LoopEngine
     private async Task<bool> ParkAtQuestionAsync(LoopRun run, LoopRunStatus entryStatus, NodeOutcome.WaitingAction wa,
         Guid nodeId, Guid? runNodeId, ILoopRunStore store, IEventLogService? eventLog)
     {
-        async Task<bool> ParkAsync()
+        bool Unchanged(LoopRun r) => r.Status == entryStatus;
+        void Park(LoopRun r)
         {
-            await store.ReloadAsync(run);
-            if (run.Status != entryStatus) return false;
-            run.Status = LoopRunStatus.WaitingHuman;
-            run.HumanFeedbackReason = wa.Reason;
+            r.Status = LoopRunStatus.WaitingHuman;
+            r.HumanFeedbackReason = wa.Reason;
             // The answer this visit was entered with is spent: a node that parks again
             // (the PR node, after being told to open its pull request) must not hand it
             // to the next answer's visit as if it were that one's.
-            run.ExternalActionResult = null;
-            run.ExternalActionResultType = ExternalActionResultType.Success;
-            run.ExternalActionEdgeName = null;
+            ClearExternalAction(r);
             // Parking does not refill the AI traversal budget: only a person's answer does (ADR-0018),
             // so a chat or a grant answering stops unattended still reaches the limit.
             // Reset the PR heartbeat baseline so the poller treats a state already
             // true at park time (e.g. CI already red, or a still-red state on a
             // re-park after a fix loop) as a transition and fires on the first poll.
             if (wa.Reason == HumanFeedbackReasons.PrAwaitingMerge)
-                run.PrPolledEdgeStates = null;
-            await store.UpdateRunAsync(run);
-            return true;
+                r.PrPolledEdgeStates = null;
         }
+        Task<bool> ParkAsync() => store.TryChangeRunAsync(run, Unchanged, Park);
 
         if (eventLog is null)
             return await ParkAsync();
@@ -525,9 +530,13 @@ public sealed partial class LoopEngine
         {
             await eventLog.AppendAlongsideAsync(run.Id, EventType.HumanFeedbackRequested,
                 string.IsNullOrEmpty(wa.Output) ? wa.Reason : wa.Output, nodeId, runNodeId, edgeName: null,
+                // Appending holds the run's lock already, so the park is written here.
                 async () =>
                 {
-                    if (!await ParkAsync()) throw new RunMovedOnException();
+                    await store.ReloadAsync(run);
+                    if (!Unchanged(run)) throw new RunMovedOnException();
+                    Park(run);
+                    await store.UpdateRunAsync(run);
                 });
             return true;
         }

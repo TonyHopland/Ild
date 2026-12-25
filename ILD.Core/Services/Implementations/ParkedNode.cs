@@ -21,6 +21,18 @@ public static class ParkedNode
                 ? latest
                 : null;
 
+    /// <summary>
+    /// The execution a Running run was left waiting at when ILD stopped part way: after its answer was stored, or
+    /// while it was being parked. Null when there is none, or recovery has already handed the run to a person.
+    /// </summary>
+    public static async Task<LoopRunNode?> UnfinishedWaitAsync(ILoopRunStore store, LoopRun run)
+    {
+        if (run.Status != LoopRunStatus.Running || run.CurrentNodeId is not { } nodeId
+            || run.HumanFeedbackReason == HumanFeedbackReasons.RecoveryRequiresReview)
+            return null;
+        return await store.GetRunNodeAsync(run.Id, nodeId) is { Status: LoopRunNodeStatus.WaitingHuman } visit ? visit : null;
+    }
+
     /// <summary>The execution <paramref name="run"/> waits on a person at, or null when it is not waiting for one (running, ended or halted).</summary>
     public static LoopRunNode? WaitingVisitOf(LoopRun run, IReadOnlyList<LoopRunNode> runNodes)
         => run.Status == LoopRunStatus.WaitingHuman && !run.IsHalted ? WaitingVisit(runNodes, run.CurrentNodeId) : null;

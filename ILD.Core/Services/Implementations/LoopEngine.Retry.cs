@@ -97,14 +97,18 @@ public sealed partial class LoopEngine
             await ReopenToRetryAsync(run, target, prevOutput, resume, loopRunStore, workItems, eventLog);
         else
         {
-            PrepareRetry(run, target, prevOutput, resume);
             var retryNote = resume is not null ? null : WithNote(outOfMemory && await IsAiNodeAsync(scope.ServiceProvider, run, target) ? OutOfMemoryNote(target.Error, resumed: false) : "", note);
-            if (!string.IsNullOrWhiteSpace(retryNote))
-            {
-                run.SteeringNote = retryNote;
-                run.CurrentAiSessionId = null;
-            }
-            await loopRunStore.UpdateRunAsync(run);
+            // Asked again: the run may have been stopped or set going while the retry was prepared.
+            if (!await loopRunStore.TryChangeRunAsync(run,
+                    r => r.Status == oldStatus && (r.Status != LoopRunStatus.Running || r.IsPaused),
+                    r =>
+                    {
+                        PrepareRetry(r, target, prevOutput, resume);
+                        if (string.IsNullOrWhiteSpace(retryNote)) return;
+                        r.SteeringNote = retryNote;
+                        r.CurrentAiSessionId = null;
+                    }))
+                throw new InvalidOperationException("The run changed while the retry was being prepared; try again");
         }
         await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         if (onAccepted is not null)

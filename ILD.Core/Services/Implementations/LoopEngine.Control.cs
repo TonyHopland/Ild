@@ -20,9 +20,11 @@ public sealed partial class LoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        if (run.Status == LoopRunStatus.WaitingHuman && (!run.IsPaused || run.IsHalted)) return; // requires signal; only a pause laid on the wait is lifted here
-        run.IsPaused = false;
-        await loopRunStore.UpdateRunAsync(run);
+        // A wait requires a signal; only a pause laid on it is lifted here.
+        if (!await loopRunStore.TryChangeRunAsync(run,
+                r => r.Status == LoopRunStatus.Running || (r.Status == LoopRunStatus.WaitingHuman && r.IsPaused && !r.IsHalted),
+                r => r.IsPaused = false))
+            return;
         await _notifier.ResumedAsync(runId);
         if (run.Status == LoopRunStatus.Running)
             _ = LaunchAfterAwaitAsync(runId);
@@ -34,8 +36,7 @@ public sealed partial class LoopEngine
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        run.IsPaused = true;
-        await loopRunStore.UpdateRunAsync(run);
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => r.IsPaused = true)) return;
         if (_runCts.TryGetValue(runId, out var cts))
         {
             try { cts.Cancel(); } catch { }
@@ -56,17 +57,18 @@ public sealed partial class LoopEngine
         // how it actually turned out, and fire a state change that never
         // happened. The work item id still comes back: its slot is free either
         // way, which is all the caller asked.
-        if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
+        var old = run.Status;
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r =>
+            {
+                old = r.Status;
+                r.Status = LoopRunStatus.Cancelled;
+                r.CompletedAt ??= DateTime.UtcNow;
+                r.HumanFeedbackReason = reason;
+            }))
         {
             await EndAgentTerminalAsync(runId);
             return run.WorkItemId;
         }
-
-        var old = run.Status;
-        run.Status = LoopRunStatus.Cancelled;
-        run.CompletedAt ??= DateTime.UtcNow;
-        run.HumanFeedbackReason = reason;
-        await loopRunStore.UpdateRunAsync(run);
         // Before anything of the run's is removed: the terminal saves its session as it closes.
         await EndAgentTerminalAsync(runId);
         await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
@@ -135,11 +137,14 @@ public sealed partial class LoopEngine
         var haltedRunNode = await loopRunStore.GetRunNodeAsync(run.Id, node.Id);
         var haltedRunNodeId = haltedRunNode?.Status == LoopRunNodeStatus.Running ? haltedRunNode.Id : (Guid?)null;
 
-        var old = run.Status;
-        run.Status = LoopRunStatus.WaitingHuman;
-        run.IsHalted = true;
-        run.HumanFeedbackReason = HumanFeedbackReasons.RunHalted;
-        await loopRunStore.UpdateRunAsync(run);
+        var old = LoopRunStatus.Running;
+        if (!await loopRunStore.TryChangeRunAsync(run, r => r.Status == old && r.CurrentNodeId == node.Id, r =>
+            {
+                r.Status = LoopRunStatus.WaitingHuman;
+                r.IsHalted = true;
+                r.HumanFeedbackReason = HumanFeedbackReasons.RunHalted;
+            }))
+            return;
 
         // Cancel the run's CTS to kill the in-flight agent process now. The
         // executor surfaces the cancellation as a Fail/OperationCanceled the
@@ -233,12 +238,15 @@ public sealed partial class LoopEngine
         var node = nodes.FirstOrDefault(n => n.Id == run.CurrentNodeId.Value);
         if (node is null || node.NodeType != NodeType.AI) return;
 
-        var old = run.Status;
-        run.Status = LoopRunStatus.WaitingHuman;
-        run.IsHalted = true;
-        run.HaltReason = HaltReason.Shutdown;
-        run.HumanFeedbackReason = null;
-        await loopRunStore.UpdateRunAsync(run);
+        var old = LoopRunStatus.Running;
+        if (!await loopRunStore.TryChangeRunAsync(run, r => r.Status == old && r.CurrentNodeId == node.Id, r =>
+            {
+                r.Status = LoopRunStatus.WaitingHuman;
+                r.IsHalted = true;
+                r.HaltReason = HaltReason.Shutdown;
+                r.HumanFeedbackReason = null;
+            }))
+            return;
 
         _logger.LogInformation(
             "Shutdown drain: parked run {RunId} at AI node {NodeLabel} (session {SessionId})",
@@ -266,31 +274,36 @@ public sealed partial class LoopEngine
         // missing-global park can sit before another kind of node, which has no
         // agent to steer and would leave the note for a later AI node's prompt;
         // there the note reaches the conversation alone.
-        run.SteeringNote = await ParkedBeforeANodeOtherThanAiAsync(run, sp) ? null : note ?? string.Empty;
-        run.IsHalted = false;
-        if (trigger == ResumeTrigger.ThrottleAuto)
-        {
-            // Nobody acted, so neither budget is refilled: the traversal cap
-            // (ADR-0018) keeps counting the unattended stretch this resume
-            // continues, and the automatic resumes spent in that same stretch
-            // grow until the sweeper's bound leaves the run parked for a person.
-            run.ThrottleAutoResumeCount++;
-        }
-        else if (trigger == ResumeTrigger.Person)
-        {
-            // A person just acted, which is what the AI traversal budget counts
-            // the absence of. Not optional for a MaxAiTraversals park: without
-            // it "just continue" would re-trip the cap on the very next node.
-            // A recovery after a restart is ILD's own and leaves the count alone.
-            ResetUnattendedCounters(run);
-        }
-        // Clear the stamp with the halt: left set, the next halt a human presses
-        // would look like a shutdown park and be auto-resumed out from under them.
-        run.HaltReason = null;
-        run.ThrottleResetAt = null;
-        run.HumanFeedbackReason = null;
-        run.Status = LoopRunStatus.Running;
-        await loopRunStore.UpdateRunAsync(run);
+        var steering = await ParkedBeforeANodeOtherThanAiAsync(run, sp) ? null : note ?? string.Empty;
+        // Asked again: the run may have been cancelled while its commands were being ended.
+        if (!await loopRunStore.TryChangeRunAsync(run, r => r.Status == LoopRunStatus.WaitingHuman && r.IsHalted, r =>
+            {
+                r.SteeringNote = steering;
+                r.IsHalted = false;
+                if (trigger == ResumeTrigger.ThrottleAuto)
+                {
+                    // Nobody acted, so neither budget is refilled: the traversal cap
+                    // (ADR-0018) keeps counting the unattended stretch this resume
+                    // continues, and the automatic resumes spent in that same stretch
+                    // grow until the sweeper's bound leaves the run parked for a person.
+                    r.ThrottleAutoResumeCount++;
+                }
+                else if (trigger == ResumeTrigger.Person)
+                {
+                    // A person just acted, which is what the AI traversal budget counts
+                    // the absence of. Not optional for a MaxAiTraversals park: without
+                    // it "just continue" would re-trip the cap on the very next node.
+                    // A recovery after a restart is ILD's own and leaves the count alone.
+                    ResetUnattendedCounters(r);
+                }
+                // Clear the stamp with the halt: left set, the next halt a human presses
+                // would look like a shutdown park and be auto-resumed out from under them.
+                r.HaltReason = null;
+                r.ThrottleResetAt = null;
+                r.HumanFeedbackReason = null;
+                r.Status = LoopRunStatus.Running;
+            }))
+            return;
         // The steering note is the human's words to the run, so it is part of
         // the conversation the prompt and the UI read. An automatic resume's
         // note is ILD's, not a person's.

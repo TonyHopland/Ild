@@ -152,13 +152,15 @@ public class PrSyncServiceTests
         VerifyItemFinished(h, Times.Once);
     }
 
-    [Fact]
-    public async Task A_merge_of_a_run_parked_on_a_crash_ends_the_run_and_finishes_the_item()
+    [Theory]
+    [InlineData(HumanFeedbackReasons.RunCrashed)]
+    [InlineData(HumanFeedbackReasons.OutOfMemory)]
+    public async Task A_merge_of_a_run_parked_on_a_crash_ends_the_run_and_finishes_the_item(string reason)
     {
         using var h = new LoopEngineHarness();
         h.AddNode("a", NodeType.AI, "Agent");
         h.SeedRun("a", LoopRunStatus.WaitingHuman);
-        ParkAs(h, HumanFeedbackReasons.RunCrashed);
+        ParkAs(h, reason);
         GivePr(h);
 
         await MergeAsync(h);

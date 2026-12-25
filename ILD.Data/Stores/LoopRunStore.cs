@@ -726,6 +726,20 @@ public class LoopRunStore : ILoopRunStore
         return true;
     }
 
+    public async Task<bool> TryChangeRunAsync(LoopRun run, Func<LoopRun, bool> stillValid, Action<LoopRun> change)
+    {
+        var changed = false;
+        await UnderRunLockAsync(run.Id, async () =>
+        {
+            await ReloadAsync(run);
+            if (!stillValid(run)) return;
+            change(run);
+            await _db.SaveChangesAsync();
+            changed = true;
+        });
+        return changed;
+    }
+
     private static void SetUnchanged<T>(PropertyEntry<LoopRun, T> property, T value)
     {
         property.CurrentValue = value;
