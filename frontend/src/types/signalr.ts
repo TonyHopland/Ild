@@ -13,10 +13,7 @@ import type {
   WorkItemStateChangedPayload,
   HumanFeedbackRequiredPayload,
   EventLoggedPayload,
-  RunPausedPayload,
-  RunResumedPayload,
   RunHaltedPayload,
-  DependencyResolvedPayload,
   NodeProgressPayload,
   BackgroundTasksChangedPayload,
   PrSnapshotChangedPayload,
@@ -55,10 +52,7 @@ export interface SignalREventPayloads {
   WorkItemStateChanged: WorkItemStateChangedPayload;
   HumanFeedbackRequired: HumanFeedbackRequiredPayload;
   EventLogged: EventLoggedPayload;
-  RunPaused: RunPausedPayload;
-  RunResumed: RunResumedPayload;
   RunHalted: RunHaltedPayload;
-  DependencyResolved: DependencyResolvedPayload;
   NodeProgress: NodeProgressPayload;
   BackgroundTasksChanged: BackgroundTasksChangedPayload;
   PrSnapshotChanged: PrSnapshotChangedPayload;

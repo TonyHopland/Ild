@@ -25,10 +25,6 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("HumanFeedbackRequired", new HumanFeedbackRequiredPayload(workItemId, reason));
 
-    public Task DependencyResolvedAsync(string workItemId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("DependencyResolved", new DependencyResolvedPayload(workItemId));
-
     public Task DependentsChangedAsync(string workItemId)
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("DependentsChanged", new DependentsChangedPayload(workItemId));
