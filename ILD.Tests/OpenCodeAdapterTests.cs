@@ -1453,7 +1453,7 @@ public class OpenCodeAdapterTests
 
     private sealed class JournalingGateway(string journalPath) : IModelGatewayRegistry
     {
-        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
+        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, bool chat = false)
         {
             File.AppendAllText(journalPath, "lease\n");
             return new ModelGatewayLease("token", apiUrl, () => { });
@@ -1464,8 +1464,6 @@ public class OpenCodeAdapterTests
             grant = null;
             return GatewayTokenState.Unknown;
         }
-
-        public bool BlocksHost(Guid? providerId, string host) => false;
     }
 
     private static async Task<SessionHarness> CreateSessionHarnessAsync(IModelGatewayRegistry? gateway = null, ILD.Core.Services.RunHosts.IRunWorkspace? host = null)

@@ -70,7 +70,7 @@ public class ModelGatewayTests(SharedApiFactory factory) : IClassFixture<SharedA
 
     private ModelGatewayLease Open(AiProvider provider)
         => factory.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+            .Open(provider.Id, Guid.NewGuid(), "http://localhost");
 
     private static HttpRequestMessage Get(string path, string? bearer = null, string? apiKey = null)
     {
@@ -226,7 +226,7 @@ public class ModelGatewayTests(SharedApiFactory factory) : IClassFixture<SharedA
         await using (var scope = noLogin.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         using var lease = noLogin.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+            .Open(provider.Id, Guid.NewGuid(), "http://localhost");
 
         using var response = await noLogin.CreateClient()
             .SendAsync(Get("/gateway/anthropic/v1/messages", lease.Token), TestContext.Current.CancellationToken);

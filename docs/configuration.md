@@ -966,7 +966,11 @@ An entry is either global or scoped to one AI provider, in which case it applies
 only to launches made for that provider. The **Installers** scope applies only to the toolchain installers ([Run toolchains](#run-toolchains)); global entries apply to them too, and no provider's entries do. ILD ships no allow list and adds, changes or removes no entry on its own: the policy starts empty in `monitor`. Review the Network Log, then use **Add allowed hosts from the log** (on the log, or per scope: all providers, one provider, the installers) to tick the hosts to allow, as the exact host or as `.suffix`. Nothing is written until you confirm, and switching to `whitelist` while a scope has recent traffic and no allow entry warns you once and links to it. In `whitelist` mode a connection is
 allowed only if a matching whitelist entry applies to it; in `blacklist` mode it
 is blocked only if a matching blacklist entry does; `monitor` logs everything and
-blocks nothing. Edits apply to the agent's **next connection** — no restart, and
+its lists block nothing. What `monitor` still refuses is refused in every proxied
+mode: the [protected destinations](#agent-network-limits) that are switched on, ILD's loopback, other
+runs' networks and host names that start with `.` or `*`. The proxy also turns away
+a connection without a valid ILD credential, one over its connection or log limits,
+and one it cannot log. Edits apply to the agent's **next connection** — no restart, and
 a host that is newly blacklisted has its open connections reset.
 
 **The TLS name inside a tunnel.** A TLS connection through the proxy must name the host it asked for: the server name in its
@@ -1097,7 +1101,9 @@ note "via model gateway", one line per request. In `whitelist` mode an upstream 
 `blacklist` mode a listed one is, and the CLI gets an error that names the host and the provider scope to allow it in. The
 upstream is your own provider configuration, so it is exempt from the protected destinations, like a declared forward: a local
 model on a LAN address keeps working while `private` is on. ILD adds no entry for it: before using `whitelist`, allow the
-provider's upstream host from the log in the provider's scope in Settings → Network, or its model calls are refused. Entries
+provider's upstream host from the log in the provider's scope in Settings → Network, or its model calls are refused. That entry
+also lets the agent call the host directly, without the login; such a direct call goes through the proxy and is judged like any
+other, protected destinations included. Entries
 that an earlier version added for providers, and the Installers entries it seeded, remain as ordinary entries and can be deleted
 there. The log covers what left for a run or chat. ILD's own calls that are not on a run's behalf (the Codex login refresh, agent version
 checks, git fetches into the mirror) are not judged by the lists and not logged.

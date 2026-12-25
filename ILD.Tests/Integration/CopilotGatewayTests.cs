@@ -91,7 +91,7 @@ public class CopilotGatewayTests : IClassFixture<CopilotGatewayTests.Gateway>
         await using var scope = gateway.Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         var lease = gateway.Factory.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+            .Open(provider.Id, Guid.NewGuid(), "http://localhost");
         return new ModelGatewayLeaseHolder(lease);
     }
 

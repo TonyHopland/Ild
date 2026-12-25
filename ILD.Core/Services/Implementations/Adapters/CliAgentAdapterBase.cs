@@ -608,13 +608,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         using var scope = ScopeFactory.CreateScope();
         var registry = scope.ServiceProvider.GetService<IModelGatewayRegistry>();
         var apiUrl = RunHost.GatewayApiUrl(EnvironmentVariables.Get("ILD_API_URL"), ctx.RunContext.WorktreePath);
-        // The agent reaches the gateway at ILD's own address, which no block may close.
-        var ildHost = Uri.TryCreate(apiUrl, UriKind.Absolute, out var ild) ? ild.Host : null;
         return registry?.Open(
             ctx.Provider.Id,
             OwnerOf(ctx),
             apiUrl,
-            GatewayRoutes.ModelHosts(ctx.Provider).Where(host => !string.Equals(host, ildHost, StringComparison.OrdinalIgnoreCase)).ToList(),
             chat: ctx.ChatSessionId is not null);
     }
 

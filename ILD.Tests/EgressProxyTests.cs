@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -239,20 +240,32 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task Whitelisting_a_host_allows_the_next_connection_without_a_restart()
     {
+        // A provider's own host gets no special rule: the agent's direct call is judged like any other.
+        var provider = Guid.NewGuid();
+        await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = provider, Name = "mine", Type = "claude-code", BaseUrl = "", Model = "" });
+
+        var (monitored, monitoredStatus) = await ConnectAsync(GatewayRoutes.AnthropicHost, provider);
+        monitored.Dispose();
+        Assert.StartsWith("HTTP/1.1 200", monitoredStatus);
+
         await SetModeAsync(NetworkMode.Whitelist);
 
-        var (first, before) = await ConnectAsync("localhost");
+        var (first, before) = await ConnectAsync(GatewayRoutes.AnthropicHost, provider);
         first.Dispose();
         Assert.StartsWith("HTTP/1.1 403", before);
 
-        await ListAsync("localhost", NetworkListKind.Whitelist);
+        await ListAsync(GatewayRoutes.AnthropicHost, NetworkListKind.Whitelist, provider);
 
-        var (second, after) = await ConnectAsync("localhost");
+        var (second, after) = await ConnectAsync(GatewayRoutes.AnthropicHost, provider);
         using (second)
         {
             Assert.StartsWith("HTTP/1.1 200", after);
             Assert.Equal("now allowed", await EchoAsync(second, "now allowed"));
         }
+
+        Assert.Equal(
+            new[] { NetworkDecision.Advisory, NetworkDecision.Blocked, NetworkDecision.Allowed },
+            _log.Entries.Select(e => e.Decision));
     }
 
     [Fact]

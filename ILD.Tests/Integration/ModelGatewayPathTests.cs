@@ -65,7 +65,7 @@ public class ModelGatewayPathTests(ModelGatewayPathTests.Gateway gateway) : ICla
         await using var scope = gateway.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         var lease = gateway.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+            .Open(provider.Id, Guid.NewGuid(), "http://localhost");
         return lease.GitHubPlaceholder;
     }
 

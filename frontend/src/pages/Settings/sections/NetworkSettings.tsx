@@ -36,7 +36,7 @@ const MODES: { value: NetworkMode; label: string; help: string }[] = [
   {
     value: "monitor",
     label: "Monitor",
-    help: "Every destination is logged and nothing is blocked. Neither list is in effect.",
+    help: "Every destination is logged and neither list is in effect. Protected destinations, ILD's loopback and other runs' networks are still refused.",
   },
   {
     value: "whitelist",
@@ -804,7 +804,8 @@ export default function NetworkSettings() {
         </p>
         {mode === "monitor" && (
           <p className="settings-card-note">
-            Monitor blocks nothing, so no rule is in effect. Every destination is logged.
+            Monitor blocks nothing but protected destinations, ILD&apos;s loopback and other
+            runs&apos; networks, so no rule is in effect. Every destination is logged.
           </p>
         )}
         {mode === "off" && (
