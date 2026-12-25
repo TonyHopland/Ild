@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Open agent shows which agent each session ran with last, and says when continuing it switches to another.**
 - **What you spend with Open agent now counts in the run's totals and in Analytics, where the agent's CLI records it.**
 - **A run continues its work item's branch when that branch already exists, and creates it otherwise; the "Continue an existing branch" checkbox is gone.** The work item form shows Branch name up front, with Base branch under Overrides.
 - **Configure in CLI opens a provider's or agent's own CLI, where you pick a model or have it add MCP servers, then review and save what changed; OpenCode and Pi providers can now be saved without a model.**

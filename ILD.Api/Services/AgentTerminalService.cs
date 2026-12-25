@@ -29,7 +29,8 @@ public sealed record AgentTerminalAgent(
 
 /// <param name="Kind"><see cref="RunSession"/> for a session the loop's steps ran on, <see cref="TerminalSession"/> for one only an agent terminal used.</param>
 /// <param name="Name">What <see cref="AiSessionNames"/> calls it.</param>
-public sealed record AgentTerminalSession(string Id, string Kind, DateTime? UpdatedAt, string? Name)
+/// <param name="LastAgent">The name of the agent it ran with last, by a step or in a terminal; null when that is not known.</param>
+public sealed record AgentTerminalSession(string Id, string Kind, DateTime? UpdatedAt, string? Name, string? LastAgent)
 {
     public const string RunSession = "run";
     public const string TerminalSession = "terminal";
@@ -72,6 +73,7 @@ public sealed class AgentTerminalService(
             .Concat(runNodes.Reverse().Select(n => n.AiSessionId))
             .OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         var snapshots = await sp.GetRequiredService<IAdapterSessionSnapshotStore>().ListMetadataForRunAsync(run.Id, ct);
+        var lastAgents = LastAgents(runNodes, await runs.GetAgentTerminalSessionsAsync(run.Id));
 
         var all = new List<AiAgent>();
         foreach (var provider in await providers.GetAllAiProvidersAsync())
@@ -92,7 +94,8 @@ public sealed class AgentTerminalService(
             }
             var providerId = agent.AiProvider.Id;
             if (!sessionsOfProvider.ContainsKey(providerId))
-                sessionsOfProvider[providerId] = await SessionsOfAsync(adapter, agent.AiProvider, run, loopSessions, snapshots, id => AiSessionNames.Of(id, bindings, runNodes), ct);
+                sessionsOfProvider[providerId] = await SessionsOfAsync(adapter, agent.AiProvider, run, loopSessions, snapshots,
+                    id => AiSessionNames.Of(id, bindings, runNodes), id => lastAgents.GetValueOrDefault(id), ct);
             agents.Add(new(agent.Id, agent.Name, cli, null, sessionsOfProvider[providerId]));
         }
 
@@ -104,7 +107,7 @@ public sealed class AgentTerminalService(
 
     private static async Task<IReadOnlyList<AgentTerminalSession>> SessionsOfAsync(
         IAgentAdapter adapter, AiProvider provider, LoopRun run, IReadOnlyList<string> loopSessions, IReadOnlyList<SessionSnapshotMetadata> snapshots,
-        Func<string, string?> nameOf, CancellationToken ct)
+        Func<string, string?> nameOf, Func<string, string?> lastAgentOf, CancellationToken ct)
     {
         var saved = snapshots.Where(s => s.AdapterName == adapter.Name).ToList();
         var sessions = new List<AgentTerminalSession>();
@@ -114,13 +117,26 @@ public sealed class AgentTerminalService(
             // Only the CLI knows an unsaved session, and asking may start it: asked only while there is none to offer.
             if (snapshot is null && (sessions.Count > 0 || !await adapter.HasSessionAsync(provider, run.Id, run.WorktreePath!, id, ct)))
                 continue;
-            sessions.Add(new(id, AgentTerminalSession.RunSession, snapshot?.UpdatedAt ?? snapshot?.CreatedAt, nameOf(id)));
+            sessions.Add(new(id, AgentTerminalSession.RunSession, snapshot?.UpdatedAt ?? snapshot?.CreatedAt, nameOf(id), lastAgentOf(id)));
         }
         sessions.AddRange(saved
             .Where(s => !loopSessions.Contains(s.SessionId, StringComparer.Ordinal))
-            .Select(s => new AgentTerminalSession(s.SessionId, AgentTerminalSession.TerminalSession, s.UpdatedAt ?? s.CreatedAt, null)));
+            .Select(s => new AgentTerminalSession(s.SessionId, AgentTerminalSession.TerminalSession, s.UpdatedAt ?? s.CreatedAt, null, lastAgentOf(s.SessionId))));
         return sessions;
     }
+
+    // The newest run of each session decides, even when it names no agent: an older one would be a guess.
+    private static Dictionary<string, string?> LastAgents(IReadOnlyList<LoopRunNode> runNodes, IReadOnlyList<AgentTerminalUsage> terminal)
+        => runNodes
+            .Where(n => n.AiSessionId is not null)
+            .Select(n => (Session: n.AiSessionId!, At: n.CompletedAt ?? n.StartedAt ?? n.CreatedAt, Agent: n.AiProvider))
+            .Concat(terminal.Select(u => (
+                Session: u.SessionId,
+                // A row without a time is from before terminals kept their agent for this: unknown, at the end of its day.
+                At: u.RecordedAt ?? u.Day.AddDays(1).AddTicks(-1),
+                Agent: u.RecordedAt is null ? null : u.AgentName)))
+            .GroupBy(r => r.Session, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.MaxBy(r => r.At).Agent, StringComparer.Ordinal);
 
     // A step stamps its agent's name only once it succeeds, so one that did not is asked which agent its settings pick.
     private static async Task<Guid?> LastRanAsync(IServiceProvider sp, LoopRun run, IReadOnlyList<LoopRunNode> runNodes, IReadOnlyList<AiAgent> agents)
@@ -226,7 +242,7 @@ public sealed class AgentTerminalService(
 
             await using var interactive = await adapter.OpenInteractiveAsync(context);
             ct.ThrowIfCancellationRequested();
-            await BridgeAsync(socket, new OpenTerminal(runId, agent.Name, interactive), hold, cols, rows, aborted);
+            await BridgeAsync(socket, new OpenTerminal(runId, agent.Name, session, interactive), hold, cols, rows, aborted);
         }
         finally
         {
@@ -238,9 +254,10 @@ public sealed class AgentTerminalService(
     }
 
     /// <summary>One opening of an agent's CLI: what its usage is recorded for.</summary>
-    private sealed record OpenTerminal(Guid RunId, string AgentName, InteractiveAgent Agent)
+    private sealed record OpenTerminal(Guid RunId, string AgentName, string SessionId, InteractiveAgent Agent)
     {
         public Guid Id { get; } = Guid.NewGuid();
+        public DateTime At { get; } = DateTime.UtcNow;
     }
 
     private async Task BridgeAsync(
@@ -267,6 +284,8 @@ public sealed class AgentTerminalService(
                         throw new InvalidOperationException($"{ex.Message} {interactive.NotStartedHelp}", ex);
                     }
                     ending = hold.Ending.Register(() => _ = terminal.EndAsync());
+                    await RecordAsync(opened, (runs, limit, _) => runs.RecordAgentTerminalSessionsAsync(
+                        opened.RunId, opened.Id, opened.AgentName, [opened.SessionId], DateTime.UtcNow, limit));
                     return terminal.Pty;
                 });
         }
@@ -300,18 +319,32 @@ public sealed class AgentTerminalService(
     {
         using var limit = new CancellationTokenSource(SaveLimit);
         var used = await opened.Agent.SaveSessionsAsync(limit.Token);
-        if (used.Count == 0) return;
+        await RecordAsync(opened, async (runs, recording, sp) =>
+        {
+            // A CLI may choose its own session id: what it saved since the opening ran with this agent.
+            var saved = await sp.GetRequiredService<IAdapterSessionSnapshotStore>().ListMetadataForRunAsync(opened.RunId, recording);
+            var sessions = saved.Where(s => (s.UpdatedAt ?? s.CreatedAt) >= opened.At).Select(s => s.SessionId).Distinct(StringComparer.Ordinal).ToList();
+            var now = DateTime.UtcNow;
+            await runs.RecordAgentTerminalSessionsAsync(opened.RunId, opened.Id, opened.AgentName, sessions, now, recording);
+            if (used.Count > 0)
+                await runs.RecordAgentTerminalUsageAsync(
+                    opened.RunId, opened.Id, opened.AgentName, used.Select(u => (u.SessionId, u.Used)).ToList(), now, recording);
+        });
+    }
+
+    // A record that cannot be written is logged: it never ends the terminal.
+    private async Task RecordAsync(OpenTerminal opened, Func<ILoopRunStore, CancellationToken, IServiceProvider, Task> record)
+    {
         try
         {
-            // Its own limit, as the save may have used up the other.
+            // Its own limit, as a save may have used up the other.
             using var recording = new CancellationTokenSource(SaveLimit);
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().RecordAgentTerminalUsageAsync(
-                opened.RunId, opened.Id, opened.AgentName, used.Select(u => (u.SessionId, u.Used)).ToList(), DateTime.UtcNow, recording.Token);
+            await record(scope.ServiceProvider.GetRequiredService<ILoopRunStore>(), recording.Token, scope.ServiceProvider);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not record what run {RunId}'s agent terminal used: {Reason}", opened.RunId, ex.Message);
+            logger.LogWarning(ex, "Could not record what run {RunId}'s agent terminal ran: {Reason}", opened.RunId, ex.Message);
         }
     }
 }

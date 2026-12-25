@@ -3,9 +3,10 @@ using System.ComponentModel.DataAnnotations;
 namespace ILD.Data.Entities;
 
 /// <summary>
-/// What one session of an agent terminal (ADR-0055) used on one day. A step's usage is on its
+/// What one session of an agent terminal (ADR-0055) used on one day, and which agent ran it. A step's usage is on its
 /// <see cref="LoopRunNode"/>; this is kept apart, as a terminal is no step. Deleted with its run, once
-/// its figures are in <see cref="LoopRunAnalyticsBucket"/>.
+/// its figures are in <see cref="LoopRunAnalyticsBucket"/>. A row with nothing used only says which agent
+/// ran the session, and queries leave it out unless they ask for it.
 /// </summary>
 public class AgentTerminalUsage
 {
@@ -24,6 +25,9 @@ public class AgentTerminalUsage
 
     /// <summary>The day it was spent, at UTC midnight.</summary>
     public DateTime Day { get; set; }
+
+    /// <summary>When the row was created; null for one from before this was kept.</summary>
+    public DateTime? RecordedAt { get; set; }
 
     /// <summary>The name of the agent that was opened.</summary>
     [MaxLength(256)]

@@ -37,6 +37,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
     private int _released;
     private int _saved;
     private IReadOnlyList<SessionUsage> _used = [];
+    private Func<Task> _onSave = () => Task.CompletedTask;
     private IAgentTokenService? _tokens;
 
     public AgentTerminalServiceTests()
@@ -52,7 +53,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         _adapter.Setup(a => a.OpenInteractiveAsync(It.IsAny<AgentExecutionContext>())).ReturnsAsync(() => new InteractiveAgent(
             RunCommand.Agent(new ProcessStartInfo("claude"), _run.Id, null, NetworkMode.Monitor, null),
-            "Install it.", _ => { _saved++; return Task.FromResult(_used); }, () => { _released++; return ValueTask.CompletedTask; }));
+            "Install it.", async _ => { _saved++; await _onSave(); return _used; }, () => { _released++; return ValueTask.CompletedTask; }));
         _host.AgentTerminals = _ => new AgentTerminal(_pty, () => { _pty.Exit(0); return Task.CompletedTask; });
 
         var registry = _registry;
@@ -247,6 +248,37 @@ public sealed class AgentTerminalServiceTests : IDisposable
         Assert.Equal(
             ["developer-session:run:developer", "planner-session:run:planner", "reviewer-session:run:reviewer", "terminal:terminal:", "unnamed:run:Summarize"],
             Assert.Single(options.Agents).Sessions.Select(s => $"{s.Id}:{s.Kind}:{s.Name}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_picker_says_which_agent_each_session_ran_with_last()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var other = new AiAgent { Id = Guid.NewGuid(), AiProviderId = _agent.AiProviderId, Name = "b" };
+        var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = _run.LoopTemplateVersionId, NodeType = NodeType.AI, Label = "Plan", Config = "{}" };
+        _db.Context.AddRange(other, node, new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = node.Id, AiSessionId = "loop", AiProvider = _agent.Name });
+        _db.Context.SaveChanges();
+        var snapshots = _services.GetRequiredService<IAdapterSessionSnapshotStore>();
+        Task Save(string session) => snapshots.ReplaceAsync(new SessionSnapshotKey(_run.Id, null, "claude", session), "jsonl", new MemoryStream([1]), ct);
+        await Save("loop");
+        await Save("unrecorded");
+        _adapter.Setup(a => a.Name).Returns("claude");
+        _adapter.Setup(a => a.HasSessionAsync(It.IsAny<AiProvider>(), _run.Id, "/w", "loop", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        async Task<string[]> LastAgents() => (await Service().GetOptionsAsync(_run, ct)).Agents[0].Sessions
+            .Select(s => $"{s.Id}:{s.LastAgent}").Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(["loop:a", "unrecorded:"], await LastAgents());
+
+        // The CLI reports no usage, and also saves a session under an id of its own.
+        _onSave = () => Save("own-id");
+        var (server, _) = WebSocketPair.Create();
+        var terminal = Service().RunAsync(server, _run.Id, other.Id, "loop", 80, 24, ct);
+        await _pty.Read.WaitAsync(TestLimits.Wait, ct);
+        _pty.Exit(0);
+        await terminal.WaitAsync(TestLimits.Wait, ct);
+
+        Assert.Equal(["loop:b", "own-id:b", "unrecorded:"], await LastAgents());
+        Assert.Empty(await _db.LoopRuns.GetAgentTerminalUsageAsync(_run.Id));
     }
 
     [Theory]

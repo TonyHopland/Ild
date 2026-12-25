@@ -15,6 +15,7 @@ const claude = {
     kind: "run" as const,
     updatedAt: "2026-01-01T12:00:00Z",
     name,
+    lastAgent: "Claude",
   })),
 };
 
@@ -56,6 +57,24 @@ export const Choices: Story = {
       agent: claude,
       sessionId: "session-developer",
     });
+  },
+};
+
+export const SessionOfAnotherAgent: Story = {
+  beforeEach: answering({
+    agents: [
+      { ...claude, sessions: claude.sessions.map((s) => ({ ...s, lastAgent: "Claude Opus" })) },
+    ],
+    preselectedAgentId: claude.id,
+    unavailableReason: null,
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("radio", { name: /Continue planner · Claude Opus/ }),
+    );
+    await expect(canvas.getByText(/It continues with Claude and its model/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Open" })).toBeEnabled();
   },
 };
 

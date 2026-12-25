@@ -2234,6 +2234,8 @@ export interface AgentTerminalSession {
   updatedAt: string | null;
   /** What the loop calls the session, else the step that used it last; null for a terminal session. */
   name: string | null;
+  /** The agent it ran with last; null when that is not known. */
+  lastAgent: string | null;
 }
 
 export interface AgentTerminalAgent {

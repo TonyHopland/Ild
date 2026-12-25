@@ -16,8 +16,15 @@ public interface ILoopRunStore
         Guid runId, Guid terminalId, string agentName, IReadOnlyList<(string SessionId, TokenUsage Used)> sessions,
         DateTime now, CancellationToken ct = default);
 
+    /// <summary>Records that the agent ran these sessions in one agent terminal, whether or not anything is known to be used.</summary>
+    Task RecordAgentTerminalSessionsAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<string> sessionIds, DateTime now, CancellationToken ct = default);
+
     /// <summary>What the agent terminals of the run used, one row per terminal, session and day.</summary>
     Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId);
+
+    /// <summary>Every session row of the run's agent terminals, those with nothing used included.</summary>
+    Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId);
     Task<LoopRun?> GetByPrUrlAsync(string prUrl);
 
     /// <summary>

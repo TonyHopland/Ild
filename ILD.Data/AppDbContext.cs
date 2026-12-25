@@ -353,6 +353,7 @@ public class AppDbContext : DbContext
             e.HasIndex(u => new { u.TerminalId, u.SessionId, u.Day }).IsUnique();
             e.HasIndex(u => u.LoopRunId);
             e.HasIndex(u => u.Day);
+            e.HasQueryFilter(u => u.InputTokens != 0 || u.OutputTokens != 0 || (u.CostUsd ?? 0m) != 0m);
         });
 
         modelBuilder.Entity<LoopRunAnalyticsBucket>(e =>

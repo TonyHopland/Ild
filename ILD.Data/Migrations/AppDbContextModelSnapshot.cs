@@ -203,6 +203,9 @@ namespace ILD.Data.Migrations
                     b.Property<long>("OutputTokens")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("SessionId")
                         .IsRequired()
                         .HasMaxLength(256)
