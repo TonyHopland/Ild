@@ -20,7 +20,7 @@ public interface ICheckExecutionStore
         IReadOnlyList<CheckTestResult>? results = null, string? reportError = null);
 
     /// <summary>Ends a queued or running execution Cancelled without a result, saying why it was not run (<paramref name="error"/>) or which execution holds the result for its tree (<paramref name="supersededById"/>), and whether it was given up on because the worktree kept changing (<paramref name="treeKeptChanging"/>); one already in a final state stays as it is.</summary>
-    Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, bool treeKeptChanging = false, CancellationToken ct = default);
+    Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, bool treeKeptChanging, CancellationToken ct = default);
 
     /// <summary>The latest Passed or Failed execution at the key, or null.</summary>
     Task<CheckExecution?> FindFinishedAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default);

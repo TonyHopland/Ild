@@ -75,7 +75,7 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         return execution;
     }
 
-    public async Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, bool treeKeptChanging = false, CancellationToken ct = default)
+    public async Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, bool treeKeptChanging, CancellationToken ct = default)
     {
         var execution = await db.CheckExecutions.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (execution is null || execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)

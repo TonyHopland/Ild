@@ -105,7 +105,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
             var errors = await ErrorsAsync(checks, ctx.Run.Id, ids, ct);
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksWithoutResult,
-                $"No result for {string.Join(", ", givenUp)}: the worktree kept changing during the run, so it was not started again.\n\n{CheckNodeResults.Summary(results)}{errors}");
+                $"No result for {string.Join(", ", givenUp)}: the worktree kept changing while each ran, so none was started again.\n\n{CheckNodeResults.Summary(results)}{errors}");
             yield break;
         }
 
