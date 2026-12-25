@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using ILD.Tests.Integration;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
@@ -111,7 +110,7 @@ public sealed partial class DocsRuleTests
 
     private static string Shape(string path) => Parameter().Replace(path.Split('?')[0].Trim('/'), "{}").ToLowerInvariant();
 
-    [GeneratedRegex(@"(?<!!)\]\(([^)#\s]+)(?:#[^)\s]*)?\)")]
+    [GeneratedRegex(@"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")]
     private static partial Regex Link();
 
     [GeneratedRegex(@"\b(?:ILD|WORKITEM)_[A-Z0-9_]*[A-Z0-9]\b(?![*_])")]

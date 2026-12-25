@@ -8,10 +8,10 @@ public sealed partial class InfrastructureNameRuleTests
     /// <summary>Public services, each with its subdomains.</summary>
     private static readonly string[] Public =
     [
-        "anthropic.com", "azure.com", "blog.google", "chatgpt.com", "claude.ai", "contoso.com", "contoso.visualstudio.com", "github.com", "githubcopilot.com",
+        "anthropic.com", "azure.com", "blog.google", "chatgpt.com", "contoso.com", "contoso.visualstudio.com", "github.com", "githubcopilot.com",
         "gitlab.com", "google.com", "googleapis.com", "jdx.dev", "json-schema.org", "keepachangelog.com", "microsoft.com", "mozilla.org",
         "nodejs.org", "npmjs.org", "nuget.org", "openai.com", "opencode.ai", "pkgs.visualstudio.com", "postgresql.org", "rfc-editor.org",
-        "run.app", "schemastore.org", "semver.org", "viteplus.dev", "w3.org", "xunit.net", "githubusercontent.com",
+        "run.app", "semver.org", "w3.org",
     ];
 
     private static readonly string[] Reserved = ["example", "test", "invalid", "localhost", "example.com", "example.net", "example.org", "local", "svc", "ild"];

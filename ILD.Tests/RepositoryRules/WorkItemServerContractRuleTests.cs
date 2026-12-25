@@ -1,5 +1,6 @@
 using System.Reflection;
 using ILD.Core.Services.Remote;
+using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
 
 namespace ILD.Tests.RepositoryRules;
@@ -23,20 +24,41 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(UpdateWorkItemRequest)] = "Title Description Tags Priority BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild ExpectedIld ExpectNoIld Expected Reason AddDependencies RemoveDependencies RepositoryId AiProviderOverride AiProviderOverrideId",
         [typeof(WorkItemHistoryEntryDto)] = "SaveId Timestamp Kind Username ActorKind ActorDetail ActorWorkItemId Field OldValue NewValue Reason",
         [typeof(TransitionRequest)] = "TargetStatus Actions Reason",
+        [typeof(TransitionResponse)] = "Success ActualStatus Reason",
+        [typeof(ReorderWorkItemRequest)] = "AboveId BelowId TargetStatus Actions Reason",
+        [typeof(ReorderWorkItemResponse)] = "Outcome Item Renumbered Reason",
+        [typeof(ReorderWorkItemOutcome)] = "Moved NotFound InvalidNeighbour TransitionRefused",
+        [typeof(WorkItemPullRequest)] = "Url LoopRunId Merged CreatedAt",
+        [typeof(RecordPullRequestRequest)] = "Url LoopRunId Merged CreatedAt",
+        [typeof(RecordPullRequestOutcome)] = "Recorded InvalidRequest NotFound Conflict",
+        [typeof(WorkItemAttachmentDto)] = "Id FileName ContentType SizeBytes CreatedAt",
+        [typeof(AddDependencyRequest)] = "DependencyId",
+        [typeof(WorkItemBriefDto)] = "Id Title RepositoryId",
+        [typeof(WorkItemDependentDto)] = "Id Title",
+        [typeof(PollResponse)] = "ActiveItems ReadyItems",
+        [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
+        [typeof(IldDefaultDto)] = "Id Ild",
+        [typeof(IldDefaultsResponse)] = "Written",
     };
 
-    /// <summary>The Ild block's permissions as each version of the block defines them. A new version is a new line.</summary>
-    private static readonly Dictionary<int, string> IldBlock = new()
+    /// <summary>The fields of the Ild block and of its permissions as each version defines them. A new version is a new line.</summary>
+    private static readonly Dictionary<int, (string Block, string Permissions)> IldBlock = new()
     {
-        [2] = "OpenPr Merge PrComments IssueComments CreateWorkItems",
+        [2] = ("Version Permissions", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
     };
 
-    private static string[] Fields(Type type) => [.. type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name)];
+    private static string[] Fields(Type type) => type.IsEnum
+        ? Enum.GetNames(type)
+        : [.. type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name)];
 
     [Fact]
     public void The_contract_has_no_field_outside_the_ild_block_that_a_tracker_could_not_hold()
         => RepositoryFiles.AssertNone(Contract.SelectMany(known => Fields(known.Key)
-            .Except(known.Value.Split(' ')).Select(field => $"{known.Key.Name}.{field}")), Rule);
+            .Except(known.Value.Split(' ')).Select(field => $"{known.Key.Name}.{field}"))
+            .Concat(typeof(WorkItemDto).Assembly.GetExportedTypes()
+                .Where(t => t.Namespace == typeof(WorkItemDto).Namespace)
+                .Except([.. Contract.Keys, typeof(IldBlockDto), typeof(WorkItemPermissionsDto)])
+                .Select(t => t.Name)), Rule);
 
     [Fact]
     public void The_routes_are_the_ones_a_tracker_adapter_implements()
@@ -82,12 +104,20 @@ public sealed class WorkItemServerContractRuleTests
     [Fact]
     public void The_ild_block_gets_a_new_version_with_every_new_field()
     {
-        Assert.True(IldBlock.TryGetValue(RemoteIldBlock.CurrentVersion, out var fields),
+        Assert.True(IldBlock.TryGetValue(RemoteIldBlock.CurrentVersion, out var version),
             $"Add version {RemoteIldBlock.CurrentVersion} of the Ild block and its fields to this test.");
-        string[] sides = [string.Join(' ', Fields(typeof(WorkItemPermissionsDto)).Except(["Extra"])), string.Join(' ', Fields(typeof(RemoteWorkItemPermissions)).Except(["Extra"]))];
+        (Type Type, string Fields)[] sides =
+        [
+            (typeof(IldBlockDto), version.Block), (typeof(RemoteIldBlock), version.Block),
+            (typeof(WorkItemPermissionsDto), version.Permissions), (typeof(RemoteWorkItemPermissions), version.Permissions),
+        ];
 
-        Assert.All(sides, side => Assert.True(side == fields,
-            $"The Ild block's permissions are \"{side}\" but version {RemoteIldBlock.CurrentVersion} is \"{fields}\": raise RemoteIldBlock.CurrentVersion."));
+        Assert.All(sides, side =>
+        {
+            var fields = string.Join(' ', Fields(side.Type).Except(["Extra"]));
+            Assert.True(fields == side.Fields,
+                $"{side.Type.Name} has \"{fields}\" but version {RemoteIldBlock.CurrentVersion} is \"{side.Fields}\": raise RemoteIldBlock.CurrentVersion.");
+        });
         // Readers ignore keys they do not know and writers keep them.
         Assert.All([typeof(IldBlockDto), typeof(WorkItemPermissionsDto), typeof(RemoteIldBlock), typeof(RemoteWorkItemPermissions)],
             type => Assert.NotNull(type.GetProperty("Extra")?.GetCustomAttribute<System.Text.Json.Serialization.JsonExtensionDataAttribute>()));

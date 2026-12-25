@@ -14,14 +14,23 @@ const e2e = read(
   import.meta.glob("../e2e/**/*.ts", { query: "?raw", import: "default", eager: true }),
 );
 
+// Pages from before the rule. Take one out when it gets a spec; add none.
+const WITHOUT_SPEC = ["/chat/schedules"];
+
 test("every page has an end-to-end test", () => {
-  const specs = Object.values(e2e).join("\n");
+  const specs = Object.entries(e2e)
+    .filter(([path]) => path.endsWith(".spec.ts"))
+    .map(([, text]) => text)
+    .join("\n");
   const constants = source["./utils/constants.ts"];
-  const pages = [...source["./App.tsx"].matchAll(/path="(\/[a-z-]+)/g)].map((match) => match[1]);
+  const pages = [...source["./App.tsx"].matchAll(/path="(\/[^":*]+?)\/?[":]/g)].map(
+    (match) => match[1],
+  );
   const visited = (page: string) => {
     const constant = new RegExp(`(\\w+): "${page}"`).exec(constants)?.[1];
     return (
-      specs.includes(`"${page}`) || (constant !== undefined && specs.includes(`ROUTES.${constant}`))
+      new RegExp(`["'\`]${page}["'\`?]`).test(specs) ||
+      (constant !== undefined && new RegExp(`ROUTES\\.${constant}\\b`).test(specs))
     );
   };
 
@@ -29,7 +38,7 @@ test("every page has an end-to-end test", () => {
   expect(
     [...new Set(pages)].filter((page) => page !== "/login" && !visited(page)),
     "Add a spec to frontend/e2e that opens the page and checks what the operator sees",
-  ).toEqual([]);
+  ).toEqual(WITHOUT_SPEC);
 });
 
 test("end-to-end tests wait for the page, never for time", () => {

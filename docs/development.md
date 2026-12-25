@@ -68,13 +68,14 @@ dotnet ILD.Tests/bin/Debug/net10.0/ILD.Tests.dll -class "*.MyTests"   # one clas
 
 cd frontend
 vp check                                          # format + lint + type-check
-vp test --run                                     # every Vitest project once: jsdom, node and the stories
+vp test --run                                     # every Vitest project: jsdom, node and the stories
 vp test --run src/components/Sheet.test.tsx       # one file
 vp run e2e                                        # build, then Playwright
 ```
 
 In an ILD run, use the `dotnet`, `docs`, `frontend`, `lint`, `storybook` and `e2e` checks (`run_checks`), which install what they need.
-Plain `vp test` and `vp check` answer from the cached check there; with file paths or `--fix` the real `vp` runs, after `vp install`.
+There a command equal to a check's alias in `ild.config.json` answers from that check, so `vp test --run` is then `frontend`: jsdom
+and node without the stories, which are in `storybook`. With file paths or `--fix` the real `vp` runs, after `vp install`.
 
 The backend tests run on in-memory SQLite, on purpose: they need no Docker or database server, so they run in CI, on a
 developer machine and in a run alike. Moving them to PostgreSQL was considered and rejected. What makes SQLite answer as

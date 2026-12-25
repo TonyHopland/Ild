@@ -16,7 +16,6 @@ public sealed partial class ChangelogRuleTests
     [
         "- **Six header tabs, and a username menu",
         "- **Large loops are readable in the Loop Editor",
-        "- **A new instance shows a \"Set up ILD\" checklist",
         "- **AI providers and agents now hold one JSON",
     ];
 
