@@ -526,7 +526,6 @@ export function wiredSuccessFailureOf(sourceId: string, edges: Edge[]): string[]
 export function destinationOf(
   graph: { nodes: LoopNode[]; edges: LoopNodeEdge[] },
   nodeId: string,
-  visitedNodeIds: readonly string[],
 ): (output: string) => string {
   return (output) => {
     const edge = graph.edges.find(
@@ -538,9 +537,6 @@ export function destinationOf(
     );
     if (!edge) return "→ run stops";
     const target = graph.nodes.find((node) => node.id === edge.targetNodeId);
-    const label = target?.label || edge.targetNodeId;
-    return visitedNodeIds.includes(edge.targetNodeId)
-      ? `→ back to ${label}`
-      : `→ continues to ${label}`;
+    return `→ ${target?.label || edge.targetNodeId}`;
   };
 }
