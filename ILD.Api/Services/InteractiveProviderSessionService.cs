@@ -239,7 +239,7 @@ public sealed class InteractiveProviderSessionService
             _logger.LogWarning(
                 "Opening the terminal of AI provider {ProviderName} ({ProviderId}) without its extra CLI arguments: {Error}",
                 provider.Name, provider.Id, error);
-            return (tokens, $"Extra CLI arguments ignored: {error} Fix them on the AI Providers page.");
+            return (tokens, $"Extra CLI arguments ignored: {error} Fix them under Settings → AI Providers.");
         }
         return (tokens, tokens.Count == 0 ? null : "Launched with: " + ExtraCliArgs.Format(tokens));
     }
@@ -269,7 +269,7 @@ public sealed class InteractiveProviderSessionService
     /// back to the bare command on PATH — exactly as the loop adapters resolve
     /// it via <see cref="ManagedAgentInstall.ResolveCommand(ManagedAgent, string)"/>.
     /// Without this the terminal would ignore the install the user just made on
-    /// the AI Provider page and try a binary that is no longer baked into the image.
+    /// Settings → AI Providers and try a binary that is no longer baked into the image.
     /// </summary>
     public static string ResolveLaunchCommand(AiProvider provider, string dataRoot)
     {
@@ -285,12 +285,12 @@ public sealed class InteractiveProviderSessionService
 
     /// <summary>
     /// Actionable message shown in the terminal when the resolved CLI can't be
-    /// launched: for a managed agent point the user at the AI Providers
-    /// page's "Installed agent CLIs"; otherwise flag the misconfigured <c>binaryPath</c>.
+    /// launched: for a managed agent point the user at "Installed agent CLIs"
+    /// under Settings → AI Providers; otherwise flag the misconfigured <c>binaryPath</c>.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
         => ManagedAgentCatalog.Find(provider.Type) is { } managed
-            ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" on the AI Providers page, then try again."
+            ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" under Settings → AI Providers, then try again."
             : $"'{binaryPath}' was not found. Configure a valid binaryPath for this provider.";
 
     /// <summary>

@@ -574,7 +574,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// <summary>What says the model is missing, for a CLI that cannot run without one; null otherwise.</summary>
     private string? ModelMissingMessage(AiProvider provider)
         => ModelSupport == AdapterModelSupport.Required && AiAgentSettings.Own(provider.Model) is null
-            ? $"{provider.Name} has no model set. Set one on the provider or agent under AI Providers, or pick one there with Configure in CLI."
+            ? $"{provider.Name} has no model set. Set one on the provider or agent under Settings → AI Providers, or pick one there with Configure in CLI."
             : null;
 
     // Declared here, so the interface's refusing default is not what an adapter's own answers to.

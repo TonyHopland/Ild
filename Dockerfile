@@ -109,7 +109,7 @@ RUN existing_group="$(getent group "${ILD_GID}" | cut -d: -f1 || true)" && \
 
 # Coding agents (Pi, OpenCode, Claude Code) are intentionally NOT baked into
 # the image. They are installed on demand onto the persistent /data volume
-# from the AI Provider page (npm-based), so they can be updated without
+# from Settings → AI Providers (npm-based), so they can be updated without
 # rebuilding the image and survive redeploys; a run gets the same versions in
 # its container (docs/adr/0035-run-toolchains.md).
 #

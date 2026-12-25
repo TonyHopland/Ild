@@ -61,9 +61,9 @@ public class AdapterNotSignedInTests
         };
 
     [Theory]
-    [InlineData("claude-code", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
-    [InlineData("codex", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
-    [InlineData("copilot", "Sonnet isn't signed in. Use its Sign in button under AI Providers.")]
+    [InlineData("claude-code", "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.")]
+    [InlineData("codex", "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.")]
+    [InlineData("copilot", "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.")]
     public async Task A_provider_without_a_login_ends_at_once_with_the_message_and_starts_nothing(string type, string message)
     {
         using var worktree = new TempDirectory();
@@ -92,7 +92,7 @@ public class AdapterNotSignedInTests
 
         var result = await AdapterFor(type, Scopes(source)).ExecuteAsync(Context(provider, worktree.Path));
 
-        Assert.Equal("Sonnet isn't signed in. Add its API key under AI Providers.", result.Error);
+        Assert.Equal("Sonnet isn't signed in. Add its API key under Settings → AI Providers.", result.Error);
         Assert.Equal(FailureKind.Interrupted, result.Failure);
     }
 

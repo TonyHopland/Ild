@@ -99,7 +99,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
     protected override string CliName => "agy";
     protected override string StartHelp
-        => "install or update the Antigravity CLI from the AI Provider page, or make sure the agy binary is on PATH.";
+        => "install or update the Antigravity CLI from Settings → AI Providers, or make sure the agy binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
@@ -194,7 +194,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             if (_hasKey || _hasLogin)
                 ApplyCredential(environment, _hasKey, gateway.Value);
             else if (gateway.Value is not null)
-                throw Failed("[agy-error] this provider has no Gemini API key and no Google sign-in: save a key on the AI Provider page, or use Sign in there.");
+                throw Failed("[agy-error] this provider has no Gemini API key and no Google sign-in: save a key under Settings → AI Providers, or use Sign in there.");
 
             var psi = BuildRunProcessStartInfo(
                 BinaryPath, worktreePath, ctx.Prompt, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model,

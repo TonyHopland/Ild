@@ -54,7 +54,7 @@ public class PromptRenderingServiceTests
             _db.Context.SaveChanges();
         }
 
-        /// <summary>Creates or changes a global variable, as the Global Variables page does.</summary>
+        /// <summary>Creates or changes a global variable, as Settings → Global variables does.</summary>
         public void SetGlobal(string name, string value)
         {
             var db = _db.Context;

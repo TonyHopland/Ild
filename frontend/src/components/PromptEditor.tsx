@@ -60,7 +60,7 @@ const PLACEHOLDERS = [
   {
     key: "Global.",
     label: "Global.<name>",
-    desc: "A global variable, set on the Global Variables page",
+    desc: "A global variable, set under Settings → Global variables",
   },
 ];
 
