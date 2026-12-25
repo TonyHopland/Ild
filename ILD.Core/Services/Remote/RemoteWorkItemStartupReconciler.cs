@@ -114,8 +114,7 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                         if (run.Status == LoopRunStatus.Running)
                         {
                             // RecoveryManager honors the run's RecoveryPolicy and
-                            // skips runs parked at WaitingHuman nodes or with an
-                            // unhealthy worktree.
+                            // parks a run with an unhealthy worktree for review.
                             await recovery.RecoverRunAsync(run.Id);
                             resumed++;
                             _log.LogInformation(

@@ -134,9 +134,7 @@ public sealed partial class LoopEngine
     {
         run.CurrentNodeId = target.LoopNodeId;
         run.PreviousNodeOutput = prevOutput;
-        run.ExternalActionResult = null;
-        run.ExternalActionResultType = ExternalActionResultType.Success;
-        run.ExternalActionEdgeName = null;
+        ClearExternalAction(run);
         // Clear any halt state: retrying a node is a different way of restarting a
         // run that may have been parked by a Halt. Without this the steer/resume
         // dialog stays stuck on (it gates on IsHalted + WaitingHuman) the next time

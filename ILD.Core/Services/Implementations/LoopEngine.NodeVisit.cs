@@ -309,22 +309,23 @@ public sealed partial class LoopEngine
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
         if (visit.EventLog is not null && visit.RunNodeId is Guid interruptedId)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.NodeInterrupted, intr.Reason, visit.Node.Id, runNodeId: interruptedId));
-        _logger.LogInformation(
-            "Run {RunId}: AI provider interrupted node {NodeLabel}; parked for a human Resume ({Reason}, resets {ResetAt})",
-            visit.Run.Id, visit.Node.Label, intr.Reason, intr.ResetAt?.ToString("o") ?? "unstated");
         // HumanFeedback, not WaitingForIld: the scheduler
         // auto-resumes what it finds waiting on ILD, and this park
         // is waiting on a person deciding the limit has reset.
         // CurrentAiSessionId is deliberately left alone — the
         // provider cut off a node that HAD started, so Resume
         // should continue that same session.
-        await ParkForHumanAsync(visit.Run, visit.Node.Id, visit.Node.Label, HaltReason.Throttled,
+        var parked = await ParkForHumanAsync(visit.Run, visit.Node.Id, visit.Node.Label, HaltReason.Throttled,
             HumanFeedbackReasons.AiProviderThrottled, intr.Reason, visit.Store, visit.WorkItems, visit.EventLog, visit.RunNodeId,
             // Assigned unconditionally, including back to null: a
             // reset time left over from an earlier interruption would
             // hold this one's retry to a deadline that has nothing to
             // do with it.
             alsoSet: run => run.ThrottleResetAt = intr.ResetAt, expected: visit.EntryStatus);
+        if (parked)
+            _logger.LogInformation(
+                "Run {RunId}: AI provider interrupted node {NodeLabel}; parked for a human Resume ({Reason}, resets {ResetAt})",
+                visit.Run.Id, visit.Node.Label, intr.Reason, intr.ResetAt?.ToString("o") ?? "unstated");
         return ParkResult.Stop;
     }
 

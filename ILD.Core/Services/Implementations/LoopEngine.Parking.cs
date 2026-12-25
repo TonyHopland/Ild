@@ -99,9 +99,10 @@ public sealed partial class LoopEngine
     ///
     /// Deliberately does NOT cancel the run's cancellation token — that is
     /// <see cref="HaltRunAsync"/>'s job and exists to kill a live agent process.
-    /// Every caller here parks a run with no node in flight.
+    /// Every caller here parks a run with no node in flight. False when the run
+    /// was stopped meanwhile and nothing was parked.
     /// </summary>
-    private async Task ParkForHumanAsync(
+    private async Task<bool> ParkForHumanAsync(
         LoopRun run, Guid? nodeId, string? nodeLabel, HaltReason? haltReason, string feedbackReason,
         string reason, ILoopRunStore store, IWorkItemManager workItems, IEventLogService? eventLog, Guid? runNodeId,
         string? recordedReason = null, Action<LoopRun>? alsoSet = null, LoopRunStatus? expected = null)
@@ -116,7 +117,7 @@ public sealed partial class LoopEngine
                 r.HumanFeedbackReason = feedbackReason;
                 alsoSet?.Invoke(r);
             }))
-            return;
+            return false;
         if (eventLog is not null)
             await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.RunParked, recordedReason ?? reason, nodeId, runNodeId));
         await _notifier.RunStateChangedAsync(run.Id, old, LoopRunStatus.WaitingHuman);
@@ -128,6 +129,7 @@ public sealed partial class LoopEngine
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id,
             haltReason is null ? WorkItemChangeKind.Failed : WorkItemChangeKind.Parked, reason,
             nodeLabel, node?.NodeType.ToString(), HaltReason: haltReason?.ToString()));
+        return true;
     }
 
     private async Task<ParkResult> CompleteRunAsync(

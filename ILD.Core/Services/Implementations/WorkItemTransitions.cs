@@ -443,6 +443,8 @@ internal sealed class WorkItemTransitions
             var run = await _loopRunStore.GetByIdAsync(effectiveRunId.Value);
             if (run != null)
             {
+                // Another scope may have stopped the run since this one read it.
+                await _loopRunStore.ReloadAsync(run);
                 runWorktreePath = run.WorktreePath;
                 // A waiting run's reason says what it waits for, and the pull request heartbeat finds it by
                 // that: it stays while the run waits, wherever the card is moved.

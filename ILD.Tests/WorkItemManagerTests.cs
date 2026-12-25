@@ -1819,6 +1819,44 @@ public class WorkItemManagerTests
         Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).PrSnapshot);
     }
 
+    // The run is stopped by another scope while this one still holds it as waiting, as a merge webhook does.
+    private static void StopElsewhere(TestDb db, Guid runId)
+    {
+        using var other = db.Fresh();
+        var run = other.LoopRuns.Single(r => r.Id == runId);
+        run.Status = LoopRunStatus.Cancelled;
+        run.HumanFeedbackReason = "PR merged";
+        other.SaveChanges();
+    }
+
+    [Fact]
+    public async Task A_move_to_Done_clears_the_reason_of_a_run_stopped_by_another_scope()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        StopElsewhere(db, runId);
+
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Done, currentLoopRunId: runId);
+
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).HumanFeedbackReason);
+    }
+
+    [Fact]
+    public async Task Linking_a_pull_request_does_not_undo_a_stop()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        StopElsewhere(db, runId);
+
+        await mgr.LinkPullRequestAsync(TestActors.Human, id, "https://example/repo/pulls/43");
+
+        var run = db.Fresh().LoopRuns.Single(r => r.Id == runId);
+        Assert.Equal(LoopRunStatus.Cancelled, run.Status);
+        Assert.Equal("https://example/repo/pulls/43", run.PrUrl);
+    }
+
     [Fact]
     public async Task Ending_a_failed_run_by_hand_ends_its_agent_terminal()
     {
