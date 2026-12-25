@@ -29,7 +29,7 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
     {
         "title", "description", "status", "tags", "dependencies", "repository",
         "aiProviderOverride", "aiProviderOverrideId", "branchNameOverride", "baseBranchOverride",
-        "useExistingBranch", "linkedIssueUrl", "ild",
+        "linkedIssueUrl", "ild",
     };
 
     private static readonly WorkItemActor Alice = new("alice", WorkItemActorKind.Human, null, null);
@@ -155,7 +155,6 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
             Dependencies = new[] { dep.Id },
             RepositoryId = repository,
             BranchNameOverride = "feature/login",
-            UseExistingBranch = true,
             LinkedIssueUrl = "https://github.com/o/tracker/issues/12",
         }, Ct);
 
@@ -173,7 +172,6 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
         Assert.Null(ValueOf(rows, "aiProviderOverrideId"));
         Assert.Equal("feature/login", ValueOf(rows, "branchNameOverride"));
         Assert.Null(ValueOf(rows, "baseBranchOverride"));
-        Assert.Equal("true", ValueOf(rows, "useExistingBranch"));
         Assert.Equal("https://github.com/o/tracker/issues/12", ValueOf(rows, "linkedIssueUrl"));
     }
 

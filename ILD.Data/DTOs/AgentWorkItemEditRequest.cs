@@ -26,11 +26,6 @@ public class AgentWorkItemEditRequest
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>
-    /// Null = not changed.
-    /// </summary>
-    public bool? UseExistingBranch { get; set; }
-
     /// <summary>Ids of work items the item should start depending on.</summary>
     public List<string>? AddDependencies { get; set; }
 

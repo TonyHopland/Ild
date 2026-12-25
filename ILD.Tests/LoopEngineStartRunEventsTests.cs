@@ -72,8 +72,8 @@ public class LoopEngineStartRunEventsTests
             Db.Context.Repositories.Add(repo);
             Db.Context.SaveChanges();
             RepoId = repo.Id;
-            Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(BranchNameVerdict.Usable);
+            Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
 
             var registry = new ScriptedExecutorRegistry();
             registry.Register(new AlwaysTerminal(NodeType.Start));
@@ -254,7 +254,7 @@ public class LoopEngineStartRunEventsTests
             case PreRun.NoStartNode: rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(withStart: false), "t"); break;
             case PreRun.BranchTaken:
                 rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
-                rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new BranchNameVerdict(null, reason));
                 break;
         }
@@ -279,8 +279,8 @@ public class LoopEngineStartRunEventsTests
         Assert.Equal(view.StatusReasonAt, listed.StatusReasonAt);
 
         rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
-        rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BranchNameVerdict.Usable);
+        rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
 
         await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
         await rig.DrainAsync();

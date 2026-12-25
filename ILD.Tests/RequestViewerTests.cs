@@ -35,7 +35,7 @@ public sealed class RequestViewerTests : IDisposable
         WorkItemId = workItemId,
         RequesterKind = RequesterKinds.Chat,
         RequesterId = Guid.NewGuid(),
-        Payload = new RequestPayloads.WorkItemEdit(null, null, null, null, null, null, null, addDependencies.ToList(), null, null).ToJson(),
+        Payload = new RequestPayloads.WorkItemEdit(null, null, null, null, null, null, addDependencies.ToList(), null, null).ToJson(),
         CreatedAt = DateTime.UtcNow,
     };
 

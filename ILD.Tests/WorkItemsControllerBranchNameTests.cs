@@ -74,59 +74,32 @@ public class WorkItemsControllerBranchNameTests
         Assert.Equal(legalStored, Stored(field, (await mgr.GetWorkItemAsync(id))!));
     }
 
-    [Fact]
-    public async Task Create_persists_use_existing_branch_with_a_branch_name()
-    {
-        var (controller, mgr, db, repoId) = Setup();
-        using var _db = db;
-        var request = Request("branch", repoId, "Planning");
-        request.UseExistingBranch = true;
-
-        var result = await controller.Create(request);
-
-        var id = Assert.IsType<WorkItemView>(Assert.IsType<CreatedAtActionResult>(result).Value).Id;
-        var stored = (await mgr.GetWorkItemAsync(id))!;
-        Assert.Equal("Planning", stored.BranchNameOverride);
-        Assert.True(stored.UseExistingBranch);
-    }
-
-    [Fact]
-    public async Task Create_rejects_use_existing_branch_without_a_branch_name()
+    [Theory]
+    [InlineData("main", null)]
+    [InlineData("release/1.0", "release/1.0")]
+    public async Task Create_refuses_the_default_or_base_branch_as_the_branch_name(string name, string? baseBranch)
     {
         var (controller, _, db, repoId) = Setup();
         using var _db = db;
-        var request = Request("base", repoId, "release/1.0");
-        request.UseExistingBranch = true;
+        var request = Request("branch", repoId, name);
+        request.BaseBranchOverride = baseBranch;
 
         var bad = Assert.IsType<BadRequestObjectResult>(await controller.Create(request));
 
-        Assert.Contains("useExistingBranch needs a branchNameOverride", Read(bad.Value!, "error"));
+        Assert.Contains($"cannot be `{name}`", Read(bad.Value!, "error"));
     }
 
     [Fact]
-    public async Task Update_accepts_use_existing_branch_when_the_item_already_has_a_branch_name()
+    public async Task Update_refuses_a_base_branch_that_is_the_stored_branch_name()
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _db = db;
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, branchNameOverride: "Planning");
 
-        var result = await controller.Update(id, new WorkItemCreateRequest { Title = "t", UseExistingBranch = true });
-
-        Assert.IsType<OkObjectResult>(result);
-        Assert.True((await mgr.GetWorkItemAsync(id))!.UseExistingBranch);
-    }
-
-    [Fact]
-    public async Task Update_rejects_use_existing_branch_when_there_is_no_branch_name_at_all()
-    {
-        var (controller, mgr, db, repoId) = Setup();
-        using var _db = db;
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
-
-        var result = await controller.Update(id, new WorkItemCreateRequest { Title = "t", UseExistingBranch = true });
+        var result = await controller.Update(id, new WorkItemCreateRequest { Title = "t", BaseBranchOverride = "Planning" });
 
         Assert.IsType<BadRequestObjectResult>(result);
-        Assert.False((await mgr.GetWorkItemAsync(id))!.UseExistingBranch);
+        Assert.Null((await mgr.GetWorkItemAsync(id))!.BaseBranchOverride);
     }
 
     [Fact]
@@ -246,7 +219,7 @@ public class WorkItemsControllerBranchNameTests
         using var _db = db;
 
         var result = Assert.IsType<OkObjectResult>(
-            await controller.CheckBranchName("feature/foo", repoId.ToString(), null, false, CancellationToken.None));
+            await controller.CheckBranchName("feature/foo", repoId.ToString(), null, null, CancellationToken.None));
         var payload = result.Value!;
         Assert.Null(Read(payload, "error"));
         Assert.Contains("already exists on origin", Read(payload, "warning"));
@@ -286,7 +259,7 @@ public class WorkItemsControllerBranchNameTests
         }.Build();
 
         var branchNames = new Mock<IBranchNameOverrideService>();
-        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(verdict ?? BranchNameVerdict.Usable);
 
         var controller = TestActors.SignedIn(new WorkItemsController(

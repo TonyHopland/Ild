@@ -112,7 +112,6 @@ public class WorkItemManager : IWorkItemManager
         string? branchNameOverride = null,
         string? baseBranchOverride = null,
         Guid? createdByExternalGrantId = null,
-        bool useExistingBranch = false,
         string? issueUrl = null,
         RemoteWorkItemPermissions? permissions = null,
         string? idempotencyKey = null,
@@ -162,7 +161,6 @@ public class WorkItemManager : IWorkItemManager
             RepositoryId = repositoryId,
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
-            UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
             Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId) },
             IdempotencyKey = idempotencyKey,
@@ -243,7 +241,6 @@ public class WorkItemManager : IWorkItemManager
         string? branchNameOverride = null,
         string? baseBranchOverride = null,
         Guid? repositoryId = null,
-        bool? useExistingBranch = null,
         string? issueUrl = null)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
@@ -262,7 +259,6 @@ public class WorkItemManager : IWorkItemManager
             AiProviderOverrideId = aiProviderOverrideId,
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
-            UseExistingBranch = useExistingBranch,
             RepositoryId = repositoryId,
             LinkedIssueUrl = linkedIssueUrl,
         }, actor);

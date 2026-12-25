@@ -589,7 +589,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var requests = new RequestService(
             store, new RequestEvents(store, new Mock<IWorkItemNotifier>().Object), _manager, new Mock<IIssueTracker>().Object,
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
-        var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance);
+        var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance, _db.Providers);
 
         await Agent().WorkItems.UpdateWorkItem(id, request, asking, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);

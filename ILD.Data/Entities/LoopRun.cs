@@ -206,10 +206,8 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    // The work item's "use existing branch" flag as it stood when this run was
-    // created: BranchName is then a branch that already exists on origin, which
-    // the run checks out and pushes to instead of creating it. Pinned for the
-    // same reason as BaseBranchOverride.
+    // Decided when this run was created: BranchName was already on origin, so
+    // the run checks it out and pushes to it instead of creating it.
     public bool UseExistingBranch { get; set; }
 
     [MaxLength(2048)]

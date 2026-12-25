@@ -140,7 +140,6 @@ public sealed class WorkItemService : IWorkItemService
             BranchNameOverride = WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride),
             BaseBranchOverride = WorkItemMapper.NormalizeBranchRef(req.BaseBranchOverride),
             // Continuing a branch needs the name of one.
-            UseExistingBranch = req.UseExistingBranch && WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride) != null,
             LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl),
             IdempotencyKey = idempotencyKey,
         };
@@ -292,15 +291,10 @@ public sealed class WorkItemService : IWorkItemService
         // redirects the item's next run.
         if (req.BaseBranchOverride != null)
             w.BaseBranchOverride = WorkItemMapper.NormalizeBranchRef(req.BaseBranchOverride);
-        if (req.UseExistingBranch != null)
-            w.UseExistingBranch = req.UseExistingBranch.Value;
         if (req.LinkedIssueUrl != null)
             w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
         if (req.Ild != null)
             WorkItemMapper.WriteIld(w, req.Ild);
-        // The flag only means something beside a name, so clearing the name clears it too.
-        if (w.BranchNameOverride == null)
-            w.UseExistingBranch = false;
         // Not retroactive either: a run pins the repository it was created on.
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;
         if (req.AddDependencies != null || req.RemoveDependencies != null)
@@ -323,7 +317,7 @@ public sealed class WorkItemService : IWorkItemService
         return Same(w.Title, expected.Title) && Same(w.Description, expected.Description)
             && WorkItemMapper.ReadTags(w).SequenceEqual(expected.Tags ?? [])
             && Same(w.BranchNameOverride, expected.BranchNameOverride) && Same(w.BaseBranchOverride, expected.BaseBranchOverride)
-            && w.UseExistingBranch == expected.UseExistingBranch && Same(w.LinkedIssueUrl, expected.LinkedIssueUrl)
+            && Same(w.LinkedIssueUrl, expected.LinkedIssueUrl)
             && (expected.Dependencies == null || WorkItemMapper.ReadDependencies(w).ToHashSet().SetEquals(expected.Dependencies));
     }
 

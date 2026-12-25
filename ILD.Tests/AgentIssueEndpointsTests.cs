@@ -65,7 +65,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         _requests = new RequestService(
             _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links, _db.Providers);
 
         // A run works on an item that exists: a run whose item cannot be read asks before it creates.
         var ownItem = _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repositoryId).GetAwaiter().GetResult();

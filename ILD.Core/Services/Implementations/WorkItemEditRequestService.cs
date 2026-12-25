@@ -1,33 +1,37 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 
 namespace ILD.Core.Services.Implementations;
 
 public sealed class WorkItemEditRequestService : IWorkItemEditRequestService
 {
     private readonly IWorkItemManager _workItems;
+    private readonly IProviderStore _providers;
     private readonly IRequestAsker _requests;
     private readonly IIssueLinkService _issueLinks;
 
-    public WorkItemEditRequestService(IWorkItemManager workItems, IRequestAsker requests, IIssueLinkService issueLinks)
+    public WorkItemEditRequestService(IWorkItemManager workItems, IRequestAsker requests, IIssueLinkService issueLinks, IProviderStore providers)
     {
         _workItems = workItems;
         _requests = requests;
         _issueLinks = issueLinks;
+        _providers = providers;
     }
 
     public async Task<WorkItemEditRequestResult> AskAsync(
         string workItemId, AgentWorkItemEditRequest edit, AgentRequester proposer, CancellationToken ct)
     {
         if (edit.Title is null && edit.Description is null && edit.Tags is null
-            && edit.BranchNameOverride is null && edit.BaseBranchOverride is null && edit.UseExistingBranch is null
+            && edit.BranchNameOverride is null && edit.BaseBranchOverride is null
             && edit.AddDependencies is null && edit.RemoveDependencies is null && edit.IssueUrl is null)
-            return Invalid("Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies, removeDependencies or issueUrl.");
+            return Invalid("Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, addDependencies, removeDependencies or issueUrl.");
         if (edit.Title is not null && string.IsNullOrWhiteSpace(edit.Title))
             return Invalid("A proposed title cannot be blank.");
         if (await BranchNameRules.ValidateEditAsync(
-                _workItems, workItemId, edit.BranchNameOverride, edit.BaseBranchOverride, edit.UseExistingBranch) is { } branchError)
+                _workItems, async id => (await _providers.GetRepositoryByIdAsync(id))?.DefaultBranch,
+                workItemId, edit.BranchNameOverride, edit.BaseBranchOverride) is { } branchError)
             return Invalid(branchError);
 
         var addDependencies = TrimIds(edit.AddDependencies);
@@ -48,10 +52,10 @@ public sealed class WorkItemEditRequestService : IWorkItemEditRequestService
 
         var rationale = edit.Rationale?.Trim();
         var payload = new RequestPayloads.WorkItemEdit(
-            edit.Title, edit.Description, edit.Tags, edit.BranchNameOverride, edit.BaseBranchOverride, edit.UseExistingBranch,
+            edit.Title, edit.Description, edit.Tags, edit.BranchNameOverride, edit.BaseBranchOverride,
             issueUrl, addDependencies, removeDependencies, rationale);
         var snapshot = new RequestPayloads.WorkItemEditSnapshot(
-            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.UseExistingBranch, item.IssueUrl,
+            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.IssueUrl,
             payload.ChangesDependencies ? (await _workItems.GetDependenciesAsync(workItemId)).Select(d => d.Id).ToList() : null);
 
         var created = await _requests.AskAsync(

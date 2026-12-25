@@ -200,9 +200,9 @@ public sealed class IssueLinkTests : IDisposable
     private async Task<Request> AskEditAsync(string id, string? issueUrl, string? title = null)
     {
         var item = await ReadAsync(id);
-        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, null, issueUrl, null, null, null);
+        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, issueUrl, null, null, null);
         var snapshot = new RequestPayloads.WorkItemEditSnapshot(
-            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.UseExistingBranch, item.IssueUrl, null);
+            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.IssueUrl, null);
         var created = await _requests.CreateAsync(new NewRequest(
             RequestKinds.WorkItemEdit, id, RequestTargets.WorkItemEdit(id), payload.ToJson(), snapshot.ToJson(),
             RequesterKinds.Run, _runId, null), Ct);

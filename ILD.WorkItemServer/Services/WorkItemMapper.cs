@@ -192,7 +192,6 @@ internal static class WorkItemMapper
         AiProviderOverrideId = w.AiProviderOverrideId,
         BranchNameOverride = w.BranchNameOverride,
         BaseBranchOverride = w.BaseBranchOverride,
-        UseExistingBranch = w.UseExistingBranch,
         LinkedIssueUrl = w.LinkedIssueUrl,
         Ild = ReadIld(w),
     };

@@ -194,15 +194,11 @@ public sealed class RemoteWorkItem
     /// </summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
-    public bool UseExistingBranch { get; set; }
-
     /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
     public RemoteIldBlock? Ild { get; set; }
-
 }
 
 public sealed class RemoteCreateWorkItemRequest
@@ -223,9 +219,6 @@ public sealed class RemoteCreateWorkItemRequest
 
     /// <summary>Ref the new item's runs branch from; blank/null = the repository's default branch.</summary>
     public string? BaseBranchOverride { get; set; }
-
-    /// <summary>The new item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
-    public bool UseExistingBranch { get; set; }
 
     /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
     public string? LinkedIssueUrl { get; set; }
@@ -261,9 +254,6 @@ public sealed class RemoteUpdateWorkItemRequest
     /// null-unchanged / blank-clears convention as <see cref="BranchNameOverride"/>.
     /// </summary>
     public string? BaseBranchOverride { get; set; }
-
-    /// <summary>Replaces the use-existing-branch flag; null leaves it untouched.</summary>
-    public bool? UseExistingBranch { get; set; }
 
     /// <summary>Replaces the linked issue, already validated; null leaves it untouched, blank removes it.</summary>
     public string? LinkedIssueUrl { get; set; }
@@ -407,7 +397,6 @@ public sealed class RemoteExpectedWorkItem
     public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
-    public bool UseExistingBranch { get; set; }
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>Null leaves the dependency set out of the comparison.</summary>

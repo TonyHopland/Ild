@@ -27,7 +27,6 @@ public sealed class WorkItemServerConditionalUpdateTests : IClassFixture<WorkIte
             tags = new[] { "a", "b" },
             branchNameOverride = "feature/x",
             baseBranchOverride = "main",
-            useExistingBranch = true,
             linkedIssueUrl = "https://example.test/issues/1",
             dependencies,
         }, Ct);
@@ -44,7 +43,6 @@ public sealed class WorkItemServerConditionalUpdateTests : IClassFixture<WorkIte
         ["tags"] = new[] { "a", "b" },
         ["branchNameOverride"] = "feature/x",
         ["baseBranchOverride"] = "main",
-        ["useExistingBranch"] = true,
         ["linkedIssueUrl"] = "https://example.test/issues/1",
     };
 
@@ -78,7 +76,6 @@ public sealed class WorkItemServerConditionalUpdateTests : IClassFixture<WorkIte
     [InlineData("branchNameOverride", "other")]
     [InlineData("baseBranchOverride", "other")]
     [InlineData("linkedIssueUrl", "https://example.test/issues/2")]
-    [InlineData("useExistingBranch", false)]
     [InlineData("tags", new[] { "b", "a" })]
     [InlineData("dependencies", new string[0])]
     public async Task An_update_whose_expectation_does_not_hold_changes_nothing_at_all(string member, object wrong)

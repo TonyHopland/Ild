@@ -57,7 +57,7 @@ public sealed class AgentEditPermissionTests : IDisposable
         var requests = new RequestService(
             _store, events, _manager, new Mock<IIssueTracker>().Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance, _db.Providers);
         _requests = requests;
     }
 

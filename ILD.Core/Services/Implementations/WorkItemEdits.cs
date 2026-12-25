@@ -56,7 +56,6 @@ internal sealed class WorkItemEdits
                 Tags = edit.Tags,
                 BranchNameOverride = edit.BranchNameOverride,
                 BaseBranchOverride = edit.BaseBranchOverride,
-                UseExistingBranch = edit.UseExistingBranch,
                 LinkedIssueUrl = edit.LinkedIssueUrl,
                 AddDependencies = edit.AddDependencies,
                 RemoveDependencies = edit.RemoveDependencies,
@@ -68,7 +67,6 @@ internal sealed class WorkItemEdits
                     Tags = expected.Tags,
                     BranchNameOverride = expected.BranchNameOverride,
                     BaseBranchOverride = expected.BaseBranchOverride,
-                    UseExistingBranch = expected.UseExistingBranch,
                     LinkedIssueUrl = expected.LinkedIssueUrl,
                     Dependencies = expected.Dependencies,
                 },
@@ -142,7 +140,7 @@ internal sealed class WorkItemEdits
     {
         static bool Same(string? held, string asked) => string.IsNullOrWhiteSpace(asked) ? string.IsNullOrWhiteSpace(held) : held?.Trim() == asked.Trim();
         var asksSomething = edit.Title is not null || edit.Description is not null || edit.Tags is not null
-            || edit.BranchNameOverride is not null || edit.BaseBranchOverride is not null || edit.UseExistingBranch is not null
+            || edit.BranchNameOverride is not null || edit.BaseBranchOverride is not null
             || edit.LinkedIssueUrl is not null || edit.ChangesDependencies;
         return asksSomething
             && (edit.Title is null || item.Title == edit.Title)
@@ -150,7 +148,6 @@ internal sealed class WorkItemEdits
             && (edit.Tags is null || item.Tags.SequenceEqual(edit.Tags))
             && (edit.BranchNameOverride is null || Same(item.BranchNameOverride, edit.BranchNameOverride))
             && (edit.BaseBranchOverride is null || Same(item.BaseBranchOverride, edit.BaseBranchOverride))
-            && (edit.UseExistingBranch is null || item.UseExistingBranch == edit.UseExistingBranch)
             && (edit.LinkedIssueUrl is null || Same(item.LinkedIssueUrl, edit.LinkedIssueUrl))
             && (edit.AddDependencies ?? []).All(item.Dependencies.Contains)
             && !(edit.RemoveDependencies ?? []).Any(item.Dependencies.Contains);
@@ -162,7 +159,6 @@ internal sealed class WorkItemEdits
         && item.Tags.SequenceEqual(snapshot.Tags)
         && item.BranchNameOverride == snapshot.BranchNameOverride
         && item.BaseBranchOverride == snapshot.BaseBranchOverride
-        && item.UseExistingBranch == snapshot.UseExistingBranch
         && item.LinkedIssueUrl == snapshot.LinkedIssueUrl
         && (snapshot.Dependencies is null || item.Dependencies.ToHashSet().SetEquals(snapshot.Dependencies));
 }

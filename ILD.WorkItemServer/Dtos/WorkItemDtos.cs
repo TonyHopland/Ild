@@ -41,9 +41,6 @@ public sealed class WorkItemDto
     /// <summary>The ref every run of this item branches from. Null = the repository's default branch.</summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
-    public bool UseExistingBranch { get; set; }
-
     /// <summary>The issue the item is linked to, or null.</summary>
     public string? LinkedIssueUrl { get; set; }
 
@@ -116,9 +113,6 @@ public sealed class CreateWorkItemRequest
     /// </summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>Runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
-    public bool UseExistingBranch { get; set; }
-
     /// <summary>The issue the new item is linked to. Blank/null leaves it unlinked.</summary>
     public string? LinkedIssueUrl { get; set; }
 
@@ -152,9 +146,6 @@ public sealed class UpdateWorkItemRequest
     /// run: a run already under way keeps the base it was created with.
     /// </summary>
     public string? BaseBranchOverride { get; set; }
-
-    /// <summary>Null leaves the flag unchanged; like the branch name it only affects the item's next run.</summary>
-    public bool? UseExistingBranch { get; set; }
 
     /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
     public string? LinkedIssueUrl { get; set; }
@@ -368,7 +359,6 @@ public sealed class ExpectedWorkItemDto
     public IReadOnlyList<string>? Tags { get; set; }
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
-    public bool UseExistingBranch { get; set; }
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>Null leaves the dependencies out of the comparison.</summary>

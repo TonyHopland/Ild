@@ -3489,9 +3489,9 @@ public class WorkItemManagerTests
         // What the unanswered write of this request did.
         await mgr.UpdateAsync(asked, id, "New title", "New description", ["b", "a"], branchNameOverride: "feature/x");
         await mgr.AddDependencyAsync(asked, id, dependency);
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, false, null, null);
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, null, null);
         RequestPayloads.WorkItemEdit Edit(string title = "New title", List<string>? tags = null, string description = "New description") =>
-            new(title, description, tags ?? ["b", "a"], "  feature/x ", null, null, null, [dependency], null, null);
+            new(title, description, tags ?? ["b", "a"], "  feature/x ", null, null, [dependency], null, null);
 
         Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: false, ct)).Outcome);
         Assert.Equal(WorkItemEditOutcome.Applied, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: true, ct)).Outcome);

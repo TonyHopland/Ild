@@ -44,11 +44,6 @@ public class AgentWorkItemUpdateRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// Omit (null) to leave unchanged. True makes the item continue the existing origin branch named by its branch name; false goes back to a fresh branch. Only the next run sees the change.
-    /// </summary>
-    public bool? UseExistingBranch { get; set; }
-
-    /// <summary>
     /// The issue the item is linked to, on the provider of its repository. Omit (null) to leave the link unchanged;
     /// an empty string removes it.
     /// </summary>

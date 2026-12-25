@@ -230,12 +230,12 @@ public sealed class StartNodeExecutor : INodeExecutor
         var basePath = path!;
 
         // A continued branch is the starting point, so it has to be there. Never
-        // fall back to creating it: the human asked to continue work that exists.
+        // fall back to creating it: the run was started to continue work that exists.
         if (run.UseExistingBranch && run.BranchName is { } existing
             && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, existing))
             return (false, null,
                 $"branch 'origin/{existing}' does not exist on the remote — "
-                + "push it or clear 'use existing branch' on the work item, then re-run");
+                + "push it again or start a new run, which creates it from the base branch");
 
         // A base the human typed can simply not be there. Say so once, plainly,
         // instead of letting it surface as a reset or rebase failure — and never

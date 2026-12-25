@@ -139,7 +139,7 @@ public sealed class RequestTests : IDisposable
         Task<RequestCreateResult> AskCreateAsync(Guid requester)
             => _service.CreateAsync(new NewRequest(
                 RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
-                new RequestPayloads.CreateWorkItem("t", "", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), null,
+                new RequestPayloads.CreateWorkItem("t", "", Guid.NewGuid(), null, null, null, null, null).ToJson(), null,
                 RequesterKinds.Chat, requester, null), Ct);
         for (var i = 0; i < Request.MaxWorkItemRequests; i++)
             Assert.NotNull((await AskCreateAsync(chat)).Request);
@@ -758,14 +758,14 @@ public sealed class RequestTests : IDisposable
                 _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, run, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<WorkItemActor?>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.WorkItemEdit:
-                payload = new RequestPayloads.WorkItemEdit("T", null, null, null, null, null, null, null, null, null).ToJson();
-                snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", null, [], null, null, false, null, null).ToJson();
+                payload = new RequestPayloads.WorkItemEdit("T", null, null, null, null, null, null, null, null).ToJson();
+                snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", null, [], null, null, null, null).ToJson();
                 _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.CreateWorkItem:
-                payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson();
+                payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson();
                 _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
-                    It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(timeout);
+                    It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.IssueComment:
                 payload = new RequestPayloads.IssueComment("https://example.test/i/1", "hi").ToJson();
@@ -1239,9 +1239,9 @@ public sealed class RequestTests : IDisposable
         var repository = Guid.NewGuid();
         var chat = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, false, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            chat, null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            chat, null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
 
@@ -1310,9 +1310,9 @@ public sealed class RequestTests : IDisposable
     {
         var repository = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ReturnsAsync(false);
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-6")).ThrowsAsync(new HttpRequestException("down"));
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-7")).ReturnsAsync(true);
@@ -1328,7 +1328,7 @@ public sealed class RequestTests : IDisposable
         Assert.DoesNotContain("WI-7", decision.Request.Outcome);
         Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
         _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>()), Times.Once);
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
@@ -1336,9 +1336,9 @@ public sealed class RequestTests : IDisposable
     {
         var repository = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5"], null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ThrowsAsync(new TaskCanceledException("timeout"));
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
@@ -1349,16 +1349,16 @@ public sealed class RequestTests : IDisposable
         Assert.Contains("WI-5", decision.Request.Outcome);
         Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
         _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>()), Times.Once);
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
     public async Task A_create_request_whose_create_call_times_out_says_the_item_may_exist_and_stays_pending()
     {
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(new TaskCanceledException("timeout"));
+            It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(new TaskCanceledException("timeout"));
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
 

@@ -29,12 +29,10 @@ public sealed class WorkItemTools
         string? createdByLoopRunId = null,
         [Description("Optional list of tags. Each tag determines which loop template executes the work item — a tag must match a loop template name on the ILD instance.")]
         string[]? tags = null,
-        [Description("Optional custom branch name used verbatim by every run of the item, instead of the generated ild/wi-<id>-run-<n> name. Must be a valid git branch name. Omit for the default.")]
+        [Description("Optional custom branch name used verbatim by every run of the item, instead of the generated ild/wi-<id>-run-<n> name. If the branch is already on the remote, a run continues it: it starts at its latest commit, commits on top and pushes fast-forward only, is not rebased onto the base, and reuses an open PR. Otherwise the run creates it from the base branch. Must be a valid git branch name and neither the base branch nor the repository's default branch. Omit for the default.")]
         string? branchNameOverride = null,
         [Description("Optional branch every run of the item starts from and opens its PR against, instead of the repository's default branch. Must exist on the remote when the run starts. Omit for the default.")]
         string? baseBranchOverride = null,
-        [Description("Optional. true makes the item continue a branch that ALREADY exists on origin: every run checks out branchNameOverride (required with this) at its latest commit, commits on top of it and pushes to that same branch, fast-forward only. ILD never force-pushes or deletes a remote branch. A run fails with a clear error if the branch is not on origin. Without it, a branchNameOverride that already exists on origin is refused as a name clash. baseBranchOverride (or the repository default) is only the branch the PR targets: the run is never rebased onto it. If a PR is already open for the branch it is reused. Omit for false.")]
-        bool? useExistingBranch = null,
         [Description("Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.")]
         string? issueUrl = null)
     {
@@ -48,7 +46,6 @@ public sealed class WorkItemTools
             tags,
             branchNameOverride,
             baseBranchOverride,
-            useExistingBranch,
             issueUrl,
         };
         return _ild.PostJsonAsync("api/v1/agent/workitems", body);
@@ -63,18 +60,16 @@ public sealed class WorkItemTools
         [Description("New description (markdown). Omit to leave it as it is; an empty string clears it.")] string? description = null,
         [Description("Optional replacement list of tags. Omit to leave tags unchanged.")]
         string[]? tags = null,
-        [Description("Optional replacement custom branch name. Omit to leave it unchanged; pass an empty string to go back to the generated per-run branch name. Only the item's next run is affected.")]
+        [Description("Optional replacement custom branch name. A run continues it if it is already on the remote and creates it from the base branch otherwise; it may not be the base branch or the repository's default branch. Omit to leave it unchanged; pass an empty string to go back to the generated per-run branch name. Only the item's next run is affected.")]
         string? branchNameOverride = null,
         [Description("Optional replacement base branch the item's runs start from and open PRs against. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.")]
         string? baseBranchOverride = null,
-        [Description("Optional. Omit to leave unchanged. true makes the item continue the branch that ALREADY exists on origin named by branchNameOverride (this call's or the item's current one; required): runs check it out at its latest commit, commit on top and push to it, fast-forward only — no force-push, no deletion, and a missing branch fails the run clearly. false goes back to a fresh branch (a name that exists on origin is then refused as a clash). baseBranchOverride is only the PR target. An already-open PR for the branch is reused. Only the item's next run is affected.")]
-        bool? useExistingBranch = null,
         [Description("Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.")]
         string? issueUrl = null,
         [Description("Optional short reason for the edit (up to 2000 chars), shown to the person deciding when the call becomes a request.")]
         string? rationale = null)
     {
-        var body = new { title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, issueUrl, rationale };
+        var body = new { title, description, tags, branchNameOverride, baseBranchOverride, issueUrl, rationale };
         return _ild.PutJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}", body);
     }
 
