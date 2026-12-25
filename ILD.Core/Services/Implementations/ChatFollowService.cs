@@ -150,16 +150,17 @@ public sealed class ChatFollowService : IChatFollowService
             await _db.ActorSelectedWorkItems.Where(i => i.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
 
         // The item is done: the follows end with the final wake-up, whoever made the change.
-        var endsFollows = change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var done = change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var endsFollows = done || change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted;
         var wakes = WakesAChat(change);
         if (!wakes && !endsFollows) return;
         var followers = await _db.ChatFollowedWorkItems.AsNoTracking()
             .Where(f => f.WorkItemId == change.WorkItemId).Select(f => f.ChatSessionId).ToListAsync(ct);
-        if (followers.Count == 0) return;
+        if (followers.Count == 0 && !done) return;
 
-        var ended = new List<Guid>();
+        var changed = new List<Guid>();
         var wakeUps = new List<ChatWakeUp>();
-        if (wakes)
+        if (wakes && followers.Count > 0)
         {
             // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's scope is
             // read again at every call it makes.
@@ -187,7 +188,7 @@ public sealed class ChatFollowService : IChatFollowService
                     // The scope no longer covers the item (or the item is gone): the follow ends instead of waking the chat.
                     await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chat && f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
                     await DropPendingAsync(chat, [change.WorkItemId], ct);
-                    ended.Add(chat);
+                    changed.Add(chat);
                     continue;
                 }
                 // A chat is not told of what it did itself: that would cost it a turn to hear it.
@@ -209,10 +210,37 @@ public sealed class ChatFollowService : IChatFollowService
         if (endsFollows)
         {
             await _db.ChatFollowedWorkItems.Where(f => f.WorkItemId == change.WorkItemId && followers.Contains(f.ChatSessionId)).ExecuteDeleteAsync(ct);
-            ended.AddRange(followers);
+            changed.AddRange(followers);
         }
-        foreach (var chat in ended.Distinct())
+        // Only now: a chat with scope selected may control the item, and so hear of its end, only while the item is listed.
+        if (done)
+        {
+            var listed = _db.ActorSelectedWorkItems.Where(i => i.WorkItemId == change.WorkItemId);
+            changed.AddRange(await listed.Where(i => i.ChatSessionId != null).Select(i => i.ChatSessionId!.Value).ToListAsync(ct));
+            await listed.ExecuteDeleteAsync(ct);
+        }
+        foreach (var chat in changed.Distinct())
             await NotifyAsync(chat);
+    }
+
+    public async Task DropDoneSelectedAsync(CancellationToken ct = default)
+    {
+        var listed = await _db.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).Distinct().ToListAsync(ct);
+        foreach (var id in listed)
+        {
+            WorkItemView? item;
+            try
+            {
+                item = await _workItems.GetWorkItemAsync(id);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                _log.LogWarning(ex, "Could not check whether selected work item {WorkItemId} is done", id);
+                continue;
+            }
+            if (item?.Status == RemoteWorkItemStatus.Done)
+                await RecordAsync(new WorkItemChange(id, null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), ct);
+        }
     }
 
     /// <summary>The chat that asked is told how its request came out, whether or not it follows the item.</summary>

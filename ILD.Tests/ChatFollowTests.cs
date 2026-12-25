@@ -488,8 +488,10 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Empty(Followed(actor));
     }
 
-    [Fact]
-    public async Task A_deleted_item_leaves_the_selected_list_of_a_chat_and_a_grant_and_no_other()
+    [Theory]
+    [InlineData(WorkItemChangeKind.Deleted, null)]
+    [InlineData(WorkItemChangeKind.StatusChanged, RemoteWorkItemStatus.Done)]
+    public async Task A_deleted_or_done_item_leaves_the_selected_list_of_a_chat_and_a_grant_and_no_other(WorkItemChangeKind kind, RemoteWorkItemStatus? status)
     {
         var chat = await SeedChatAsync(ActorScope.Selected, "WI-1", "WI-2");
         var grant = Guid.NewGuid();
@@ -499,12 +501,36 @@ public sealed class ChatFollowTests : IDisposable
         });
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ExternalAgentGrantId = grant, WorkItemId = "WI-1", AddedAt = DateTime.UtcNow });
         await _db.Context.SaveChangesAsync(Ct);
-        var service = new ChatFollowService(_db.Context, new Mock<IWorkItemManager>().Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        if (status is { } reached) Item("WI-1", reached);
+        _notifier.Invocations.Clear();
 
-        await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted"), Ct);
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, kind, Status: status), Ct);
 
-        Assert.Equal(["WI-2"], _db.Context.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).ToList());
+        Assert.Equal(["WI-2"], Selected());
+        Assert.Equal(chat, Assert.Single(WakeUps()).ChatSessionId);
+        Assert.Empty(Followed(chat));
+        _notifier.Verify(n => n.SettingsChangedAsync("alice", chat), Times.Once);
     }
+
+    [Fact]
+    public async Task The_sweep_takes_done_items_off_the_selected_lists_and_keeps_running_and_unreadable_ones()
+    {
+        await SeedChatAsync(ActorScope.Selected, "WI-done", "WI-running", "WI-unreadable");
+        Item("WI-done", RemoteWorkItemStatus.Done);
+        Item("WI-running");
+        var workItems = WorkItems();
+        workItems.Setup(w => w.GetWorkItemAsync("WI-unreadable")).ThrowsAsync(new HttpRequestException("unreachable"));
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.DropDoneSelectedAsync(Ct);
+
+        Assert.Equal(["WI-running", "WI-unreadable"], Selected());
+    }
+
+    private List<string> Selected()
+        => _db.Context.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).OrderBy(i => i).ToList();
 
     [Fact]
     public async Task A_timeout_reading_an_item_keeps_its_follow_and_an_item_taken_off_the_list_loses_its_follow()

@@ -139,6 +139,7 @@ public class ApiFactory : WebApplicationFactory<Program>
             services.RemoveHostedService<ILD.Core.Services.Implementations.ChatWakeUpDispatcher>();
             // Subscribed to the change feed, it opens its own database scope in the middle of whatever request changed an item, on the one shared connection.
             services.RemoveHostedService<ILD.Core.Services.Implementations.ChatFollowRecorder>();
+            services.RemoveHostedService<ILD.Core.Services.Implementations.SelectedListSweeper>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.SessionSnapshotMigrationService>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.ClaudeProjectFolderSweeper>();
             // Its startup read of the AI providers runs detached, on the one shared connection, beside the first request.
