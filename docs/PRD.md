@@ -20,7 +20,7 @@ ILD is composed of:
 The product should let a developer:
 
 1. Create, categorize, and prioritize work items in a shared queue.
-2. Resolve those work items through reusable loop templates made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `PR`, and `Cleanup` nodes.
+2. Resolve those work items through reusable loop templates made of [nodes](./domain-model.md#node-types).
 3. Run work either manually from the UI or automatically through background polling.
 4. Use different AI execution backends through adapters instead of a single hard-coded LLM path.
 5. Pause for review, feed back context, inspect run history, and recover safely after restarts.

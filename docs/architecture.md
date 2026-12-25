@@ -4,7 +4,7 @@ ILD is split into a **local ILD instance** that owns loop execution, repository 
 
 ```text
 Browser (React 19 + Vite+)
-  -> ILD.Api (/api/v1, /hubs/loop-run, /hubs/work-item)
+  -> ILD.Api (/api/v1, /hubs)
        -> ILD.Core services
             - LoopEngine
             - WorkItemManager (remote-backed)
@@ -32,12 +32,7 @@ ILD.McpServer -> local ILD API for agent-facing work-item tools
 
 ## Realtime channel
 
-Two SignalR hubs are mapped:
-
-- `/hubs/loop-run` — run-level events
-- `/hubs/work-item` — work-item-level events
-
-Both emit messages of shape `{ type, payload, timestamp }`. Event payload types are statically modelled in `frontend/src/types/signalr.ts`. Known events include `NodeStateChanged`, `LoopRunStateChanged`, `WorkItemStateChanged`, `HumanFeedbackRequired`, `EventLogged` (sent for every event stored on a run, with the event's id and timestamp, so the Action tab reads the run's conversation on from the last event it has), and `NodeProgress` (real-time progress lines consumed by the live-stream view); the work-item hub also carries the instance-wide settings events `SchedulerStateChanged`, `NetworkPolicyChanged`, `NetworkLogAppended` and `NetworkLogCleared`.
+State changes reach the browser over the SignalR hubs mapped in `ILD.Api/Program.cs`, as `{ type, payload, timestamp }`. The events and their payload types are the `SignalREventPayloads` map in `frontend/src/types/signalr.ts`. Delivery is best-effort: an event is a hint, and clients recover from a snapshot read ([ADR-0021](./adr/0021-client-state-scoped-to-its-entity.md)).
 
 ## Why it's shaped this way
 

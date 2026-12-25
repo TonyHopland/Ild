@@ -59,22 +59,53 @@ The frontend dev server runs on <http://localhost:3000> and proxies `/api` and `
 
 ## Validation
 
+A compiler, analyzer or lint warning fails the build, so fix it rather than suppress it.
+
 ```bash
 dotnet build ILD.sln
 dotnet test ILD.Tests/ILD.Tests.csproj
+dotnet ILD.Tests/bin/Debug/net10.0/ILD.Tests.dll -class "*.MyTests"   # one class, after a build
 
 cd frontend
-vp check          # format + lint + type-check
-vp test --run     # one-shot test run
+vp check                                          # format + lint + type-check
+vp test --run                                     # every Vitest project once: jsdom, node and the stories
+vp test --run src/components/Sheet.test.tsx       # one file
+vp run e2e                                        # build, then Playwright
 ```
 
-The test suite covers loop execution, recovery, polling, repository management, auth, provider adapters, metrics, schema validation, and frontend page/component behavior.
+In an ILD run, use the `dotnet`, `docs`, `frontend`, `lint`, `storybook` and `e2e` checks (`run_checks`), which install what they need.
+Plain `vp test` and `vp check` answer from the cached check there; with file paths or `--fix` the real `vp` runs, after `vp install`.
 
-The backend tests run on in-memory SQLite and need no database; production uses PostgreSQL only (see AGENTS.md).
+The backend tests run on in-memory SQLite, on purpose: they need no Docker or database server, so they run in CI, on a
+developer machine and in a run alike. Moving them to PostgreSQL was considered and rejected. What makes SQLite answer as
+Postgres does is in `ILD.Tests/SqlitePostgresSemantics.cs`. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables; a
+test that needs one sets and restores it.
+
+### Storybook
+
+```bash
+cd frontend
+vp run storybook                          # http://localhost:6006
+vp test --run --project storybook         # the story tests
+```
+
+A story sits next to its component as `Component.stories.tsx` and is also a test in headless Chrome, with no API or seeded
+data. Stub a service in `beforeEach` with `spyOn` from `storybook/test`, and put what must hold, such as "the list scrolls
+and stays in the viewport", in a `play` function. `.storybook/preview.tsx` gives every story the app's providers.
+
+The browser tests use the system Chrome (`CHROME_PATH` where it is not `/usr/bin/google-chrome`); do not run
+`playwright install`. In a run, start the `storybook` preview profile and open
+`/iframe.html?id=chat-chatsettings--open-over-transcript&viewMode=story` to look at one story.
+
+### End-to-end tests
+
+`frontend/e2e/*.spec.ts` runs the built app at 1440×900, and at 390×844 for a test tagged `@phone`. `e2e/support/app.ts` is the
+mocked server: set its state before opening a page; a request it does not answer fails the test. Assert geometry and
+visibility, and leave logic to unit tests. The whole suite stays under 60 seconds.
 
 ## Database migrations
 
-Never hand-write or edit EF Core migration files — they are generated artifacts. Scaffold from model changes with the EF Core CLI:
+Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
 
 ```bash
 dotnet ef migrations add <MigrationName> --project <project-with-dbcontext>

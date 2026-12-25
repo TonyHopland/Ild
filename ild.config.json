@@ -105,11 +105,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test",
-        "vp test --run",
-        "vp test --run --project jsdom --project node"
-      ],
+      "aliases": ["vp test", "vp test --run", "vp test --run --project jsdom --project node"],
       "report": {
         "format": "junit",
         "path": "frontend/test-results.xml"
@@ -125,9 +121,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test --run --project storybook"
-      ],
+      "aliases": ["vp test --run --project storybook"],
       "report": {
         "format": "junit",
         "path": "frontend/storybook-results.xml"
@@ -143,9 +137,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp run e2e"
-      ],
+      "aliases": ["vp run e2e"],
       "report": {
         "format": "junit",
         "path": "frontend/e2e-results.xml"
@@ -161,9 +153,16 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp check"
-      ]
+      "aliases": ["vp check"]
+    },
+    "docs": {
+      "cwd": ".",
+      "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --filter-namespace ILD.Tests.RepositoryRules --results-directory ILD.Tests/TestResults/docs --report-xunit-trx --report-xunit-trx-filename ild-docs.trx",
+      "paths": ["*.md", "docs/**", "example-loops/**", "ILD.Tests/RepositoryRules/**"],
+      "report": {
+        "format": "trx",
+        "path": "ILD.Tests/TestResults/docs/*.trx"
+      }
     },
     "dotnet": {
       "cwd": ".",
