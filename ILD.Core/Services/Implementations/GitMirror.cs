@@ -223,8 +223,10 @@ internal sealed class GitMirror
         {
             if (!await HasCommitAsync(descendant, ct))
                 return null;
-            if (!await HasCommitAsync(ancestor, ct))
-                return false;
+            // Without ^{commit}, git exits 1 only for an object it does not hold; a failure of its own is no answer.
+            var held = await GitAsync(["cat-file", "-e", ancestor], null, ct);
+            if (!held.Success)
+                return held.ExitCode == 1 ? false : null;
             var result = await GitAsync(["merge-base", "--is-ancestor", ancestor, descendant], null, ct);
             return result.ExitCode switch { 0 => true, 1 => false, _ => null };
         }

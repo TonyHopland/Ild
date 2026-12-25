@@ -284,8 +284,8 @@ internal sealed class WorkItemMerges
     /// for a conflict or failed checks, with the edge's own description as the input.
     /// The event records both, so the run shows what the state chose and what fired.
     /// The other states are first written into the poller's baseline, so a later poll
-    /// does not act on them; the edge being delivered is left out, so a poll delivers
-    /// it if this does not. The engine's WaitingHuman check lets only one of this and
+    /// does not act on them; the edge being delivered is left out, so when it is wired
+    /// a poll delivers it if this does not. The engine's WaitingHuman check lets only one of this and
     /// a concurrent poll complete the node. A run that has ended, or is not waiting at
     /// its PR node, has nothing to continue.
     /// </summary>

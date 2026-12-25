@@ -1060,6 +1060,9 @@ public class RemoteProviderServiceTests
         private readonly List<(Func<string, bool> Match, Func<HttpRequestMessage, HttpResponseMessage> Respond)> _rules = new();
         public List<(HttpMethod Method, string Url, string? Auth, string Body)> Calls { get; } = new();
 
+        /// <summary>Unless set, policy evaluations are one page: whatever follows it is empty.</summary>
+        public bool PagesEvaluations { get; init; }
+
         public AzureHandler On(Func<string, bool> match, string body)
             => OnRequest(match, _ => Json(body));
 
@@ -1074,6 +1077,9 @@ public class RemoteProviderServiceTests
             var url = request.RequestUri!.ToString();
             var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
             Calls.Add((request.Method, url, request.Headers.Authorization?.ToString(), body));
+
+            if (!PagesEvaluations && url.Contains("/policy/evaluations") && !url.EndsWith("$skip=0", StringComparison.Ordinal))
+                return Json("{\"value\":[]}");
 
             foreach (var (match, respond) in _rules)
             {
@@ -1324,17 +1330,38 @@ public class RemoteProviderServiceTests
         using var db = new TestDb();
         AddAzureDevOps(db);
 
+        // Green on whichever of the two is served.
         var handler = new AzureHandler()
             .OnRequest(u => u.Contains(refused), _ => new HttpResponseMessage(HttpStatusCode.InternalServerError))
             .On(u => u.Contains("/statuses"), "{\"value\":[{\"state\":\"succeeded\"}]}")
-            .On(u => u.Contains("/threads") || u.Contains("/evaluations"), "{\"value\":[]}")
+            .On(u => u.Contains("/evaluations"), "{\"value\":[" + Evaluation(BuildPolicyTypeIdForTests, true, "approved") + "]}")
+            .On(u => u.Contains("/threads"), "{\"value\":[]}")
             .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"lastMergeSourceCommit\":{\"commitId\":\"az-head\"},"
                 + "\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
 
         var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
 
-        Assert.Contains(unread, PrMergeGate.Refusal(snapshot!));
-        Assert.NotEqual(RemotePrCiStatus.Passed, snapshot!.Ci);
+        Assert.Equal(unread, snapshot!.Unreadable);
+        Assert.Contains(unread, PrMergeGate.Refusal(snapshot));
+        Assert.NotEqual(RemotePrCiStatus.Passed, snapshot.Ci);
+    }
+
+    [Fact]
+    public async Task GetPullRequestSnapshotAsync_azure_devops_reads_every_page_of_policy_evaluations()
+    {
+        using var db = new TestDb();
+        AddAzureDevOps(db);
+
+        var handler = new AzureHandler { PagesEvaluations = true }
+            .On(u => u.Contains("$skip=0"), "{\"value\":[" + Evaluation(BuildPolicyTypeIdForTests, true, "approved") + "]}")
+            .On(u => u.Contains("$skip=1"), "{\"value\":[" + Evaluation(MinimumReviewersPolicyTypeId, true, "rejected") + "]}")
+            .On(u => u.Contains("/threads") || u.Contains("/statuses") || u.Contains("/evaluations"), "{\"value\":[]}")
+            .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
+
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
+
+        Assert.True(snapshot!.MergeBlocked);
+        Assert.Null(snapshot.Unreadable);
     }
 
     [Fact]

@@ -2067,9 +2067,7 @@ public class WorkItemManagerTests
         if (!merged) Assert.Equal(output, result.FiredOutput);
         if (!merged) Assert.Equal(edge, result.FiredEdge);
         VerifyFallback(engine, runId, runNodeId, edge, output, inputContains);
-        // The chosen edge is not yet seen, so a poll delivers it if this delivery does not.
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(edge, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 
@@ -2343,7 +2341,7 @@ public class WorkItemManagerTests
         ExpectGateThenSnapshot(remote, "22", snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine0, remote);
         using var _ = db;
-        var (_, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/22", "ild/wi-x-run-22");
+        var (_, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/22", "ild/wi-x-run-22", wiredEdges: LoopOutputs.OnMerged);
 
         await mgr.MergePullRequestAsync(TestActors.Human, (await db.Context.LoopRuns.SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).WorkItemId, deleteBranch: false);
 

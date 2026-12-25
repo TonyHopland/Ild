@@ -184,10 +184,8 @@ public class PrPollHandoverTests
     {
         // Both went true on this tick and on_comment outranks on_approved, so
         // the approval loses the contest. When the batch then turns out to be
-        // gone, firing nothing strands the approval for good: the baseline was
-        // saved at the top of the pass, so it is already counted as seen, and
-        // only a re-park clears that. The run would sit parked on a pull
-        // request that has been approved and never hear about it.
+        // gone, the approval must still fire on this tick rather than leave the
+        // run parked on an approved pull request.
         var incoming = Inline("10", NewFinding);
         using var h = await Harness.CreateAsync(
             Fetched(incoming), carried: Holding(), row: Holding(incoming),

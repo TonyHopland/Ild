@@ -31,6 +31,8 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
 
     /// <summary>Policy evaluations are a preview API, which the service serves only under a preview version.</summary>
     private const string PolicyEvaluationsApiVersion = "7.1-preview.1";
+    private const int PolicyEvaluationPageSize = 100;
+    private const int MaxPolicyEvaluationPages = 20;
 
     private const string GitPathSegment = "_git";
     private const string LegacyHostSuffix = ".visualstudio.com";
@@ -274,9 +276,9 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     }
 
     /// <summary>
-    /// The whole collection at <paramref name="url"/>, or null if it could not be read. Not <c>GetArrayAsync</c>, whose
-    /// empty answer to a failure reads here as no comments, no policy in the way, or no CI. None of these collections
-    /// is paged, so the one response is the complete list.
+    /// The collection in the response at <paramref name="url"/>, or null if it could not be read. Not
+    /// <c>GetArrayAsync</c>, whose empty answer to a failure reads here as no comments, no policy in the way, or no CI.
+    /// One request: the whole list for threads and statuses, which are not paged, and one page of a paged collection.
     /// </summary>
     private static async Task<IReadOnlyList<JsonElement>?> TryReadCollectionAsync(HttpClient http, string url)
     {
@@ -571,8 +573,19 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             return null;
 
         var artifactId = $"vstfs:///CodeReview/CodeReviewId/{projectId}/{prNumber}";
-        return await TryReadCollectionAsync(http,
-            $"{repo.ApiBase}/_apis/policy/evaluations?artifactId={Uri.EscapeDataString(artifactId)}&api-version={PolicyEvaluationsApiVersion}");
+        var url = $"{repo.ApiBase}/_apis/policy/evaluations?artifactId={Uri.EscapeDataString(artifactId)}&api-version={PolicyEvaluationsApiVersion}";
+        var evaluations = new List<JsonElement>();
+        // Only an empty page ends the list: the service may answer fewer than asked for and still have more.
+        for (var page = 0; page < MaxPolicyEvaluationPages; page++)
+        {
+            var batch = await TryReadCollectionAsync(http, $"{url}&$top={PolicyEvaluationPageSize}&$skip={evaluations.Count}");
+            if (batch is null)
+                return null;
+            if (batch.Count == 0)
+                return evaluations;
+            evaluations.AddRange(batch);
+        }
+        return null;
     }
 
     /// <summary>
