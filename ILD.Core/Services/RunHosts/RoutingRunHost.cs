@@ -81,6 +81,8 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<string?> RecoverAsync(Guid runId, CancellationToken ct = default) => isolated.RecoverAsync(runId, ct);
 
+    public bool IsBeingMade(Guid runId) => isolated.IsBeingMade(runId);
+
     public Task RenameBranchAsync(Guid runId, string newName, CancellationToken ct = default) => isolated.RenameBranchAsync(runId, newName, ct);
 
     public Task<bool> IsRunningAsync(RunEnvironment environment, CancellationToken ct = default)

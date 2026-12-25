@@ -7,6 +7,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data;
 using ILD.Data.Entities;
@@ -996,6 +997,31 @@ public class RunChecksTests : IDisposable
         var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().ReadCurrentAsync(run, ["all", "scoped"], Ct));
 
         Assert.Contains("'all'", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_check_whose_connection_was_lost_stores_no_result_and_the_next_request_runs_it()
+    {
+        var run = NewRun();
+        var real = _services.GetRunCommands();
+        var lost = new Mock<IRunProcess>();
+        lost.SetupGet(p => p.StandardOutput).Returns(new StreamReader(Stream.Null));
+        lost.SetupGet(p => p.StandardError).Returns(new StreamReader(Stream.Null));
+        lost.SetupGet(p => p.ExitCode).Returns(ExecRunProcess.ConnectionLostExitCode);
+        var starts = 0;
+        var checks = ServiceWith(commands: Overriding(real, new()
+        {
+            [nameof(IRunCommands.StartCommandAsync)] = args => starts++ == 0
+                ? Task.FromResult(lost.Object)
+                : real.StartCommandAsync((RunCommand)args[0]!, (CancellationToken)args[1]!),
+        }));
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.RunAsync(run, "all", ct: Ct));
+        var next = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.Contains("connection to the run was lost", error.Message);
+        Assert.Equal(CheckExecutionState.Passed, next.State);
+        Assert.Equal(1, Count("all"));
     }
 
     [Fact]

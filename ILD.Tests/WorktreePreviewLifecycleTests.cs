@@ -637,10 +637,12 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
         Config(A, Web);
         await StartAsync(A, Service("web"), new(Volumes: Scope("1")));
         Assert.True(Holds("2", B));
+        _host.WithFile(A + "/ild.config.json", "{ half an edit");
 
         var stopped = await Lifecycle(A).StopServiceAsync("web", Ct);
 
         Assert.Equal("stopped", stopped.State);
+        Assert.Contains("not valid", stopped.Message);
         Assert.Null(Lifecycle(A).Runtime);
         Assert.False(Holds("2", B));
     }

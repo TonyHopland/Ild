@@ -61,7 +61,16 @@ public class RecoveryManager : IRecoveryManager
             return true;
         }
 
-        await LostRunEnvironment.RestoreAsync(_host, _eventLog, _logger, run, run.CurrentNodeId, CancellationToken.None);
+        try
+        {
+            await LostRunEnvironment.RestoreAsync(_host, _eventLog, _logger, run, run.CurrentNodeId, CancellationToken.None);
+        }
+        catch (RunEnvironmentUnpreparedException ex)
+        {
+            _logger.LogWarning(ex, "Run {RunId} is not resumed", run.Id);
+            await ParkForReviewAsync(run, $"{HumanFeedbackReasons.RecoveryRequiresReview}: {ex.Message}");
+            return true;
+        }
         if (!string.IsNullOrWhiteSpace(run.WorktreePath)
             && !await _repo.ValidateWorktreeHealthAsync(run.WorktreePath))
         {

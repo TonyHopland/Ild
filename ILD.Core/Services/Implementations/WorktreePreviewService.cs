@@ -86,7 +86,7 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
     public async Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default)
     {
         var normalized = PreviewPaths.Normalize(worktreePath);
-        var loaded = await _lifecycles.Config.LoadAsync(normalized, cancellationToken);
+        var loaded = await _lifecycles.Config.LoadForStatusAsync(normalized, cancellationToken);
         if (!loaded.Configured)
         {
             return new WorktreePreviewResponse

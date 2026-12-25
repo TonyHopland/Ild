@@ -47,6 +47,22 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
     }
 
     /// <summary>
+    /// As <see cref="LoadAsync"/>, for showing and stopping a preview, which a half-edited file must not prevent: one that is
+    /// not valid JSON reads as configured with no config, and says why.
+    /// </summary>
+    public async Task<LoadedPreviewConfig> LoadForStatusAsync(string worktreePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await LoadAsync(worktreePath, cancellationToken);
+        }
+        catch (JsonException ex)
+        {
+            return new LoadedPreviewConfig(true, worktreePath, Path.Combine(worktreePath, ConfigFileName), null, $"{ConfigFileName} is not valid: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// The worktree's checks, validated; empty when it has no config file or no <c>checks</c> section. Unlike <see cref="LoadAsync"/>
     /// this does not need a preview profile, and an invalid check is an error naming it rather than a missing config.
     /// </summary>

@@ -282,7 +282,8 @@ public class IsolatedRunHostTests
 
         Assert.Equal(RunPaths.WorkingDirectory(run), environment.WorkingDirectory);
         Assert.Empty(host.Made);
-        Assert.Empty(host.Execs);
+        // Only the question of whether its preparation finished.
+        Assert.Contains(Assert.Single(host.Execs).Command, c => c.Contains("$1/.git"));
     }
 
     [Fact]

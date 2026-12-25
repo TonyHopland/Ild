@@ -391,7 +391,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Equal(WorkingDirectory, env.WorkingDirectory);
         Assert.Equal(created, _api.Created);
-        Assert.Equal(execs, _api.Execs.Count);
+        // Only the question of whether its preparation finished.
+        Assert.Contains(Assert.Single(_api.Execs.Skip(execs)).Command, c => c.Contains("$1/.git"));
     }
 
     [Fact]

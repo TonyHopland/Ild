@@ -7,6 +7,7 @@ using System.Text.Json;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -901,6 +902,9 @@ public sealed class RunChecks : IRunChecks
                 if (reaped.Length > 0) _log.LogWarning("Check {Check} of run {RunId} was cancelled{Reaped}", setup.Check, setup.RunId, reaped);
                 throw;
             }
+            // Neither is the check's own result, so neither may be stored as one: the next request runs it again.
+            if (process.ExitCode is ExecRunProcess.ConnectionLostExitCode or KilledExitCode)
+                throw new CheckUnavailableException(CouldNotRun(setup.Check, process));
             return process.ExitCode;
         }
         finally
@@ -908,6 +912,18 @@ public sealed class RunChecks : IRunChecks
             log.Complete();
             _live.TryRemove(row.Id, out _);
         }
+    }
+
+    // What a process ended by SIGKILL exits with, as a shell and a container runtime report it.
+    private const int KilledExitCode = 137;
+
+    private static string CouldNotRun(string check, IRunProcess process)
+    {
+        var why = process.Termination?.Describe()
+            ?? (process.ExitCode == ExecRunProcess.ConnectionLostExitCode
+                ? "The connection to the run was lost before the check ended."
+                : $"It was killed (exit code {KilledExitCode}), often for lack of memory.");
+        return $"Check '{check}' could not run to its end. {why}";
     }
 
     private async Task ForgetAsync(CheckExecution row)

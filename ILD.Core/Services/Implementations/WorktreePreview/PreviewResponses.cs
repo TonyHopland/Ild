@@ -42,6 +42,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             ProfileName = runtime.ProfileName,
             PublicHost = runtime.PublicHost,
             StateDirectory = runtime.StateDirectory,
+            Message = loaded.Message,
             Services = serviceResponses,
             Profiles = ProfilesOf(loaded),
         };

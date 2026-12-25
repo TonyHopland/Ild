@@ -130,15 +130,16 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             DropFinishedStart();
-            var loaded = await _ctx.Config.LoadAsync(WorktreePath, cancellationToken);
+            // The config is only read for the answer, once everything is down.
             if (TakeRuntime() is { } runtime)
             {
                 await _ctx.RetireRuntimeAsync(runtime, cancellationToken);
-                return _ctx.Responses.BuildStoppedResponse(loaded, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, loaded.ConfigPath);
+                var retired = await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken);
+                return _ctx.Responses.BuildStoppedResponse(retired, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, retired.ConfigPath);
             }
 
             await EndLeftBehindAsync(cancellationToken);
-            return _ctx.Responses.BuildStoppedResponse(loaded);
+            return _ctx.Responses.BuildStoppedResponse(await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken));
         }
         finally
         {
@@ -152,9 +153,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             DropFinishedStart();
-            var loaded = await _ctx.Config.LoadAsync(WorktreePath, cancellationToken);
             if (_runtime is not { } runtime)
-                return _ctx.Responses.BuildStoppedResponse(loaded);
+                return _ctx.Responses.BuildStoppedResponse(await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken));
 
             var process = runtime.Processes.FirstOrDefault(p => string.Equals(p.Service.Name, serviceName, StringComparison.OrdinalIgnoreCase));
             if (process != null)
@@ -163,10 +163,16 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
                 runtime.RemoveProcess(process);
             }
 
-            if (runtime.Processes.Count == 0)
+            var retiring = runtime.Processes.Count == 0;
+            if (retiring)
             {
                 TakeRuntime();
                 await _ctx.RetireRuntimeAsync(runtime, cancellationToken);
+            }
+
+            var loaded = await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken);
+            if (retiring)
+            {
                 return _ctx.Responses.BuildStoppedResponse(loaded, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, loaded.ConfigPath);
             }
 
