@@ -67,7 +67,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Scheduled weekly retro](docs/screenshots/ScheduledChatRetro.png)
 
-**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops: `Develop`, which plans, develops, runs the repository's checks, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), asking you only what its triage step cannot decide, with named edges such as `changes_requested` and `send_back` carrying the work back to the right step; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
+**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops: `Develop`, which plans, develops, runs the repository's checks, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), asking you the planner's questions, while a triage step answers the developer's and reviewer's where it can, with named edges such as `changes_requested` and `send_back` carrying the work back to the right step; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
@@ -83,7 +83,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 
-**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and Ild merges its pull request once every check is green. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while Ild is down.
+**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and Ild merges its pull request once its CI checks are green and no reviewer has requested changes. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while Ild is down.
 
 **Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened.
 
@@ -93,7 +93,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![QA preview](docs/screenshots/PreviewRunning.png)
 
-**Network** — agents reach the outside world through one proxy, and every attempt is on the record: an allow/block list, a live log of what was tried and what happened to it, and an **Allow** button on any blocked row. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
+**Network** — agents reach the outside world through one proxy, and every attempt is on the record: an allow/block list, a live log of what was tried and what happened to it, and an **Allow** button on a blocked row that no rule covers yet. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
 
 ![Network](docs/screenshots/SettingsNetwork.png)
 
