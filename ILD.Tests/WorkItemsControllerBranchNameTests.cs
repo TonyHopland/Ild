@@ -215,14 +215,16 @@ public class WorkItemsControllerBranchNameTests
     public async Task Branch_name_check_reports_a_conflict_as_a_warning_not_an_error()
     {
         var (controller, _, db, repoId) = Setup(
-            new BranchNameVerdict(null, "Branch `feature/foo` already exists on origin."));
+            new BranchNameVerdict(null, "Branch `feature/foo` is already used locally by run 12 of this work item."));
         using var _db = db;
 
         var result = Assert.IsType<OkObjectResult>(
             await controller.CheckBranchName("feature/foo", repoId.ToString(), null, null, CancellationToken.None));
         var payload = result.Value!;
         Assert.Null(Read(payload, "error"));
-        Assert.Contains("already exists on origin", Read(payload, "warning"));
+        Assert.Contains("already used locally", Read(payload, "warning"));
+        Assert.Equal("unknown", Read(payload, "state"));
+        Assert.Equal("main", Read(payload, "baseBranch"));
     }
 
     private static WorkItemCreateBody Request(string field, Guid repoId, string value) => new()

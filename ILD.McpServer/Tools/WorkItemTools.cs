@@ -31,7 +31,7 @@ public sealed class WorkItemTools
         string[]? tags = null,
         [Description("Optional custom branch name used verbatim by every run of the item, instead of the generated ild/wi-<id>-run-<n> name. If the branch is already on the remote, a run continues it: it starts at its latest commit, commits on top and pushes fast-forward only, is not rebased onto the base, and reuses an open PR. Otherwise the run creates it from the base branch. Must be a valid git branch name and neither the base branch nor the repository's default branch. Omit for the default.")]
         string? branchNameOverride = null,
-        [Description("Optional branch every run of the item starts from and opens its PR against, instead of the repository's default branch. Must exist on the remote when the run starts. Omit for the default.")]
+        [Description("Optional base branch, instead of the repository's default branch: new branches start from it and PRs target it. A continued custom branch does not start from it. Must exist on the remote when the run starts. Omit for the default.")]
         string? baseBranchOverride = null,
         [Description("Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.")]
         string? issueUrl = null)
@@ -62,7 +62,7 @@ public sealed class WorkItemTools
         string[]? tags = null,
         [Description("Optional replacement custom branch name. A run continues it if it is already on the remote and creates it from the base branch otherwise; it may not be the base branch or the repository's default branch. Omit to leave it unchanged; pass an empty string to go back to the generated per-run branch name. Only the item's next run is affected.")]
         string? branchNameOverride = null,
-        [Description("Optional replacement base branch the item's runs start from and open PRs against. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.")]
+        [Description("Optional replacement base branch: new branches start from it and PRs target it; a continued custom branch does not start from it. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.")]
         string? baseBranchOverride = null,
         [Description("Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.")]
         string? issueUrl = null,

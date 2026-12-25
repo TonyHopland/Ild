@@ -1390,7 +1390,7 @@ describe("WorkItemModalV2", () => {
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
     const checkSpy = vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
-      warning: "Branch `feature/foo` already exists on origin.",
+      warning: "Branch `feature/foo` is already used locally by run 12 of this work item.",
       state: "unknown",
       baseBranch: null,
     });
@@ -1415,7 +1415,7 @@ describe("WorkItemModalV2", () => {
       vi.advanceTimersByTime(400);
     });
     expect(checkSpy).toHaveBeenCalled();
-    expect(screen.getByText(/already exists on origin/)).toBeTruthy();
+    expect(screen.getByText(/already used locally/)).toBeTruthy();
 
     // A taken name is advice, not a refusal: Update still goes through.
     await act(async () => {

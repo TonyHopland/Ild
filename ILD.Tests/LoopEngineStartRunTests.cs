@@ -142,11 +142,10 @@ public class LoopEngineStartRunTests
         Assert.Equal("feature/foo", run.BranchName);
     }
 
-    [Theory]
-    [InlineData("Branch `feature/foo` is already used locally by run 12 of this work item.")]
-    [InlineData("Branch `feature/foo` already exists on origin.")]
-    public async Task StartRun_parks_without_creating_a_run_when_the_override_is_taken(string conflict)
+    [Fact]
+    public async Task StartRun_parks_without_creating_a_run_when_the_override_is_taken()
     {
+        const string conflict = "Branch `feature/foo` is already used locally by run 12 of this work item.";
         // Parking before the run exists is the whole point: no LoopRun row, no
         // worktree, no concurrency slot held while the human sorts it out.
         using var db = new TestDb();
@@ -207,8 +206,12 @@ public class LoopEngineStartRunTests
     {
         using var db = new TestDb();
         var workItemId = $"WI-{Guid.NewGuid():N}";
+        var wi = new WorkItemView
+        {
+            Id = workItemId, Tags = new[] { "tag" }, BranchNameOverride = "Planning", BaseBranchOverride = "release/1.0",
+        };
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
-            branchNameOverride: "Planning", verdict: new BranchNameVerdict(null, null, state));
+            workItemView: wi, verdict: new BranchNameVerdict(null, null, state));
 
         await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
         await DrainAsync(engine);
@@ -362,7 +365,7 @@ public class LoopEngineStartRunTests
         services.AddSingleton<INodeExecutorRegistry>(registry);
 
         var branchNames = new Mock<IBranchNameOverrideService>();
-        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), wi.BaseBranchOverride, It.IsAny<CancellationToken>()))
             .ReturnsAsync(verdict ?? new BranchNameVerdict(null, null, RemoteBranchState.New));
         services.AddSingleton(branchNames.Object);
         var sp = services.BuildServiceProvider();

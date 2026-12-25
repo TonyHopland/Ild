@@ -233,7 +233,7 @@ public class LoopEngineStartRunEventsTests
     [InlineData(PreRun.AmbiguousTemplates, "Multiple loop templates match tags: build, deploy")]
     [InlineData(PreRun.NoVersion, "Matched loop template has no version")]
     [InlineData(PreRun.NoStartNode, "Matched loop template has no Start node")]
-    [InlineData(PreRun.BranchTaken, "Branch `feature/taken` already exists on origin.")]
+    [InlineData(PreRun.BranchTaken, "Branch `feature/taken` is already used locally by run 12 of this work item.")]
     public async Task A_start_that_cannot_make_a_run_parks_the_item_with_its_reason_and_leaves_earlier_runs_alone(
         PreRun failure, string reason)
     {

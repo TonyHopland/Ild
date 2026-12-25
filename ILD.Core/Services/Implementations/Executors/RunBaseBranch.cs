@@ -21,7 +21,7 @@ namespace ILD.Core.Services.Implementations.Executors;
 internal static class RunBaseBranch
 {
     public static string Resolve(LoopRun run, Repository repo)
-        => Trimmed(run.BaseBranchOverride) ?? Trimmed(repo.DefaultBranch) ?? "main";
+        => Trimmed(run.BaseBranchOverride) ?? BranchNameRules.EffectiveDefaultBranch(repo.DefaultBranch);
 
     private static string? Trimmed(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

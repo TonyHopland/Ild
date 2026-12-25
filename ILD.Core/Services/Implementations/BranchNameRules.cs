@@ -99,16 +99,19 @@ public static class BranchNameRules
         return null;
     }
 
+    /// <summary>The default branch runs go by: the repository's stored one, or <c>main</c> when it has none.</summary>
+    public static string EffectiveDefaultBranch(string? stored) => Normalize(stored) ?? "main";
+
     /// <summary>
     /// Why a custom branch name may not be the branch of a run: a run pushes to it, so it is neither the base branch
-    /// nor the repository's default branch. A repository with no stored default counts as <c>main</c>, as runs do.
+    /// nor the repository's default branch.
     /// </summary>
     public static string? RefuseReservedBranch(string? branchNameOverride, string? baseBranchOverride, string? defaultBranch)
     {
         if (Normalize(branchNameOverride) is not { } name)
             return null;
         var reserved = name == Normalize(baseBranchOverride) ? "base branch"
-            : name == (Normalize(defaultBranch) ?? "main") ? "repository's default branch"
+            : name == EffectiveDefaultBranch(defaultBranch) ? "repository's default branch"
             : null;
         return reserved is null
             ? null

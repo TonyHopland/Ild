@@ -404,8 +404,9 @@ public class WorkItemsController : ControllerBase
 
         Guid? repoId = Guid.TryParse(repositoryId, out var parsed) ? parsed : null;
         var verdict = await _branchNames.InspectAsync(name, repoId, workItemId, baseBranchOverride, cancellationToken);
+        var repo = repoId is { } id ? await _providerStore.GetRepositoryByIdAsync(id) : null;
         var baseBranch = BranchNameRules.Normalize(baseBranchOverride)
-            ?? (repoId is { } id ? BranchNameRules.Normalize(await DefaultBranchOfAsync(id)) : null);
+            ?? (repo is null ? null : BranchNameRules.EffectiveDefaultBranch(repo.DefaultBranch));
         return Ok(new
         {
             error = verdict.ValidationError,

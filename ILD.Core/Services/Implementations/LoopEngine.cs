@@ -147,7 +147,8 @@ public sealed partial class LoopEngine : ILoopEngine
             var verdict = await branchNames.InspectAsync(
                 branchOverride, wi.RepositoryId, workItemId, wi.BaseBranchOverride, cancellationToken);
             var problem = verdict.Problem ?? (verdict.State == RemoteBranchState.Unknown
-                ? $"Could not ask origin about branch `{branchOverride}`, so no run was started. Check the repository's connection and start the work item again."
+                ? verdict.UnknownReason
+                    ?? $"Could not ask origin about branch `{branchOverride}`, so no run was started. Check the repository's connection and start the work item again."
                 : null);
             if (problem is not null)
             {

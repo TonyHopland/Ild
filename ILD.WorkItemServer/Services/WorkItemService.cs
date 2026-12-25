@@ -139,7 +139,6 @@ public sealed class WorkItemService : IWorkItemService
             RepositoryId = req.RepositoryId,
             BranchNameOverride = WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride),
             BaseBranchOverride = WorkItemMapper.NormalizeBranchRef(req.BaseBranchOverride),
-            // Continuing a branch needs the name of one.
             LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl),
             IdempotencyKey = idempotencyKey,
         };

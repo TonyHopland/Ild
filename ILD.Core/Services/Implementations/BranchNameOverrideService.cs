@@ -46,7 +46,12 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         if (await HeldByRunAsync(name, repositoryId, workItemId, excludeRunId: null) is { } held)
             return held;
         if (repo is null)
-            return BranchNameVerdict.Usable;
+            return BranchNameVerdict.Usable with
+            {
+                UnknownReason = repositoryId is null
+                    ? "The work item has no repository attached."
+                    : $"Repository not found: {repositoryId}",
+            };
 
         var auth = await ResolveAuthAsync(repo);
         switch (await _git.RemoteHasBranchAsync(repo.CloneUrl, name, cancellationToken, auth))
@@ -56,7 +61,8 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
                 var remote = await _git.InspectRemoteAsync(repo.CloneUrl, cancellationToken, auth);
                 if (remote is null)
                     return BranchNameVerdict.Usable;
-                return BranchNameRules.RefuseReservedBranch(name, null, remote.DefaultBranch) is { } liveDefault
+                // A HEAD that names no branch says nothing: the stored default, checked above, stands.
+                return remote.DefaultBranch is { } live && BranchNameRules.RefuseReservedBranch(name, null, live) is { } liveDefault
                     ? new BranchNameVerdict(liveDefault, null)
                     : new BranchNameVerdict(null, null, RemoteBranchState.Existing);
             case false:

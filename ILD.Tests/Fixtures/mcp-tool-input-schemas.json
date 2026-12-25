@@ -280,7 +280,7 @@
         "default": null
       },
       "baseBranchOverride": {
-        "description": "Optional branch every run of the item starts from and opens its PR against, instead of the repository's default branch. Must exist on the remote when the run starts. Omit for the default.",
+        "description": "Optional base branch, instead of the repository's default branch: new branches start from it and PRs target it. A continued custom branch does not start from it. Must exist on the remote when the run starts. Omit for the default.",
         "type": [
           "string",
           "null"
@@ -1669,7 +1669,7 @@
         "default": null
       },
       "baseBranchOverride": {
-        "description": "Optional replacement base branch the item's runs start from and open PRs against. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.",
+        "description": "Optional replacement base branch: new branches start from it and PRs target it; a continued custom branch does not start from it. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.",
         "type": [
           "string",
           "null"

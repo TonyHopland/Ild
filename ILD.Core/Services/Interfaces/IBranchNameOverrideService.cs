@@ -14,15 +14,14 @@ public enum RemoteBranchState
 /// <see cref="Conflict"/> says something holds it, which moves between the save and the run, so at save time it is
 /// only advice; the binding answer is the one taken at run start.
 /// </summary>
-public sealed record BranchNameVerdict(string? ValidationError, string? Conflict, RemoteBranchState State = RemoteBranchState.Unknown)
+public sealed record BranchNameVerdict(
+    string? ValidationError, string? Conflict, RemoteBranchState State = RemoteBranchState.Unknown, string? UnknownReason = null)
 {
     /// <summary>Nothing speaks against the name; <see cref="State"/> was not established.</summary>
     public static readonly BranchNameVerdict Usable = new(null, null);
 
     /// <summary>The single reason this name cannot be used, or null when it can.</summary>
     public string? Problem => ValidationError ?? Conflict;
-
-    public bool IsUsable => Problem is null;
 }
 
 /// <summary>Vets a work item's <c>BranchNameOverride</c> against the runs, the base clone and <c>origin</c> (ADR-0008).</summary>
