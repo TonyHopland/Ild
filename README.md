@@ -4,7 +4,7 @@
 
 ILD runs coding agents on your work items, in loops you design. You put work on a taskboard; ILD picks it up, runs it through a loop template in its own git worktree, stops wherever the loop wants a human, and usually ends in a pull request. A standalone WorkItem Server holds the board, so several ILD instances can share one.
 
-A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `PR`, `Condition` and `Cleanup` nodes. AI nodes run an agent CLI — `opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy` (Google Antigravity) — inside the worktree.
+A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes. AI nodes run an agent CLI — `opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy` (Google Antigravity) — inside the worktree.
 
 ## What ILD does
 
@@ -39,6 +39,8 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ### Getting started
 
+On a new install the empty taskboard shows a **Set up ILD** checklist: a code host and repository, an AI provider, a loop and a first work item.
+
 **1. Add a provider and its agents** — under **Settings → AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally its settings (the model, MCP servers and anything else, as that CLI writes them). The provider gets its first agent; add more with their own settings, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once with the provider's **Sign in** button. **Configure in CLI** opens that CLI to change its settings in its own menus, and saves what you approve.
 
 ![Add an agent](docs/screenshots/AddAgent.png)
@@ -47,13 +49,13 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Add a repository](docs/screenshots/AddRepository.png)
 
-**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags, and you pick the loop that runs it from cards. Move it to the Work queue and the scheduler starts it.
+**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags, and you pick the loop that runs it from cards. **Create and queue** puts it in the Work queue, where the scheduler starts it; **Save to backlog** keeps it for later.
 
 ![Create a work item](docs/screenshots/NewWorkItem.png)
 
 ### Features
 
-**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready to go; the order is a preference, not a line: Ild starts the top-most item that can start, and a waiting item doesn't hold up the ones below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
+**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; Ild starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
 
 ![Taskboard](docs/screenshots/TaskboardOverview.png)
 
@@ -65,15 +67,19 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Scheduled weekly retro](docs/screenshots/ScheduledChatRetro.png)
 
-**Loop Editor** — build loop templates visually by wiring together `Start`, `Prompt`, `Set Variable`, `AI`, `PR`, `Condition`, `Human`, and `Cleanup` nodes. New installs come with three loops: `Develop`, which plans, develops, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), stopping to ask you only when an agent needs a decision, with named edges — `needs_human`, `changes_requested`, `send_back` — carrying the work back to whichever step should handle it; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. The `AI` nodes of `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`, so each role can be routed to a different agent; with no agent holding a tag, the node runs on the default agent and the loops work without setup (`Q&A` always runs on the default agent). The screenshot shows `Develop` open in the editor. You don't have to wire it by hand: open the AI chat on the Loop Editor and it can read the loop on the canvas and build or change it with you. It edits the canvas, and saving stays with you.
+**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops: `Develop`, which plans, develops, runs the repository's checks, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), asking you only what its triage step cannot decide, with named edges such as `changes_requested` and `send_back` carrying the work back to the right step; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
-**Run timeline** — the Runs tab replays a run node by node: what each one was given, what it produced and how long it took, with what the run's AI nodes cost in dollars and tokens on top. **Retry**, on the node a run can go on from, runs the loop again from there with the same input.
+**Run timeline** — the Runs tab draws the path a run took on a map of its loop, with what it cost in dollars and tokens, and lists it node by node: open one to see what it was given and what it produced. A failed node can be retried or resumed, with a note to the agent.
 
 ![Run timeline](docs/screenshots/RunTimeline.png)
 
-**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The Action tab shows why it stopped, the pull request's state and review thread, and one button per way out of the node — here **Approve**, **Merge** and **Reject**.
+**Needs you** — one inbox for every item waiting for you: a question, a failed node or a pull request. Pick one on the left and answer it on the right; each answer says where the run goes next.
+
+![Needs you](docs/screenshots/NeedsYou.png)
+
+**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The work item's Action tab shows why, with the pull request's state and review thread and one button per way out — here **Merge**, **send_back** and **Reject**.
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 
@@ -95,7 +101,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Run analytics](docs/screenshots/AnalyticsCost.png)
 
-**On your phone** — on a small screen the board shows one column at a time behind a row of status tabs, with a tab bar along the bottom. A work item's Action tab keeps the review thread and the answer buttons within reach, so a pull request can be merged from the sofa, and chats open full screen.
+**On your phone** — on a small screen the board shows one column at a time behind a row of status tabs, with a tab bar along the bottom that counts what needs you. A work item's Action tab keeps the review thread and the answer buttons within reach, so a pull request can be merged from the sofa, and chats open full screen.
 
 <p>
   <img src="docs/screenshots/MobileTaskboard.png" alt="Taskboard on a phone" width="260">
