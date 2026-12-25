@@ -157,8 +157,23 @@
     },
     "docs": {
       "cwd": ".",
-      "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --filter-namespace ILD.Tests.RepositoryRules --results-directory ILD.Tests/TestResults/docs --report-xunit-trx --report-xunit-trx-filename ild-docs.trx",
-      "paths": ["*.md", "docs/**", "example-loops/**", "ILD.Tests/RepositoryRules/**"],
+      "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --filter-namespace ILD.Tests.RepositoryRules --results-directory ILD.Tests/TestResults/docs --report-xunit-trx --report-xunit-trx-filename ild-docs.trx",
+      "paths": [
+        "**/*.md",
+        "docs/**",
+        "example-loops/**",
+        "ILD.Tests/RepositoryRules/**",
+        "frontend/**/*.ts",
+        "frontend/**/*.tsx",
+        "docker-compose.yml",
+        "Dockerfile",
+        "Dockerfile.WorkItemServer",
+        ".env.example",
+        "entrypoint.sh",
+        "docker-entrypoint-initdb.d/**",
+        "LICENSE",
+        ".github/**"
+      ],
       "report": {
         "format": "trx",
         "path": "ILD.Tests/TestResults/docs/*.trx"
@@ -166,7 +181,7 @@
     },
     "dotnet": {
       "cwd": ".",
-      "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
+      "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
       "paths": [
         "ILD.*/**",
         "Directory.Build.props",
