@@ -362,7 +362,8 @@ export function useWorkItemDetail(
       wiOff("WorkItemDeleted", onWorkItemDeleted);
     };
   }, [workItem?.id, wiConnectionState, wiOn, wiOff]);
-  const dependents = readDependents && readDependents.of === workItem?.id ? readDependents.items : [];
+  const dependents =
+    readDependents && readDependents.of === workItem?.id ? readDependents.items : [];
 
   const live = useRunLiveView(workItem, refetchWorkItem, refreshCurrentRun);
 
