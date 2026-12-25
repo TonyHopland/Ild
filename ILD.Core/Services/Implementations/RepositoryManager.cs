@@ -148,7 +148,7 @@ public class RepositoryManager : IRepositoryManager
             var (code2, _, stderr2) = await RunAsync(repoPath, "worktree", "add", worktreePath, branchName);
             if (code2 != 0)
                 throw new InvalidOperationException(
-                    $"Failed to create worktree at {worktreePath}. git add -b stderr: {FormatGitError(stderr)} git add existing-branch stderr: {FormatGitError(stderr2)}");
+                    $"Could not create the worktree at {worktreePath}. As a new branch: {FormatGitError(stderr)} With the existing branch: {FormatGitError(stderr2)}");
         }
 
         // Deliberately nothing else here: the worktree must contain only what git

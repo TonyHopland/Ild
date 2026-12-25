@@ -126,7 +126,7 @@ public sealed class ChatPreparationTests : IDisposable
 
         var failed = await MessagesAsync(view.Id);
         Assert.Equal("first", failed[0].Content);
-        Assert.StartsWith("[chat-error] The chat's container could not be prepared: no room", failed[1].Content);
+        Assert.StartsWith("The chat's container could not be prepared: no room", failed[1].Content);
         Assert.Equal(0, _agentRuns);
 
         _host.ChatFolderFailure = null;

@@ -38,7 +38,7 @@ public class LoopEngineStartRunTests
         await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
 
         Assert.Empty(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
-        workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), workItemId, "Matched loop template has no version"), Times.Once);
+        workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again."), Times.Once);
     }
 
     [Theory]

@@ -549,7 +549,7 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-1", approved.GetProperty("outcome").GetString());
 
         var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(request.Id, null, Ct));
-        Assert.Contains("already decided", Body(again).GetProperty("error").GetString());
+        Assert.Contains("no longer waiting for an answer", Body(again).GetProperty("error").GetString());
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest(), Ct));
         Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), null, Ct));
         Assert.Equal(1, Posts);

@@ -143,7 +143,7 @@ public class LoopEngineRunEventsTests
     [Fact]
     public async Task A_provider_interruption_is_recorded_as_an_interruption_and_the_park_keeps_the_full_reason()
     {
-        const string reason = "Provider throttled this AI node — Resume will continue the same agent session where it left off.";
+        const string reason = "The AI provider interrupted this node. Resume continues the same agent session where it left off.";
         using var h = new LoopEngineHarness();
         h.AddNode("ai", NodeType.AI, "Coder");
         h.Registry.Register(new ScriptedExecutor(NodeType.AI,

@@ -96,7 +96,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Contains("still active", verdict.Conflict);
-        Assert.Contains("cancel it", verdict.Conflict);
+        Assert.Contains("Cancel run", verdict.Conflict);
     }
 
     [Theory]
@@ -110,8 +110,8 @@ public class BranchNameOverrideServiceTests : IDisposable
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", null, TestContext.Current.CancellationToken);
 
-        Assert.Contains("Clean up that run", verdict.Conflict);
-        Assert.Contains("keeping its history", verdict.Conflict);
+        Assert.Contains("Clean up worktree", verdict.Conflict);
+        Assert.Contains("keeps its history", verdict.Conflict);
         Assert.DoesNotContain("still active", verdict.Conflict);
     }
 

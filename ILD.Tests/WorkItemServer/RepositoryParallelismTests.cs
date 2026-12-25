@@ -657,7 +657,7 @@ public sealed class RepositoryParallelismTests : IDisposable
     [Fact]
     public async Task Start_anyway_hands_an_item_two_loops_match_to_needs_you()
     {
-        const string reason = "Multiple loop templates match tags: Build, Docs";
+        const string reason = "Multiple loop templates match tags: Build, Docs. Edit the work item and pick one loop.";
         var repo = AddRepo(parallelism: 1);
         var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held", tags: TwoLoopsTag);
 

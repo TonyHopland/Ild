@@ -260,7 +260,7 @@ public class InteractiveProviderSessionServiceTests
         var message = InteractiveProviderSessionService.BuildUnavailableMessage(provider, "/no/such/bin");
 
         Assert.Contains("/no/such/bin", message);
-        Assert.Contains("binaryPath", message);
+        Assert.Contains("custom CLI path", message);
     }
 
     private static async Task<string> ReadUntilAsync(WebSocket socket, string needle, TimeSpan timeout)

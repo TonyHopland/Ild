@@ -47,7 +47,7 @@ public sealed partial class LoopEngine
         await ParkForHumanAsync(run, node.Id, node.Label, HaltReason.MaxAiTraversals,
             HumanFeedbackReasons.MaxAiTraversalsReached,
             $"The AI ran {run.AiTraversalCount} steps without human input (limit {limit}). "
-                + "Continue, continue with guidance, or abandon the run.",
+                + "Press Resume, with guidance if you like, or Clean up → Backlog.",
             store, sp.GetRequiredService<IWorkItemManager>(), sp.GetService<IEventLogService>(), runNodeId: null,
             alsoSet: r => r.CurrentAiSessionId = null);
         return ParkResult.Stop;
@@ -208,7 +208,7 @@ public sealed partial class LoopEngine
         await TrySafe(runId, async () => kept = await host.CheckpointAsync(runId, limit.Token));
         if (kept == false && sp.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(runId, () => eventLog.AppendAsync(runId, EventType.CheckpointFailed,
-                "The run's worktree could not be checkpointed outside its pod; until the next checkpoint a lost pod takes what the run did since the last one.", nodeId, runNodeId));
+                "The run's work could not be backed up. Until a backup succeeds, losing the run's pod loses what the run did since the last one.", nodeId, runNodeId));
     }
 
     public async Task ParkRunOnLostPodAsync(Guid runId, RunTermination ended)

@@ -105,7 +105,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
             var errors = await ErrorsAsync(checks, ctx.Run.Id, ids, ct);
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksWithoutResult,
-                $"No result for {string.Join(", ", givenUp)}: the worktree kept changing while each ran, so none was started again.\n\n{CheckNodeResults.Summary(results)}{errors}");
+                $"No result for {string.Join(", ", givenUp)}: files kept changing while each ran, so none was started again.\n\n{CheckNodeResults.Summary(results)}{errors}");
             yield break;
         }
 
@@ -116,7 +116,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
             var errors = await ErrorsAsync(checks, ctx.Run.Id, ids, ct);
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksWithoutResult,
-                $"No result at the current tree for {unsettled} after starting the checks {MaxRounds} times: the worktree kept changing under them.\n\n{CheckNodeResults.Summary(results)}{errors}");
+                $"No result for {unsettled} after starting the checks {MaxRounds} times: files kept changing while they ran.\n\n{CheckNodeResults.Summary(results)}{errors}");
             yield break;
         }
 
@@ -132,7 +132,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
             var failing = string.Join(", ", results.Where(r => !r.IsPassed).Select(r => r.Check));
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.ChecksFailingUnchanged,
-                $"{FailingUnchangedOpening}{failing}) failed again at the same tree as at this node's last visit: nothing changed, so sending the run round again would repeat the same round. A person decides how it goes on.\n\n{report}");
+                $"{FailingUnchangedOpening}{failing}) failed again and no file has changed since the last time, so another round would end the same way. You decide how the run goes on.\n\n{report}");
             yield break;
         }
         yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", report);

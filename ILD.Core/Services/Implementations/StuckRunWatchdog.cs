@@ -232,7 +232,7 @@ public sealed class StuckRunWatchdog : BackgroundService
         {
             await eventLog.AppendAsync(run.Id, EventType.LoopRunFailed,
                 $"{HumanFeedbackReasons.RunCrashed}: the run had finished at {run.CompletedAt:o} "
-                    + "but was still marked Running with nothing driving it");
+                    + "but still showed as Running");
         }
         catch (Exception ex)
         {

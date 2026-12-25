@@ -141,7 +141,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
     protected override string CliName => "copilot";
     protected override string StartHelp
-        => "install or update GitHub Copilot from Settings → AI Providers (or make sure the copilot CLI is on PATH), and make sure you are logged in (use Sign in under Settings → AI Providers and run '/login').";
+        => "install or update GitHub Copilot from Settings → AI Providers (or make sure the copilot CLI is on PATH).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

@@ -136,7 +136,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         await client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", cts.Token);
         await runTask;
 
-        Assert.Contains("custom binary path", text.ToString() + result.CloseStatusDescription);
+        Assert.Contains("custom CLI path", text.ToString() + result.CloseStatusDescription);
         Assert.DoesNotContain(_api.Created, c => c.StartsWith("containers/ild-signin-", StringComparison.Ordinal));
     }
 

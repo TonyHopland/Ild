@@ -29,6 +29,10 @@ public static class LaunchRefusal
         return null;
     }
 
+    /// <summary>What says a provider still carries a CLI path no page can change.</summary>
+    public static string CustomCliPath(string providerName)
+        => $"{providerName} still has a custom CLI path from an older version, which can't be changed here. Add a new provider of this type and delete this one.";
+
     /// <summary>Why the stored settings of a provider or agent cannot be read; null when they can.</summary>
     public static string? CannotRead(AiProvider provider, AiAgent? agent = null)
     {

@@ -66,7 +66,7 @@ public sealed class InteractiveProviderSessionService
         if (string.IsNullOrWhiteSpace(binaryPath))
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(
-                socket, "Provider has no binaryPath configured.", cancellationToken);
+                socket, LaunchRefusal.CustomCliPath(provider.Name), cancellationToken);
             return;
         }
 
@@ -148,7 +148,7 @@ public sealed class InteractiveProviderSessionService
         if (AiProviderConfig.Parse(provider.Config).BinaryPath is not null)
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(
-                socket, $"{provider.Name} has a custom binary path, which does not exist in the sign-in container or pod; clear the binary path to sign in with the managed CLI.", cancellationToken);
+                socket, LaunchRefusal.CustomCliPath(provider.Name), cancellationToken);
             return;
         }
 
@@ -286,12 +286,12 @@ public sealed class InteractiveProviderSessionService
     /// <summary>
     /// Actionable message shown in the terminal when the resolved CLI can't be
     /// launched: for a managed agent point the user at "Installed agent CLIs"
-    /// under Settings → AI Providers; otherwise flag the misconfigured <c>binaryPath</c>.
+    /// under Settings → AI Providers; otherwise flag the custom CLI path.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
         => ManagedAgentCatalog.Find(provider.Type) is { } managed
             ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" under Settings → AI Providers, then try again."
-            : $"'{binaryPath}' was not found. Configure a valid binaryPath for this provider.";
+            : $"'{binaryPath}' was not found. {LaunchRefusal.CustomCliPath(provider.Name)}";
 
     /// <summary>
     /// True when <paramref name="command"/> can actually be launched: an explicit

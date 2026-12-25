@@ -203,7 +203,7 @@ public sealed class WorkItemPreview(
         }
         catch (Exception ex) when (RunPodLostException.In(ex) is { } lost)
         {
-            return PreviewResult<T>.Failed(PreviewRefusal.PodLost, lost.Message);
+            return PreviewResult<T>.Failed(PreviewRefusal.PodLost, RunTermination.InTab(lost.Message));
         }
         catch (InvalidOperationException ex)
         {

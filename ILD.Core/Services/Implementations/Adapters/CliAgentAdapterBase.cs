@@ -93,12 +93,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         Label: "Extra CLI arguments",
         Required: false,
         DefaultValue: null,
-        Description: "Optional. Added to every launch of this provider's agent, e.g. --effort high. "
-            + "Words are split like a shell command line: quotes group words, and nothing is expanded. "
-            + "Set the model in the settings JSON, not here; other flags ILD already sets can't be used either. "
-            + "Use Configure in CLI after saving to check that the CLI accepts them. "
-            + "Don't put secrets here: the arguments are visible in the process list. "
-            + "Use the API key or environment settings for secrets.");
+        Description: "Optional flags for every launch, e.g. --effort high; the model and other flags ILD sets can't be used. "
+            + "Don't put secrets here: the arguments are visible in the process list.");
 
     /// <summary>The CLI's name as failures carry it: <c>[name-error]</c>, <c>name timed out</c>.</summary>
     protected abstract string CliName { get; }
@@ -125,10 +121,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             return NodeExecutionResult.Fail(tooLarge, failure: FailureKind.Failed);
 
         if (LaunchRefusal.Of(ctx.Provider) is { } refused)
-            return NodeExecutionResult.Fail(refused, failure: FailureKind.Interrupted);
+            return NodeExecutionResult.Fail(refused, failure: FailureKind.Interrupted) with { Refused = true };
 
         if (ModelMissingMessage(ctx.Provider) is { } noModel)
-            return NodeExecutionResult.Fail(noModel, failure: FailureKind.Interrupted);
+            return NodeExecutionResult.Fail(noModel, failure: FailureKind.Interrupted) with { Refused = true };
 
         // Started anyway, the agent's first call is refused and the CLI retries it for minutes, telling no one why.
         if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
@@ -227,7 +223,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         catch (AgentTurnFailedException failed)
         {
             await ReleaseAsync();
-            throw new AgentTerminalRefusedException(failed.Message);
+            throw new AgentTerminalRefusedException(AdapterFailureText.WithoutCliTag(failed.Message)!);
         }
         catch
         {

@@ -14,7 +14,7 @@ namespace ILD.Core.Services.Implementations;
 public sealed class RequestService : IRequestService
 {
     private const string LinkChanged = "The work item's linked issue changed, so the comment was not posted.";
-    private const string Unexpected = "Doing what was asked failed unexpectedly. Nothing is known to have been done.";
+    private const string Unexpected = "This failed unexpectedly, and part of it may have been done. Check before asking for it again.";
     private const string LeftTheAsk = "The run has left the question this was asked at, so nothing was sent.";
     private const string WorkItemServerUnreachable = "The WorkItem server cannot be reached; nothing was changed. Try again.";
 
@@ -398,7 +398,7 @@ public sealed class RequestService : IRequestService
         if (result.Merged || result.FiredEdge == LoopOutputs.OnMerged)
             return new(null, payload.PrUrl);
         if (result.FiredEdge is { } fired)
-            return new($"The run continued along {fired} instead of merging.");
+            return new($"The pull request was not merged: the run went on along {fired} to deal with it.");
         return new(result.Error ?? "The pull request was not merged.", KeepPending: !result.NoLongerHolds);
     }
 

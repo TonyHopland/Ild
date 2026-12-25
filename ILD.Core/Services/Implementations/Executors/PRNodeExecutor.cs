@@ -280,7 +280,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 {
                     yield return new NodeOutcome.Fail(EdgeType.OnFailure,
                         $"The open pull request for '{branch}' targets '{openTarget}', but this run's base branch is '{target}'. "
-                        + "Retarget or close that pull request, or change the work item's base branch, then re-run.");
+                        + "Retarget or close that pull request and retry this node, or send the item back to Backlog, change its base branch and start it again.");
                     yield break;
                 }
                 prResult = reused;

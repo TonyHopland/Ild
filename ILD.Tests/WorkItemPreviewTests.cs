@@ -105,7 +105,7 @@ public class WorkItemPreviewTests
 
         var result = await h.Module.GetStatusAsync(h.Id);
 
-        AssertRefused(result, PreviewRefusal.PodLost, lost.Message);
+        AssertRefused(result, PreviewRefusal.PodLost, RunTermination.InTab(lost.Message));
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.ToActionResult());
     }
 

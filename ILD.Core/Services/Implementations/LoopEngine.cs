@@ -111,8 +111,8 @@ public sealed partial class LoopEngine : ILoopEngine
         if (resolution.Kind != Remote.LoopTemplateResolutionKind.Single || resolution.TemplateId is null)
         {
             var reason = resolution.Kind == Remote.LoopTemplateResolutionKind.None
-                ? "No loop found for existing tags"
-                : $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}";
+                ? "No loop found for existing tags. Edit the work item and pick one loop."
+                : $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}. Edit the work item and pick one loop.";
             await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, reason);
             return;
         }
@@ -123,7 +123,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var version = await templateStore.GetLatestVersionAsync(resolution.TemplateId.Value);
         if (version is null)
         {
-            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, "Matched loop template has no version");
+            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again.");
             return;
         }
         var startNode = await loopRunStore.GetStartNodeAsync(version.Id);

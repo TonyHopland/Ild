@@ -83,7 +83,7 @@ public class RecoveryManager : IRecoveryManager
             && !await _repo.ValidateWorktreeHealthAsync(run.WorktreePath))
         {
             await ParkForReviewAsync(run,
-                $"{HumanFeedbackReasons.RecoveryRequiresReview}: worktree is missing or unhealthy at '{run.WorktreePath}'");
+                $"{HumanFeedbackReasons.RecoveryRequiresReview}: worktree is missing or unhealthy at '{run.WorktreePath}'. Clean up the run and start the work item again.");
             return true;
         }
 

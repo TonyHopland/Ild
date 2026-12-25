@@ -340,13 +340,13 @@ public sealed class AINodeExecutor : INodeExecutor
                     ? parsed
                     : (DateTime?)null;
                 yield return new NodeOutcome.Interrupted(
-                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error, result.Output), result.Output, resetAt, usage);
+                    InterruptedReason(ctx.Run.CurrentAiSessionId, result), AdapterFailureText.WithoutCliTag(result.Output), resetAt, usage);
                 yield break;
             }
             var error = AiFailureClassifier.IsResumeMarkerMissing(result.Error)
                 ? "The agent session could not be resumed with that answer. Send a text answer or restart the node."
-                : result.Error ?? "AI adapter failed";
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination, usage);
+                : AdapterFailureText.WithoutCliTag(result.Error) ?? "The AI agent failed.";
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, AdapterFailureText.WithoutCliTag(result.Output), result.Termination, usage);
         }
     }
 
@@ -368,25 +368,29 @@ public sealed class AINodeExecutor : INodeExecutor
 
     /// <summary>
     /// What the parked run tells the human, which is really one thing: what
-    /// pressing Resume will do. With a captured session it continues the same
+    /// pressing Resume will do, after what to fix when nothing was launched. With a captured session it continues the same
     /// agent conversation; without one (throttled before the session started, or
     /// the capture write was lost) it re-runs the node from scratch. A throttle
     /// parks either way — the value the park buys is control over <em>when</em>
     /// the next attempt fires, and that survives losing the session.
     /// </summary>
-    private static string InterruptedReason(string? sessionId, string? adapterError, string? output = null)
+    private static string InterruptedReason(string? sessionId, NodeExecutionResult result)
     {
+        var adapterError = AdapterFailureText.WithoutCliTag(result.Error)?.Trim();
         // A login that is missing is not a throttle: say what to do, and that Resume works once it is done.
         if (ProviderSignIn.IsNotSignedIn(adapterError))
-            return $"{adapterError!.Trim()} Then press Resume to run this node again.";
-        if (ProviderSignIn.IsNotSignedIn(output))
+            return $"{adapterError} Then press Resume to run this node again.";
+        if (ProviderSignIn.IsNotSignedIn(result.Output))
             return "The provider was signed out while this node ran — sign in under Settings → AI Providers (its Sign in button or its API key), then press Resume to run this node again.";
-        var message = string.IsNullOrWhiteSpace(sessionId)
-            ? "Provider throttled before the session started — Resume will restart this node from the beginning."
-            : "Provider throttled this AI node — Resume will continue the same agent session where it left off.";
+        if (result.Refused)
+            return $"{adapterError} Fix that, then press Resume to run this node again.";
+        var resume = string.IsNullOrWhiteSpace(sessionId)
+            ? "Resume runs this node again from the beginning."
+            : "Resume continues the same agent session where it left off.";
+        var message = $"The AI provider interrupted this node. {resume}";
         return string.IsNullOrWhiteSpace(adapterError)
             ? message
-            : $"{message} (adapter: {adapterError.Trim()})";
+            : $"{message} The provider said: {adapterError}";
     }
 
     /// <summary>

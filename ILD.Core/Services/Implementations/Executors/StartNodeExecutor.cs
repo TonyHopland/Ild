@@ -247,8 +247,8 @@ public sealed class StartNodeExecutor : INodeExecutor
             && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, baseBranch))
         {
             return (false, null,
-                $"base branch 'origin/{baseBranch}' does not exist on the remote — "
-                + "fix the work item's base branch or push it, then re-run");
+                $"The base branch '{baseBranch}' does not exist on the remote. Push it and retry this node, "
+                + "or send the item back to Backlog, change its base branch and start it again.");
         }
 
         // Unconditional: a fresh clone sits on the remote's default branch, so

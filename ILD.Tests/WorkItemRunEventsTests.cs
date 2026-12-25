@@ -468,7 +468,7 @@ public class WorkItemRunEventsTests
 
     [Theory]
     [InlineData(false, "Failed to start run: Matched template t has a broken graph")]
-    [InlineData(true, "No loop found for existing tags")]
+    [InlineData(true, "No loop found for existing tags. Edit the work item and pick one loop.")]
     public async Task The_poll_cycle_gives_an_item_it_could_not_start_a_reason_of_its_own(bool noTemplate, string reason)
     {
         using var rig = new Rig();
@@ -503,7 +503,7 @@ public class WorkItemRunEventsTests
 
     [Theory]
     [InlineData(RecoveryPolicy.NeedsReview, null, "Recovery requires review")]
-    [InlineData(RecoveryPolicy.AutoResume, "/srv/ild/worktrees/wi-9-run-2", "worktree is missing or unhealthy at '/srv/ild/worktrees/wi-9-run-2'")]
+    [InlineData(RecoveryPolicy.AutoResume, "/srv/ild/worktrees/wi-9-run-2", "worktree is missing or unhealthy at '/srv/ild/worktrees/wi-9-run-2'. Clean up the run and start the work item again.")]
     public async Task Recovery_that_needs_a_person_records_why_on_the_run(RecoveryPolicy policy, string? worktree, string expected)
     {
         using var rig = new Rig();

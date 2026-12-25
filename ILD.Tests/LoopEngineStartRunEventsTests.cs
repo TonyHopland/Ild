@@ -229,9 +229,9 @@ public class LoopEngineStartRunEventsTests
     public enum PreRun { NoTemplate, AmbiguousTemplates, NoVersion, NoStartNode, BranchTaken }
 
     [Theory]
-    [InlineData(PreRun.NoTemplate, "No loop found for existing tags")]
-    [InlineData(PreRun.AmbiguousTemplates, "Multiple loop templates match tags: build, deploy")]
-    [InlineData(PreRun.NoVersion, "Matched loop template has no version")]
+    [InlineData(PreRun.NoTemplate, "No loop found for existing tags. Edit the work item and pick one loop.")]
+    [InlineData(PreRun.AmbiguousTemplates, "Multiple loop templates match tags: build, deploy. Edit the work item and pick one loop.")]
+    [InlineData(PreRun.NoVersion, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again.")]
     [InlineData(PreRun.NoStartNode, "Matched loop template has no Start node")]
     [InlineData(PreRun.BranchTaken, "Branch `feature/taken` is already used locally by run 12 of this work item.")]
     public async Task A_start_that_cannot_make_a_run_parks_the_item_with_its_reason_and_leaves_earlier_runs_alone(
