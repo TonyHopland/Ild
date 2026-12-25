@@ -22,7 +22,7 @@ namespace ILD.Core.Services.Implementations.Executors;
 /// </summary>
 public sealed class CheckNodeExecutor : INodeExecutor
 {
-    /// <summary>How often the node starts the checks again for one still without a result at the current tree (the tree moved under it) before a person is asked.</summary>
+    /// <summary>How often the node starts the checks again for one still without a result at the current tree (the tree moved under it) before a person is asked. One the check service gave up on is not started again.</summary>
     internal const int MaxRounds = 3;
 
     /// <summary>How the output of the stop for checks failing unchanged starts: by it the stop is known again once a person has answered and the run's reason is cleared.</summary>
@@ -66,6 +66,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
         var previous = await PreviousVisitAsync(ctx, logger);
         IReadOnlyList<CheckNodeResult> results = [];
         List<Guid> ids = [];
+        List<string> givenUp = [];
         for (var round = 1; round <= MaxRounds; round++)
         {
             await ClearAsync(checks, ctx.Run.Id, names, ct);
@@ -93,8 +94,19 @@ public sealed class CheckNodeExecutor : INodeExecutor
                 yield break;
             }
             results = read;
-            if (results.All(r => r.IsSettled))
+            givenUp = await GivenUpAsync(checks, ctx.Run.Id, ids, results, ct);
+            if (givenUp.Count > 0 || results.All(r => r.IsSettled))
                 break;
+        }
+
+        // Asked before the results are judged: with the tree back where the check last ran, a given-up check reads as settled.
+        if (givenUp.Count > 0)
+        {
+            var errors = await ErrorsAsync(checks, ctx.Run.Id, ids, ct);
+            yield return new NodeOutcome.WaitingAction(
+                HumanFeedbackReasons.ChecksWithoutResult,
+                $"No result for {string.Join(", ", givenUp)}: the worktree kept changing while each ran, so none was started again.\n\n{CheckNodeResults.Summary(results)}{errors}");
+            yield break;
         }
 
         // Neither a pass nor a failure: whatever keeps the tree moving is not something the loop can fix.
@@ -136,6 +148,18 @@ public sealed class CheckNodeExecutor : INodeExecutor
         return ParkedNode.WaitingVisit(nodes, ctx.Node.Id)?.Output is { } stopped && stopped.StartsWith(FailingUnchangedOpening, StringComparison.Ordinal)
             ? $"{note}\n\n{stopped}"
             : note;
+    }
+
+    /// <summary>The checks without a pass or a failure that the check service gave up on because the worktree kept changing.</summary>
+    private static async Task<List<string>> GivenUpAsync(
+        IRunChecks checks, Guid runId, List<Guid> ids, IReadOnlyList<CheckNodeResult> results, CancellationToken ct)
+    {
+        var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
+        var gaveUp = ids.Select(id => Holder(rows, id)).Where(e => e?.TreeKeptChanging == true)
+            .Select(e => e!.Check).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return results
+            .Where(r => r.Status is not (CheckNodeResult.Passed or CheckNodeResult.Failed) && gaveUp.Contains(r.Check))
+            .Select(r => r.Check).ToList();
     }
 
     /// <summary>Why each of the executions that ended without a result did, as a block to put after the summary; empty when none says.</summary>

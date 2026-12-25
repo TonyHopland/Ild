@@ -136,4 +136,8 @@ public sealed class CheckNotTestedException(string check, string treeHash)
 /// branch cannot be read, or the tree kept changing. The message says which. Anything else thrown by the check service is
 /// a fault, not a state of the check.
 /// </summary>
-public sealed class CheckUnavailableException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
+public sealed class CheckUnavailableException(string message, Exception? inner = null) : InvalidOperationException(message, inner)
+{
+    /// <summary>The check was given up on because the worktree kept changing while it ran.</summary>
+    public bool TreeKeptChanging { get; init; }
+}

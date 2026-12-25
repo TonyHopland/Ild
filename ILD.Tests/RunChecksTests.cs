@@ -1126,6 +1126,7 @@ public class RunChecksTests : IDisposable
         Assert.Equal(CheckExecutionState.Cancelled, row.State);
         Assert.Contains("kept changing", row.Error);
         Assert.Contains("churn.txt", row.Error);
+        Assert.True(row.TreeKeptChanging);
         Assert.Null(await _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>().FindFinishedAsync(run, "changes-always", row.TreeHash, row.DefinitionHash, Ct));
     }
 

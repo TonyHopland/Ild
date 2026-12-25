@@ -704,7 +704,7 @@ public sealed class RunChecks : IRunChecks
                     unlisted |= !await CountChangesAsync(commands, setup, start, after, changed, token);
                     next = after;
                 }
-                throw new CheckUnavailableException(NeverHeldStill(setup, runs, changed, unlisted));
+                throw new CheckUnavailableException(NeverHeldStill(setup, runs, changed, unlisted)) { TreeKeptChanging = true };
             }
             finally
             {
@@ -721,7 +721,7 @@ public sealed class RunChecks : IRunChecks
         {
             // Not a result of the suite (it never started, or could not be hashed): the execution ends with the reason, which is no hit, and the caller waiting on its id reads it.
             _log.LogWarning(ex, "Check {Check} of run {RunId} could not be run", setup.Check, setup.RunId);
-            await EndUnrunAsync(row.Id, ex.Message);
+            await EndUnrunAsync(row.Id, ex.Message, treeKeptChanging: ex is CheckUnavailableException { TreeKeptChanging: true });
             throw;
         }
         finally
@@ -924,12 +924,12 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    private async Task EndUnrunAsync(Guid id, string? error = null, Guid? supersededById = null)
+    private async Task EndUnrunAsync(Guid id, string? error = null, Guid? supersededById = null, bool treeKeptChanging = false)
     {
         try
         {
             using var scope = _scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().EndUnrunAsync(id, error, supersededById, CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().EndUnrunAsync(id, error, supersededById, treeKeptChanging, CancellationToken.None);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {

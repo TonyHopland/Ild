@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A check that keeps changing its own files is no longer started again before a person is asked.**
 - **The provider button "Open terminal" is now "Sign in", and shows only where signing in has an effect.**
 - **Finished runs take far less database space, and an open Runs view loads less while checks run.**
 - **Opening a work item shows its run's checks faster.**
