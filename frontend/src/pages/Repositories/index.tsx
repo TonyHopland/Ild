@@ -16,6 +16,7 @@ import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
+import { workItemStatusLabel } from "../../utils/labels";
 import "../../components/providerCards.css";
 
 export default function Repositories() {
@@ -286,7 +287,7 @@ export default function Repositories() {
               )}
             </div>
             <span className={`repo-status-badge status-${repo.defaultIntakeStatus}`}>
-              New items start in: {repo.defaultIntakeStatus}
+              New items start in: {workItemStatusLabel(repo.defaultIntakeStatus)}
             </span>
             <div className="repo-actions">
               {button}
@@ -549,10 +550,9 @@ export default function Repositories() {
                   </span>
                 )}
                 <span className="repo-hint">
-                  Stored encrypted in ILD and injected as environment variables into preview install
-                  steps and services on start — never written to a file in the worktree, so it can't
-                  be committed. These override the per-service ild.config.json env, so a name left
-                  here wins over the committed config. Clearing the field removes the stored .env.
+                  Stored encrypted. Set as environment variables when a preview installs and starts,
+                  never written into the worktree. Overrides the env in ild.config.json. Clear the
+                  field to remove it.
                 </span>
               </div>
               <div className="form-group">
@@ -629,9 +629,8 @@ export default function Repositories() {
                   {feedOptions.length === 0 && !packageFeedsError
                     ? "No package feeds yet — add them under Settings → Package feeds. "
                     : ""}
-                  The selected feeds&apos; credentials reach every process of this repository&apos;s
-                  runs and previews; its own .npmrc and nuget.config still decide where packages
-                  come from.
+                  Their credentials reach every process of this repository&apos;s runs and previews;
+                  .npmrc and nuget.config still decide where packages come from.
                 </span>
               </div>
               <div className="form-group">
@@ -642,12 +641,11 @@ export default function Repositories() {
                   onChange={(e) => setDefaultIntakeStatus(e.target.value as WorkItemStatus)}
                 >
                   <option value={WorkItemStatus.Backlog}>Backlog</option>
-                  <option value={WorkItemStatus.WorkQueue}>Work Queue</option>
+                  <option value={WorkItemStatus.WorkQueue}>Work queue</option>
                 </select>
                 <span className="repo-hint">
-                  For items created through the API. The New work item form uses its own buttons.
-                  Items created by agents, and items no tag gives a loop, start in the Backlog
-                  whatever this says.
+                  For items created through the API. Items created by agents, and items no tag gives
+                  a loop, start in the Backlog.
                 </span>
               </div>
               <div className="form-group">

@@ -38,13 +38,13 @@ function previewDotFor(
 ): { tone: "green" | "amber" | "red"; label: string } | null {
   switch (state) {
     case "running":
-      return { tone: "green", label: "QA preview is running" };
+      return { tone: "green", label: "Preview is running" };
     case "starting":
-      return { tone: "amber", label: "QA preview is starting" };
+      return { tone: "amber", label: "Preview is starting" };
     case "partial":
-      return { tone: "amber", label: "QA preview is partially running" };
+      return { tone: "amber", label: "Preview is partially running" };
     case "failed":
-      return { tone: "red", label: "QA preview has a failed service" };
+      return { tone: "red", label: "Preview has a failed service" };
     default:
       return null;
   }

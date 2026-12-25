@@ -220,7 +220,7 @@ describe("the Installed agent CLIs menu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Roll back to 0.80.1" }));
     const dialog = await screen.findByRole("dialog", { name: "Roll back Pi?" });
-    expect(dialog.textContent).toMatch(/even while the agent is in use/);
+    expect(dialog.textContent).toMatch(/even while in use/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(writesTo(calls, "POST", "/managedagents/pi/rollback")).toHaveLength(0);
 
@@ -1180,7 +1180,7 @@ describe("a Codex provider", () => {
         (element.textContent ?? "").includes("Codex") &&
         (element.textContent ?? "").includes("Sign in with Device Code"),
     );
-    expect(note.textContent).toContain("then use Sign in to");
+    expect(note.textContent).toContain("then use Sign in; it works only after that");
     expect(note.textContent).not.toContain("GitHub Copilot");
     expect(within(note).getByText("Sign in with Device Code").tagName).toBe("STRONG");
 

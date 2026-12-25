@@ -12,7 +12,7 @@ import StorageSettings from "./StorageSettings";
 import * as saveBlobModule from "../../../utils/saveBlob";
 
 const MB = 1024 * 1024;
-const REASON = "this tracker does not support backup";
+const REASON = "this WorkItem Server does not support backup";
 
 type Status = {
   databases: Record<string, { available: boolean; reason?: string; preRestoreBackup?: unknown }>;

@@ -161,8 +161,7 @@ export function RunSessions({
   return (
     <Collapsible title={`AI sessions (${sessions.length})`}>
       <div className="wiv2-run-hint">
-        Saved adapter sessions for this run. Use these ids when routing an AI node to a specific
-        session.
+        AI sessions saved from this run. Use these ids to point an AI node at a specific session.
       </div>
       {errorText && (
         <div className="wiv2-error" role="alert">

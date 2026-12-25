@@ -933,7 +933,7 @@ describe("Network settings", () => {
 
 describe("Network modes", () => {
   const modeCard = () => screen.getByText("Filter mode", { selector: "h3" }).closest("section")!;
-  const offWarning = () => screen.queryAllByText(/reach any host/i);
+  const offWarning = () => screen.queryAllByText(/to any host/i);
   const confirmation = () => screen.queryByRole("dialog");
   const confirmButton = (dialog: HTMLElement) =>
     within(dialog)
@@ -959,7 +959,7 @@ describe("Network modes", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain(
-      "they connect directly and can reach any host, including your LAN and cloud metadata",
+      "connect directly to any host, including your LAN, cloud metadata",
     );
     expect(dialog.textContent).toContain(
       "ILD's database, the WorkItem Server and the Kubernetes API",
@@ -1064,9 +1064,7 @@ describe("Network modes", () => {
       expect(rules.getByText(".github.com")).toBeTruthy();
       expect(screen.queryAllByText("not in effect")).toHaveLength(0);
       expect(modeCard().textContent).not.toMatch(/\d+ rules? (is|are) in effect/i);
-      const note = screen.getByText("Rules", { selector: "h3" }).closest("section")!.textContent!;
-      expect(note).toMatch(/no rule is in effect/i);
-      expect(note).toMatch(/logged/i);
+      expect(modeCard().textContent).toMatch(/no rule is in effect/i);
     },
   );
 

@@ -285,8 +285,7 @@ function NodeRow({
             className="btn btn-sm btn-ghost wiv2-node-resume"
             disabled={retryDisabled || !node.canResume}
             title={
-              resumeDisabledReason(node) ??
-              "Resume this node's agent session where it left off, keeping what it already did and knew"
+              resumeDisabledReason(node) ?? "Continue this node's agent session where it left off"
             }
             aria-label="Resume this node's agent session"
             onClick={() => onResume(node.id)}
@@ -639,7 +638,7 @@ function RunDetail({
   const isRunning = runDetail.status === LoopRunStatus.Running;
   const isWaitingHuman = runDetail.status === LoopRunStatus.WaitingHuman;
   // Abandon drops the work item's current run, so it is offered on that run only. A halted run is
-  // left out: its steer window already offers Cleanup -> Backlog.
+  // left out: its steer window already offers Clean up → Backlog.
   const abandonCurrentRun = holdingCurrentRun("abandon", onCleanupBacklog);
   const canAbandon =
     !!abandonCurrentRun &&
@@ -675,7 +674,7 @@ function RunDetail({
             id: "abandon",
             label: "Abandon run",
             title:
-              "Stop this run and send the work item back to Backlog so you can edit the description and try again on a new run.",
+              "Stop this run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed.",
             danger: true,
             disabled: busy || runLock.pendingOf(currentRunId) !== null,
             onSelect: () => setConfirmingAbandon(true),
@@ -688,7 +687,7 @@ function RunDetail({
             id: "cancel",
             label: "Cancel run",
             title:
-              "Stop this run. Its worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept.",
+              "Stop this run; the work item goes to Waiting for you. Unless the run is pinned, its worktree, local branch and AI session data are removed.",
             danger: true,
             disabled: busy,
             onSelect: () => void actOnRun("cancel", onCancelRun, "Failed to cancel run."),
@@ -752,6 +751,7 @@ function RunDetail({
                   className="btn btn-sm btn-secondary"
                   disabled={busy}
                   onClick={() => void actOnRun("pause", onPauseRun, "Failed to pause run.")}
+                  title="Lets the current step finish, then holds the run."
                 >
                   Pause run
                 </button>
@@ -765,16 +765,16 @@ function RunDetail({
             void actOnRun(
               "retain",
               (id) => loopRunService.setRetain(id, !runDetail.retain),
-              "Failed to update retain.",
+              "Failed to pin or unpin the run.",
             )
           }
           title={
             runDetail.retain
-              ? "Pinned: this run's worktree, branch, AI sessions and history are never auto-deleted while it is pinned. Click to unpin."
-              : "Pin this run so its worktree, branch, AI sessions and history are never auto-deleted while it is pinned."
+              ? "Its worktree, branch, AI sessions and history are not auto-deleted. Click to unpin."
+              : "Keep this run's worktree, branch, AI sessions and history from being auto-deleted."
           }
         >
-          {runDetail.retain ? "📌 Retained" : "Retain"}
+          {runDetail.retain ? "📌 Pinned" : "Pin"}
         </button>
         <MenuButton label="Run actions" items={runMenu} placement="down" small />
       </div>

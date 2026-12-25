@@ -713,7 +713,7 @@ export default function WorkItemModalV2({
                       <button
                         type="button"
                         className="btn btn-warning"
-                        title="End the run and mark the work item Done. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+                        title="End the run and mark the work item Done. Unless the run is pinned, its worktree, local branch and AI session data are removed."
                         disabled={currentRunBlocked}
                         onClick={() => void cleanUp(detail.handleCleanupDone)}
                       >
@@ -722,7 +722,7 @@ export default function WorkItemModalV2({
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+                        title="End the run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed."
                         disabled={currentRunBlocked}
                         onClick={() => void cleanUp(detail.handleCleanupBacklog)}
                       >

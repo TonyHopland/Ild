@@ -612,7 +612,7 @@ describe("EditPanel current run's branch", () => {
       lockedMessage: "pushed",
     });
 
-    expect(await screen.findByText(/locked: branch already pushed/)).toBeTruthy();
+    expect(await screen.findByText(/it has already been pushed/)).toBeTruthy();
     expect(screen.queryByLabelText(/Also rename the current run's branch/)).toBeNull();
   });
 });

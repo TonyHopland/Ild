@@ -165,7 +165,7 @@ describe("RunsPanel cleanup action", () => {
 
   test("is not offered once the run holds no local git state", async () => {
     renderPanel(run({ hasLocalGitState: false }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /retain/i })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /pin/i })).not.toBeNull());
     expect(cleanUpButton()).toBeNull();
   });
 });
@@ -265,7 +265,7 @@ describe("RunsPanel ended run note", () => {
   ])("%s gets no note", async (_, detail) => {
     renderEnded(detail, WorkItemStatus.Done);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: /retain/i })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /pin/i })).not.toBeNull());
     expect(screen.queryByText(/history is kept/i)).toBeNull();
     expect(screen.queryByText(/worktree removed/i)).toBeNull();
   });
@@ -746,9 +746,7 @@ describe("RunsPanel re-read after an action", () => {
       expect(await screen.findByText(/could not be refreshed/)).not.toBeNull();
       expect(screen.getByText("Node of aaaaaaaa")).not.toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: /retain/i }).disabled).toBe(
-        true,
-      );
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: /pin/i }).disabled).toBe(true);
       expect(runEntry(RUN_A)).not.toBeNull();
     },
   );
@@ -870,27 +868,27 @@ describe("RunsPanel run details", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("retain pins and unpins the run", async () => {
+  test("the Pin button pins and unpins the run", async () => {
     const setRetain = vi
       .spyOn(loopRunService, "setRetain")
       .mockResolvedValue({ id: RUN_A, retain: true });
     const { getById, onRunsChanged } = renderDetails(twoNodeRun({ retain: false }));
-    const retain = await screen.findByRole("button", { name: /^retain$/i });
+    const retain = await screen.findByRole("button", { name: /^pin$/i });
     expect(retain.getAttribute("aria-pressed")).toBe("false");
 
     getById.mockResolvedValue(twoNodeRun({ retain: true }));
     fireEvent.click(retain);
 
     await waitFor(() => expect(setRetain).toHaveBeenCalledWith(RUN_A, true));
-    const pinned = await screen.findByRole("button", { name: /retained/i });
+    const pinned = await screen.findByRole("button", { name: /pinned/i });
     expect(pinned.getAttribute("aria-pressed")).toBe("true");
     expect(onRunsChanged).toHaveBeenCalled();
   });
 
-  test("a refused retain shows the server's message", async () => {
+  test("a refused pin shows the server's message", async () => {
     vi.spyOn(loopRunService, "setRetain").mockRejectedValue({ status: 404, message: "Gone" });
     renderDetails(twoNodeRun());
-    fireEvent.click(await screen.findByRole("button", { name: /^retain$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^pin$/i }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Gone"));
   });
 
@@ -1274,7 +1272,7 @@ describe("RunsPanel run scoping", () => {
     expect(screen.getByText("Loading run...")).not.toBeNull();
     expect(screen.queryByText("Node of aaaaaaaa")).toBeNull();
     expect(actionButton(DELETE_RUN)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^retain$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^pin$/i })).toBeNull();
 
     await act(async () => {
       b.resolve(runWithNode(RUN_B));
@@ -1407,7 +1405,7 @@ describe("RunsPanel one action per run", () => {
     await screen.findByText("Node of aaaaaaaa");
     const others = () =>
       [
-        screen.queryByRole("button", { name: /^retain$/i }),
+        screen.queryByRole("button", { name: /^pin$/i }),
         screen.queryByRole("button", { name: /retry from this node/i }),
       ].filter((b) => b !== null);
     expect(others().length).toBe(2);
@@ -1422,7 +1420,7 @@ describe("RunsPanel one action per run", () => {
     await waitFor(() => expect(others().every((b) => isDisabled(b) === false)).toBe(true));
   });
 
-  test("a clean-up in flight blocks delete and retain", async () => {
+  test("a clean-up in flight blocks delete and Pin", async () => {
     const pending = deferred();
     renderFinished({ onReclaimRun: () => pending.promise });
     await screen.findByText("Node of aaaaaaaa");
@@ -1432,7 +1430,7 @@ describe("RunsPanel one action per run", () => {
 
     await screen.findByText("Cleaning up…");
     expect(isDisabled(actionButton(DELETE_RUN))).toBe(true);
-    expect(isDisabled(screen.getByRole("button", { name: /^retain$/i }))).toBe(true);
+    expect(isDisabled(screen.getByRole("button", { name: /^pin$/i }))).toBe(true);
     await act(async () => {
       pending.resolve();
       await pending.promise;
@@ -1542,7 +1540,7 @@ describe("RunsPanel abandon", () => {
     expect(actionButton(/^abandon run$/i)).toBeNull();
   });
 
-  test("is left out of the menu on a halted run, whose steer window offers Cleanup -> Backlog", async () => {
+  test("is left out of the menu on a halted run, whose steer window offers Clean up → Backlog", async () => {
     const cleanupBacklog = vi.fn();
     const detail = runWithNode(RUN_A, {
       status: LoopRunStatus.WaitingHuman,
@@ -1562,7 +1560,7 @@ describe("RunsPanel abandon", () => {
     await screen.findByText("Node of aaaaaaaa");
 
     expect(actionButton(/^abandon run$/i)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /cleanup -> backlog/i }));
+    fireEvent.click(screen.getByRole("button", { name: /clean up → backlog/i }));
     expect(cleanupBacklog).toHaveBeenCalledTimes(1);
   });
 
@@ -1612,7 +1610,7 @@ describe("RunsPanel abandon", () => {
 });
 
 describe("RunsPanel coming back to a run mid-action", () => {
-  test("a retain that settles after leaving the run and coming back shows on the run", async () => {
+  test("a pin that settles after leaving the run and coming back shows on the run", async () => {
     const pending = deferred<{ id: string; retain: boolean }>();
     vi.spyOn(loopRunService, "setRetain").mockImplementation(() => pending.promise);
     const server = new Map([
@@ -1627,12 +1625,12 @@ describe("RunsPanel coming back to a run mid-action", () => {
         progressText=""
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /^retain$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^pin$/i }));
     fireEvent.click(runEntry(RUN_B)!);
     await screen.findByText("Node of bbbbbbbb");
     fireEvent.click(runEntry(RUN_A)!);
     await screen.findByText("Node of aaaaaaaa");
-    expect(isDisabled(screen.getByRole("button", { name: /^retain$/i }))).toBe(true);
+    expect(isDisabled(screen.getByRole("button", { name: /^pin$/i }))).toBe(true);
 
     server.set(RUN_A, runWithNode(RUN_A, { retain: true }));
     await act(async () => {
@@ -1640,7 +1638,7 @@ describe("RunsPanel coming back to a run mid-action", () => {
       await pending.promise;
     });
 
-    const pinned = await screen.findByRole("button", { name: /retained/i });
+    const pinned = await screen.findByRole("button", { name: /pinned/i });
     expect(pinned.getAttribute("aria-pressed")).toBe("true");
     expect(isDisabled(pinned)).toBe(false);
   });

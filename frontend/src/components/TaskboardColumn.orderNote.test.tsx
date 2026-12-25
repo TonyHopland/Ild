@@ -7,7 +7,7 @@ import { TASKBOARD_COLUMNS } from "../utils/taskboardColumns";
 afterEach(cleanup);
 
 const NOTE =
-  "Ild starts the top-most item that can start; a waiting item doesn't hold up the ones below it.";
+  "ILD starts the top-most item that can start; a waiting item doesn't hold up the ones below it.";
 
 function item(id: string, status: WorkItemStatus): WorkItem {
   return {
@@ -49,7 +49,7 @@ describe("the Work queue column's order note", () => {
   test("a Work queue column with cards offers it from a focusable info icon", () => {
     renderColumn(WorkItemStatus.WorkQueue, "Work queue", false);
 
-    const info = screen.getByRole("img", { name: "How Ild picks from Work queue" });
+    const info = screen.getByRole("img", { name: "How ILD picks from Work queue" });
     expect(info.tabIndex).toBe(0);
     expect(info.getAttribute("title")).toBe(NOTE);
     const describedBy = info.getAttribute("aria-describedby")!;
@@ -70,7 +70,7 @@ describe("the Work queue column's order note", () => {
   )("the %s column does not show it (alone: %s)", (label, key, alone) => {
     renderColumn(key, label, alone);
 
-    expect(screen.queryByRole("img", { name: /How Ild picks/ })).toBeNull();
+    expect(screen.queryByRole("img", { name: /How ILD picks/ })).toBeNull();
     expect(screen.queryByText(NOTE)).toBeNull();
     expect(document.body.textContent).not.toContain("top-most item");
   });

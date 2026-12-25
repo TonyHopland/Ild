@@ -253,7 +253,7 @@ export function useNodeSettingsDraft(aiAgents: AiAgent[], fixedOutputs: FixedOut
     if (type === NodeType.AI && aiUseSession && !aiSessionPlaceholder.trim()) {
       return {
         status: "refused",
-        error: "AI nodes with Use Session enabled must set a session placeholder.",
+        error: "Give the session a name.",
       };
     }
 

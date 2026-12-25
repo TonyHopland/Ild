@@ -197,7 +197,7 @@ export default function HaltSteerControls({
             className="btn btn-sm btn-warning"
             onClick={() => void handleHalt()}
             disabled={halting || blocked}
-            title="Interrupt this AI node now, then resume it with optional guidance"
+            title="Stops the agent at once. You can then resume it with guidance."
           >
             {halting ? "Halting…" : "Halt AI node"}
           </button>
@@ -241,7 +241,7 @@ export default function HaltSteerControls({
           {stepCapped && (
             <div className="feedback-reason">
               The AI ran {run.aiTraversalCount ?? 0} steps without human input. Resume to let it
-              carry on — with guidance if it is heading the wrong way — or abandon the run.
+              carry on, with guidance if it is heading the wrong way, or clean up to Backlog.
             </div>
           )}
           {globalMissing && (
@@ -303,7 +303,7 @@ export default function HaltSteerControls({
                 onClick={() => void attempt(onCleanupDone, "Failed to clean up.")}
                 disabled={blocked}
               >
-                Cleanup -&gt; Done
+                Clean up → Done
               </button>
             )}
             {onCleanupBacklog && (
@@ -313,7 +313,7 @@ export default function HaltSteerControls({
                 onClick={() => void attempt(onCleanupBacklog, "Failed to clean up.")}
                 disabled={blocked}
               >
-                Cleanup -&gt; Backlog
+                Clean up → Backlog
               </button>
             )}
           </div>

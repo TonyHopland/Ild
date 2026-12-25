@@ -20,8 +20,8 @@ function SchedulerRunningField() {
       label="Scheduler running"
       help={
         <>
-          When off, nothing new starts. Runs already going carry on to their next node. Same switch
-          as the chip in the header.
+          When off, nothing new starts and schedules don&apos;t fire. Runs already going continue.
+          Same switch as the chip in the header.
           {error && (
             <span className="settings-error" role="alert">
               {" "}
@@ -110,10 +110,9 @@ export default function IldSettings() {
           max={1000}
           fallback={25}
         >
-          How many AI nodes a run may execute before it stops and asks you whether to carry on. The
-          count resets every time a person answers the run, so a back-and-forth between you and the
-          AI never reaches it; an answer from a chat or an outside AI does not reset it. At the cap
-          the run is Waiting for you, and only you can continue it.
+          How many AI nodes a run may execute before it asks you whether to carry on. A
+          person&apos;s answer resets the count, one from a chat or outside AI doesn&apos;t, and
+          only you can continue a run at the cap.
         </NumericSettingField>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.PrHeartbeatSeconds}
@@ -137,10 +136,9 @@ export default function IldSettings() {
           settingKey={SchedulerSettingKeys.ThrottleAutoResume}
           label="Resume throttled runs automatically"
         >
-          When the AI provider stops a step — a usage or session limit, a busy provider — the run is
-          Waiting for you until you click <strong>Resume</strong>. Turn this on to have ILD try the
-          resume for you instead, never before the reset time the provider named. When the attempts
-          below run out it leaves the run for you; resuming it yourself gives it a fresh set.
+          When the provider stops a step (a usage limit, a busy provider), ILD presses{" "}
+          <strong>Resume</strong> for you, never before the reset time the provider named. After the
+          attempts below, the run waits for you.
         </ToggleSettingField>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.ThrottleRetryDelayMinutes}
@@ -150,8 +148,7 @@ export default function IldSettings() {
           fallback={60}
           unit="minutes"
         >
-          How long a throttled run waits before each automatic attempt. A reset time the provider
-          stated can push an attempt later than this, never earlier.
+          A later reset time named by the provider wins.
         </NumericSettingField>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.ThrottleMaxRetries}
@@ -160,8 +157,7 @@ export default function IldSettings() {
           max={100}
           fallback={6}
         >
-          How many automatic attempts a run may spend. Like the AI step cap, the count resets
-          whenever a person answers or resumes the run.
+          Answering or resuming the run resets the count.
         </NumericSettingField>
       </section>
 
@@ -199,11 +195,9 @@ export default function IldSettings() {
           minLabel="0 (next cleanup)"
           unit="days"
         >
-          A run&apos;s worktree, local branch and AI session data are removed as soon as the run
-          ends. The run itself — its node path, event log, human feedback and PR snapshot — stays
-          readable in the run view, analytics and the retro tools for this many days, then is
-          deleted. <strong>0</strong> deletes it at the next cleanup. A run pinned with “Retain”
-          keeps its worktree, branch, AI session data and history until it is unpinned.
+          A run&apos;s worktree, local branch and AI session data are removed when it ends. Its
+          history (path, log, feedback, PR) is deleted after this many days, <strong>0</strong>{" "}
+          meaning at the next cleanup. A pinned run keeps everything until unpinned.
         </NumericSettingField>
       </section>
 

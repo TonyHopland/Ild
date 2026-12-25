@@ -90,7 +90,7 @@ describe("NodeSettingsModal install-on-start option", () => {
   test("reflects an enabled install option as checked", () => {
     renderModal({ startRunInstall: true });
 
-    expect((screen.getByLabelText("Run ild.config install") as HTMLInputElement).checked).toBe(
+    expect((screen.getByLabelText("Run ild.config.json install") as HTMLInputElement).checked).toBe(
       true,
     );
   });
@@ -98,7 +98,7 @@ describe("NodeSettingsModal install-on-start option", () => {
   test("notifies when the install option is toggled on", () => {
     const props = renderModal({ startRunInstall: false });
 
-    fireEvent.click(screen.getByLabelText("Run ild.config install"));
+    fireEvent.click(screen.getByLabelText("Run ild.config.json install"));
 
     expect(props.onStartRunInstallChange).toHaveBeenCalledWith(true);
   });
@@ -106,7 +106,7 @@ describe("NodeSettingsModal install-on-start option", () => {
   test("does not show the install option for non-Start nodes", () => {
     renderModal({ selectedNode: makeNode(NodeType.Cmd) });
 
-    expect(screen.queryByLabelText("Run ild.config install")).toBeNull();
+    expect(screen.queryByLabelText("Run ild.config.json install")).toBeNull();
   });
 });
 

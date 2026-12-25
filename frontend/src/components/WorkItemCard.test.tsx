@@ -35,10 +35,10 @@ function makeItem(overrides: Partial<WorkItem> = {}): WorkItem {
 
 describe("WorkItemCard", () => {
   test.each([
-    ["running", "QA preview is running", "green"],
-    ["starting", "QA preview is starting", "amber"],
-    ["partial", "QA preview is partially running", "amber"],
-    ["failed", "QA preview has a failed service", "red"],
+    ["running", "Preview is running", "green"],
+    ["starting", "Preview is starting", "amber"],
+    ["partial", "Preview is partially running", "amber"],
+    ["failed", "Preview has a failed service", "red"],
   ])("a %s preview shows a %s dot", (previewState, label, tone) => {
     render(<WorkItemCard workItem={makeItem({ previewState })} />);
 

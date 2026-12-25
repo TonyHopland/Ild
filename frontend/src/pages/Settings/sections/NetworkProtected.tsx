@@ -35,10 +35,9 @@ export function ProtectedDestinations({ destinations, onToggle, error }: Props) 
         <h3 className="settings-card-title">Protected destinations</h3>
       </div>
       <p className="settings-card-note">
-        ILD&apos;s own infrastructure and private networks. While a protection is on, agents cannot
-        reach these through the proxy in any mode, and a whitelist entry does not override it.
-        Loopback is always refused. A declared forward to one of them is still allowed, judged by
-        the mode and lists, and is how runs reach a LAN or in-cluster service.
+        ILD&apos;s own infrastructure and private networks. While protected, agents can&apos;t reach
+        them through the proxy in any mode, even with a Whitelist rule. A forward to one is still
+        allowed, judged by the mode and rules. Loopback is always refused.
       </p>
       {error && <div className="settings-error">{error}</div>}
       {off.length > 0 && (

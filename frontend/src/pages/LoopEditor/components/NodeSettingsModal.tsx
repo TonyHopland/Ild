@@ -444,11 +444,9 @@ function OutputsEditor({
     <div className="config-field">
       <label>Outputs</label>
       <small className="config-help-text">
-        The outlets this node can take. Add named ones here, then connect each from the node's top
-        handle. An output hidden with the eye is not offered to the person answering in the run; it
-        still routes as usual. One marked with the shield asks them to confirm before it is taken.
-        The one marked with the arrow is the default: for people who turned on Submit default on
-        Enter, Enter in the feedback box takes it. The square sets the colour of its button.
+        Add named outputs here, then connect each from the top of the node. Eye: hide its button
+        from the person answering (it still routes). Shield: ask them to confirm. Arrow: what Enter
+        takes, with Submit default on Enter. Square: button colour.
       </small>
       {successFailure.map((name) => {
         const wired = wiredSuccessFailure.includes(name);
@@ -642,10 +640,6 @@ function ConditionCasesEditor({
   return (
     <div className="config-field">
       <label>Cases</label>
-      <small className="config-help-text">
-        Each case is evaluated in order; the first whose predicate holds routes to the output it
-        names. If none match, the default output is taken.
-      </small>
       {cases.map((c, index) => (
         <div key={index} className="condition-case-row">
           <div className="match-rule-row">
@@ -739,10 +733,8 @@ function AssignmentsEditor({
     <div className="config-field">
       <label>Assignments</label>
       <small className="config-help-text">
-        Each value is rendered once, against the variables as they were before this node ran, and
-        stored exactly as rendered. Add as a new line puts it after what the variable holds and
-        creates the variable when it is new. No AI, command, or worktree access; the node passes its
-        input on unchanged.
+        Values are rendered from the variables as they were before this node. Add as a new line
+        appends to the variable, creating it if new.
       </small>
       {assignments.map((assignment, index) => (
         <div key={index} className="assignment-row">
@@ -1035,10 +1027,9 @@ export function NodeSettingsModal({
                 <div className="config-field">
                   <label>Match Rules</label>
                   <small className="config-help-text">
-                    Each rule's pattern is matched case-insensitively against the AI output. The
-                    rule matching latest in the output routes to the output it names; no match takes
-                    the success edge. Once saved, connect each output named here from the node's top
-                    handle.
+                    Patterns match the AI output, ignoring case. The rule matching latest in the
+                    output picks the output; with no match the node takes OnSuccess. Connect each
+                    named output from the top of the node.
                   </small>
                   {aiMatchRules.map((rule, index) => (
                     <div key={index}>
@@ -1121,7 +1112,7 @@ export function NodeSettingsModal({
                   checked={startRunInstall}
                   onChange={(event) => onStartRunInstallChange(event.target.checked)}
                 />
-                Run ild.config install
+                Run ild.config.json install
               </label>
             </div>
           )}
@@ -1183,11 +1174,9 @@ export function NodeSettingsModal({
                 placeholder="All checks"
               />
               <small className="config-help-text">
-                Comma separated names from the repository's ild.config.json; leave empty to run
-                every check. The node runs them at the current tree, waits, and takes{" "}
-                <strong>OnSuccess</strong> when all pass and <strong>OnFailure</strong> otherwise.
-                Its output is a summary of the checks, with warnings for flaky tests and a check
-                definition changed in this branch; prompts read it with{" "}
+                Comma separated names from the repository&apos;s ild.config.json; empty runs every
+                check. Takes <strong>OnSuccess</strong> when all pass, otherwise{" "}
+                <strong>OnFailure</strong>. Prompts read the results with{" "}
                 <code>{"{{Checks.Summary}}"}</code> and <code>{"{{Checks.<check>.<Field>}}"}</code>.
               </small>
             </div>
@@ -1206,13 +1195,9 @@ export function NodeSettingsModal({
                 />
               </div>
               <small className="config-help-text">
-                The PR heartbeat fires the reserved outputs listed below on PR state changes; they
-                are always present and cannot be renamed or removed. Only wired outputs route; there
-                is no fallback to success/failure, so wire <strong>on_merged</strong> and{" "}
-                <strong>on_abandoned</strong> to a Cleanup path or the run parks forever once the PR
-                closes. <strong>on_comment</strong> carries review and comment items the run has not
-                been handed yet — while a review has changes requested, on_rejected outranks it
-                every tick, and that round reads the comments with the get_pr_review tool instead.
+                Each output below is taken when the PR reaches that state. Connect{" "}
+                <strong>on_merged</strong> and <strong>on_abandoned</strong>, or a run whose PR is
+                closed outside ILD waits until you clean it up.
               </small>
               {outputsEditor}
             </>
@@ -1221,9 +1206,8 @@ export function NodeSettingsModal({
           {selectedNodeType === NodeType.Condition && (
             <>
               <small className="config-help-text">
-                A switch: each case routes to the output it names when its predicate holds, and the
-                default output is taken when none match. No AI, command, or worktree access. Once
-                saved, connect each output named here from the node's top handle.
+                Cases are checked in order; the first that matches routes to its output, otherwise
+                the default. Connect each output named here from the top of the node.
               </small>
 
               <ConditionCasesEditor
@@ -1247,9 +1231,7 @@ export function NodeSettingsModal({
                 {problems.defaultEdge && (
                   <div className="validation-error">{problems.defaultEdge}</div>
                 )}
-                <small className="config-help-text">
-                  Taken when no case matches. Connect it from the node's top handle.
-                </small>
+                <small className="config-help-text">Taken when no case matches.</small>
               </div>
 
               <div className="config-field">
@@ -1262,7 +1244,7 @@ export function NodeSettingsModal({
                   onChange={onConditionOutputChange}
                 />
                 <small className="config-help-text">
-                  Emitted on every branch. Defaults to a pass-through of the node input.
+                  Passed on by every output. By default the node&apos;s input.
                 </small>
               </div>
             </>

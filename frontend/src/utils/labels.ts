@@ -74,7 +74,7 @@ const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   "Run Crashed": { label: "Run crashed", tone: "danger" },
   "Run Halted": { label: "Run halted", tone: "attention" },
   "Run Cancelled": { label: "Run cancelled", tone: "attention" },
-  "AI Provider Throttled": { label: "AI provider throttled", tone: "attention" },
+  "AI Provider Throttled": { label: "AI provider interrupted", tone: "attention" },
   "Max AI Steps Reached": { label: "Max AI steps reached", tone: "attention" },
   "Global Variable Missing": { label: "Global variable missing", tone: "attention" },
   "Recovery requires review": { label: "Recovery requires review", tone: "attention" },

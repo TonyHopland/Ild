@@ -8,6 +8,7 @@ export const repository = {
   remoteProviderId: "provider-1",
   cloneUrl: "https://git.example.com/example/ild-web.git",
   defaultBranch: "main",
+  defaultIntakeStatus: "Backlog",
   createdAt: "2026-01-01T00:00:00Z",
 };
 

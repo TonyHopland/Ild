@@ -236,7 +236,7 @@ describe("HaltSteerControls", () => {
     expect(screen.getByText(/halted — steer & resume/i)).toBeTruthy();
   });
 
-  test("a halted run's steer window offers Cleanup -> Backlog", () => {
+  test("a halted run's steer window offers Clean up → Backlog", () => {
     const onCleanupBacklog = vi.fn();
     render(
       <HaltSteerControls
@@ -250,7 +250,7 @@ describe("HaltSteerControls", () => {
         onCleanupBacklog={onCleanupBacklog}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /cleanup -> backlog/i }));
+    fireEvent.click(screen.getByRole("button", { name: /clean up → backlog/i }));
     expect(onCleanupBacklog).toHaveBeenCalledTimes(1);
   });
 
