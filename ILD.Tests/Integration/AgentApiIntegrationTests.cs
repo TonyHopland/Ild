@@ -822,7 +822,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         Assert.Equal(1, arr.GetArrayLength());
         var run = arr[0];
         Assert.Equal(runId.ToString(), run.GetProperty("id").GetString());
-        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens.
+        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens, the terminal 0.5 USD and 5 / 7.
         Assert.Equal(1.5m, run.GetProperty("costUsd").GetDecimal());
         Assert.Equal(105, run.GetProperty("inputTokens").GetInt64());
         Assert.Equal(207, run.GetProperty("outputTokens").GetInt64());

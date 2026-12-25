@@ -317,6 +317,26 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         modelUsage = new { opus = new { inputTokens = input, outputTokens = output, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, costUSD = cost } },
     }) + "\n";
 
+    [Fact]
+    public async Task A_Codex_fork_whose_parent_is_gone_is_not_counted_and_that_is_logged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logger = new RecordingLogger<CodexAdapter>();
+        var adapter = new CodexAdapter(
+            _services.GetRequiredService<IServiceScopeFactory>(), logger, Environment());
+        var id = NewId("codex");
+        await using var agent = await adapter.OpenInteractiveAsync(Context(id, continued: false, "codex"));
+        WriteSession("codex", id, Worktree);
+        var rollout = Path.Combine(
+            AgentIsolation.ScratchRoot, "ild-codex-home", _run.Id.ToString("N"), "sessions", $"rollout-2026-01-01T00-00-00-{id}.jsonl");
+        _host.WithFile(rollout, JsonSerializer.Serialize(
+            new { type = "session_meta", payload = new { id, cwd = Worktree, forked_from_id = NewId("codex") } }) + "\n");
+
+        Assert.Empty(await agent.SaveSessionsAsync(ct));
+
+        Assert.Contains(logger.Warnings, m => m.Contains("forked from is not there"));
+    }
+
     // A fork copies the message of the session it came from, which that session's total takes in.
     [Theory]
     [InlineData(true)]
@@ -344,15 +364,15 @@ public sealed class AgentTerminalLaunchTests : IDisposable
         _host.WithFile("/s.jsonl", line + line.Replace("\"a\"", "\"b\""));
         var terminal = new AdapterUsageParser.TerminalEntries(DateTimeOffset.UtcNow);
         var reader = new TerminalSessionReader();
-        Task<AdapterUsageParser.SessionTally?> Read() => reader.ReadAsync(
-            _host, line.Length, "s", "/s.jsonl", 0, () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.PiTally(terminal)), ct);
+        Task<AdapterUsageParser.SessionTally> Read() => reader.ReadAsync(
+            _host, line.Length, "s", "/s.jsonl", 0, () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.PiTally(terminal)), ct);
         // The second piece read forward fails, once the first line has been added.
         var reads = 0;
         _host.OnReadRange = (_, offset) => { if (offset == line.Length && ++reads == 2) throw new IOException("gone"); };
 
         await Assert.ThrowsAsync<IOException>(Read);
 
-        Assert.Equal(20, (await Read())!.Used!.InputTokens);
+        Assert.Equal(20, (await Read()).Used!.InputTokens);
     }
 
     [Fact]

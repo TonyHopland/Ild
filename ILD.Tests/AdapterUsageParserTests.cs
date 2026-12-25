@@ -610,6 +610,7 @@ public class AdapterUsageParserTests
     {
         var used = Tally(
             new AdapterUsageParser.CopilotTally(new AdapterUsageParser.TerminalEntries(Opened)),
+            """{"type":"session.shutdown","timestamp":"2026-06-01T12:00:30Z","data":{"modelMetrics":{"m":{"usage":{"inputTokens":30,"outputTokens":3}}}}}""",
             """{"type":"session.shutdown","timestamp":"2026-06-01T12:01:00Z","data":{"modelMetrics":{"m":{"usage":{"inputTokens":50,"outputTokens":5,"cacheReadTokens":20},"requests":{"cost":3}}}}}""")!;
 
         Assert.Equal((50L, 5L, 20L, (decimal?)null), (used.InputTokens, used.OutputTokens, used.CacheReadTokens, used.CostUsd));

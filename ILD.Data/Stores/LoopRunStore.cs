@@ -988,7 +988,9 @@ public class LoopRunStore : ILoopRunStore
 
     /// <summary>
     /// Fold a soon-to-be-deleted run's metrics into the daily analytics rollup
-    /// keyed by (date, template, primary provider). Queued on the context and
+    /// keyed by (date, template, provider): the run's own figures under its start day
+    /// and primary provider, what its agent terminals used under the day it was spent
+    /// and the opened agent. Queued on the context and
     /// committed by the caller's <c>SaveChanges</c> alongside the deletion.
     /// </summary>
     private async Task ArchiveRunAnalyticsAsync(LoopRun run, IReadOnlyList<EventLog> eventLogs)

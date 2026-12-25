@@ -586,6 +586,31 @@ public class LoopRunsControllerTests
     }
 
     [Fact]
+    public async Task GetById_counts_what_Open_agent_used_in_the_totals_and_says_that_part()
+    {
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.WaitingHuman };
+        var store = new Mock<ILoopRunStore>();
+        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+        store.Setup(s => s.GetRunNodesWithNodeAsync(run.Id))
+            .ReturnsAsync([new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, InputTokens = 100, OutputTokens = 10, CostUsd = 1m }]);
+        store.Setup(s => s.GetSessionBindingsAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunSessionBinding>());
+        store.Setup(s => s.GetVariablesAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunVariable>());
+        using var db = new TestDb();
+        var controller = BuildController(store, new Mock<IRunReclaimer>(), new AdapterSessionSnapshotStore(db.Context));
+        // After the controller, whose setup says no terminal used anything.
+        store.Setup(s => s.GetAgentTerminalUsageAsync(run.Id))
+            .ReturnsAsync([new AgentTerminalUsage { AgentName = "a", InputTokens = 5, OutputTokens = 7, CostUsd = 0.5m }]);
+
+        var payload = Assert.IsType<OkObjectResult>(await controller.GetById(run.Id.ToString())).Value!;
+
+        object? Value(string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
+        Assert.Equal((105L, 17L, 1.5m), ((long)Value("totalInputTokens")!, (long)Value("totalOutputTokens")!, (decimal)Value("totalCostUsd")!));
+        Assert.Equal(
+            [new AgentTerminalUsageTotals("a", 5, 7, 0.5m)],
+            (IReadOnlyList<AgentTerminalUsageTotals>)Value("agentTerminalUsage")!);
+    }
+
+    [Fact]
     public async Task GetAll_projects_the_halt_reason()
     {
         var run = new LoopRun

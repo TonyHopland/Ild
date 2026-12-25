@@ -379,10 +379,10 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// The tally of a rollout an agent terminal writes: it counts on from the total the session had when the terminal
-    /// opened, or, for a session forked in it, from the total inherited. Null when the session it was forked from cannot
-    /// be found, as what was inherited then cannot be told.
+    /// opened, or, for a session forked in it, from the total inherited. Throws when the rollout's first line or the
+    /// session it was forked from cannot be found, as what was inherited then cannot be told.
     /// </summary>
-    private async Task<AdapterUsageParser.SessionTally?> OpenCodexTallyAsync(
+    private async Task<AdapterUsageParser.SessionTally> OpenCodexTallyAsync(
         AdapterUsageParser.TerminalEntries terminal, string sessionsDirectory, string rollout, long? opened, CancellationToken ct)
     {
         if (opened is { } from)
@@ -391,10 +391,12 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
         var firstLine = (await RunHost.ListFilesAsync(sessionsDirectory, Path.GetFileName(rollout), ct))
             .FirstOrDefault(file => file.Path == rollout).FirstLine;
-        if (firstLine is null) return null;
+        if (firstLine is null)
+            throw new InvalidOperationException($"The codex rollout {rollout} cannot be listed, so what it used is not counted.");
         if (AdapterUsageParser.CodexForkedFrom(firstLine) is not { } parent)
             return new AdapterUsageParser.CodexTally(terminal, new TokenUsage(0, 0, null), null);
-        if (!IsSessionId(parent) || await FindRolloutAsync(sessionsDirectory, parent, ct) is not { } parentRollout) return null;
+        if (!IsSessionId(parent) || await FindRolloutAsync(sessionsDirectory, parent, ct) is not { } parentRollout)
+            throw new InvalidOperationException($"The codex session {parent} that {rollout} was forked from is not there, so what the fork used is not counted.");
         return new AdapterUsageParser.CodexTally(
             terminal, null, await AdapterUsageParser.CodexTotalsAsync(SessionLinesFromEnd(parentRollout, ct)));
     }

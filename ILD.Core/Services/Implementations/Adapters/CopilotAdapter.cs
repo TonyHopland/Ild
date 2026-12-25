@@ -224,7 +224,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             => opened is not null
                 ? Task.FromResult<Func<TokenUsage?>?>(null)
                 : adapter.ReadTerminalUsageAsync(_usage, sessionId, SessionFile(_sessions, sessionId), 0,
-                    () => Task.FromResult<AdapterUsageParser.SessionTally?>(new AdapterUsageParser.CopilotTally(Terminal)), ct);
+                    () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.CopilotTally(Terminal)), ct);
 
         public override async Task<AgentLaunch> LaunchAsync()
         {
