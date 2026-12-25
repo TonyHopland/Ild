@@ -2067,9 +2067,9 @@ public class WorkItemManagerTests
         if (!merged) Assert.Equal(output, result.FiredOutput);
         if (!merged) Assert.Equal(edge, result.FiredEdge);
         VerifyFallback(engine, runId, runNodeId, edge, output, inputContains);
-        // The baseline still holds the chosen edge, so a later poll sees nothing new.
+        // The chosen edge is not yet seen, so a poll delivers it if this delivery does not.
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
-        Assert.Contains(edge, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
+        Assert.DoesNotContain(edge, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 
@@ -2081,9 +2081,11 @@ public class WorkItemManagerTests
         ExpectGateThenSnapshot(remote, "32", MergeSnapshot(state: "closed", merged: true));
         var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine1, remote);
         using var _ = db;
-        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/32", "ild/wi-x-run-32", wiredEdges: LoopOutputs.OnMerged);
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/32", "ild/wi-x-run-32", wiredEdges: LoopOutputs.OnMerged);
 
         await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
+
+        Assert.True((await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).IsPrMerged);
 
         eventLog.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
             It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
@@ -2333,7 +2335,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task MergePullRequest_records_the_fired_state_so_a_later_poll_does_not_see_it_as_new()
+    public async Task MergePullRequest_marks_the_run_merged_and_leaves_the_fired_edge_for_a_poll_to_deliver_if_it_cannot()
     {
         var snapshot = MergeSnapshot(state: "closed", merged: true);
         var remote = new Mock<IRemoteProvider>();
@@ -2346,7 +2348,8 @@ public class WorkItemManagerTests
         await mgr.MergePullRequestAsync(TestActors.Human, (await db.Context.LoopRuns.SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).WorkItemId, deleteBranch: false);
 
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
-        Assert.Contains(LoopOutputs.OnMerged, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
+        Assert.True(run.IsPrMerged);
+        Assert.DoesNotContain(LoopOutputs.OnMerged, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 

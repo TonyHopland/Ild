@@ -52,8 +52,17 @@ public sealed partial class LoopEngine
         // omitting the transition — stranding the card in HumanFeedback while the
         // run actively executed. Every resume that flips the run to Running pairs
         // it with this transition (run start, ResumeFromHaltAsync, RetryFromNodeAsync).
-        await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-            reason: "Run resumed", currentLoopRunId: run.Id);
+        try
+        {
+            await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
+                reason: "Run resumed", currentLoopRunId: run.Id);
+        }
+        catch (Exception ex)
+        {
+            // The signal is applied and the run is Running: it is driven either way.
+            _logger.LogWarning(ex, "Run {RunId} resumed, but work item {WorkItemId} could not be moved to Running",
+                runId, run.WorkItemId);
+        }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Running);
         _ = LaunchAfterAwaitAsync(runId);
     }

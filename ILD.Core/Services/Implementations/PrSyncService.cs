@@ -72,13 +72,8 @@ public class PrSyncService : IPrSyncService
             // owns the PR — tagging whatever run is "current" instead could
             // mark the wrong run merged and flip the item to Done while another
             // run is mid-flight.
-            await _loopRunStore.SetPrMergedAsync(run.Id);
-
-            // Merged is the one PR fact worth keeping forever, so it goes onto
-            // the work item's own record and not just the run's.
             var webhook = WorkItemActor.System(_instance.Username, "pr webhook");
-            await _workItems.RecordPullRequestAsync(webhook, run.WorkItemId, run.PrUrl!, run.Id, merged: true,
-                createdAt: run.StartedAt ?? run.CreatedAt);
+            await _workItems.RecordMergeAsync(run.WorkItemId, run.Id, run.PrUrl!, webhook, run.StartedAt ?? run.CreatedAt);
 
             // An active run completes through its own graph (PR node signal →
             // ... → Cleanup → Done). Only when the merged PR belongs to the

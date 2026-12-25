@@ -119,6 +119,37 @@ public class EngineFeedbackResumeTransitionTests
     }
 
     [Fact]
+    public async Task A_signalled_run_is_driven_on_when_its_work_item_cannot_be_moved()
+    {
+        using var h = new LoopEngineHarness();
+        h.AddNode("h", NodeType.Human);
+        h.AddNode("after", NodeType.Cmd);
+        h.AddEdge("h", "after", EdgeType.Custom, "Respond");
+        var humanExec = new ScriptedExecutor(NodeType.Human,
+            new NodeOutcome.NodeStarting("ask"),
+            new NodeOutcome.WaitingAction("Awaiting input", "prompt"));
+        humanExec.Then(
+            new NodeOutcome.NodeStarting("re-entry"),
+            new NodeOutcome.Success(EdgeType.Custom, "human-said-yes", "Respond"));
+        h.Registry.Register(humanExec);
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cmd,
+            new NodeOutcome.NodeStarting("after"),
+            new NodeOutcome.Terminal("done")));
+        h.SeedRun("h");
+        await h.RunAsync();
+        var waitingNode = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
+        h.WorkItemsMock.Setup(m => m.TransitionAsync(
+                It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.Running,
+                It.IsAny<string?>(), It.IsAny<string?>(), h.RunId, It.IsAny<string?>()))
+            .ThrowsAsync(new HttpRequestException("unreachable"));
+
+        await h.Engine.SignalNodeResultAsync(h.RunId, waitingNode.Id, NodeSignal.Custom("Respond", "user-text"));
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(LoopRunStatus.Completed, h.ReloadRun().Status);
+    }
+
+    [Fact]
     public async Task Rejected_signal_does_not_transition_work_item()
     {
         // Edge case: a signal targeting a node that is not WaitingHuman is rejected

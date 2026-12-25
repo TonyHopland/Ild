@@ -186,6 +186,13 @@ public interface IRepositoryManager
     Task<GitRemoteProbe> ProbeRemoteAsync(string cloneUrl, string? branch, CancellationToken cancellationToken = default, GitAuthOptions? auth = null);
 
     /// <summary>
+    /// Whether commit <paramref name="ancestor"/> is <paramref name="descendant"/> or one of its ancestors, asked of
+    /// ILD's own mirror of <paramref name="cloneUrl"/> without contacting the remote. Null when the mirror cannot say,
+    /// as when it does not hold <paramref name="descendant"/>.
+    /// </summary>
+    Task<bool?> IsAncestorAsync(string cloneUrl, string ancestor, string descendant, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Rename the branch <paramref name="oldName"/> checked out in <paramref name="worktreePath"/> to <paramref name="newName"/>
     /// with <c>git branch -m</c>, so the worktree's HEAD follows. Never forces: a <paramref name="newName"/> that exists
     /// is an error, not an overwrite. Runs where the run's code is (the host), so an isolated run's own branch is renamed too.

@@ -1316,6 +1316,27 @@ public class RemoteProviderServiceTests
         Assert.False(snapshot.Draft);
     }
 
+    [Theory]
+    [InlineData("/_apis/policy/evaluations", "branch policies")]
+    [InlineData("/pullrequests/7/statuses", "CI checks")]
+    public async Task GetPullRequestSnapshotAsync_azure_devops_lets_nothing_merge_on_a_read_that_failed(string refused, string unread)
+    {
+        using var db = new TestDb();
+        AddAzureDevOps(db);
+
+        var handler = new AzureHandler()
+            .OnRequest(u => u.Contains(refused), _ => new HttpResponseMessage(HttpStatusCode.InternalServerError))
+            .On(u => u.Contains("/statuses"), "{\"value\":[{\"state\":\"succeeded\"}]}")
+            .On(u => u.Contains("/threads") || u.Contains("/evaluations"), "{\"value\":[]}")
+            .On(u => u.Contains("/pullrequests/7?"), "{\"status\":\"active\",\"mergeStatus\":\"succeeded\",\"lastMergeSourceCommit\":{\"commitId\":\"az-head\"},"
+                + "\"repository\":{\"project\":{\"id\":\"proj-guid\"}}}");
+
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync(AzureRepoUrl, "7");
+
+        Assert.Contains(unread, PrMergeGate.Refusal(snapshot!));
+        Assert.NotEqual(RemotePrCiStatus.Passed, snapshot!.Ci);
+    }
+
     [Fact]
     public async Task GetPullRequestSnapshotAsync_azure_devops_reads_a_draft()
     {

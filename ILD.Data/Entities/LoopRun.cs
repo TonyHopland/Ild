@@ -280,7 +280,7 @@ public class LoopRun : IHasUpdatedAt
     // The commit the PR node last pushed to a pull request that already existed,
     // while the heartbeat has yet to read the pull request with that commit as its
     // head. Set together with clearing PrSnapshot, cleared by the heartbeat once the
-    // forge reports this head. Targeted-only like the columns above.
+    // forge reports this head or one past it. Targeted-only like the columns above.
     [MaxLength(64)]
     public string? PrPushedCommit { get; set; }
 

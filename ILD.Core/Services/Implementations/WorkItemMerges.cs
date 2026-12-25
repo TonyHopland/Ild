@@ -25,6 +25,7 @@ internal sealed class WorkItemMerges
     private readonly ILogger _logger;
     private readonly WorkItemReader _reader;
     private readonly WorkItemAnswers _answers;
+    private readonly BootstrapCredentials _instance;
 
     public WorkItemMerges(
         IWorkItemServerClient server,
@@ -37,8 +38,10 @@ internal sealed class WorkItemMerges
         AgentTerminalHolds terminals,
         ILogger logger,
         WorkItemReader reader,
-        WorkItemAnswers answers)
+        WorkItemAnswers answers,
+        BootstrapCredentials instance)
     {
+        _instance = instance;
         _server = server;
         _options = options;
         _loopRunStore = loopRunStore;
@@ -62,6 +65,22 @@ internal sealed class WorkItemMerges
             return await _server.RecordPullRequestAsync(opts, workItemId, prUrl, loopRunId, merged, createdAt, actor);
         }
         catch (InvalidOperationException) { return false; /* No remote — local only. */ }
+    }
+
+    public async Task RecordMergeAsync(string workItemId, Guid runId, string prUrl, WorkItemActor? mergedBy = null, DateTime? createdAt = null)
+    {
+        var actor = mergedBy ?? WorkItemActor.System(_instance.Username, "pr merge");
+        // The server first: once the run says merged, a read of the item may report it under a system actor.
+        try
+        {
+            if (!await RecordPullRequestAsync(actor, workItemId, prUrl, runId, merged: true, createdAt))
+                _logger.LogWarning("The WorkItem Server did not take the merge of {PrUrl} under {Actor} on work item {WorkItemId}", prUrl, actor.Username, workItemId);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", prUrl, actor.Username, workItemId);
+        }
+        await _loopRunStore.SetPrMergedAsync(runId);
     }
 
     public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, string? pinnedHeadSha = null)
@@ -123,6 +142,9 @@ internal sealed class WorkItemMerges
         }
 
         var current = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
+        // Merged elsewhere, so not under the caller's name.
+        if (current is { Merged: true })
+            await RecordMergeAsync(wi.Id, runId, wi.PrUrl);
         var headMoved = pinnedHeadSha is not null && current is not null && current.HeadSha != pinnedHeadSha;
         var refusal = current is null ? "The pull request's state could not be read. Try again."
             : headMoved ? "The pull request's head moved past the commit that was asked to be merged."
@@ -157,19 +179,9 @@ internal sealed class WorkItemMerges
         // The history entry goes in first, ahead of the snapshot read, the branch and the edge: the WorkItem Server keeps
         // whoever reports a merge first, and the forge's merge webhook (recorded as "pr webhook") races this call. What is
         // left is the instant between the forge's answer and this write, which is accepted: it is a single call, where the
-        // work after it takes seconds. Best effort, as a merge already made is never reported as a failure.
+        // work after it takes seconds.
         if (merged)
-        {
-            try
-            {
-                if (!await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true))
-                    _logger.LogWarning("The WorkItem Server did not take the merge of {PrUrl} under {Actor} on work item {WorkItemId}; the history may name the webhook instead", wi.PrUrl, mergedBy.Username, wi.Id);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", wi.PrUrl, mergedBy.Username, wi.Id);
-            }
-        }
+            await RecordMergeAsync(wi.Id, runId, wi.PrUrl, mergedBy);
 
         // Never the run's stored snapshot: it is as old as the last poll, and the
         // answer to "what happened to the pull request" is whatever it is now.
@@ -178,6 +190,8 @@ internal sealed class WorkItemMerges
         var wired = await LoadWiredPrEdgesAsync(runId);
         if (!merged)
         {
+            if (fresh is { Merged: true })
+                await RecordMergeAsync(wi.Id, runId, wi.PrUrl);
             // A pull request merged elsewhere is not a failed merge.
             if (fresh is null || !PrNodeEdges.ActiveStates(fresh).Contains(LoopOutputs.OnMerged))
                 await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed,
@@ -269,10 +283,11 @@ internal sealed class WorkItemMerges
     /// node, so the node's standard output stands in: OnSuccess for a merge, OnFailure
     /// for a conflict or failed checks, with the edge's own description as the input.
     /// The event records both, so the run shows what the state chose and what fired.
-    /// The state is first written into the poller's baseline, so a later poll that
-    /// reads the same state sees nothing newly true; the engine's WaitingHuman check
-    /// lets only one of this and a concurrent poll complete the node. A run that has
-    /// ended, or is not waiting at its PR node, has nothing to continue.
+    /// The other states are first written into the poller's baseline, so a later poll
+    /// does not act on them; the edge being delivered is left out, so a poll delivers
+    /// it if this does not. The engine's WaitingHuman check lets only one of this and
+    /// a concurrent poll complete the node. A run that has ended, or is not waiting at
+    /// its PR node, has nothing to continue.
     /// </summary>
     private async Task<string> FireMergeEdgeAsync(
         string workItemId, Guid runId, string edge, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
@@ -280,7 +295,7 @@ internal sealed class WorkItemMerges
         if (wired.NodeId is { } prNodeId && fresh is not null)
         {
             var states = PrNodeEdges.ActiveStates(fresh);
-            states.Add(edge);
+            states.Remove(edge);
             await _loopRunStore.TryRecordPrPollAsync(runId, prNodeId, PrSnapshotJson.Serialize(fresh), string.Join(",", states));
         }
 

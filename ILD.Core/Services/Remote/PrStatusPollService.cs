@@ -48,6 +48,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRequestEvents? _requestEvents;
     private readonly ProviderAutoMergeCancels _cancels;
+    private readonly IProviderStore? _providers;
+    private readonly IRepositoryManager? _repositories;
 
     private readonly AgentTerminalHolds _holds;
 
@@ -63,8 +65,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IWorkItemNotifier? boardNotifier = null,
         IWorkItemChangeFeed? changeFeed = null,
         IRequestEvents? requestEvents = null,
-        ProviderAutoMergeCancels? cancels = null)
+        ProviderAutoMergeCancels? cancels = null,
+        IProviderStore? providers = null,
+        IRepositoryManager? repositories = null)
     {
+        _providers = providers;
+        _repositories = repositories;
         _holds = holds;
         _runs = runs;
         _remote = remote;
@@ -125,18 +131,27 @@ public sealed class PrStatusPollService : IPrStatusPollService
             return;
 
         // A push by the PR node cleared the stored result and recorded the commit it
-        // pushed. Until the forge reports that commit as the head, this read may still
-        // describe the previous one, so the whole tick waits: nothing stored, no edge,
-        // no merge, no event. There is no timeout; a head that never matches (a force
-        // push over that commit) leaves the card blank until a person steps in.
+        // pushed. Until the forge reports that commit, or one that moved past it, as the
+        // head, this read may still describe the previous one, so the whole tick waits:
+        // nothing stored, no edge, no merge, no event. A merged or closed pull request
+        // does not wait, but is read without its CI result. There is no timeout; a head
+        // forced back to an older commit waits until the pull request is merged or closed.
         if (run.PrPushedCommit is { } pushed)
         {
-            if (!string.Equals(snapshot.HeadSha, pushed, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(snapshot.HeadSha, pushed, StringComparison.OrdinalIgnoreCase)
+                || await HasMovedPastAsync(run, snapshot.HeadSha, pushed, ct))
+            {
+                await _runs.ClearPrPushedCommitAsync(run.Id, pushed);
+                run.PrPushedCommit = null;
+            }
+            else if (snapshot.Merged || !string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
+                snapshot = snapshot with { Ci = RemotePrCiStatus.None, FailedChecks = [] };
+            else
                 return;
-            await _runs.ClearPrPushedCommitAsync(run.Id, pushed);
-            run.PrPushedCommit = null;
         }
 
+        if (snapshot.Merged && !run.IsPrMerged)
+            await RecordMergeAsync(run);
         await StaleMergeRequestsAsync(run.WorkItemId, snapshot);
 
         var runNode = await ResolveRunNodeAsync(run);
@@ -181,7 +196,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
             && announced != ChecksMarker(snapshot.HeadSha, standing);
         if (announce)
             announced = ChecksMarker(snapshot.HeadSha!, standing!);
-        var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
+        string Baseline(IEnumerable<string> states) => string.Join(",", announced is null ? states : states.Append(announced));
+        // A newly true state with an edge counts as seen only once the run was told: the run leaves the node on it, and
+        // parking there again resets the baseline, so an interruption before that tells it again and nothing else does.
+        var storedStates = Baseline(newStates.Where(s => !(newlyTrue.Contains(s) && connected.Contains(s))));
         // Claimed before the baseline moves, so no terminal opens between recording a state and acting on it.
         using var advancing = _holds.TryAdvance(run.Id);
         if (advancing is null)
@@ -208,6 +226,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         switch (await TryAutoMergeAsync(run, snapshot, repoUrl, prNumber))
         {
             case AutoMergeOutcome.Merged:
+                // All of it seen: a read lagging behind the merge must not fire on what was true before it.
+                await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, Baseline(newStates));
                 return;
             case AutoMergeOutcome.HeadMoved:
                 // This snapshot, and the edge states worked out from it, belong to a commit that is
@@ -251,10 +271,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 // took it inside the window. Firing on_comment now would start a
                 // round on a reason naming findings it will never be handed, so
                 // it drops out of the running; but returning outright would
-                // strand whatever else went true this tick. The baseline was
-                // saved above, so an approval or a green CI that lost the
-                // priority contest to a batch which then vanished is already
-                // counted as seen, and nothing clears that until a re-park.
+                // strand whatever else went true this tick.
                 candidates.Remove(LoopOutputs.OnComment);
             }
             else
@@ -290,6 +307,21 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (countedReview is { } counted)
             await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+    }
+
+    private async Task<bool> HasMovedPastAsync(LoopRun run, string? head, string pushed, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(head) || run.RepositoryId is not { } repositoryId || _providers is null || _repositories is null)
+            return false;
+        var repository = await _providers.GetRepositoryByIdAsync(repositoryId);
+        // ILD's push is never forced, so every older head is an ancestor of what it pushed.
+        return repository is not null && await _repositories.IsAncestorAsync(repository.CloneUrl, head, pushed, ct) == false;
+    }
+
+    private async Task RecordMergeAsync(LoopRun run)
+    {
+        if (_workItems is not null)
+            await _workItems.RecordMergeAsync(run.WorkItemId, run.Id, run.PrUrl!, createdAt: WorkItemReader.RunPrCreatedAt(run));
     }
 
     /// <summary>A merge request is only for the pull request as it was asked about: it goes stale once that is closed or merged, or its head moves on.</summary>
@@ -468,6 +500,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         }
 
         await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldMerged, null);
+        await RecordMergeAsync(run);
         await _eventLog.TryAppendAsync(run.Id, EventType.PrMerged, $"PR {run.PrUrl} merged by ILD (Merge permission)", _log);
         await _notifier.PrSnapshotChangedAsync(run.Id);
 
@@ -532,8 +565,13 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
         var prNumber = RemotePrUrl.ExtractPrNumber(run.PrUrl);
         // A pull request URL that names no pull request was never armed: the arming needed its number.
+        RemotePrStatus? status = repoUrl is null || prNumber is null
+            ? null
+            : await _remote.GetPullRequestStatusAsync(repoUrl, prNumber);
+        if (status == RemotePrStatus.Merged && !run.IsPrMerged)
+            await RecordMergeAsync(run);
         var cancelled = repoUrl is null || prNumber is null
-            || await _remote.GetPullRequestStatusAsync(repoUrl, prNumber) is RemotePrStatus.Merged or RemotePrStatus.Closed
+            || status is RemotePrStatus.Merged or RemotePrStatus.Closed
             || await _remote.DisablePullRequestAutoMergeAsync(repoUrl, prNumber);
         if (cancelled)
         {
