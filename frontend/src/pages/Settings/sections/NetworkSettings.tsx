@@ -936,7 +936,7 @@ export default function NetworkSettings() {
               : "No destinations recorded yet."}
           </p>
         ) : (
-          <table className="net-table" aria-label="Traffic log">
+          <table className="net-table net-log" aria-label="Traffic log">
             <thead>
               <tr>
                 <th>When</th>
@@ -1087,12 +1087,14 @@ export default function NetworkSettings() {
           padding: 0 0.4rem 0.35rem;
         }
         .net-table td { padding: 0.45rem 0.4rem; border-top: 1px solid #2d2d44; color: #c0c0d0; vertical-align: top; }
+        .net-log td { vertical-align: baseline; }
         .net-row-idle { opacity: 0.55; }
         .net-idle-note { font-size: 0.7rem; color: #707090; margin-left: 0.4rem; }
         .net-host { font-family: monospace; color: #e0e0e0; }
         .net-port { color: #707090; }
         .net-sub { display: block; font-size: 0.72rem; color: #707090; }
-        td.net-sub, .net-sub .net-host { display: inline; font-size: 0.72rem; }
+        td.net-sub { display: table-cell; }
+        .net-sub .net-host { font-size: 0.72rem; }
         .net-count {
           margin-left: 0.4rem;
           padding: 0.05rem 0.35rem;
