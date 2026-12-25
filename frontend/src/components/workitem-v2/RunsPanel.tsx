@@ -412,6 +412,8 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
   );
 }
 
+const RUN_REREAD_MS = 5000;
+
 type RunDetailProps = Omit<RunsPanelProps, "runs" | "runsUnknown" | "runLock"> & {
   runId: string;
   runLock: RunActionLock;
@@ -449,8 +451,9 @@ function RunDetail({
 }: RunDetailProps) {
   const [runDetail, setRunDetail] = useState<LoopRun | null>(null);
   const [loading, setLoading] = useState(true);
-  // The latest read failed, so the run shown is as an earlier one found it.
-  const [stale, setStale] = useState(false);
+  // How many reads in a row have failed. While any has, the run shown is as an
+  // earlier read found it.
+  const [failedReads, setFailedReads] = useState(0);
   const [confirmingReclaim, setConfirmingReclaim] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
@@ -484,9 +487,13 @@ function RunDetail({
         failed = (error as Partial<ApiError> | null)?.status !== 404;
       }
       if (read !== reads.current) return;
-      if (!failed) setRunDetail(data);
-      setStale(failed);
       setLoading(false);
+      if (failed) {
+        setFailedReads((count) => count + 1);
+        return;
+      }
+      setRunDetail(data);
+      setFailedReads(0);
       setReadAfter(settledBefore);
     },
     [runId],
@@ -498,6 +505,13 @@ function RunDetail({
   useEffect(() => {
     void readRun(settled);
   }, [readRun, workItem, settled]);
+
+  // A failed read is asked again, or the controls could wait for it for good.
+  useEffect(() => {
+    if (failedReads === 0) return;
+    const retry = setTimeout(() => void readRun(settled), RUN_REREAD_MS);
+    return () => clearTimeout(retry);
+  }, [failedReads, readRun, settled]);
 
   const templateId = runDetail?.loopTemplateId;
   const templateVersion = runDetail?.templateVersion;
@@ -543,8 +557,7 @@ function RunDetail({
 
   // Halt, steer and abandon act on the work item's current run, which need not
   // be the run shown here; they hold that run's slot. Their handlers come from
-  // the dialog and handle their own failures, but for a resume note's, which the
-  // steer control shows.
+  // the dialog and let a failure through, for the control that was pressed to show.
   const currentRunId = workItem.currentLoopRunId;
   const holdingCurrentRun = <A extends unknown[]>(
     kind: RunAction,
@@ -697,7 +710,7 @@ function RunDetail({
 
   return (
     <>
-      {stale && (
+      {failedReads > 0 && (
         <div className="wiv2-error" role="status">
           This run could not be refreshed; it is shown as last read.
         </div>
@@ -940,6 +953,11 @@ export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }
   return (
     <div className="wiv2-runs">
       <div className="wiv2-runs-list">
+        {runsUnknown && (
+          <div className="wiv2-error" role="status">
+            {runsUnknown}
+          </div>
+        )}
         {visibleRuns.map((run) => {
           const status = normalizeRunStatus(run.status);
           return (

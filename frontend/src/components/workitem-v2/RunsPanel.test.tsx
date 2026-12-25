@@ -746,6 +746,9 @@ describe("RunsPanel re-read after an action", () => {
       expect(await screen.findByText(/could not be refreshed/)).not.toBeNull();
       expect(screen.getByText("Node of aaaaaaaa")).not.toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: /retain/i }).disabled).toBe(
+        true,
+      );
       expect(runEntry(RUN_A)).not.toBeNull();
     },
   );

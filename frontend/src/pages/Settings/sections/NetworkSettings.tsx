@@ -177,6 +177,29 @@ function useGuardedList<T extends { id: string }>(
 }
 
 /**
+ * A single value read from the server: only the latest read is applied. `drop`
+ * discards the reads in flight, for a change made here that they predate.
+ */
+function useLatestRead<T>(read: () => Promise<T>, apply: (value: T) => void) {
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const mine = ++seq.current;
+    try {
+      const value = await read();
+      if (mine === seq.current) apply(value);
+    } catch {
+      // The value shown stays.
+    }
+  }, [read, apply]);
+  const drop = useCallback(() => {
+    seq.current++;
+  }, []);
+  return { refresh, drop };
+}
+
+const readMode = () => settingsService.get(NetworkSettingKeys.Mode);
+
+/**
  * The Network page: the mode, one table of rules for both lists, the forwards
  * that carry traffic no proxy can read, and the live destination log the rules
  * are usually written from. Everything updates in place from the hub, so a click
@@ -253,49 +276,30 @@ export default function NetworkSettings() {
     setForwardError,
     "Failed to load the forwards.",
   );
-  const refreshProtected = useCallback(async () => {
+  const protectedList = useGuardedList(
+    networkService.getProtected,
+    setProtectedDestinations,
+    setProtectedError,
+    "Failed to load the protected destinations.",
+  );
+  const refreshProtected = protectedList.refresh;
+
+  const toggleProtected = async (id: string, enabled: boolean) => {
     try {
-      setProtectedDestinations(await networkService.getProtected());
+      protectedList.replace(await networkService.setProtected(id, enabled));
       setProtectedError(null);
     } catch (err) {
-      setProtectedError(describeError(err, "Failed to load the protected destinations."));
+      // Read first: a read that lands clears the error.
+      await refreshProtected();
+      setProtectedError(describeError(err, "Failed to change the protection."));
     }
-  }, []);
-
-  const toggleProtected = useCallback(
-    async (id: string, enabled: boolean) => {
-      try {
-        const updated = await networkService.setProtected(id, enabled);
-        setProtectedDestinations((prev) => prev.map((d) => (d.id === id ? updated : d)));
-        setProtectedError(null);
-      } catch (err) {
-        setProtectedError(describeError(err, "Failed to change the protection."));
-        await refreshProtected();
-      }
-    },
-    [refreshProtected],
-  );
+  };
   const refreshEntries = entryList.refresh;
   const refreshForwards = forwardList.refresh;
 
-  const refreshStatus = useCallback(
-    () =>
-      networkService
-        .getStatus()
-        .then(setStatus)
-        .catch(() => {}),
-    [],
-  );
-  const refreshMode = useCallback(
-    () =>
-      settingsService
-        .get(NetworkSettingKeys.Mode)
-        .then((s) => {
-          setMode(parseMode(s.value));
-        })
-        .catch(() => {}),
-    [],
-  );
+  const { refresh: refreshStatus } = useLatestRead(networkService.getStatus, setStatus);
+  const applyMode = useCallback((s: { value: string }) => setMode(parseMode(s.value)), []);
+  const { refresh: refreshMode, drop: dropModeReads } = useLatestRead(readMode, applyMode);
   // The forwards go with the policy: their listener set and the verdict on each
   // destination both move with the lists and the mode.
   const refreshPolicy = useCallback(
@@ -476,6 +480,7 @@ export default function NetworkSettings() {
 
   const changeMode = async (next: NetworkMode) => {
     const previous = mode;
+    dropModeReads();
     setMode(next);
     setModeError(null);
     try {
@@ -483,6 +488,8 @@ export default function NetworkSettings() {
     } catch (err) {
       setMode(previous);
       setModeError(describeError(err, "Failed to change the mode."));
+      // The dropped read was the first one.
+      if (previous === null) void refreshMode();
       return;
     }
     if (next === "whitelist" && previous !== "whitelist") void warnAboutUnallowed();

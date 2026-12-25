@@ -66,7 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
-
 - **A lost connection, a killed check or a failed restore no longer counts as a result or loses a run's work, and a preview can be stopped whatever its config file holds.**
 - **A pull request's merge or new state is no longer missed after someone else's push or an interruption, a merge is recorded however it was made, and Azure DevOps is not merged when its policies or checks cannot be read or a check result belongs to an earlier push.**
 - **Cancel, Pause and Halt hold, and a run no longer gets stuck after a restart, a card moved on the board or running out of memory.**

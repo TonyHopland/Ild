@@ -423,9 +423,8 @@ export function useWorkItemDetail(
 
   const handleCleanupBacklog = () => runAction((id) => workItemService.cleanupToBacklog(id));
 
-  // Reclaims a finished run's worktree and branch. Unlike the actions above it
-  // lets the failure through: reclaiming can legitimately be refused (409), and
-  // the panel that offered the action is where that has to be read.
+  // Reclaims a finished run's worktree and branch. It can legitimately be refused
+  // (409), and the panel that offered the action is where that has to be read.
   const handleReclaimRun = useCallback(
     async (runId: string) => {
       await loopRunService.cleanup(runId);

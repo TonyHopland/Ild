@@ -13,7 +13,7 @@ import type {
 import { WorkItemHubProvider } from "../../../hooks/useWorkItemHub";
 import { Link, MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
-import { fakeHub, routeHubs } from "../../../test-support";
+import { deferred, fakeHub, routeHubs } from "../../../test-support";
 
 function Providers({ children }: { children: ReactNode }) {
   return (
@@ -194,6 +194,37 @@ describe("Network settings", () => {
 
     await waitFor(() => expect(setProtected).toHaveBeenCalledWith("database", false));
     expect((await screen.findByRole("alert")).textContent).toMatch(/ILD.s database/);
+  });
+
+  test("a refused protection change stays explained after the protections are read again", async () => {
+    mockServices();
+    vi.spyOn(services.networkService, "setProtected").mockRejectedValue({
+      status: 409,
+      message: "The protection is locked.",
+    });
+    render(<NetworkSettings />, { wrapper: Providers });
+
+    fireEvent.click(await screen.findByLabelText("Protect ILD database"));
+    fireEvent.click(await screen.findByRole("button", { name: "Switch off" }));
+
+    expect(await screen.findByText(/The protection is locked/)).toBeTruthy();
+    await waitFor(() => expect(services.networkService.getProtected).toHaveBeenCalledTimes(2));
+  });
+
+  test("connecting reads again, and a slower earlier read does not undo it", async () => {
+    mockServices();
+    const first = deferred<NetworkProtectedDestination[]>();
+    vi.spyOn(services.networkService, "getProtected")
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([{ ...database, name: "Read after connecting" }]);
+    hub.setState("connecting");
+    render(<NetworkSettings />, { wrapper: Providers });
+
+    await hub.changeState("connected");
+    expect(await screen.findByText("Read after connecting")).toBeTruthy();
+    await act(async () => first.resolve([database]));
+
+    expect(screen.getByText("Read after connecting")).toBeTruthy();
   });
 
   test("a protected destination with only ranges lists them, and one with nothing shows a dash", async () => {
