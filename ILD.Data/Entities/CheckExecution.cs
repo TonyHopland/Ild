@@ -59,6 +59,9 @@ public class CheckExecution
     /// <summary>The execution that holds the result for this one's tree, when this one was not run because that result existed by the time it could start; null otherwise. It ends Cancelled.</summary>
     public Guid? SupersededById { get; set; }
 
+    /// <summary>Given up on because the worktree kept changing while it ran.</summary>
+    public bool TreeKeptChanging { get; set; }
+
     /// <summary>How many results of the execution passed, set when it finishes; null for one that has not, or finished before the counts were kept.</summary>
     public int? PassedTests { get; set; }
 

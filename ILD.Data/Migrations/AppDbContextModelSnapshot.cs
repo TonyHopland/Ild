@@ -935,6 +935,9 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("TreeKeptChanging")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LoopRunId", "Check", "TreeHash", "DefinitionHash");

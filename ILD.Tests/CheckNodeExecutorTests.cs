@@ -523,6 +523,22 @@ public class CheckNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_check_given_up_on_because_the_tree_kept_changing_is_not_started_again()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Cancelled);
+        fixture.Executions["unit"].Error = "Check 'unit' was not reported: add churn.txt to .gitignore.";
+        fixture.Executions["unit"].TreeKeptChanging = true;
+        fixture.TreeOf = _ => "moved";
+
+        var outcomes = await RunAsync(fixture);
+
+        var wait = Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]);
+        Assert.Equal(HumanFeedbackReasons.ChecksWithoutResult, wait.Reason);
+        Assert.Contains(fixture.Executions["unit"].Error!, wait.Output);
+        Assert.Single(fixture.Started);
+    }
+
+    [Fact]
     public async Task The_failure_output_lists_only_the_checks_that_failed_at_the_current_tree_with_the_end_of_their_logs()
     {
         var fixture = new Fixture("frontend", "lint", "dotnet")
