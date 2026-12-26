@@ -1,8 +1,14 @@
 import { heldBy, lapsedFrom } from "../src/test-fixtures/claims";
 import { item } from "../src/test-fixtures/needsYou";
 import { runOf, workItem } from "../src/test-fixtures/runs";
-import { LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
+import {
+  AiProviderOverrideMode,
+  LoopRunStatus,
+  WorkItemStatus,
+  type WorkItem,
+} from "../src/types";
 import { expect, Refusal, test } from "./support/app";
+import { ask } from "./support/ask";
 import { expectClearOfChat, expectInside, expectNoSidewaysScroll } from "./support/geometry";
 
 const noRunHere: Partial<WorkItem> = {
@@ -12,7 +18,8 @@ const noRunHere: Partial<WorkItem> = {
   humanFeedbackActions: null,
   worktreePath: null,
 };
-const NAME = "the-machine-under-the-desk-in-the-attic-room-of-somebody";
+// The longest an ILD can have.
+const NAME = "the-machine-under-the-desk-in-the-attic-room-of-somebody".padEnd(100, "x");
 
 test(
   "an item another ILD works on is marked on its card, and can only be read in its dialog",
@@ -162,3 +169,94 @@ test(
     await expect(notice).toHaveCount(0);
   },
 );
+
+test(
+  "an answer being typed when another ILD takes the item stays readable, and closing asks first",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const asked = item("92");
+    ask(server, asked);
+    await page.goto("/taskboard/92");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("textbox").fill("Split the second step");
+
+    Object.assign(asked, {
+      ...noRunHere,
+      status: WorkItemStatus.Running,
+      claim: heldBy(NAME),
+    });
+    server.push("work-item", "WorkItemStateChanged", {
+      workItemId: "92",
+      newStatus: WorkItemStatus.Running,
+    });
+
+    const notice = dialog.getByRole("alert");
+    await expect(notice).toContainText(`Not delivered: claimed by ${NAME}`);
+    await expect(notice).toContainText("Split the second step");
+    await expectNoSidewaysScroll(page, dialog);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByText("Discard unsaved changes?")).toBeVisible();
+  },
+);
+
+test(
+  "the longest name of an ILD wraps inside its row in Needs you",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    server.items = [item("62", { ...noRunHere, claim: heldBy(NAME) })];
+    await page.goto("/needs-you");
+    const row = page.locator('[data-entry-id="parked:62"]');
+    await expectInside(row.getByText(`Claimed by ${NAME}`), row);
+  },
+);
+
+test("a card shows neither an old reason to wait nor a date the server does not know", async ({
+  server,
+  page,
+}) => {
+  const running = { ...noRunHere, status: WorkItemStatus.Running };
+  server.items = [
+    workItem({ ...running, id: "wi-1", humanFeedbackReason: "Claimed by Office PC" }),
+    workItem({
+      ...running,
+      id: "wi-2",
+      claim: heldBy("Gaming PC", { lastSeenAt: null, expiresAt: null }),
+    }),
+  ];
+  await page.goto("/taskboard");
+  const held = page.locator('[data-work-item-id="wi-2"]');
+  await expect(held).toContainText("Claimed by Gaming PC");
+  await expect(held).not.toContainText("Last seen");
+  await expect(page.locator('[data-work-item-id="wi-1"]')).not.toContainText("Claimed by");
+
+  await held.click();
+  await expect(page.getByRole("dialog").getByRole("note")).toHaveText(
+    "Claimed by Gaming PCYou can read it here, but not change it.",
+  );
+});
+
+test("a pinned AI agent this ILD does not have is named in the form and kept when only its use changes", async ({
+  server,
+  page,
+}) => {
+  server.items = [
+    workItem({
+      ...noRunHere,
+      status: WorkItemStatus.Backlog,
+      aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+      aiProviderOverrideId: null,
+      agentIsMissing: true,
+    }),
+  ];
+  await page.goto("/taskboard/wi-1");
+  const dialog = page.getByRole("dialog", { name: "Work item details" });
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  await expect(dialog.getByLabel("Agent", { exact: true }).locator("option:checked")).toHaveText(
+    "An agent this ILD does not have",
+  );
+  await dialog.getByLabel("AI agent override").selectOption(AiProviderOverrideMode.OverrideDefault);
+  await dialog.getByRole("button", { name: "Update" }).click();
+  await expect
+    .poll(() => server.writes.find((w) => w.call === "PUT /workitems/wi-1")?.body)
+    .toEqual({ aiProviderOverride: AiProviderOverrideMode.OverrideDefault });
+});

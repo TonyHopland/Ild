@@ -11,38 +11,12 @@ import {
 import { parkedRun } from "../src/test-fixtures/parkedNode";
 import { LoopRunNodeStatus, NodeType, type WorkItem } from "../src/types";
 import { expect, test, type FakeServer } from "./support/app";
+import { ask, PLAN } from "./support/ask";
 import { box, expectClearOfChat, expectOnScreen } from "./support/geometry";
 
 const check = node("review", "Run checks", NodeType.Check, {
   outputs: [{ name: "OnSuccess" }, { name: "Needs Work" }],
 });
-
-const PLAN = "I drafted the plan. Is this the scope you want?";
-
-/** The item's run waits at a Human node that asks with the agent's last message. */
-function ask(server: FakeServer, ...parked: WorkItem[]) {
-  server.items = parked;
-  server.loops[0] = { ...server.loops[0], ...graph(reviewNode) };
-  server.runs = parked.map((i) =>
-    parkedRun("review", {
-      id: i.currentLoopRunId!,
-      workItemId: i.id,
-      ...TEMPLATE,
-      loopTemplateId: "tmpl-1",
-      waitingRunNodeId: "exec-review",
-      nodes: [
-        ...visited("Triage", "Plan"),
-        {
-          ...visited("Review Proposal")[0],
-          id: "exec-review",
-          status: LoopRunNodeStatus.WaitingHuman,
-        },
-      ],
-    }),
-  );
-  server.prompt = `Review this:\n\n${PLAN}`;
-  server.message = PLAN;
-}
 
 function park(server: FakeServer, parked: WorkItem) {
   server.items = [parked];

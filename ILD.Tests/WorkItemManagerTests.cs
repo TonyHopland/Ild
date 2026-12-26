@@ -3611,8 +3611,8 @@ public class WorkItemManagerTests
         SeedRun(db, a, LoopRunStatus.Failed, now.AddHours(-1), "/worktrees/a-retry");
         SeedRun(db, b, LoopRunStatus.Completed, now.AddHours(-2), "/worktrees/b-old");
         var bLatest = SeedRun(db, b, LoopRunStatus.Completed, now.AddHours(-1), "/worktrees/b");
-        await db.LoopRuns.SetWorkItemStatusReasonAsync(a, "waiting on review");
-        await db.LoopRuns.SetWorkItemStatusReasonAsync(c, "blocked upstream");
+        foreach (var (id, reason) in new[] { (a, "waiting on review"), (c, "blocked upstream") })
+            await mgr.ParkWithoutRunAsync(TestActors.Human, id, reason);
         var expected = new Dictionary<string, (Guid? Run, bool Preview, string? Reason)>
         {
             [target] = (null, false, null),

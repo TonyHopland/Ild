@@ -27,17 +27,27 @@ export function HeldNotice({ holder, itemId }: { holder: ClaimHolder; itemId: st
             claimedBy(holder.name)
           )}
         </strong>
-        , last seen{" "}
-        <time dateTime={holder.lastSeenAt} title={new Date(holder.lastSeenAt).toLocaleString()}>
-          {formatRelativeTime(holder.lastSeenAt, now)}
-        </time>
+        {holder.lastSeenAt && (
+          <>
+            , last seen{" "}
+            <time dateTime={holder.lastSeenAt} title={new Date(holder.lastSeenAt).toLocaleString()}>
+              {formatRelativeTime(holder.lastSeenAt, now)}
+            </time>
+          </>
+        )}
       </p>
       <p>
-        You can read it here, but not change it. If {holder.name} stays silent, it becomes free{" "}
-        <time dateTime={holder.expiresAt} title={new Date(holder.expiresAt).toLocaleString()}>
-          {formatTimeUntil(holder.expiresAt, now)}
-        </time>
-        .
+        You can read it here, but not change it.
+        {holder.expiresAt && (
+          <>
+            {" "}
+            If {holder.name} stays silent, it becomes free{" "}
+            <time dateTime={holder.expiresAt} title={new Date(holder.expiresAt).toLocaleString()}>
+              {formatTimeUntil(holder.expiresAt, now)}
+            </time>
+            .
+          </>
+        )}
       </p>
     </div>
   );

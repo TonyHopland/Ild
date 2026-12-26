@@ -7,7 +7,8 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>
 /// The moment the permissions arrived, recorded once. The old <c>AutoMerge</c> and <c>HIL</c> tags are carried over
 /// into permissions only for an item created before it; every later item gets its repository's defaults and its tags
-/// grant nothing (ADR-0047).
+/// grant nothing (ADR-0047). An ILD installed on an empty database carries nothing over: it was not there before the
+/// permissions, and an agent may have set the tags since.
 /// </summary>
 public sealed class WorkItemPermissionCutoff(IServiceScopeFactory scopes, TimeProvider? clock = null)
 {
@@ -28,9 +29,10 @@ public sealed class WorkItemPermissionCutoff(IServiceScopeFactory scopes, TimePr
                 && DateTime.TryParse(stored.Value, null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
                 return (_value = parsed.ToUniversalTime()).Value;
 
-            var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
-            await store.UpsertAsync(AppSettingKeys.WorkItemPermissionsCarryOverCutoff, now.ToString("O"), ct);
-            return (_value = now).Value;
+            var isUpgrade = (await scope.ServiceProvider.GetRequiredService<IProviderStore>().GetAllRepositoriesAsync()).Count > 0;
+            var cutoff = isUpgrade ? (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime : DateTime.UnixEpoch;
+            await store.UpsertAsync(AppSettingKeys.WorkItemPermissionsCarryOverCutoff, cutoff.ToString("O"), ct);
+            return (_value = cutoff).Value;
         }
         finally { _gate.Release(); }
     }

@@ -148,7 +148,7 @@ export default function WorkItemCard({
   const waiting = queuePill && queuePill.label !== statusLabel ? `, ${queuePill.label}` : "";
 
   // Until it has missed a few heartbeats, its ILD is at work and the item is not about to be free.
-  const silent = holder !== null && seenNow - Date.parse(holder.lastSeenAt) >= SILENT_MS;
+  const silent = !!holder?.lastSeenAt && seenNow - Date.parse(holder.lastSeenAt) >= SILENT_MS;
 
   return (
     <div
@@ -188,23 +188,25 @@ export default function WorkItemCard({
           <span className={`${pillClass(holder ? "info" : "attention")} work-item-claim-pill`}>
             {claimLabel}
           </span>
-          {holder && (
+          {holder?.lastSeenAt && (
             <span>
               Last seen {formatRelativeTime(holder.lastSeenAt, seenNow)}
-              {silent && `, free ${formatTimeUntil(holder.expiresAt, seenNow)}`}
+              {silent && holder.expiresAt && `, free ${formatTimeUntil(holder.expiresAt, seenNow)}`}
             </span>
           )}
         </div>
       )}
-      {workItem.humanFeedbackReason && !claimLabel && (
-        <div className="human-feedback-badge">
-          <span
-            className={`${pillClass(feedbackReasonTone(workItem.humanFeedbackReason))} pill-dot`}
-          >
-            {feedbackReasonLabel(workItem.humanFeedbackReason)}
-          </span>
-        </div>
-      )}
+      {workItem.status === WorkItemStatus.HumanFeedback &&
+        workItem.humanFeedbackReason &&
+        !claimLabel && (
+          <div className="human-feedback-badge">
+            <span
+              className={`${pillClass(feedbackReasonTone(workItem.humanFeedbackReason))} pill-dot`}
+            >
+              {feedbackReasonLabel(workItem.humanFeedbackReason)}
+            </span>
+          </div>
+        )}
       {queuePill && (
         <div className="work-item-queue-status">
           <span className={`${pillClass(queuePill.tone)} pill-dot`}>{queuePill.label}</span>

@@ -135,8 +135,6 @@ describe("a kept reply", () => {
 
     await refuse({ status: 409, claimedBy: "Gaming PC" });
 
-    expect(drafts.movedOn().map(notDelivered)).toEqual([
-      "Claimed by Gaming PC. Your feedback was not delivered.",
-    ]);
+    expect(drafts.movedOn().map(notDelivered)).toEqual(["Not delivered: claimed by Gaming PC"]);
   });
 });

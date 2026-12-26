@@ -985,6 +985,7 @@
 }
 
 .wiv2-runs-elsewhere {
+  overflow-wrap: anywhere;
   margin: 0 0 var(--space-2);
   font-size: var(--fs-sm);
   color: var(--text-2);
@@ -1384,6 +1385,10 @@
 
 /* ---------- qa / misc ---------- */
 
+.wiv2-moved-on {
+  overflow-wrap: anywhere;
+}
+
 .wiv2-moved-on p {
   margin: 0;
 }
@@ -1398,6 +1403,7 @@
 }
 
 .wiv2-empty {
+  overflow-wrap: anywhere;
   color: #606070;
   font-style: italic;
   font-size: 0.85rem;

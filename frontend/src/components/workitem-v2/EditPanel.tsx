@@ -43,6 +43,9 @@ interface Baseline {
   issueUrl: string;
 }
 
+/** Stands in the Agent field for one the item targets and this ILD cannot tell; never sent. */
+const MISSING_AGENT = "missing";
+
 const overrides = (item: WorkItem | null) =>
   (item?.aiProviderOverride ?? AiProviderOverrideMode.None) !== AiProviderOverrideMode.None;
 
@@ -56,7 +59,9 @@ const baselineOf = (item: WorkItem | null): Baseline => ({
   repositoryAddress: item?.repositoryAddress ?? null,
   severalRepositoriesMatch: item?.startBlock?.kind === "severalRepositoriesMatch",
   aiProviderOverride: item?.aiProviderOverride ?? AiProviderOverrideMode.None,
-  aiProviderOverrideId: (overrides(item) && item?.aiProviderOverrideId) || "",
+  aiProviderOverrideId: !overrides(item)
+    ? ""
+    : item?.aiProviderOverrideId || (item?.agentIsMissing || item?.agentName ? MISSING_AGENT : ""),
   agentName: (overrides(item) && item?.agentName) || null,
   branchNameOverride: item?.branchNameOverride ?? "",
   baseBranchOverride: item?.baseBranchOverride ?? "",
@@ -194,8 +199,6 @@ export default function EditPanel({
     onlyTypedLoop || keepsStoredLoop ? [] : typedLoops.filter((name) => !sameTag(name, loopName));
   const missingLoop = storedLoop && !loopNamedBy(storedLoop, templates) ? storedLoop : null;
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
-  // An agent this ILD cannot tell: the empty choice stands for it, and leaves it alone.
-  const unmatchedAgent = overridesProvider && !base.aiProviderOverrideId ? base.agentName : null;
   const agentId = overridesProvider ? aiProviderOverrideId : "";
   const overrideChanged =
     aiProviderOverride !== base.aiProviderOverride || agentId !== base.aiProviderOverrideId;
@@ -363,7 +366,7 @@ export default function EditPanel({
     ...(tagsChanged ? { tags } : {}),
     ...(repositoryId && repositoryId !== base.repositoryId ? { repositoryId } : {}),
     ...(overrideChanged ? { aiProviderOverride } : {}),
-    ...(overrideChanged && !(unmatchedAgent && !agentId) ? { aiProviderOverrideId: agentId } : {}),
+    ...(overrideChanged && agentId !== MISSING_AGENT ? { aiProviderOverrideId: agentId } : {}),
     ...(branchNameOverride.trim() !== base.branchNameOverride
       ? { branchNameOverride: branchNameOverride.trim() }
       : {}),
@@ -414,7 +417,7 @@ export default function EditPanel({
       repositoryId,
       aiProviderOverride,
       aiProviderOverrideId: agentId,
-      agentName: unmatchedAgent && !agentId ? unmatchedAgent : null,
+      agentName: agentId === MISSING_AGENT ? base.agentName : null,
       branchNameOverride: branchNameOverride.trim(),
       baseBranchOverride: baseBranchOverride.trim(),
       issueUrl: issueUrl.trim(),
@@ -825,16 +828,20 @@ export default function EditPanel({
                     disabled={!overridesProvider}
                     onChange={(e) => setAiProviderOverrideId(e.target.value)}
                   >
-                    <option value="">
-                      {unmatchedAgent
-                        ? unmatchedOption(
-                            unmatchedAgent,
-                            detail.aiAgents.some((a) => sameTag(a.name.trim(), unmatchedAgent)),
-                          )
-                        : "Select agent..."}
-                    </option>
+                    <option value="">Select agent...</option>
+                    {base.aiProviderOverrideId === MISSING_AGENT && (
+                      <option value={MISSING_AGENT}>
+                        {base.agentName
+                          ? unmatchedOption(
+                              base.agentName,
+                              detail.aiAgents.some((a) => sameTag(a.name.trim(), base.agentName!)),
+                            )
+                          : "An agent this ILD does not have"}
+                      </option>
+                    )}
                     {overridesProvider &&
                       aiProviderOverrideId &&
+                      aiProviderOverrideId !== MISSING_AGENT &&
                       detail.aiAgents.length > 0 &&
                       !detail.aiAgents.some((a) => a.id === aiProviderOverrideId) && (
                         <option value={aiProviderOverrideId}>Deleted agent</option>

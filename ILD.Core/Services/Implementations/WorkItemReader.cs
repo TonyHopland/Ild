@@ -70,7 +70,7 @@ internal sealed class WorkItemReader
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var view = await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults);
+            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults, OthersLastSeen(opts));
         _permissions.SendDefaults(opts, defaults);
         return view;
     }
@@ -78,12 +78,13 @@ internal sealed class WorkItemReader
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
         WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests,
-        WorkItemPermissionDefaults.PermissionDefaults defaults)
+        WorkItemPermissionDefaults.PermissionDefaults defaults, Lazy<Task<DateTime?>> othersLastSeen)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
-        if (remote.Claim?.IsElsewhere == true) (runs, statusReason, pendingRequests) = ([], null, 0);
+        runs = await RunsSpeakingForAsync(remote, runs, othersLastSeen);
+        statusReason = ReasonGivenHere(remote, statusReason);
+        if (remote.Claim?.IsHeldElsewhere == true) pendingRequests = 0;
         var currentRun = CurrentRun(runs);
-        if (currentRun is not null && WaitsForAnotherIld(remote, currentRun, statusReason)) currentRun = null;
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
         if (currentRun is null && remote.StatusReason is { } reason && reason != view.StatusReason)
             (view.StatusReason, view.StatusReasonAt) = (reason, null);
@@ -139,9 +140,10 @@ internal sealed class WorkItemReader
         var pendingRequests = await PendingRequestsAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
+        var othersLastSeen = OthersLastSeen(opts);
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults));
+                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults, othersLastSeen));
         _permissions.SendDefaults(opts, defaults);
         return new WorkItemPage(views, matching.Count);
     }
@@ -177,18 +179,35 @@ internal sealed class WorkItemReader
         => runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman)
            ?? (LatestRun(runs) is { Status: not LoopRunStatus.Completed } latest ? latest : null);
 
-    /// <summary>
-    /// Whether the unclaimed item waits for a person over something newer than <paramref name="run"/>, which ended here: its
-    /// number went up since, and the reason it waits is not one this ILD gave.
-    /// </summary>
-    private static bool WaitsForAnotherIld(RemoteWorkItem item, LoopRun run, WorkItemStatusReason? given)
-        => item is { Status: RemoteWorkItemStatus.HumanFeedback, StatusReason: { } reason, Claim: { Holder: null } claim }
-            && RunCleanup.IsFinished(run) && claim.Number > (run.ClaimNumber ?? 0) && reason != given?.Text;
+    /// <summary>The server notes only to the minute when it saw an ILD, by a clock that may differ from this machine's.</summary>
+    private static readonly TimeSpan LastSeenTolerance = TimeSpan.FromMinutes(5);
 
-    public async Task<IReadOnlySet<string>> ListElsewhereAsync()
+    /// <summary>
+    /// <paramref name="runs"/>, or none when another ILD may have had the item since the last of them ended. The item's number
+    /// went up then, but a move by hand on this ILD raises it too and the server does not tell which it was. So it counts only
+    /// when another ILD was on the board since that run started: with one ILD alone a finished run goes on speaking.
+    /// </summary>
+    internal static async Task<IReadOnlyList<LoopRun>> RunsSpeakingForAsync(
+        RemoteWorkItem item, IReadOnlyList<LoopRun> runs, Lazy<Task<DateTime?>> othersLastSeen)
+    {
+        if (item.Claim is not { } claim) return runs;
+        if (claim.IsElsewhere) return [];
+        if (LatestRun(runs) is not { } latest || !runs.All(RunCleanup.IsFinished) || claim.Number <= (latest.ClaimNumber ?? 0)) return runs;
+        return await othersLastSeen.Value + LastSeenTolerance >= (latest.StartedAt ?? latest.CreatedAt) ? [] : runs;
+    }
+
+    /// <summary>When an ILD other than this one was last on the board, or null. The server is asked only if an item needs it, and once.</summary>
+    internal Lazy<Task<DateTime?>> OthersLastSeen(WorkItemServerOptions opts)
+        => new(async () => (await _server.ListInstancesAsync(opts)).Where(i => !i.IsYou).Max(i => (DateTime?)i.LastSeenAt));
+
+    /// <summary>The reason this ILD gave, unless the item was moved on elsewhere: only this ILD's own moves clear it.</summary>
+    internal static WorkItemStatusReason? ReasonGivenHere(RemoteWorkItem item, WorkItemStatusReason? given)
+        => item.Status == RemoteWorkItemStatus.HumanFeedback && item.Claim?.IsElsewhere != true ? given : null;
+
+    public async Task<IReadOnlySet<string>> ListHeldElsewhereAsync()
     {
         var all = await _server.ListAsync(await _options.ResolveForRepositoryAsync(null), status: null, tags: null);
-        return all.Where(w => w.Claim?.IsElsewhere == true).Select(w => w.Id).ToHashSet();
+        return all.Where(w => w.Claim?.IsHeldElsewhere == true).Select(w => w.Id).ToHashSet();
     }
 
     /// <summary>As <see cref="WorkItemView.IssueRepositoryId"/>, for an item read without its view.</summary>
@@ -407,7 +426,7 @@ internal sealed class WorkItemReader
             AiProviderOverride = remote.AiProviderOverride,
             AiProviderOverrideId = remote.AiProviderOverrideId,
             AgentName = remote.Ild?.AgentName,
-            AgentIsMissing = remote.AgentOverride.IsMissing,
+            AgentIsMissing = remote.AiProviderOverride != RemoteAiProviderOverrideMode.None && remote.AgentOverride.IsMissing,
             LoopName = remote.Ild?.LoopName,
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,

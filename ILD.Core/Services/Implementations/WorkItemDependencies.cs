@@ -89,14 +89,14 @@ internal sealed class WorkItemDependencies
             if (await _server.GetAsync(opts, id) is { } remote)
                 dependencies.Add(remote);
         }
-        return await RelatedViewsAsync(dependencies);
+        return await RelatedViewsAsync(opts, dependencies);
     }
 
     public async Task<IReadOnlyList<WorkItemView>> GetDependentsAsync(string workItemId)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         var all = await _server.ListAsync(opts, status: null, tags: null);
-        return await RelatedViewsAsync(DependentsIn(all, workItemId));
+        return await RelatedViewsAsync(opts, DependentsIn(all, workItemId));
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId)
@@ -129,7 +129,7 @@ internal sealed class WorkItemDependencies
     /// Views of the items a dependency list shows, their runs and status reasons
     /// read in one query each. Here the current run is the running one, else the latest.
     /// </summary>
-    private async Task<IReadOnlyList<WorkItemView>> RelatedViewsAsync(IReadOnlyList<RemoteWorkItem> remotes)
+    private async Task<IReadOnlyList<WorkItemView>> RelatedViewsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteWorkItem> remotes)
     {
         if (remotes.Count == 0) return Array.Empty<WorkItemView>();
 
@@ -137,14 +137,15 @@ internal sealed class WorkItemDependencies
         var runsByWorkItem = await _reader.RunsByWorkItemAsync(ids);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(ids);
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
+        var othersLastSeen = _reader.OthersLastSeen(opts);
         var views = new List<WorkItemView>(remotes.Count);
         foreach (var remote in remotes)
         {
-            var runs = runsByWorkItem.GetValueOrDefault(remote.Id) ?? [];
+            var runs = await WorkItemReader.RunsSpeakingForAsync(remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [], othersLastSeen);
             var currentRun = runs.FirstOrDefault(r => r.Status == LoopRunStatus.Running) ?? WorkItemReader.LatestRun(runs);
             var view = _reader.BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
                 _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty),
-                statusReasons.GetValueOrDefault(remote.Id));
+                WorkItemReader.ReasonGivenHere(remote, statusReasons.GetValueOrDefault(remote.Id)));
             view.Permissions ??= await _permissions.InitialPermissionsAsync(remote, defaults);
             views.Add(view);
         }
