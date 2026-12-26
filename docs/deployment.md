@@ -85,7 +85,9 @@ Upgrade in this order:
    a newer backup or database, so going back means restoring these.
 2. Update the WorkItem Server first, then ILD. The old ILD keeps working in between, and the new
    one takes over the runs it finds. A new ILD takes no work from an older server. Once a new ILD
-   has connected, the server refuses an older one, so update every ILD that uses it.
+   has connected, the server refuses an older one, so update every ILD that uses it. To set up a
+   second ILD from a copy of the first one's database, upgrade and start the first ILD before you
+   start the copy: otherwise the copy takes over the runs of the first.
 3. Once, under **Settings → Repositories**, press **Fill in missing details**. Existing items
    have no address and no loop name, and do not start without them.
 
@@ -428,7 +430,7 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 1. Restore the **work items** first.
 2. Restore the **ILD data**, within 15 minutes.
 
-The order is not a convention: when ILD starts it cancels every run whose work item is gone or Done, so the work items must be there first. The WorkItem Server ends a claim after 15 minutes without a heartbeat. Its import gives every claim a fresh 15 minutes, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD takes its items back, unless another ILD on the same WorkItem Server claimed them or a person moved them, which is why the second step has 15 minutes.
+The order is not a convention: when ILD starts it ends every run whose work item is gone or Done, so the work items must be there first. The worktree and branch of a run ended that way stay for the retention time, and the run's reason says where. The WorkItem Server ends a claim after 15 minutes without a heartbeat. Its import gives every claim a fresh 15 minutes, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD takes its items back, unless another ILD on the same WorkItem Server claimed them or a person moved them, which is why the second step has 15 minutes.
 
 ILD knows its claims by the file `instance-id` in its data folder. When you restore on a new machine and want the unfinished runs to go on, copy that file into the new data folder before ILD's first start, and never start the old ILD again. Without it this is a new ILD: the restored runs end, and their items are free after the 15 minutes.
 
@@ -579,7 +581,8 @@ A run also survives a long stop. After 15 minutes without a heartbeat the WorkIt
 Server ends ILD's claim: a running item returns to Ready, one with a pull request
 goes to Needs you, and one that waits for you stays there. ILD takes the item back
 when it starts again and goes on with the run. The run ends only if another ILD
-claimed the item meanwhile, or somebody moved or deleted it.
+claimed the item meanwhile, or somebody moved or deleted it. Its worktree and branch then
+stay as long as finished runs are kept (`run.retentionDays`), so unpushed work is not lost.
 
 ### What happens to the containers and pods ILD made
 

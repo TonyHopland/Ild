@@ -17,8 +17,10 @@ The WorkItem Server knew that an item was claimed, but not by whom. Any ILD's he
 - **The server is asked first, and only then does an ILD act.** Before an answer, a push, a comment, a merge, a clean-up or a deletion, ILD confirms that it still holds the item. A refusal changes nothing, here or at the git provider. Without an answer a run waits and asks again, and a person, a chat or an agent is told "The WorkItem Server did not answer. Nothing was changed."
 - **A run is completed only after the server took the move to Done.** While the server does not answer, the run waits. Otherwise the item would time out with nobody left to finish it, and be worked on again.
 - **Every write checks the holder and the number inside the write itself**, so two ILDs that act at the same moment cannot both succeed.
+- **A run that lost its item keeps its work.** It ends, but its worktree, branch and sessions stay for the retention time, and its reason says where. The answer may be wrong, as from a server on an empty or restored database, and unpushed work exists nowhere else.
+- **A question asked while the server is away is not lost.** The run waits for its answer here, and the item moves to Needs you once the server is back.
 - **An outage of the server costs no claim.** When the server finds that it has not checked claims for a while, after an outage or a restore, every claim gets a fresh 15 minutes.
-- **One claim per custom branch.** Two items of one repository can name the same branch, and two ILDs cannot see each other's worktrees. The server refuses the second claim while the first is held.
+- **One claim per custom branch.** Two items of one repository can name the same branch, and two ILDs cannot see each other's worktrees. The server refuses the second claim while the first is held. An ILD says with each heartbeat which branch its run works on, so a renamed one counts.
 - **Older ILDs** send no identity. They work as before until the first ILD with an identity connects. After that the server refuses their claims, heartbeats and moves, because it cannot tell whose they are. A new ILD takes no work from a server that does not know claims.
 
 ## Considered options
@@ -45,5 +47,6 @@ A tracker can hold an assignee, not a holder with a number and a clock. An adapt
 - After an ILD is switched off, others can touch its items only when the 15 minutes are over.
 - An ILD whose data folder is lost is a new ILD. It cannot take its old items back, and the runs in a database restored beside it end.
 - A copy of the data folder gives a second ILD the identity of the first. Only the database may be copied to set one up.
+- Upgrade and start the first ILD before you start a copy. The runs of an older ILD carry no claim number and no name, so a copy that starts first takes them for its own.
 - The full question of a run can be read, and answered, only on the ILD that runs it.
 - An action that worked while the WorkItem Server was down, such as answering a run, is now refused until it answers.
