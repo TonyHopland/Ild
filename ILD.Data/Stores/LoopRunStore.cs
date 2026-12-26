@@ -33,6 +33,46 @@ public class LoopRunStore : ILoopRunStore
         _db = db;
     }
 
+    /// <summary>
+    /// Only the runs whose item is on the server in use: a run of another server has its item's number by chance. All
+    /// of them while no server has said which it is.
+    /// </summary>
+    private async Task<IQueryable<LoopRun>> OfThisServerAsync(IQueryable<LoopRun> runs)
+        => await ServerIdAsync() is { } server ? runs.Where(r => r.ServerId == null || r.ServerId == server) : runs;
+
+    private async Task<Guid?> ServerIdAsync()
+    {
+        var value = await _db.AppSettings.AsNoTracking()
+            .Where(s => s.Key == LoopRun.ServerIdSetting).Select(s => s.Value).FirstOrDefaultAsync();
+        return Guid.TryParse(value, out var id) ? id : null;
+    }
+
+    public async Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null)
+    {
+        var unnamed = _db.LoopRuns.Where(r => r.ServerId == null);
+        if (runIds != null) unnamed = unnamed.Where(r => runIds.Contains(r.Id));
+        await unnamed.ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, serverId));
+        foreach (var run in _db.ChangeTracker.Entries<LoopRun>().Where(e => e.Entity.ServerId == null && (runIds?.Contains(e.Entity.Id) ?? true)).ToList())
+            SetUnchanged(run.Property(r => r.ServerId), serverId);
+    }
+
+    public async Task<IReadOnlyList<LoopRun>> GetRunsWithItemToMoveAsync()
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(r => r.ItemToMove).ToListAsync();
+
+    public async Task SetServerWaitAsync(Guid runId, string? waitsFor)
+    {
+        await _db.LoopRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerWait, waitsFor));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+            SetUnchanged(tracked.Property(r => r.ServerWait), waitsFor);
+    }
+
+    public async Task SetItemToMoveAsync(Guid runId, bool toMove)
+    {
+        await _db.LoopRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ItemToMove, toMove));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+            SetUnchanged(tracked.Property(r => r.ItemToMove), toMove);
+    }
+
     public async Task<LoopRun?> GetByIdAsync(Guid id)
     {
         return await _db.LoopRuns
@@ -42,7 +82,7 @@ public class LoopRunStore : ILoopRunStore
     }
 
     public async Task<LoopRun?> GetByPrUrlAsync(string prUrl)
-        => await _db.LoopRuns.FirstOrDefaultAsync(r => r.PrUrl == prUrl);
+        => await (await OfThisServerAsync(_db.LoopRuns)).FirstOrDefaultAsync(r => r.PrUrl == prUrl);
 
     public async Task<LoopRun?> GetByWorktreePathAsync(string worktreePath)
         => await _db.LoopRuns
@@ -59,10 +99,10 @@ public class LoopRunStore : ILoopRunStore
             .FirstOrDefaultAsync();
 
     public async Task<LoopRun?> GetByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns.FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
+        => await (await OfThisServerAsync(_db.LoopRuns)).FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -70,12 +110,12 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states)
-        => await _db.LoopRuns.AsNoTracking()
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(r => r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemsAsync(IReadOnlyCollection<string> workItemIds)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
             .Where(r => workItemIds.Contains(r.WorkItemId))
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -83,7 +123,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetByWorkItemPagedAsync(string workItemId, int skip, int take)
-        => await _db.LoopRuns.AsNoTracking()
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt)
             .ThenByDescending(r => r.Id)
@@ -91,7 +131,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<LoopRun?> GetActiveByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.WorkItemId == workItemId)
             .Where(IsAlive)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -99,7 +139,7 @@ public class LoopRunStore : ILoopRunStore
             .FirstOrDefaultAsync();
 
     public async Task<LoopRun?> GetLatestByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)
@@ -179,10 +219,10 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetRunningRunsAsync()
-        => await _db.LoopRuns.Where(r => r.Status == LoopRunStatus.Running).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(r => r.Status == LoopRunStatus.Running).ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetActiveRunsAsync()
-        => await _db.LoopRuns.Where(IsAlive).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(IsAlive).ToListAsync();
 
     // The two sweeps below run on a timer for the life of the process, so they
     // ask the database for the runs they act on rather than for every live run
@@ -191,14 +231,14 @@ public class LoopRunStore : ILoopRunStore
     // AsNoTracking keeps a pass that touches nothing from filling the change
     // tracker — the same reasoning as GetActiveWorkItemIdsAsync.
     public async Task<IReadOnlyList<LoopRun>> GetRecoverableRunsAsync()
-        => await _db.LoopRuns.AsNoTracking().Where(LoopRun.Recoverable).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking().Where(LoopRun.Recoverable).ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetThrottleParkedRunsAsync()
-        => await _db.LoopRuns.AsNoTracking().Where(LoopRun.ThrottleParked).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking().Where(LoopRun.ThrottleParked).ToListAsync();
 
     public async Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync()
     {
-        var runs = await _db.LoopRuns.AsNoTracking()
+        var runs = await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(IsAlive)
             .Where(r => r.RepositoryId != null)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -214,7 +254,7 @@ public class LoopRunStore : ILoopRunStore
         // rows out of the scope's change tracker — EF tracks entities in a
         // result, not scalars. AsNoTracking states the intent and holds the line
         // if the projection ever grows back into an entity.
-        var ids = await _db.LoopRuns.AsNoTracking()
+        var ids = await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(IsAlive)
             .Select(r => r.WorkItemId)
             .ToListAsync();
@@ -551,6 +591,7 @@ public class LoopRunStore : ILoopRunStore
 
     public async Task CreateRunAsync(LoopRun run)
     {
+        run.ServerId ??= await ServerIdAsync();
         _db.LoopRuns.Add(run);
         try
         {

@@ -56,7 +56,7 @@ public sealed class RunControl(
             {
                 await engine.PauseRunAsync(run.Id);
                 await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {NameOf(actor)}", logger);
-            });
+            }, needsTheServer: false);
 
     public Task<RunControlOutcome> ResumeAsync(WorkItemActor actor, string workItemId, Guid runId)
         => OnCurrentRunAsync(workItemId, runId,
@@ -86,18 +86,26 @@ public sealed class RunControl(
     private static string NameOf(WorkItemActor actor) => actor.Detail ?? actor.Username;
 
     private async Task<RunControlOutcome> OnCurrentRunAsync(
-        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task> act)
+        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task> act, bool needsTheServer = true)
         => await OnCurrentRunAsync(workItemId, runId, refuse, async run =>
         {
             await act(run);
             return RunControlOutcome.Done;
-        });
+        }, needsTheServer);
 
     private async Task<RunControlOutcome> OnCurrentRunAsync(
-        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task<RunControlOutcome>> act)
+        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task<RunControlOutcome>> act,
+        bool needsTheServer = true)
     {
-        if (await workItems.GetWorkItemAsync(workItemId) is null)
-            return RunControlOutcome.WorkItemNotFound;
+        try
+        {
+            if (await workItems.GetWorkItemAsync(workItemId) is null)
+                return RunControlOutcome.WorkItemNotFound;
+        }
+        catch (Exception ex) when (!needsTheServer && WorkItemClaims.IsNoAnswer(ex, CancellationToken.None))
+        {
+            logger.LogWarning(ex, "Work item {WorkItemId} could not be read; its run {RunId} is stopped all the same", workItemId, runId);
+        }
         var run = await runs.GetLatestByWorkItemAsync(workItemId);
         if (run is null || run.Id != runId)
             return RunControlOutcome.Refused("That is not the item's current run.");

@@ -138,6 +138,25 @@ public class LoopRun : IHasUpdatedAt
     /// </summary>
     public bool WorkKept { get; set; }
 
+    /// <summary>The app setting that holds the id of the WorkItem server this ILD uses.</summary>
+    public const string ServerIdSetting = "workItemServer.serverId";
+
+    /// <summary>
+    /// The WorkItem server the run's item is on. Item numbers are each server's own, so on another server the run is left
+    /// alone. Null until a server has said which it is.
+    /// </summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>
+    /// The run was cancelled and its item is still to be moved to Needs you: the server did not answer then. The item's
+    /// claim is kept until the move is made.
+    /// </summary>
+    public bool ItemToMove { get; set; }
+
+    /// <summary>Why the run waits for the WorkItem server, for a person to read; null when it does not.</summary>
+    [MaxLength(512)]
+    public string? ServerWait { get; set; }
+
     public int NodeExecutionCount { get; set; }
 
     /// <summary>

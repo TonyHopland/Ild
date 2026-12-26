@@ -17,7 +17,8 @@ public abstract record ClaimCheck
     public sealed record Refused(string Reason, string? ClaimedBy) : ClaimCheck;
 
     /// <summary>The server did not answer, so nothing may be changed yet.</summary>
-    public sealed record NoAnswer : ClaimCheck;
+    /// <param name="Problem">What is wrong with the server, when it answered at all, such as refusing the API key.</param>
+    public sealed record NoAnswer(string? Problem = null) : ClaimCheck;
 }
 
 /// <param name="ServerKnowsClaims">False from a server that is older than claims, which said nothing about any run.</param>
@@ -59,6 +60,9 @@ public interface IWorkItemClaims
 
     /// <summary>Takes the item of a run that has ended back into <paramref name="status"/>, for the run to be opened again.</summary>
     Task<ClaimCheck> TakeBackAsync(LoopRun endedRun, RemoteWorkItemStatus status, CancellationToken ct = default);
+
+    /// <summary>Whether the run's item is on a server other than the one in use, whose item of that number is not this one.</summary>
+    Task<bool> IsOfAnotherServerAsync(LoopRun run, CancellationToken ct = default);
 
     /// <summary>Why this ILD takes no new work from the server it uses, or null when it does.</summary>
     string? ServerProblem { get; }

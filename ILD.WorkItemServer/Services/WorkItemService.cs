@@ -484,17 +484,22 @@ public sealed class WorkItemService : IWorkItemService
         if (_db.CallerInstanceId == null) return Refused(w, WorkItemClaims.TooOld);
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
 
-        if (!await _claims.MayResumeAsync(w, req.Number, req.Since, ct)) return Refused(w, MovedSinceClaimed);
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct)) return Refused(w, WorkItemClaims.AnotherServer);
+        if (!_claims.MayResume(w, req.Number)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
-        if (!wasHeld && await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
+        var branch = WorkItemClaims.BranchOfRun(w, req.Branch);
+        if (!wasHeld && await BranchInUseAsync(w, branch, ct) is { } inUse) return RefusedForBranch(w, inUse);
 
         // The dependencies are not looked at: the run had started already.
-        _claims.TakeBack(w, req.Number);
+        _claims.TakeBack(w, branch);
         await WriteStatusAsync(w, req.Status, req.Actions, req.Reason, claimChanged: !wasHeld, ct);
         await transaction.CommitAsync(ct);
         return Moved(w);
     }
+
+    private Task<string?> BranchInUseAsync(WorkItem w, string? branch, CancellationToken ct)
+        => _claims.BranchInUseAsync(w, branch, WorkItemMapper.ReadRepositoryAddress(w.IldJson), ct);
 
     private const string DependenciesNotSatisfied = "Dependencies not satisfied";
 
@@ -520,17 +525,19 @@ public sealed class WorkItemService : IWorkItemService
     {
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
         if (await _claims.IsTooOldAsync(ct)) return Refused(w, WorkItemClaims.TooOld);
-        if (req.ClaimNumber is { } number && !await _claims.MayMoveAsRunAsync(w, number, req.Since, ct)) return Refused(w, MovedSinceClaimed);
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct)) return Refused(w, WorkItemClaims.AnotherServer);
+        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
         var takesBack = req.ClaimNumber != null && !wasHeld;
         // Running is the only validated target: it needs the dependencies done, and from an unclaimed item it is a claim.
         // A run that takes its item back had started already.
         if (req.TargetStatus == WorkItemStatus.Running && !takesBack && await WhyNotToRunningAsync(w, ct) is { } refused) return refused;
-        if (takesBack && WorkItemClaims.KeepsClaim(req.TargetStatus, req.Release) && await _claims.BranchInUseAsync(w, ct) is { } inUse)
+        var branch = WorkItemClaims.BranchOfRun(w, req.Branch);
+        if (takesBack && WorkItemClaims.KeepsClaim(req.TargetStatus, req.Release) && await BranchInUseAsync(w, branch, ct) is { } inUse)
             return RefusedForBranch(w, inUse);
 
-        if (req.ClaimNumber is { } claim) _claims.TakeBack(w, claim);
+        if (req.ClaimNumber != null) _claims.TakeBack(w, branch);
         _claims.ApplyMove(w, req.TargetStatus, req.Release);
         await WriteStatusAsync(w, req.TargetStatus, req.Actions, req.Reason, claimChanged: takesBack || wasHeld != _claims.IsHeldByCaller(w), ct);
         return Moved(w);
@@ -542,9 +549,11 @@ public sealed class WorkItemService : IWorkItemService
         if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
         {
             if (w.Status != WorkItemStatus.Ready) return Refused(w, "Only a Ready item can be claimed");
+            if (await _claims.AreClaimsHeldBackAsync(ct)) return Refused(w, WorkItemClaims.ClaimsHeldBack);
             if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
         }
-        return await DependenciesDoneAsync(w, ct) ? null : Refused(w, DependenciesNotSatisfied);
+        // A dependency reopened since the run started is no reason to keep the holder from its own item.
+        return _claims.IsHeldByCaller(w) || await DependenciesDoneAsync(w, ct) ? null : Refused(w, DependenciesNotSatisfied);
     }
 
     private async Task<bool> DependenciesDoneAsync(WorkItem w, CancellationToken ct)
@@ -665,7 +674,9 @@ public sealed class WorkItemService : IWorkItemService
                 Reason = WorkItemClaimedException.MessageFor(other),
                 ClaimedBy = other,
             };
-        if (req.ClaimNumber is { } number && !await _claims.MayMoveAsRunAsync(w, number, req.Since, ct))
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct))
+            return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = WorkItemClaims.AnotherServer };
+        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number))
             return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = MovedSinceClaimed };
 
         var above = req.AboveId is null ? null : await BoardKeyOfAsync(req.AboveId, ct);
@@ -686,7 +697,8 @@ public sealed class WorkItemService : IWorkItemService
                 Reason = req.Reason,
                 Release = req.Release,
                 ClaimNumber = req.ClaimNumber,
-                Since = req.Since,
+                ServerId = req.ServerId,
+                Branch = req.Branch,
             }, ct);
             if (!moved.Success)
                 return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = moved.Reason };

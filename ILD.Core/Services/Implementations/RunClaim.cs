@@ -1,6 +1,7 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Core.Services.Implementations;
@@ -33,7 +34,19 @@ internal sealed class RunClaim(IServiceProvider sp, LoopRun run, CancellationTok
         if (check is ClaimCheck.Refused refused) throw new RunLostItemException(refused.Reason);
         // The item of a run that was cancelled meanwhile is nobody's, which is not refused.
         ct.ThrowIfCancellationRequested();
+        await SayWhatItWaitsForAsync(check is ClaimCheck.NoAnswer noAnswer
+            ? noAnswer.Problem ?? "The WorkItem Server does not answer."
+            : null);
         return check is ClaimCheck.Held;
+    }
+
+    private async Task SayWhatItWaitsForAsync(string? waitsFor)
+    {
+        if (waitsFor == run.ServerWait) return;
+        await sp.GetRequiredService<ILoopRunStore>().SetServerWaitAsync(run.Id, waitsFor);
+        run.ServerWait = waitsFor;
+        if (sp.GetService<IRunNotifier>() is { } notifier)
+            await notifier.RunStateChangedAsync(run.Id, run.Status, run.Status);
     }
 
     public Task WaitAsync()

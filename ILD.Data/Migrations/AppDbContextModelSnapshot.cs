@@ -1277,6 +1277,9 @@ namespace ILD.Data.Migrations
                     b.Property<bool>("IsPrMerged")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("ItemToMove")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("LoopTemplateVersionId")
                         .HasColumnType("uuid");
 
@@ -1337,6 +1340,13 @@ namespace ILD.Data.Migrations
                     b.Property<bool>("Retain")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServerWait")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1381,7 +1391,11 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex(new[] { "WorkItemId" }, "IX_LoopRuns_WorkItemId_Active")
                         .IsUnique()
-                        .HasFilter("\"Status\" IN (0, 4)");
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "WorkItemId", "ServerId" }, "IX_LoopRuns_WorkItemId_Server_Active")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NOT NULL");
 
                     b.ToTable("LoopRuns");
                 });

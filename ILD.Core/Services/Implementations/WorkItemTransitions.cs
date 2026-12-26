@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
@@ -452,7 +453,8 @@ internal sealed class WorkItemTransitions
                 Reason = reason,
                 Release = release,
                 ClaimNumber = claimNumber,
-                Since = mover?.BeganAt,
+                ServerId = mover?.ServerId,
+                Branch = mover is null ? null : RunWorktreeNaming.ClaimedBranchOf(mover),
             }, actor);
             if (!resp.Success)
             {
@@ -475,7 +477,8 @@ internal sealed class WorkItemTransitions
                 Reason = reason,
                 Release = release,
                 ClaimNumber = claimNumber,
-                Since = mover?.BeganAt,
+                ServerId = mover?.ServerId,
+                Branch = mover is null ? null : RunWorktreeNaming.ClaimedBranchOf(mover),
             }, actor);
             ThrowIfClaimed(spot.Placed.ClaimedBy);
             if (spot.Placed.Item is not { } placed) return false;

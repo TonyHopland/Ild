@@ -80,8 +80,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         return id;
     }
 
-    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null, long? claim = null, DateTime? since = null)
-        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason, ClaimNumber = claim, Since = since }, Ct);
+    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null, long? claim = null, string? branch = null, Guid? server = null)
+        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason, ClaimNumber = claim, Branch = branch, ServerId = server }, Ct);
 
     private static async Task<TransitionResponse> OkAsync(Task<TransitionResponse> asked)
     {
@@ -90,12 +90,12 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         return answer;
     }
 
-    private static Task<TransitionResponse> ResumeAsync(IWorkItemService ild, string id, long number, WorkItemStatus status = WorkItemStatus.Running, DateTime? since = null)
-        => ild.ResumeClaimAsync(id, new ResumeClaimRequest { Number = number, Status = status, Since = since }, Ct)!;
+    private static Task<TransitionResponse> ResumeAsync(IWorkItemService ild, string id, long number, WorkItemStatus status = WorkItemStatus.Running, string? branch = null, Guid? server = null)
+        => ild.ResumeClaimAsync(id, new ResumeClaimRequest { Number = number, Status = status, Branch = branch, ServerId = server }, Ct)!;
 
-    private static async Task<(string State, string? ClaimedBy)> BeatAsync(IWorkItemService ild, string id, long number, DateTime? since = null)
+    private static async Task<(string State, string? ClaimedBy)> BeatAsync(IWorkItemService ild, string id, long number, Guid? server = null)
     {
-        var answer = Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, number) { Since = since }] }, Ct)).Items);
+        var answer = Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, number) { ServerId = server }] }, Ct)).Items);
         return (answer.State, answer.ClaimedBy);
     }
 
@@ -274,92 +274,86 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         Assert.Equal(state, (await BeatAsync(_gaming, id, 1)).State);
     }
 
-    [Theory]
-    [InlineData(WorkItemStatus.Ready, null, "lapsed", null)]
-    [InlineData(WorkItemStatus.HumanFeedback, null, "lapsed", null)]
-    [InlineData(WorkItemStatus.WorkQueue, null, "moved", Moved)]
-    [InlineData(WorkItemStatus.Running, "Gaming PC", "held", null)]
-    [InlineData(WorkItemStatus.Running, "Cluster", "lost", "Claimed by Cluster")]
-    public async Task An_item_restored_from_before_the_claim_goes_on_under_the_runs_number(
-        WorkItemStatus restored, string? holder, string state, string? refusal)
+    [Fact]
+    public async Task A_run_from_before_a_restore_of_only_the_board_is_over()
     {
-        await BothSeenAsync();
-        var holderId = holder == null ? (Guid?)null : await _db.Instances.Where(i => i.Name == holder).Select(i => i.Id).SingleAsync(Ct);
-        foreach (var takeBack in new Func<string, DateTime, Task<TransitionResponse>>[]
-        {
-            (id, began) => ResumeAsync(_gaming, id, 3, since: began),
-            (id, began) => MoveAsync(_gaming, id, WorkItemStatus.HumanFeedback, claim: 3, since: began),
-        })
-        {
-            var id = await ItemAsync(restored);
-            var began = _clock.Now = _clock.Now.AddMinutes(6);
-            await _db.WorkItems.Where(w => w.Id == id)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.ClaimInstanceId, holderId).SetProperty(w => w.ClaimNumber, 1), Ct);
+        var id = await HeldByGamingAsync();
 
-            // Every ILD reports the pull requests it knows, so one of the run itself must not cost it the item.
-            await _cluster.RecordPullRequestAsync(id, new RecordPullRequestRequest { Url = PullRequest }, Ct);
-
-            Assert.Equal((state, state == "lost" ? holder : null), await BeatAsync(_gaming, id, 3, began));
-            var back = await takeBack(id, began);
-
-            Assert.Equal((refusal == null, refusal, refusal == null ? 3L : (long?)null), (back.Success, back.Reason, back.ClaimNumber));
-            Assert.Equal(refusal == null ? 3 : 1, (await _gaming.GetAsync(id, Ct))!.Claim.Number);
-        }
-    }
-
-    public static TheoryData<string, Func<WorkItemClaimTests, string, Task<string>>> DoneAfterTheRestore => new()
-    {
-        { "claimed and released", async (t, id) =>
-            {
-                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Running));
-                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.HumanFeedback, release: true));
-                return id;
-            } },
-        { "claimed and timed out", async (t, id) =>
-            {
-                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Running));
-                Assert.Equal(1, await t.SilentFor20MinutesAsync());
-                return id;
-            } },
-        { "put away and made Ready again", async (t, id) =>
-            {
-                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Backlog));
-                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Ready));
-                return id;
-            } },
-        { "claimed anew by the same ILD", async (t, id) =>
-            {
-                await OkAsync(MoveAsync(t._gaming, id, WorkItemStatus.Running));
-                return id;
-            } },
-        { "a new item with the id", (t, _) => t.ItemAsync() },
-    };
-
-    [Theory]
-    [MemberData(nameof(DoneAfterTheRestore))]
-    public async Task What_was_done_after_a_restore_stands_against_a_run_from_before_it(string _, Func<WorkItemClaimTests, string, Task<string>> doAsync)
-    {
-        await BothSeenAsync();
-        var restored = await ItemAsync();
-        var began = _clock.Now = _clock.Now.AddHours(1);
-        _clock.Now = _clock.Now.AddHours(1);
-
-        var id = await doAsync(this, restored);
-
-        Assert.Equal("moved", (await BeatAsync(_gaming, id, 9, began)).State);
-        Assert.Equal(Moved, (await ResumeAsync(_gaming, id, 9, since: began)).Reason);
-        Assert.Equal(Moved, (await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 9, since: began)).Reason);
+        Assert.Equal("moved", (await BeatAsync(_gaming, id, 3)).State);
+        Assert.Equal(Moved, (await ResumeAsync(_gaming, id, 3)).Reason);
+        Assert.Equal(Moved, (await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 3)).Reason);
+        Assert.Equal("held", (await BeatAsync(_gaming, id, 1)).State);
     }
 
     [Fact]
-    public async Task A_restored_item_is_given_back_only_to_a_run_that_began_clearly_after_its_last_change()
+    public async Task A_run_of_another_server_is_neither_heard_nor_written_to()
+    {
+        var id = await HeldByGamingAsync();
+        var here = (await _gaming.HeartbeatAsync(new HeartbeatRequest(), Ct)).ServerId;
+        var other = Guid.NewGuid();
+
+        Assert.Equal("elsewhere", (await BeatAsync(_gaming, id, 1, other)).State);
+        Assert.False((await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 1, server: other)).Success);
+        Assert.False((await MoveAsync(_gaming, id, WorkItemStatus.Done, server: other)).Success);
+        Assert.False((await ResumeAsync(_gaming, id, 1, server: other)).Success);
+        Assert.Equal(WorkItemStatus.Running, (await _gaming.GetAsync(id, Ct))!.Status);
+        Assert.Equal("held", (await BeatAsync(_gaming, id, 1, here)).State);
+    }
+
+    [Fact]
+    public async Task After_the_server_was_away_no_item_is_claimed_anew_until_the_ILDs_had_time_to_report()
+    {
+        var held = await HeldByGamingAsync();
+        var ready = await ItemAsync();
+        await Service(null).SweepAsync(_db, _clock.Now, Ct);
+        _clock.Now = _clock.Now.AddMinutes(20);
+        // A real gap: the helper that fakes a recent sweep is not used.
+        await Service(null).ReclaimStaleAsync(TimeSpan.FromMinutes(15), Ct);
+
+        Assert.False((await MoveAsync(_cluster, ready, WorkItemStatus.Running)).Success);
+        Assert.Equal("held", (await BeatAsync(_gaming, held, 1)).State);
+
+        _clock.Now = _clock.Now.AddMinutes(3);
+        await OkAsync(MoveAsync(_cluster, ready, WorkItemStatus.Running));
+    }
+
+    [Theory]
+    [InlineData("feature/other", true)]
+    [InlineData("feature/taken", false)]
+    public async Task An_item_is_taken_back_for_the_branch_its_run_works_on(string runBranch, bool given)
     {
         await BothSeenAsync();
-        var id = await ItemAsync();
+        var id = await ItemAsync(branch: "feature/a", address: Address);
+        await OkAsync(MoveAsync(_gaming, id, WorkItemStatus.Running));
+        await SilentFor20MinutesAsync();
+        await OkAsync(MoveAsync(_cluster, await ItemAsync(branch: "feature/taken", address: Address), WorkItemStatus.Running));
+        // What the item names now is not what the run works on.
+        await _cluster.UpdateAsync(id, new UpdateWorkItemRequest { BranchNameOverride = "feature/taken" }, Ct);
 
-        Assert.Equal("moved", (await BeatAsync(_gaming, id, 3)).State);
-        Assert.Equal("moved", (await BeatAsync(_gaming, id, 3, _clock.Now.AddMinutes(4))).State);
-        Assert.Equal("lapsed", (await BeatAsync(_gaming, id, 3, _clock.Now.AddMinutes(6))).State);
+        var back = await ResumeAsync(_gaming, id, 1, branch: runBranch);
+
+        Assert.Equal(given, back.Success);
+    }
+
+    [Fact]
+    public async Task An_item_with_a_pull_request_of_a_silent_older_ILD_waits_for_a_person()
+    {
+        var id = await ItemAsync();
+        await OkAsync(MoveAsync(Service(null), id, WorkItemStatus.Running));
+        await _cluster.RecordPullRequestAsync(id, new RecordPullRequestRequest { Url = PullRequest }, Ct);
+
+        await SilentFor20MinutesAsync();
+
+        Assert.Equal(WorkItemStatus.HumanFeedback, (await _cluster.GetAsync(id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task A_holder_moves_its_item_to_Running_although_a_dependency_was_reopened()
+    {
+        var id = await HeldByGamingAsync(WorkItemStatus.HumanFeedback);
+        await _gaming.AddDependencyAsync(id, await ItemAsync(), Ct);
+
+        await OkAsync(MoveAsync(_gaming, id, WorkItemStatus.Running, claim: 1));
     }
 
     [Theory]

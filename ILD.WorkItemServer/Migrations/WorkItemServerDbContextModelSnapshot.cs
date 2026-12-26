@@ -107,6 +107,12 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<DateTime?>("LastSweepAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("NoNewClaimsBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.ToTable("SweepState", (string)null);

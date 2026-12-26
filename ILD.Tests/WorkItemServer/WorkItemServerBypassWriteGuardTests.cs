@@ -24,9 +24,9 @@ public class WorkItemServerBypassWriteGuardTests
     {
         ["Auth/InstanceMiddleware.cs"] = 1,
         ["Controllers/EditRequestHandoverController.cs"] = 1,
-        ["Controllers/MaintenanceBackupController.cs"] = 1,
+        ["Controllers/MaintenanceBackupController.cs"] = 2,
         ["Services/WorkItemAttachmentService.cs"] = 1,
-        ["Services/WorkItemClaims.cs"] = 8,
+        ["Services/WorkItemClaims.cs"] = 10,
         ["Services/WorkItemRows.cs"] = 1,
         ["Services/WorkItemService.cs"] = 4,
     };

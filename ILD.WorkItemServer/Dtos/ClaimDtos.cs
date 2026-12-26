@@ -19,17 +19,18 @@ public sealed record ClaimHolderDto(string Name, string? Url, bool IsYou, DateTi
 public sealed record LapsedClaimDto(string Name, string? Url, bool WasYou, DateTime At);
 
 /// <summary>
-/// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. A number
-/// higher than the item's own is from before a restore of the board, and the item goes on from it if nothing was done to
-/// it after the restore. Also how a failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
+/// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. Also how a failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
 /// timed out: its user moved it there.
 /// </summary>
 public sealed class ResumeClaimRequest
 {
     public long Number { get; set; }
 
-    /// <summary>As <see cref="HeldItemDto.Since"/>.</summary>
-    public DateTime? Since { get; set; }
+    /// <summary>As <see cref="HeldItemDto.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>The custom branch the run works on, empty when it has none. Left out, it is the one the item names.</summary>
+    public string? Branch { get; set; }
 
     /// <summary>The status of the run: Running, HumanFeedback or WaitingForIld.</summary>
     public WorkItemStatus Status { get; set; }
@@ -61,16 +62,14 @@ public sealed record HeldItemDto(string Id, long Number)
         }
     }
 
-    /// <summary>
-    /// When the run began, in UTC. Without it a number higher than the item's own does not count, as nothing then tells an
-    /// item as it was restored from one that was changed or created after the restore.
-    /// </summary>
-    public DateTime? Since { get; init; }
+    /// <summary>The server the item is on, or null when the ILD does not know. One of another server is neither heard nor written.</summary>
+    public Guid? ServerId { get; init; }
 
     internal bool IsBranchGiven { get; private init; }
 }
 
-public sealed record HeartbeatResponse(IReadOnlyList<HeartbeatItemDto> Items);
+/// <param name="ServerId">What tells this server from another; it stays when the server moves to a new address.</param>
+public sealed record HeartbeatResponse(IReadOnlyList<HeartbeatItemDto> Items, Guid ServerId);
 
 /// <param name="State">One of the constants below.</param>
 /// <param name="Status">The item's status; null when it is gone.</param>
@@ -81,10 +80,7 @@ public sealed record HeartbeatItemDto(string Id, string State, WorkItemStatus? S
     /// <summary>The caller holds the item, and was heard.</summary>
     public const string Held = "held";
 
-    /// <summary>
-    /// Nobody holds the item and the caller may take it back: its claim timed out and nobody touched the item since, or the
-    /// number is higher than the item's own, the board was restored from before the claim, and nothing was done to the item since.
-    /// </summary>
+    /// <summary>Nobody holds the item and the caller may take it back: its claim timed out and nobody touched the item since.</summary>
     public const string Lapsed = "lapsed";
 
     /// <summary>Another ILD holds the item.</summary>
@@ -95,6 +91,9 @@ public sealed record HeartbeatItemDto(string Id, string State, WorkItemStatus? S
 
     /// <summary>The item does not exist.</summary>
     public const string Gone = "gone";
+
+    /// <summary>The caller's item is on another server, so this one says nothing about it.</summary>
+    public const string Elsewhere = "elsewhere";
 }
 
 /// <summary>An ILD that has called this server.</summary>

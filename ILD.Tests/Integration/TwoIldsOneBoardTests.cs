@@ -150,46 +150,17 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task After_the_board_was_restored_from_before_the_claim_an_ild_takes_its_item_back_under_its_number()
+    public async Task A_run_from_before_the_claim_in_a_restored_board_ends_and_leaves_the_item_alone()
     {
         var id = await NewItemAsync(WorkItemStatus.Ready);
         await _laptop.SchedulerPassAsync();
         await RestoreFromBeforeTheClaimAsync(id);
-
-        await _laptop.SettleAsync();
-
-        Assert.Equal(("Laptop", 1L, WorkItemStatus.Running), await ClaimAsync(id));
-        Assert.Equal(LoopRunStatus.Running, (await _laptop.RunOfAsync(id))!.Status);
-    }
-
-    [Fact]
-    public async Task An_item_another_ild_had_after_the_restore_is_not_taken_back()
-    {
-        var id = await NewItemAsync(WorkItemStatus.Ready);
-        await using (var db = _board.NewDbContext())
-            await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s.SetProperty(w => w.ClaimNumber, 2), Ct);
-        await _laptop.SchedulerPassAsync();
-        await RestoreFromBeforeTheClaimAsync(id);
-        await _gamingPc.SchedulerPassAsync();
-        await _gamingPc.ParkAsync(id, "The build failed", release: true);
 
         await _laptop.SettleAsync();
 
         var run = (await _laptop.RunOfAsync(id))!;
-        Assert.Equal((3L, LoopRunStatus.Cancelled, WorkItemClaims.MovedOn), (run.ClaimNumber, run.Status, run.HumanFeedbackReason));
-        Assert.Equal((null, 1L, WorkItemStatus.HumanFeedback), await ClaimAsync(id));
-    }
-
-    [Fact]
-    public async Task A_run_that_finishes_right_after_a_restore_gets_its_item_done()
-    {
-        var id = await NewItemAsync(WorkItemStatus.Ready);
-        await _laptop.SchedulerPassAsync();
-        await RestoreFromBeforeTheClaimAsync(id);
-
-        Assert.True(await _laptop.FinishAsync(id, "https://example.com/owner/repo/pull/12"));
-
-        Assert.Equal((null, 1L, WorkItemStatus.Done), await ClaimAsync(id));
+        Assert.Equal((LoopRunStatus.Cancelled, WorkItemClaims.MovedOn), (run.Status, run.HumanFeedbackReason));
+        Assert.Equal((null, 0L, WorkItemStatus.Ready), await ClaimAsync(id));
     }
 
     [Fact]

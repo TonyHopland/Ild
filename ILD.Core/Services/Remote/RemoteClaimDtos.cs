@@ -33,11 +33,14 @@ public sealed record RemoteClaimLapse(string Name, string? Url, bool WasYou, Dat
 public sealed record RemoteInstance(string Name, string? Url, DateTime LastSeenAt, bool IsYou);
 
 /// <param name="Branch">The custom branch the item's run works on, or null when it has a generated one.</param>
-/// <param name="Since">When the run began. The server needs it to give an item back after its board was restored from before the claim.</param>
-public sealed record RemoteHeldItem(string Id, long Number, string? Branch = null, DateTime? Since = null);
+/// <param name="ServerId">The server the item is on, or null when this ILD does not know. Another server neither hears nor writes it.</param>
+public sealed record RemoteHeldItem(string Id, long Number, string? Branch = null, Guid? ServerId = null);
 
 public sealed class RemoteHeartbeatResponse
 {
+    /// <summary>What tells the server from another; it stays when the server moves to a new address.</summary>
+    public Guid ServerId { get; set; }
+
     public IReadOnlyList<RemoteHeldItemState> Items { get; set; } = [];
 }
 
@@ -56,14 +59,19 @@ public static class RemoteClaimStates
     /// <summary>A person moved it on.</summary>
     public const string Moved = "moved";
     public const string Gone = "gone";
+    /// <summary>The run's item is on another server.</summary>
+    public const string Elsewhere = "elsewhere";
 }
 
 public sealed class RemoteResumeClaimRequest
 {
     public long Number { get; set; }
 
-    /// <summary>As <see cref="RemoteHeldItem.Since"/>.</summary>
-    public DateTime? Since { get; set; }
+    /// <summary>As <see cref="RemoteHeldItem.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>The custom branch the run works on, empty when it has none. Left out, it is the one the item names.</summary>
+    public string? Branch { get; set; }
     public RemoteWorkItemStatus Status { get; set; }
     public string? Actions { get; set; }
     public string? Reason { get; set; }

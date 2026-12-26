@@ -1,3 +1,4 @@
+using ILD.Api.Filters;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -287,6 +288,7 @@ public class AgentRunControlController : AgentControllerBase
 
     /// <summary>Pause the item's current run, as the operator's Pause does. The run's events say who.</summary>
     [HttpPost("workitems/{id}/runs/pause")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public Task<IActionResult> PauseRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
         => ControlRunAsync(id, RequestPayloads.ControlRunActions.Pause, request, (actor, runId) => runControl.PauseAsync(actor, id, runId));
 

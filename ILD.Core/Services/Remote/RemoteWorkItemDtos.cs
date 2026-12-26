@@ -381,8 +381,11 @@ public sealed class RemoteTransitionRequest
     /// </summary>
     public long? ClaimNumber { get; set; }
 
-    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="RemoteHeldItem.Since"/>.</summary>
-    public DateTime? Since { get; set; }
+    /// <summary>For the move of a run, as <see cref="RemoteHeldItem.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="RemoteResumeClaimRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public sealed class RemoteTransitionResponse
@@ -419,8 +422,11 @@ public sealed class RemoteReorderWorkItemRequest
     /// <summary>As <see cref="RemoteTransitionRequest.ClaimNumber"/>.</summary>
     public long? ClaimNumber { get; set; }
 
-    /// <summary>As <see cref="RemoteTransitionRequest.Since"/>.</summary>
-    public DateTime? Since { get; set; }
+    /// <summary>As <see cref="RemoteTransitionRequest.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemOutcome.</summary>

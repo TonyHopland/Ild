@@ -37,7 +37,7 @@ public sealed partial class LoopEngine
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        await RequireClaimAsync(scope.ServiceProvider, run);
+        // Stopping work on this ILD disturbs no other, so it asks nobody.
         if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => r.IsPaused = true)) return;
         if (_runCts.TryGetValue(runId, out var cts))
         {
@@ -47,15 +47,17 @@ public sealed partial class LoopEngine
     }
 
     public Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
-        => EndRunAsync(runId, reason, actorChatSessionId, lostItem: false);
+        => EndRunAsync(runId, reason, actorChatSessionId, keepWork: false);
 
     public async Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus)
     {
         if (itemStatus == RemoteWorkItemStatus.Done && await TryCompleteAtItsEndAsync(runId)) return;
-        await EndRunAsync(runId, reason, actorChatSessionId: null, lostItem: true);
+        await EndRunAsync(runId, reason, actorChatSessionId: null, keepWork: true);
     }
 
-    private async Task<string?> EndRunAsync(Guid runId, string reason, Guid? actorChatSessionId, bool lostItem)
+    /// <param name="keepWork">For a run whose item nobody here can speak for: its work stays for the retention time.</param>
+    /// <param name="itemToMove">Whether the item is still to be moved, which is remembered with the run's end.</param>
+    private async Task<string?> EndRunAsync(Guid runId, string reason, Guid? actorChatSessionId, bool keepWork, bool itemToMove = false)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -72,11 +74,13 @@ public sealed partial class LoopEngine
         if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !_completing.ContainsKey(runId), r =>
             {
                 old = r.Status;
-                r.WorkKept = lostItem && !string.IsNullOrEmpty(r.WorktreePath);
+                r.WorkKept = keepWork && !string.IsNullOrEmpty(r.WorktreePath);
                 if (r.WorkKept) reason = Truncate(KeptWork.Reason(reason, r), MaxHumanFeedbackReasonLength);
                 r.Status = LoopRunStatus.Cancelled;
                 r.CompletedAt ??= DateTime.UtcNow;
                 r.HumanFeedbackReason = reason;
+                r.ItemToMove = itemToMove;
+                r.ServerWait = null;
             }))
         {
             await EndAgentTerminalAsync(runId);
@@ -111,20 +115,28 @@ public sealed partial class LoopEngine
 
     public async Task CancelRunAsync(Guid runId)
     {
+        var elsewhere = false;
+        var claims = false;
         using (var asking = _sp.CreateScope())
         {
-            if (await asking.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId) is { } asked)
-                await RequireClaimAsync(asking.ServiceProvider, asked);
+            if (asking.ServiceProvider.GetService<IWorkItemClaims>() is { } known
+                && await asking.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId) is { } asked)
+            {
+                claims = true;
+                elsewhere = await known.IsOfAnotherServerAsync(asked);
+            }
         }
 
-        // Take the work item id from StopRunAsync rather than loading the run.
+        // Take the work item id from EndRunAsync rather than loading the run.
         // A LoopRun tracked in this scope before that call would still say
         // Running afterwards, and TransitionAsync below re-resolves the run
         // through this same scope — EF identity resolution would hand it that
         // stale instance, and UpdateRunAsync writes every column, putting
         // Running back over the cancel we just performed.
-        var workItemId = await StopRunAsync(runId, HumanFeedbackReasons.RunCancelled);
-        if (workItemId is null) return;
+        var workItemId = await EndRunAsync(runId, HumanFeedbackReasons.RunCancelled, actorChatSessionId: null,
+            keepWork: elsewhere, itemToMove: claims && !elsewhere);
+        // The item with this number on the server in use is not the run's.
+        if (workItemId is null || elsewhere) return;
 
         // The disposition half, which is this method's whole difference from
         // StopRunAsync: a cancelled run's item is waiting on a human.
@@ -138,9 +150,15 @@ public sealed partial class LoopEngine
         }
         catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, CancellationToken.None))
         {
-            _logger.LogWarning(ex, "Run {RunId} is cancelled, but work item {WorkItemId} was not moved", runId, workItemId);
-            throw new WorkItemServerNoAnswerException(WorkItemTransitions.StoppedButNotMoved);
+            // The next heartbeat that is answered moves it (WorkItemClaims).
+            _logger.LogWarning(ex, "Run {RunId} is cancelled, but work item {WorkItemId} was not moved yet", runId, workItemId);
+            return;
         }
+        catch (WorkItemClaimedException ex)
+        {
+            _logger.LogInformation(ex, "Run {RunId} is cancelled; work item {WorkItemId} is no longer this ILD's to move", runId, workItemId);
+        }
+        await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().SetItemToMoveAsync(runId, false);
     }
 
     public async Task HaltRunAsync(Guid runId)
@@ -161,7 +179,6 @@ public sealed partial class LoopEngine
         var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         var node = nodes.FirstOrDefault(n => n.Id == run.CurrentNodeId.Value);
         if (node is null || node.NodeType != NodeType.AI) return;
-        await RequireClaimAsync(sp, run);
         // Read before the cancel below, which turns the running execution Interrupted.
         var haltedRunNode = await loopRunStore.GetRunNodeAsync(run.Id, node.Id);
         var haltedRunNodeId = haltedRunNode?.Status == LoopRunNodeStatus.Running ? haltedRunNode.Id : (Guid?)null;
@@ -193,7 +210,14 @@ public sealed partial class LoopEngine
         }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.WaitingHuman);
         await _notifier.HaltedAsync(runId);
-        await MoveToNeedsYouAsync(workItems, run, node.Label, HumanFeedbackReasons.RunHalted, HumanFeedbackReasons.RunHalted);
+        try
+        {
+            await MoveToNeedsYouAsync(workItems, run, node.Label, HumanFeedbackReasons.RunHalted, HumanFeedbackReasons.RunHalted);
+        }
+        catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, CancellationToken.None) || ex is WorkItemClaimedException)
+        {
+            _logger.LogWarning(ex, "Run {RunId} is halted, but work item {WorkItemId} was not moved", runId, run.WorkItemId);
+        }
     }
 
     public async Task DrainForShutdownAsync(TimeSpan timeout)

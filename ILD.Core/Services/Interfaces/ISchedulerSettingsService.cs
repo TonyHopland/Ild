@@ -1,3 +1,4 @@
+using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
@@ -42,6 +43,10 @@ public static class AppSettingKeys
 
     public const string WorkItemServerUrl = "workItemServer.url";
     public const string WorkItemServerApiKey = "workItemServer.apiKey";
+    /// <summary>What the server last answered as itself; runs of another server's items are left alone.</summary>
+    public const string WorkItemServerId = LoopRun.ServerIdSetting;
+    /// <summary>The address that answer came from, which an older server or a proxy's 404 cannot take back.</summary>
+    public const string WorkItemServerAnsweredUrl = "workItemServer.answeredUrl";
     public const string WorkItemServerPollIntervalSeconds = "workItemServer.pollIntervalSeconds";
     public const string WorkItemServerGraceIntervalSeconds = "workItemServer.graceIntervalSeconds";
 

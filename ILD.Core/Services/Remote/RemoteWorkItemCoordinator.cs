@@ -193,7 +193,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
                     TargetStatus = RemoteWorkItemStatus.Running,
                     Reason = "AI provider capacity is free again",
                     ClaimNumber = run.ClaimNumber ?? 0,
-                    Since = run.BeganAt,
+                    ServerId = run.ServerId,
+                    Branch = RunWorktreeNaming.ClaimedBranchOf(run),
                 },
                 _scheduler, ct);
             if (!resp.Success) continue;

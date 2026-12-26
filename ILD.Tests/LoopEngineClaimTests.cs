@@ -43,10 +43,7 @@ public sealed class LoopEngineClaimTests : IDisposable
 
     public static TheoryData<string, LoopRunStatus, bool, LoopRunNodeStatus> PersonsActions => new()
     {
-        { "pause", LoopRunStatus.Running, false, LoopRunNodeStatus.Running },
         { "resume", LoopRunStatus.Running, false, LoopRunNodeStatus.Running },
-        { "halt", LoopRunStatus.Running, false, LoopRunNodeStatus.Running },
-        { "cancel", LoopRunStatus.Running, false, LoopRunNodeStatus.Running },
         { "resume halted", LoopRunStatus.WaitingHuman, true, LoopRunNodeStatus.Interrupted },
         { "retry", LoopRunStatus.WaitingHuman, false, LoopRunNodeStatus.Failed },
         { "answer", LoopRunStatus.WaitingHuman, false, LoopRunNodeStatus.WaitingHuman },
@@ -61,10 +58,7 @@ public sealed class LoopEngineClaimTests : IDisposable
         var visit = SeedVisit(visitStatus);
         Task ActAsync() => action switch
         {
-            "pause" => _h.Engine.PauseRunAsync(runId),
             "resume" => _h.Engine.ResumeRunAsync(runId),
-            "halt" => _h.Engine.HaltRunAsync(runId),
-            "cancel" => _h.Engine.CancelRunAsync(runId),
             "resume halted" => _h.Engine.ResumeFromHaltAsync(runId, "go on"),
             "retry" => _h.Engine.RetryFromNodeAsync(runId, visit),
             _ => _h.Engine.DeliverHumanFeedbackAsync(runId, visit, NodeSignal.Success("yes"), "yes", null, TestActors.Human),
@@ -108,21 +102,27 @@ public sealed class LoopEngineClaimTests : IDisposable
         Assert.Empty(_h.WorkItemsMock.Invocations);
     }
 
-    [Fact]
-    public async Task A_cancel_whose_move_gets_no_answer_says_so_and_the_next_one_moves_the_item()
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("halt")]
+    [InlineData("cancel")]
+    public async Task Stopping_work_goes_through_while_the_server_does_not_answer(string action)
     {
         _h.AddNode("ai", NodeType.AI);
-        var runId = _h.SeedRun("ai", LoopRunStatus.WaitingHuman).Id;
-        var away = true;
-        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).Returns(() => away ? throw new HttpRequestException("away") : Task.FromResult(true));
+        var runId = _h.SeedRun("ai", LoopRunStatus.Running).Id;
+        SeedVisit(LoopRunNodeStatus.Running);
+        _claims.Answer = FakeClaims.NoAnswer;
+        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).Returns(() => throw new HttpRequestException("away"));
 
-        var told = await Assert.ThrowsAsync<WorkItemServerNoAnswerException>(() => _h.Engine.CancelRunAsync(runId));
-        Assert.StartsWith("The run was stopped, but", told.Message);
-        Assert.Equal(LoopRunStatus.Cancelled, _h.ReloadRun().Status);
+        await (action switch
+        {
+            "pause" => _h.Engine.PauseRunAsync(runId),
+            "halt" => _h.Engine.HaltRunAsync(runId),
+            _ => _h.Engine.CancelRunAsync(runId),
+        });
 
-        away = false;
-        await _h.Engine.CancelRunAsync(runId);
-        VerifyMoves(RemoteWorkItemStatus.HumanFeedback, Times.Exactly(2));
+        var run = _h.ReloadRun();
+        Assert.Equal((action == "pause", action == "halt", action == "cancel"), (run.IsPaused, run.IsHalted, run.ItemToMove));
     }
 
     [Fact]

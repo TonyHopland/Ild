@@ -247,8 +247,11 @@ public sealed class TransitionRequest
     /// </summary>
     public long? ClaimNumber { get; set; }
 
-    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="HeldItemDto.Since"/>.</summary>
-    public DateTime? Since { get; set; }
+    /// <summary>For the move of a run, as <see cref="HeldItemDto.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="ResumeClaimRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public sealed class TransitionResponse
@@ -290,7 +293,11 @@ public sealed class ReorderWorkItemRequest
     public string? Reason { get; set; }
     public bool Release { get; set; }
     public long? ClaimNumber { get; set; }
-    public DateTime? Since { get; set; }
+    /// <summary>As <see cref="TransitionRequest.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>As <see cref="TransitionRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public enum ReorderWorkItemOutcome

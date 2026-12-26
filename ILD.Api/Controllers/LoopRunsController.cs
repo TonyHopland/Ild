@@ -214,6 +214,7 @@ public class LoopRunsController : ControllerBase
             branchRenameDropped = BranchRenameNotes.IsDropped(run.BranchRenameNote),
             hasLocalGitState = HasLocalGitState(run),
             workKept = run.WorkKept,
+            serverWait = run.ServerWait,
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
             // on a MaxAiTraversals park so the person is told how far it got.
@@ -398,6 +399,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/pause")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Pause(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -427,6 +429,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/cancel")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Cancel(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -437,6 +440,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/halt")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Halt(string id)
     {
         if (!Guid.TryParse(id, out var guid))

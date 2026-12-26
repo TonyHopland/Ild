@@ -36,6 +36,7 @@ public sealed class WorkItemClaimKeeper(
     private DateTimeOffset _nextChanges = DateTimeOffset.MinValue;
     private DateTimeOffset _lastTick = DateTimeOffset.MinValue;
     private long? _changesReadTo;
+    private string? _server;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -62,6 +63,12 @@ public sealed class WorkItemClaimKeeper(
         if (work is null) return;
 
         var now = time.GetUtcNow();
+        // Another server: what was read and told of the one before says nothing about it.
+        if (_server != opts.BaseUrl)
+        {
+            (_server, _changesReadTo, _nextHeartbeat, _nextChanges) = (opts.BaseUrl, null, now, now);
+            _lapsesTold.Clear();
+        }
         if (now < _lastTick) (_nextHeartbeat, _nextChanges) = (now, now);
         _lastTick = now;
 
