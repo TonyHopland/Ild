@@ -172,6 +172,25 @@ describe("HistoryPanel", () => {
     });
   });
 
+  test("the loop and the AI agent in the Ild block read by name, the agent's id left out", async () => {
+    const block = (names: object) => JSON.stringify({ version: 4, ...names });
+    mockHistory(async () => [
+      entry({ field: "aiProviderOverrideId", oldValue: "id-1", newValue: "id-2" }),
+      entry({
+        field: "ild",
+        oldValue: block({ loopName: "Fast", agentName: "Max" }),
+        newValue: block({ loopName: "Careful", agentName: "Opus" }),
+      }),
+    ]);
+    const { panel } = await renderPanel(makeWorkItem());
+    await waitFor(() => expect(text(panel)).toContain("Fast → Careful"));
+    expect(text(panel)).toContain("Max → Opus");
+    expect(Array.from(panel.querySelectorAll("dt")).map((dt) => dt.textContent)).toEqual([
+      "AI agent",
+      "Loop",
+    ]);
+  });
+
   test("while the repositories are still loading, a repository change shows … for each side, never none", async () => {
     mockHistory(async () => [
       entry({
