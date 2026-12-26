@@ -2,7 +2,6 @@ using ILD.Api.Hubs;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs.SignalRPayloads;
-using ILD.Data.Enums;
 using Microsoft.AspNetCore.SignalR;
 
 namespace ILD.Api.Configuration;
@@ -21,7 +20,7 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
 
     public Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("WorkItemStateChanged", new WorkItemStateChangedPayload(workItemId, (WorkItemStatus)(int)oldStatus, (WorkItemStatus)(int)newStatus));
+            .SendAsync("WorkItemStateChanged", new WorkItemStateChangedPayload(workItemId, oldStatus.ToLocal(), newStatus.ToLocal()));
 
     public Task HumanFeedbackRequiredAsync(string workItemId, string reason)
         => _hub.Clients.Group(WorkItemGroup)

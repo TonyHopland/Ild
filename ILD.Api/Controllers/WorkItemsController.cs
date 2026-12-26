@@ -373,7 +373,7 @@ public class WorkItemsController : ControllerBase
         RemoteWorkItemStatus? target = null;
         if (request.TargetStatus is not null)
         {
-            if (ParseTargetStatus(request.TargetStatus) is not { } parsed)
+            if (ParseStatus(request.TargetStatus) is not { } parsed)
                 return BadRequest(new { error = "Invalid target status" });
             target = parsed;
         }
@@ -845,13 +845,10 @@ public class WorkItemsController : ControllerBase
         });
 
 
-    private static RemoteWorkItemStatus? ParseTargetStatus(string? value)
-        => Enum.TryParse<WorkItemStatus>(value, true, out var parsed) ? (RemoteWorkItemStatus)(int)parsed : null;
-
     [HttpPost("{id}/transition")]
     public async Task<IActionResult> Transition(string id, [FromBody] WorkItemTransitionRequest request)
     {
-        if (ParseTargetStatus(request.TargetStatus) is not { } target)
+        if (ParseStatus(request.TargetStatus) is not { } target)
             return BadRequest(new { error = "Invalid target status" });
         if (SignedInUser is not { } actor)
             return Unauthorized();

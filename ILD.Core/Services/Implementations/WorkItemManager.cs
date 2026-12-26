@@ -148,7 +148,7 @@ public class WorkItemManager : IWorkItemManager
         {
             var repo = await _providerStore.GetRepositoryByIdAsync(repositoryId.Value)
                 ?? throw new InvalidOperationException("Repository not found");
-            forceStatus = MapToRemote(repo.DefaultIntakeStatus);
+            forceStatus = repo.DefaultIntakeStatus.ToRemote();
         }
         string? loopName = null;
         if (forceStatus is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready)
@@ -591,20 +591,4 @@ public class WorkItemManager : IWorkItemManager
                 await _requestEvents.DecidedAsync((await _requests.GetAsync(request.Id, ct))!);
         }
     }
-
-    // ──────────────────────────────────────────────────────────────────
-    // Mapping helpers
-    // ──────────────────────────────────────────────────────────────────
-
-    internal static RemoteWorkItemStatus MapToRemote(WorkItemStatus s) => s switch
-    {
-        WorkItemStatus.Backlog => RemoteWorkItemStatus.Backlog,
-        WorkItemStatus.WorkQueue => RemoteWorkItemStatus.WorkQueue,
-        WorkItemStatus.Ready => RemoteWorkItemStatus.Ready,
-        WorkItemStatus.Running => RemoteWorkItemStatus.Running,
-        WorkItemStatus.HumanFeedback => RemoteWorkItemStatus.HumanFeedback,
-        WorkItemStatus.WaitingForIld => RemoteWorkItemStatus.WaitingForIld,
-        WorkItemStatus.Done => RemoteWorkItemStatus.Done,
-        _ => RemoteWorkItemStatus.Backlog,
-    };
 }

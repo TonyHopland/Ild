@@ -18,7 +18,6 @@ import { useSchedulerState } from "../../hooks/useSchedulerState";
 import { useChangeRefused } from "../../hooks/useChangeRefused";
 import { useLatest } from "../../hooks/useLatest";
 import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
-import { normalizeWorkItemStatus } from "../../utils/workItemStatus";
 import { errorMessage } from "../../utils/errorMessage";
 import { makeLoopTagMatcher } from "../../utils/workItemJson";
 import {
@@ -204,7 +203,7 @@ export default function Taskboard() {
       // status never lingers behind the event.
       const loaded = findItem(workItemId);
       if (loaded) {
-        applyItem({ ...loaded, status: normalizeWorkItemStatus(newStatus) }, { countAsNew: false });
+        applyItem({ ...loaded, status: newStatus }, { countAsNew: false });
       }
       syncWorkItem(workItemId, { itemChanged: true });
       delayedTimers.push(setTimeout(() => syncWorkItem(workItemId, { itemChanged: false }), 500));

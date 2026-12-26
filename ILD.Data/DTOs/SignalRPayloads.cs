@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Data.Enums;
 
 namespace ILD.Data.DTOs.SignalRPayloads;
@@ -10,7 +11,11 @@ public record EventLoggedPayload(Guid RunId, long Id, string EventType, Guid? No
 
 public record RunHaltedPayload(Guid RunId);
 
-public record WorkItemStateChangedPayload(string WorkItemId, WorkItemStatus OldStatus, WorkItemStatus NewStatus);
+/// <summary>The statuses go out by name, as the REST API sends them; the hub would send their numbers.</summary>
+public record WorkItemStateChangedPayload(
+    string WorkItemId,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<WorkItemStatus>))] WorkItemStatus OldStatus,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<WorkItemStatus>))] WorkItemStatus NewStatus);
 
 public record HumanFeedbackRequiredPayload(string WorkItemId, string Reason);
 
