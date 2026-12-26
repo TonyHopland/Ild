@@ -30,23 +30,30 @@ export function waitsForAnswer(
     : !!workItem.humanFeedbackActions;
 }
 
-/** The repository limit holding a Ready item back, or null when it is not held. */
+/** Why this ILD cannot start a Ready item, or null when it can. */
+export function startBlockOf(workItem: Pick<WorkItem, "status" | "startBlock">) {
+  return workItem.status === WorkItemStatus.Ready ? (workItem.startBlock ?? null) : null;
+}
+
+/** The repository limit holding a Ready item back, or null when it is not held or could not start anyway. */
 export function repositoryHoldOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
 ): WorkItem["repositoryParallelismHold"] {
-  return workItem.status === WorkItemStatus.Ready
+  return workItem.status === WorkItemStatus.Ready && !workItem.startBlock
     ? (workItem.repositoryParallelismHold ?? null)
     : null;
 }
 
 /**
  * The start the footer offers a Ready item: "anyway" past a repository limit
- * that holds it, "now" when only a paused scheduler does, otherwise none.
+ * that holds it, "now" when only a paused scheduler does, otherwise none. An
+ * item this ILD cannot start is offered none.
  */
 export function startOfferOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
   schedulerPaused: boolean | undefined,
 ): "anyway" | "now" | null {
+  if (startBlockOf(workItem)) return null;
   if (repositoryHoldOf(workItem)) return "anyway";
   return workItem.status === WorkItemStatus.Ready && schedulerPaused === true ? "now" : null;
 }

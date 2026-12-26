@@ -63,7 +63,12 @@ export interface WorkItem {
    */
   loopTemplateId?: string;
   loopTemplateVersion?: string;
-  repositoryId: string;
+  /** This ILD's repository with the item's address; null when none, or more than one, has it. */
+  repositoryId: string | null;
+  /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
+  repositoryAddress?: string | null;
+  /** Why this ILD cannot start the item, whatever its repository's limit or the scheduler says; null when it can. */
+  startBlock?: StartBlock | null;
   /**
    * Repository the current run was created on, which an edit to
    * {@link repositoryId} never moves. The item's own repository when there is
@@ -160,6 +165,10 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+}
+
+export interface StartBlock {
+  kind: "missingRepository" | "noRepositoryAddress" | "severalRepositoriesMatch";
 }
 
 /** A repository's slot count and limit as of the scheduler pass that held an item back. */
@@ -1023,6 +1032,10 @@ export interface Repository {
   cloneUrl: string;
   // True when the stored URL carries a credential; the URL itself arrives without it.
   cloneUrlHasCredentials?: boolean;
+  /** What work items name the repository by, taken from its clone URL; null when that gives none. */
+  address?: string | null;
+  /** Other addresses of the same repository, such as one it has moved from. */
+  otherAddresses?: string[];
   defaultBranch: string | null;
   worktreesPath: string | null;
   defaultIntakeStatus: WorkItemStatus;
@@ -1053,6 +1066,16 @@ export interface RepositoryPackageFeed {
 export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
+
+/** Which work items without a repository address can be given one, and what stands in the way of the others. */
+export interface AddressFill {
+  /** How many work items filling in would change. */
+  total: number;
+  repositories: { id: string; name: string; address: string; items: number }[];
+  duplicates: { address: string; repositories: { id: string; name: string }[] }[];
+  /** `items` holds at most the first 50 of `total`. */
+  unmapped: { total: number; items: { id: string; title: string }[] };
+}
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */
 export interface PackageFeed {

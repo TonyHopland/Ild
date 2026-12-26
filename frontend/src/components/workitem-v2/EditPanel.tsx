@@ -58,6 +58,8 @@ export default function EditPanel({
   // A list, never joined text: a tag, a loop's name included, may contain a comma.
   const baseTags = workItem ? parseTags(workItem) : [];
   const baseRepositoryId = workItem?.repositoryId ?? "";
+  // The item names a repository this ILD cannot tell; leaving the field alone leaves the item's own value alone.
+  const unmatchedRepository = workItem !== null && !workItem.repositoryId;
   const baseAiProviderOverride = workItem?.aiProviderOverride ?? AiProviderOverrideMode.None;
   const baseAiProviderOverrideId = workItem?.aiProviderOverrideId ?? "";
   const baseBranchNameOverride = workItem?.branchNameOverride ?? "";
@@ -314,7 +316,7 @@ export default function EditPanel({
     e.preventDefault();
     if (submitting) return;
     const missingTitle = !title.trim();
-    const missingRepository = !repositoryId;
+    const missingRepository = !repositoryId && !unmatchedRepository;
     setTitleError(missingTitle ? "Give it a title." : null);
     setRepositoryError(missingRepository ? "Pick the repository it is for." : null);
     if (missingTitle || missingRepository) {
@@ -341,7 +343,7 @@ export default function EditPanel({
       title,
       description,
       tags: parsedTags,
-      repositoryId,
+      ...(repositoryId ? { repositoryId } : {}),
       aiProviderOverride,
       // Only carry a target when actually overriding, so switching back to
       // "no override" clears the stored provider.
@@ -533,7 +535,10 @@ export default function EditPanel({
             </div>
             <aside className="wiv2-overview-aside">
               <div className="form-group">
-                <label htmlFor="wiv2-repository" className="is-required">
+                <label
+                  htmlFor="wiv2-repository"
+                  className={unmatchedRepository ? undefined : "is-required"}
+                >
                   Repository
                 </label>
                 <select
@@ -551,9 +556,11 @@ export default function EditPanel({
                         : undefined
                   }
                   aria-invalid={repositoryError ? true : undefined}
-                  required
+                  required={!unmatchedRepository}
                 >
-                  <option value="">Select repository...</option>
+                  <option value="">
+                    {unmatchedRepository ? "Leave unchanged" : "Select repository..."}
+                  </option>
                   {detail.repositories.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
@@ -567,7 +574,17 @@ export default function EditPanel({
                 ) : (
                   workItem && (
                     <small id="wiv2-repository-hint" className="form-hint">
-                      Used from the next run on.
+                      {unmatchedRepository ? (
+                        <>
+                          Now:{" "}
+                          <span className="wiv2-edit-address">
+                            {workItem.repositoryAddress ?? "no repository address"}
+                          </span>
+                          . Choosing a repository changes it for every ILD on this board.
+                        </>
+                      ) : (
+                        "Used from the next run on."
+                      )}
                     </small>
                   )
                 )}

@@ -20,7 +20,7 @@ export interface NeedsYouParked {
   statusReasonAt?: string | null;
   updatedAt?: string | null;
   createdAt: string;
-  repositoryId: string;
+  repositoryId: string | null;
 }
 
 /** One thing waiting for a person: a pending request, or a run parked for them that no request explains. */
@@ -38,7 +38,7 @@ export type NeedsYouEntry<
       /** The parked item this request is the entry for. */
       item?: P;
     }
-  | { type: "parked"; id: string; at: string; repositoryId: string; item: P };
+  | { type: "parked"; id: string; at: string; repositoryId: string | null; item: P };
 
 /**
  * Everything waiting for a person, newest first: every pending request, and every work item parked

@@ -29,6 +29,7 @@ import {
   RemoteProviderTypeOption,
   ConnectionTestResult,
   CliReview,
+  AddressFill,
   AiAgent,
   AiAgentInput,
   AiAgentPreview,
@@ -907,6 +908,14 @@ export const repositoryService = {
 
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/repositories/${id}`);
+  },
+
+  getAddressFill: async (): Promise<AddressFill> => {
+    return api.get<AddressFill>("/repositories/address-fill");
+  },
+
+  fillAddresses: async (): Promise<{ written: number }> => {
+    return api.post<{ written: number }>("/repositories/address-fill", {});
   },
 
   inspectRemote: async (

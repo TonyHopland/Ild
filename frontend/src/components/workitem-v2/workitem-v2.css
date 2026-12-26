@@ -48,6 +48,17 @@
   margin-top: 2px;
 }
 
+.wiv2-edit-address {
+  overflow-wrap: anywhere;
+}
+
+.wiv2-start-block {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .wiv2-header-title-row {
   display: flex;
   align-items: center;

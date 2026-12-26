@@ -127,6 +127,51 @@ describe("HistoryPanel", () => {
     expect(panel.textContent).not.toContain("repo-gone");
   });
 
+  describe("the repository address in the Ild block", () => {
+    const block = (repositoryAddress?: string, merge = "ask") =>
+      JSON.stringify({ version: 3, permissions: { merge }, repositoryAddress });
+    const OLD = "git.example.com/a/old";
+    const NEW = "git.example.com/a/new";
+    const ild = (oldValue: string, newValue: string) => entry({ field: "ild", oldValue, newValue });
+    const labels = (panel: HTMLElement) =>
+      Array.from(panel.querySelectorAll("dt")).map((dt) => dt.textContent);
+
+    test("a changed address reads as one, without the rest of the block", async () => {
+      mockHistory(async () => [ild(block(OLD), block(NEW))]);
+      const { panel } = await renderPanel(makeWorkItem());
+      await waitFor(() => expect(text(panel)).toContain(`${OLD} → ${NEW}`));
+      expect(labels(panel)).toEqual(["Repository address"]);
+      expect(text(panel)).toContain("changed repository address");
+    });
+
+    test("a save that changed the repository and its address says so once, by name", async () => {
+      mockHistory(async () => [
+        entry({ field: "repository", oldValue: null, newValue: "repo-1" }),
+        ild(block(OLD), block(NEW)),
+      ]);
+      const { panel } = await renderPanel(makeWorkItem());
+      await waitFor(() => expect(panel.textContent).toContain("my-repo"));
+      expect(labels(panel)).toEqual(["Repository"]);
+    });
+
+    test("it is told by address when a repository is not one of this ILD's", async () => {
+      mockHistory(async () => [
+        entry({ field: "repository", oldValue: "repo-gone", newValue: "repo-1" }),
+        ild(block(OLD), block(NEW)),
+      ]);
+      const { panel } = await renderPanel(makeWorkItem());
+      await waitFor(() => expect(text(panel)).toContain(`${OLD} → ${NEW}`));
+      expect(labels(panel)).toEqual(["Repository address"]);
+    });
+
+    test("a change of the rest of the block leaves the address out", async () => {
+      mockHistory(async () => [ild(block(OLD), block(OLD, "allow"))]);
+      const { panel } = await renderPanel(makeWorkItem());
+      await waitFor(() => expect(panel.textContent).toContain("allow"));
+      expect(panel.textContent).not.toContain(OLD);
+    });
+  });
+
   test("while the repositories are still loading, a repository change shows … for each side, never none", async () => {
     mockHistory(async () => [
       entry({

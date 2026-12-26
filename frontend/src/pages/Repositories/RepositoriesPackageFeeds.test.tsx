@@ -68,6 +68,12 @@ function mockServices(repos: unknown[]) {
   vi.spyOn(services.remoteProviderService, "getAll").mockResolvedValue([provider] as any);
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue(feeds as any);
   vi.spyOn(services.repositoryService, "getPreviewEnv").mockResolvedValue("");
+  vi.spyOn(services.repositoryService, "getAddressFill").mockResolvedValue({
+    total: 0,
+    repositories: [],
+    duplicates: [],
+    unmapped: { total: 0, items: [] },
+  });
   vi.spyOn(services.repositoryService, "inspectRemote").mockResolvedValue({} as any);
   return {
     update: vi.spyOn(services.repositoryService, "update").mockResolvedValue(repo() as any),

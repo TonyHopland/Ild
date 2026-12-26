@@ -10,6 +10,12 @@ import { reply, stubFetch, type Call } from "../../test-support";
 // fetch responses below in step with the requests they answer.
 beforeEach(() => {
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
+  vi.spyOn(services.repositoryService, "getAddressFill").mockResolvedValue({
+    total: 0,
+    repositories: [],
+    duplicates: [],
+    unmapped: { total: 0, items: [] },
+  });
 });
 
 afterEach(() => {
@@ -133,6 +139,120 @@ describe("Repositories page", () => {
     fireEvent.change(screen.getByLabelText("Clone URL"), { target: { value: cloneUrl } });
     fireEvent.change(screen.getByLabelText("Remote Provider"), { target: { value: "prov-1" } });
   }
+
+  describe("addresses", () => {
+    const OLD = "git.example.com/a/alpha";
+    const alpha = (extra: Record<string, unknown> = {}) =>
+      storedRepo("repo-1", "alpha-app", {
+        cloneUrl: "https://git.example.com/a/alpha.git",
+        address: OLD,
+        otherAddresses: ["git.example.com/older/alpha"],
+        ...extra,
+      });
+    const typeUrl = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Clone URL"), { target: { value } });
+    const moveQuestion = () =>
+      screen.queryByRole("dialog", { name: "Is this the same repository at a new address?" });
+
+    test("only a repository whose clone URL gives no address is warned about", async () => {
+      serve({ repos: [alpha(), storedRepo("repo-2", "beta-app", { address: null })] });
+      renderPageOnly();
+      await screen.findByText("beta-app");
+      expect(within(repoRow("alpha-app")).queryByRole("alert")).toBeNull();
+      expect(within(repoRow("alpha-app")).getByText(OLD)).toBeTruthy();
+      expect(within(repoRow("beta-app")).getByRole("alert").textContent).toContain("no address");
+    });
+
+    test.each([
+      ["Yes, the same", { otherAddresses: ["git.example.com/older/alpha", OLD] }],
+      ["No, another one", null],
+    ])("a moved clone URL answered %s saves accordingly", async (answer, others) => {
+      const { calls } = serve({ repos: [alpha()] });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+      typeUrl("https://git.example.com/b/alpha.git");
+      fireEvent.click(screen.getByText("Update"));
+      expect(requestsOf(calls, "PUT", "/repositories/repo-1")).toHaveLength(0);
+
+      fireEvent.click(screen.getByText(answer));
+      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
+      const { body } = requestsOf(calls, "PUT", "/repositories/repo-1")[0];
+      expect(body).toMatchObject({ cloneUrl: "https://git.example.com/b/alpha.git", ...others });
+      if (!others) expect(body).not.toHaveProperty("otherAddresses");
+    });
+
+    test("cancelling the question saves nothing and keeps the form as typed", async () => {
+      const { calls } = serve({ repos: [alpha()] });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+      typeUrl("https://git.example.com/b/alpha.git");
+      fireEvent.click(screen.getByText("Update"));
+      fireEvent.click(within(moveQuestion()!).getByText("Cancel"));
+
+      expect(moveQuestion()).toBeNull();
+      expect((screen.getByLabelText("Clone URL") as HTMLInputElement).value).toBe(
+        "https://git.example.com/b/alpha.git",
+      );
+      expect(requestsOf(calls, "PUT", "/repositories/repo-1")).toHaveLength(0);
+    });
+
+    test("the same place in another form is saved unasked, with the addresses typed", async () => {
+      const { calls } = serve({ repos: [alpha()] });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+      typeUrl("git@git.example.com:a/alpha.git");
+      fireEvent.change(screen.getByLabelText("Other addresses"), {
+        target: { value: "git.example.com/x/alpha\n\n git.example.com/y/alpha " },
+      });
+      fireEvent.click(screen.getByText("Update"));
+      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
+      expect(requestsOf(calls, "PUT", "/repositories/repo-1")[0].body).toMatchObject({
+        otherAddresses: ["git.example.com/x/alpha", "git.example.com/y/alpha"],
+      });
+    });
+  });
+
+  describe("filling in repository addresses", () => {
+    const offer = () => screen.findByRole("button", { name: "Fill in repository addresses" });
+
+    test("is not offered when there is nothing to fill in or sort out", async () => {
+      serve({ repos: [storedRepo("repo-1", "alpha-app")] });
+      renderPageOnly();
+      await screen.findByText("alpha-app");
+      expect(screen.queryByRole("button", { name: "Fill in repository addresses" })).toBeNull();
+    });
+
+    test("writes once confirmed and says how many work items got an address", async () => {
+      serve({ repos: [storedRepo("repo-1", "alpha-app")] });
+      vi.spyOn(services.repositoryService, "getAddressFill")
+        .mockResolvedValueOnce({
+          total: 3,
+          repositories: [
+            { id: "repo-1", name: "alpha-app", address: "git.example.com/a/alpha", items: 3 },
+          ],
+          duplicates: [],
+          unmapped: { total: 0, items: [] },
+        })
+        .mockResolvedValue({
+          total: 0,
+          repositories: [],
+          duplicates: [],
+          unmapped: { total: 0, items: [] },
+        });
+      const fill = vi
+        .spyOn(services.repositoryService, "fillAddresses")
+        .mockResolvedValue({ written: 2 });
+      renderPageOnly();
+      fireEvent.click(await offer());
+      expect(fill).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Fill in 3 work items" }));
+      expect((await screen.findByRole("status")).textContent).toContain("2 work items");
+      expect(fill).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("button", { name: "Fill in repository addresses" })).toBeNull();
+    });
+  });
 
   describe("default permissions", () => {
     const strict = {

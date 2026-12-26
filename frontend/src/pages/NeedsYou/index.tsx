@@ -12,7 +12,7 @@ import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
 import { isShortcutEvent } from "../../utils/keyboard";
 import { parksItem, requestKindLabel } from "../../utils/requests";
-import { repositoryName } from "../../utils/repositoryName";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
@@ -165,9 +165,13 @@ export default function NeedsYou() {
   }, [orderedIds, selected?.id]);
 
   const repositoryNameOf = (entry: NeedsYouEntry) =>
-    entry.repositoryId
-      ? repositoryName(entry.repositoryId, repositories, repositoriesLoaded)
-      : null;
+    itemRepositoryName(
+      {
+        repositoryId: entry.repositoryId,
+        repositoryAddress: entry.item?.repositoryAddress,
+      },
+      (id) => repositoryName(id, repositories, repositoriesLoaded),
+    );
 
   const repositoryLookup = {
     repositories,

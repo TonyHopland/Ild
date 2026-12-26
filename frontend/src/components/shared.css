@@ -237,6 +237,20 @@
   border-top: 1px solid #2d2d44;
 }
 
+/* Keeps a long dialog's buttons, and the refusal above them, in view while the rest scrolls. */
+.modal-footer--sticky {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  background-color: #1e1e30;
+}
+
+.modal-footer--sticky .form-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .detail-label {
   font-size: 0.75rem;
   color: #a0a0b0;
@@ -801,6 +815,7 @@
 
 .pill-dot::before {
   content: "";
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;

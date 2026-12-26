@@ -16,6 +16,7 @@ import EditPanel from "./EditPanel";
 import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
 import HistoryPanel from "./HistoryPanel";
+import StartBlockNotice from "./StartBlockNotice";
 import Icon from "../Icon";
 import ContainerStats from "./ContainerStats";
 import { errorMessage } from "../../utils/errorMessage";
@@ -24,12 +25,14 @@ import {
   feedbackReasonTone,
   pillClass,
   repositoryHoldLabel,
+  startBlockLabel,
+  startBlockTone,
   workItemStatusLabel,
   workItemStatusTone,
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
+import { repositoryHoldOf, startBlockOf, startOfferOf, waitsForAnswer } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -171,6 +174,7 @@ export default function WorkItemModalV2({
     }
   };
   const repositoryHold = workItem ? repositoryHoldOf(workItem) : null;
+  const startBlock = workItem ? startBlockOf(workItem) : null;
   const startOffer = workItem ? startOfferOf(workItem, schedulerPaused) : null;
   const startAnyway = async () => {
     setMoving(true);
@@ -672,10 +676,18 @@ export default function WorkItemModalV2({
                     {feedbackReasonLabel(workItem.humanFeedbackReason)}
                   </span>
                 )}
+                {startBlock && (
+                  <span className={pillClass(startBlockTone(startBlock))}>
+                    {startBlockLabel(startBlock)}
+                  </span>
+                )}
                 {repositoryHold && (
                   <span className={pillClass("info")}>{repositoryHoldLabel(repositoryHold)}</span>
                 )}
               </div>
+              {startBlock && (
+                <StartBlockNotice block={startBlock} address={workItem.repositoryAddress ?? null} />
+              )}
             </div>
             <div className="wiv2-header-actions">
               <button

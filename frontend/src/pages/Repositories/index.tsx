@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import {
+  AddressFill,
   ApiError,
   PackageFeed,
   Repository,
@@ -12,12 +13,21 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
+import AddressFillDialog from "./AddressFillDialog";
+import AddressMoveDialog from "./AddressMoveDialog";
+import { namesAnotherPlace } from "./namesAnotherPlace";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import { workItemStatusLabel } from "../../utils/labels";
 import "../../components/providerCards.css";
+
+const linesOf = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 
 export default function Repositories() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -29,6 +39,12 @@ export default function Repositories() {
   const [editingRepo, setEditingRepo] = useState<Repository | null>(null);
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
+  // One address per line.
+  const [otherAddresses, setOtherAddresses] = useState("");
+  // Whether a changed clone URL is the same repository at a new address is being asked.
+  const [askingMove, setAskingMove] = useState(false);
+  const [addressFill, setAddressFill] = useState<AddressFill | null>(null);
+  const [showAddressFill, setShowAddressFill] = useState(false);
   const [remoteProviderId, setRemoteProviderId] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
@@ -77,7 +93,16 @@ export default function Repositories() {
       .catch(() => setPackageFeedsError("Could not load the package feeds."));
   }, []);
 
+  const loadAddressFill = async () => {
+    try {
+      setAddressFill(await repositoryService.getAddressFill());
+    } catch {
+      // The work item server may be away; the repositories themselves do not need it.
+    }
+  };
+
   const loadData = async () => {
+    void loadAddressFill();
     try {
       const [repos, provs] = await Promise.all([
         repositoryService.getEvery(),
@@ -119,6 +144,7 @@ export default function Repositories() {
     setEditingRepo(repo);
     setName(repo.name);
     setCloneUrl(repo.cloneUrl);
+    setOtherAddresses(repo.otherAddresses?.join("\n") ?? "");
     setRemoteProviderId(repo.remoteProviderId);
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
@@ -141,6 +167,7 @@ export default function Repositories() {
     setEditingRepo(null);
     setName("");
     setCloneUrl("");
+    setOtherAddresses("");
     setRemoteProviderId(providerId);
     setDefaultBranch("main");
     setWorktreesPath("");
@@ -176,11 +203,35 @@ export default function Repositories() {
     }
   };
 
-  const handleSave = async () => {
+  const requestSave = () => {
+    const known = linesOf(otherAddresses);
+    if (
+      editingRepo?.address &&
+      namesAnotherPlace(cloneUrl, editingRepo.cloneUrl, editingRepo.address) &&
+      !known.includes(editingRepo.address)
+    )
+      setAskingMove(true);
+    else void handleSave(known);
+  };
+
+  const answerMove = (sameRepository: boolean) => {
+    setAskingMove(false);
+    const known = linesOf(otherAddresses);
+    if (sameRepository) {
+      known.push(editingRepo!.address!);
+      // Shown in the form too, so a refused save does not ask again.
+      setOtherAddresses(known.join("\n"));
+    }
+    void handleSave(known);
+  };
+
+  const handleSave = async (others: string[]) => {
     if (saving.current) return;
+    const stored = editingRepo?.otherAddresses ?? [];
     const data: RepositoryInput = {
       name,
       cloneUrl,
+      ...(others.join("\n") === stored.join("\n") ? {} : { otherAddresses: others }),
       remoteProviderId,
       defaultBranch,
       worktreesPath: worktreesPath || null,
@@ -279,6 +330,24 @@ export default function Repositories() {
             <div className="repo-id">
               <span className="repo-name">{repo.name}</span>
               <span className="repo-url">{repo.cloneUrl}</span>
+              {repo.address && (
+                <span className="repo-address">
+                  <span className="repo-label">Address</span>
+                  <span className="repo-value">{repo.address}</span>
+                </span>
+              )}
+              {repo.otherAddresses && repo.otherAddresses.length > 0 && (
+                <span className="repo-address">
+                  <span className="repo-label">Also</span>
+                  <span className="repo-value">{repo.otherAddresses.join(", ")}</span>
+                </span>
+              )}
+              {repo.address === null && (
+                <span className="repo-url-warning" role="alert">
+                  This clone URL gives no address, so work items cannot name this repository and do
+                  not start. Edit it and correct the clone URL.
+                </span>
+              )}
               {repo.cloneUrlHasCredentials && (
                 <span className="repo-url-warning" role="alert">
                   This clone URL contains a credential. Move it to the remote provider's API key and
@@ -341,6 +410,22 @@ export default function Repositories() {
           </button>
         )}
       </div>
+
+      {addressFill &&
+        (addressFill.total > 0 ||
+          addressFill.duplicates.length > 0 ||
+          addressFill.unmapped.total > 0) && (
+          <div className="address-fill-offer">
+            <p>
+              {addressFill.total > 0
+                ? "Work items without a repository address do not start."
+                : "Some work items or repositories have an address to sort out."}
+            </p>
+            <button className="btn btn-secondary" onClick={() => setShowAddressFill(true)}>
+              Fill in repository addresses
+            </button>
+          </div>
+        )}
 
       {loadError !== null ? (
         <div className="repo-load-error" role="alert">
@@ -451,6 +536,18 @@ export default function Repositories() {
         />
       )}
 
+      {showAddressFill && addressFill && (
+        <AddressFillDialog
+          preview={addressFill}
+          onFill={async () => {
+            const { written } = await repositoryService.fillAddresses();
+            await loadAddressFill();
+            return written;
+          }}
+          onClose={() => setShowAddressFill(false)}
+        />
+      )}
+
       {showModal && (
         <div className="modal-overlay" onMouseDown={closeForm}>
           <div
@@ -488,6 +585,23 @@ export default function Repositories() {
                   required
                 />
                 {isInspecting && <span className="repo-hint">Fetching remote details…</span>}
+              </div>
+              <div className="form-group">
+                <label htmlFor="repoOtherAddresses">Other addresses</label>
+                <textarea
+                  id="repoOtherAddresses"
+                  className="repo-env-textarea"
+                  rows={3}
+                  value={otherAddresses}
+                  aria-describedby="repoOtherAddressesHint"
+                  onChange={(e) => setOtherAddresses(e.target.value)}
+                  placeholder="github.com/owner/repo"
+                  spellCheck={false}
+                />
+                <span className="repo-hint" id="repoOtherAddressesHint">
+                  One per line. Work items that name one of these run on this repository too, such
+                  as after it moved.
+                </span>
               </div>
               <div className="form-group">
                 <label htmlFor="repoProvider">Remote Provider</label>
@@ -663,7 +777,7 @@ export default function Repositories() {
                 </span>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer modal-footer--sticky">
               {saveError && (
                 <p role="alert" className="form-hint is-problem">
                   {saveError}
@@ -672,12 +786,20 @@ export default function Repositories() {
               <button className="btn btn-secondary" disabled={isSaving} onClick={closeForm}>
                 Cancel
               </button>
-              <button className="btn btn-primary" disabled={isSaving} onClick={handleSave}>
+              <button className="btn btn-primary" disabled={isSaving} onClick={requestSave}>
                 {editingRepo ? "Update" : "Create"}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {askingMove && editingRepo?.address && (
+        <AddressMoveDialog
+          oldAddress={editingRepo.address}
+          onAnswer={answerMove}
+          onCancel={() => setAskingMove(false)}
+        />
       )}
 
       <style>{`

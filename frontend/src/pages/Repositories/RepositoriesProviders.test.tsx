@@ -10,6 +10,12 @@ const availableTypes = [{ type: "Forgejo" }, { type: "GitHub" }];
 
 beforeEach(() => {
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
+  vi.spyOn(services.repositoryService, "getAddressFill").mockResolvedValue({
+    total: 0,
+    repositories: [],
+    duplicates: [],
+    unmapped: { total: 0, items: [] },
+  });
 });
 
 afterEach(() => {

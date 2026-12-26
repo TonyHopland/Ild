@@ -4,6 +4,7 @@ import { columnOf, type TaskboardColumnKey } from "../utils/taskboardColumns";
 import { workItemService } from "../services/auth";
 import WorkItemCard, { WORK_ITEM_DRAG_TYPE } from "./WorkItemCard";
 import { errorMessage } from "../utils/errorMessage";
+import { itemRepositoryName } from "../utils/repositoryName";
 import Icon from "./Icon";
 import "./TaskboardColumn.css";
 
@@ -300,8 +301,10 @@ export default function TaskboardColumn({
             onClick={onWorkItemClick}
             onMove={onMoveWorkItem}
             loopTemplateNames={loopTemplateNames}
-            repositoryName={repositoryName?.(item.repositoryId) ?? undefined}
-            defaultPermissions={repositoryDefaults?.(item.repositoryId)}
+            repositoryName={itemRepositoryName(item, (id) => repositoryName?.(id)) ?? undefined}
+            defaultPermissions={
+              item.repositoryId ? repositoryDefaults?.(item.repositoryId) : undefined
+            }
             schedulerPaused={schedulerPaused}
           />
         ))}
