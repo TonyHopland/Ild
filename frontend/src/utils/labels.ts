@@ -171,14 +171,27 @@ export function repositoryHoldLabel(hold: RepositoryParallelismHold): string {
   return `Waiting: repository parallelism limit (${hold.inProgress}/${hold.limit} in progress)`;
 }
 
+type BranchHeld = Pick<WorkItem, "status" | "startBlock" | "branchHold">;
+
+/** Why a Ready item waits for its custom branch, which no start by hand gets past; null when it does not. */
+export function branchHoldOf(item: BranchHeld): { reason: string } | null {
+  return item.status === WorkItemStatus.Ready && !startBlockOf(item)
+    ? (item.branchHold ?? null)
+    : null;
+}
+
+export function branchHoldLabel(item: Pick<WorkItem, "branchNameOverride">): string {
+  return `Waiting for ${item.branchNameOverride ? `branch ${item.branchNameOverride}` : "its branch"}`;
+}
+
 /**
  * What a card in the Work queue column says about whether it can start, or null
  * for an item in any other status. `held` marks an item that cannot start yet. A
- * start block is named over everything else, the repository's hold over a pause;
- * a pause not yet read (`schedulerPaused` undefined) is not claimed.
+ * start block is named over everything else, then the hold on its branch, then
+ * the repository's; a pause not yet read (`schedulerPaused` undefined) is not claimed.
  */
 export function queueStatusPill(
-  item: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
+  item: BranchHeld & Pick<WorkItem, "repositoryParallelismHold" | "branchNameOverride">,
   schedulerPaused: boolean | undefined,
 ): { label: string; tone: Tone; held: boolean } | null {
   const block = startBlockOf(item);
@@ -186,6 +199,7 @@ export function queueStatusPill(
   if (item.status === WorkItemStatus.WorkQueue)
     return { label: "Waiting on dependencies", tone: "muted", held: false };
   if (item.status !== WorkItemStatus.Ready) return null;
+  if (branchHoldOf(item)) return { label: branchHoldLabel(item), tone: "muted", held: true };
   if (item.repositoryParallelismHold)
     return {
       label: repositoryHoldLabel(item.repositoryParallelismHold),

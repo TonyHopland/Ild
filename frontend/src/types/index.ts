@@ -110,6 +110,8 @@ export interface WorkItem {
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;
+  /** Which ILD on this board works on the item; absent from a server without claims. */
+  claim?: WorkItemClaim | null;
   humanFeedbackActions: string | null;
   createdAt: string;
   /** When the WorkItem server last changed the item; moves with every change its history records. */
@@ -169,6 +171,41 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+  /** Set on a Ready item that waits because another claimed item uses its custom branch. */
+  branchHold?: { reason: string } | null;
+}
+
+/** An ILD that holds a work item, by the name and address it gave itself. */
+export interface ClaimHolder {
+  name: string;
+  url: string | null;
+  lastSeenAt: string;
+  /** When the item becomes free unless the holder is heard from. */
+  expiresAt: string;
+}
+
+/** The end of a claim whose holder stopped answering; kept until the item is claimed or moved. */
+export interface ClaimLapse {
+  name: string;
+  wasMine: boolean;
+  at: string;
+}
+
+export interface WorkItemClaim {
+  holder: ClaimHolder | null;
+  /** Whether the holder is this ILD. */
+  isMine: boolean;
+  lapsed: ClaimLapse | null;
+}
+
+/** How this ILD is known to the others on its board. */
+export interface InstanceInfo {
+  name: string;
+  /** The name comes from ILD_INSTANCE_NAME, so it cannot be changed here. */
+  nameFromEnvironment: boolean;
+  url: string | null;
+  /** The other ILDs that use the same name. */
+  sameName: { name: string; lastSeenAt: string }[];
 }
 
 export interface StartBlock {
@@ -1558,6 +1595,8 @@ export interface ApiError {
   details?: unknown;
   /** The server's machine-readable reason, when it gave one (`run-pod-lost`). */
   code?: string;
+  /** The ILD that holds the work item, when that is why the change was refused. */
+  claimedBy?: string;
 }
 
 // SignalR payloads (mirror ILD.Data.DTOs.SignalRPayloads).
@@ -1701,6 +1740,8 @@ export interface DependentsChangedPayload {
 export interface SchedulerStateChangedPayload {
   isPaused: boolean;
   maxConcurrent: number;
+  /** Why this ILD takes no new work from its WorkItem Server; null when it does. */
+  serverProblem?: string | null;
 }
 
 // ---- Chat (ADR-0010) ----

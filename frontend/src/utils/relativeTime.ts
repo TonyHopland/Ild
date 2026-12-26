@@ -16,3 +16,11 @@ export function formatRelativeTime(iso: string, now: number): string {
   if (elapsed < WEEK) return `${Math.floor(elapsed / DAY)} d ago`;
   return then.toLocaleDateString();
 }
+
+/** How long until an ISO timestamp, as of `now`: "in 13 min", "in 2 h", or "any moment now" in the last minute. */
+export function formatTimeUntil(iso: string, now: number): string {
+  const left = new Date(iso).getTime() - now;
+  if (left < MINUTE) return "any moment now";
+  if (left < HOUR) return `in ${Math.floor(left / MINUTE)} min`;
+  return `in ${Math.floor(left / HOUR)} h`;
+}
