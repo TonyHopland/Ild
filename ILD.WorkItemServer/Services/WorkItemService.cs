@@ -2,6 +2,7 @@ using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using System.Text.Json;
 
 namespace ILD.WorkItemServer.Services;
 
@@ -16,7 +17,7 @@ public interface IWorkItemService
     Task<(WorkItemDto Item, bool Created)> CreateOnceAsync(CreateWorkItemRequest req, string idempotencyKey, CancellationToken ct = default);
     Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default);
 
-    /// <summary>The title and repository of each given item that exists, in one query; an id that does not exist is left out.</summary>
+    /// <summary>The title, repository and repository address of each given item that exists, in one query; an id that does not exist is left out.</summary>
     Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
@@ -28,8 +29,10 @@ public interface IWorkItemService
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives each item that has no Ild block the one given, in one transaction, and skips every other. Nothing changes
-    /// the item's <c>UpdatedAt</c> and no history row is written: this is housekeeping, not an edit. Returns how many it wrote.
+    /// Gives each item what its Ild block lacks of the one given: the whole block, the permissions or the repository
+    /// address. Nothing an item has is overwritten, and an item whose block cannot be read is skipped. Each item is
+    /// written on its own, atomically. Nothing changes the item's <c>UpdatedAt</c> and no history row is written: this is
+    /// housekeeping, not an edit. Returns how many it wrote.
     /// </summary>
     Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default);
 
@@ -159,10 +162,12 @@ public sealed class WorkItemService : IWorkItemService
     }
 
     public async Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
-        => ids.Count == 0
-            ? []
-            : await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
-                .Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId)).ToListAsync(ct);
+    {
+        if (ids.Count == 0) return [];
+        var found = await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
+            .Select(w => new { w.Id, w.Title, w.RepositoryId, w.IldJson }).ToListAsync(ct);
+        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, WorkItemMapper.ReadIld(w.IldJson)?.RepositoryAddress)).ToList();
+    }
 
     public async Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default)
     {
@@ -230,17 +235,38 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        var ids = defaults.Select(d => d.Id).Distinct().ToList();
+        var stored = await _db.WorkItems.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.IldJson, ct);
         var written = 0;
         foreach (var item in defaults)
-        {
-            if (WorkItemMapper.SerializeIld(item.Ild) is not { } json) continue;
-            written += await _db.WorkItems
-                .Where(x => x.Id == item.Id && (x.IldJson == null || x.IldJson == ""))
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
-        }
-        await transaction.CommitAsync(ct);
+            if (item.Ild != null && stored.TryGetValue(item.Id, out var seen) && await FillIldAsync(item.Id, seen, item.Ild, ct))
+                written++;
         return written;
+    }
+
+    /// <summary>Whether the item lacked something and got it. The write is conditional on the block it was worked out from, and worked out again when another writer was first.</summary>
+    private async Task<bool> FillIldAsync(string id, string? seen, IldBlockDto defaults, CancellationToken ct)
+    {
+        while (true)
+        {
+            string? json;
+            try
+            {
+                json = WorkItemMapper.FillIld(seen, defaults);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            if (json == null) return false;
+            var rows = await _db.WorkItems.Where(x => x.Id == id && x.IldJson == seen)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
+            if (rows > 0) return true;
+            var now = await _db.WorkItems.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.IldJson }).FirstOrDefaultAsync(ct);
+            if (now == null) return false;
+            seen = now.IldJson;
+        }
     }
 
     public async Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default)
@@ -249,14 +275,16 @@ public sealed class WorkItemService : IWorkItemService
         // block being the expected one, so the write lock is held from the check until the commit and nothing
         // can change the block between them. Nothing else is written, nor any history, when it does not match.
         // The same holds for the editable fields the request expects: they are compared in memory under that lock.
+        // A new block or repository is checked against the stored block too, so it takes the lock as well: a defaults
+        // write in between would otherwise lose its address, or leave the old repository's on the item.
         var conditional = req.ExpectedIld != null || req.ExpectNoIld;
-        await using var transaction = conditional || req.Expected != null
+        await using var transaction = conditional || req.Expected != null || req.Ild != null || req.RepositoryId != null
             ? await _db.Database.BeginTransactionAsync(ct)
             : null;
         if (transaction != null)
         {
             // The row is written first so the write lock is held from here to the commit; the block is then
-            // compared by what it means (the version, the permissions after defaults, the extra members), as a
+            // compared by what it means (the version, the permissions after defaults, the address, the extra members), as a
             // block stored in another shape (an old block, other key order or spacing) never equals re-serialized text.
             var now = _clock.GetUtcNow().UtcDateTime;
             var touched = await _db.WorkItems
@@ -273,7 +301,12 @@ public sealed class WorkItemService : IWorkItemService
         }
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
-        if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(WorkItemMapper.ReadIld(w), req.Ild) is { } replaceError)
+        var changesRepository = req.RepositoryId != null && req.RepositoryId != w.RepositoryId;
+        var storedIld = req.Ild != null || changesRepository ? WorkItemMapper.ReadIld(w) : null;
+        // The stored address names the repository the item leaves, and an ILD from before addresses does not send the new one.
+        var clearsAddress = changesRepository && storedIld?.RepositoryAddress != null;
+        if (clearsAddress) storedIld!.RepositoryAddress = null;
+        if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(storedIld, req.Ild) is { } replaceError)
             throw new InvalidIldBlockException(replaceError);
         if (req.Expected != null && !Holds(w, req.Expected))
             throw new WorkItemFieldsConflictException(id);
@@ -305,6 +338,8 @@ public sealed class WorkItemService : IWorkItemService
             w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
         if (req.Ild != null)
             WorkItemMapper.WriteIld(w, req.Ild);
+        else if (clearsAddress)
+            WorkItemMapper.WriteIld(w, storedIld);
         // Not retroactive either: a run pins the repository it was created on.
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;
         if (req.AddDependencies != null || req.RemoveDependencies != null)

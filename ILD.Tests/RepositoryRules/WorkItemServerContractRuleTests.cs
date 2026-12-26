@@ -33,7 +33,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(RecordPullRequestOutcome)] = "Recorded InvalidRequest NotFound Conflict",
         [typeof(WorkItemAttachmentDto)] = "Id FileName ContentType SizeBytes CreatedAt",
         [typeof(AddDependencyRequest)] = "DependencyId",
-        [typeof(WorkItemBriefDto)] = "Id Title RepositoryId",
+        [typeof(WorkItemBriefDto)] = "Id Title RepositoryId RepositoryAddress",
         [typeof(WorkItemDependentDto)] = "Id Title",
         [typeof(PollResponse)] = "ActiveItems ReadyItems",
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
@@ -45,6 +45,7 @@ public sealed class WorkItemServerContractRuleTests
     private static readonly Dictionary<int, (string Block, string Permissions)> IldBlock = new()
     {
         [2] = ("Version Permissions", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
+        [3] = ("Version Permissions RepositoryAddress", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
     };
 
     private static string[] Fields(Type type) => type.IsEnum
