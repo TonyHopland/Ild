@@ -874,6 +874,7 @@ public sealed class RepositoryParallelismScriptedServerTests
     {
         var store = new Mock<ILoopRunStore>();
         store.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(Array.Empty<string>());
+        store.Setup(s => s.GetActiveRunRepositoriesAsync()).ReturnsAsync(new Dictionary<string, Guid>());
         return store;
     }
 

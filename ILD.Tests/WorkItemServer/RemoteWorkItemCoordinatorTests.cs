@@ -19,9 +19,8 @@ public sealed class RemoteWorkItemCoordinatorTests
 
     /// <summary>
     /// A run store reporting no live local runs — the default for cases that
-    /// aren't about the concurrency gate. <c>GetActiveWorkItemIdsAsync</c>
-    /// always has to be stubbed: unstubbed, Moq hands back null rather than an
-    /// empty list.
+    /// aren't about the concurrency gate. Both reads always have to be stubbed:
+    /// unstubbed, Moq hands back null rather than an empty collection.
     /// </summary>
     private static ILoopRunStore NoLiveRuns() => NoLiveRunsMock().Object;
 
@@ -29,6 +28,7 @@ public sealed class RemoteWorkItemCoordinatorTests
     {
         var store = new Mock<ILoopRunStore>();
         store.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(Array.Empty<string>());
+        store.Setup(s => s.GetActiveRunRepositoriesAsync()).ReturnsAsync(new Dictionary<string, Guid>());
         return store;
     }
 
