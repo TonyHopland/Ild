@@ -103,14 +103,17 @@ public sealed class WorkItemClaims(
         return new ClaimCheck.Refused($"Claimed by {name}", name);
     }
 
+    /// <summary>Whether a call to the server failed without telling what it did.</summary>
+    internal static bool IsNoAnswer(Exception ex, CancellationToken ct)
+        => ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+
     private async Task<ClaimCheck> AnsweredAsync(Func<Task<ClaimCheck>> ask, CancellationToken ct)
     {
         try
         {
             return await ask();
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException
-            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception ex) when (IsNoAnswer(ex, ct))
         {
             logger?.LogWarning(ex, "The WorkItem Server did not say whether this ILD still holds a work item");
             return new ClaimCheck.NoAnswer();

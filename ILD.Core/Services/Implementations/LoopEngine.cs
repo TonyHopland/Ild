@@ -34,6 +34,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
+    // The runs whose item is moving to Done. A pass that finds the item Done before its run is Completed must not cancel the run.
+    private readonly ConcurrentDictionary<Guid, bool> _completing = new();
     private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
     private int _changePublisherStarted;
 
@@ -359,6 +361,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         var cleanup = nodes.FirstOrDefault(n => n.NodeType == NodeType.Cleanup);
         if (cleanup is null) return;
+        await RequireClaimAsync(sp, run);
         await loopRunStore.TryChangeRunAsync(run, _ => true, r => r.CurrentNodeId = cleanup.Id);
         await ExecuteSingleNodeAsync(run, cleanup, sp, CancellationToken.None);
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
@@ -491,6 +494,7 @@ public sealed partial class LoopEngine : ILoopEngine
             // Required, not optional: a run holding a request with no service to apply it would otherwise go on under the old name.
             if (run.PendingBranchName is not null)
             {
+                await new RunClaim(sp, run, ct).WaitUntilHeldAsync();
                 await sp.GetRequiredService<IRunBranchRenameService>().ApplyPendingAsync(runId, ct);
                 await loopRunStore.ReloadAsync(run);
                 if (run.Status != LoopRunStatus.Running || run.IsPaused) return;

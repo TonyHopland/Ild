@@ -132,29 +132,88 @@ public sealed partial class LoopEngine
         return true;
     }
 
-    private async Task<ParkResult> CompleteRunAsync(
-        LoopRun run, LoopRunStatus old, ILoopRunStore store, IWorkItemManager workItems, IEventLogService? eventLog)
+    /// <summary>
+    /// Moves the item to Done, and only then ends the run: a run that ended while the WorkItem server is away would leave its
+    /// item claimed and unfinished, for another ILD to do again. Without an answer the move is tried again until there is one,
+    /// or until the run is stopped, and a run stopped here goes through its Cleanup node again when it is driven next.
+    /// </summary>
+    private async Task CompleteRunAsync(NodeVisit visit)
     {
-        if (!await store.TryChangeRunAsync(run, r => r.Status == old, r =>
-            {
-                r.Status = LoopRunStatus.Completed;
-                r.CompletedAt = DateTime.UtcNow;
-            }))
-            return ParkResult.Stop;
-        _progressBuffer.Clear(run.Id);
-        // CleanupRunAsync drives a run that has already ended through here too;
-        // only the run's own end is its completion.
-        if (IsAlive(old) && eventLog is not null)
-            await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunCompleted, "Run completed"));
-        // Before the move to Done, and delivered before it: that move ends every follow of the item, and the chats following it are told the run completed first.
-        if (IsAlive(old))
+        var run = visit.Run;
+        if (!await ReloadRunStillCurrentAsync(visit.Store, run, visit.EntryStatus)) return;
+        // Delivered before the move to Done: that move ends every follow of the item, and the chats following it are told the run
+        // completed first. CleanupRunAsync drives a run that has already ended through here too; only the run's own end is its completion.
+        if (IsAlive(visit.EntryStatus))
         {
             QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
             await FlushPublishedChangesAsync();
         }
-        await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Done,
-            reason: "Run completed", currentLoopRunId: run.Id);
-        return ParkResult.Stop;
+
+        var claim = new RunClaim(visit.Services, run, visit.Token);
+        for (var again = false; ; again = true)
+        {
+            _completing[run.Id] = true;
+            try
+            {
+                if (await MoveToDoneAsync(visit, again))
+                {
+                    await EndCompletedRunAsync(visit);
+                    return;
+                }
+            }
+            catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
+            {
+                _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
+                    run.Id, run.WorkItemId);
+                _completing.TryRemove(run.Id, out _);
+                await claim.WaitAsync();
+                continue;
+            }
+            finally
+            {
+                _completing.TryRemove(run.Id, out _);
+            }
+
+            // Refused. The run is ended here when it lost the item; when it did not, it is finished whatever the item says.
+            await claim.WaitUntilHeldAsync();
+            _logger.LogWarning("The WorkItem server did not move {WorkItemId} to Done for run {RunId}, which is finished", run.WorkItemId, run.Id);
+            await EndCompletedRunAsync(visit);
+            return;
+        }
+    }
+
+    /// <param name="again">The answer to an earlier try was lost, so the server may have made the move.</param>
+    private async Task<bool> MoveToDoneAsync(NodeVisit visit, bool again)
+    {
+        var run = visit.Run;
+        if (again && (await visit.WorkItems.GetWorkItemAsync(run.WorkItemId))?.Status == RemoteWorkItemStatus.Done) return true;
+        try
+        {
+            return await visit.WorkItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Done,
+                reason: "Run completed", currentLoopRunId: run.Id);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "No WorkItem server to move {WorkItemId} to Done on", run.WorkItemId);
+            return true;
+        }
+    }
+
+    private async Task EndCompletedRunAsync(NodeVisit visit)
+    {
+        var run = visit.Run;
+        if (!await visit.Store.TryChangeRunAsync(run, r => r.Status == visit.EntryStatus, r =>
+            {
+                r.Status = LoopRunStatus.Completed;
+                r.CompletedAt = DateTime.UtcNow;
+            }))
+            return;
+        _progressBuffer.Clear(run.Id);
+        if (IsAlive(visit.EntryStatus) && visit.EventLog is { } eventLog)
+            await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunCompleted, "Run completed"));
+        await _notifier.RunStateChangedAsync(run.Id, visit.EntryStatus, LoopRunStatus.Completed);
+        // The move to Done woke the scheduler while the run still held its slot.
+        visit.Services.GetService<IWorkItemScheduler>()?.Pulse();
     }
 
     /// <summary>

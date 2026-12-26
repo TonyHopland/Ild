@@ -25,6 +25,8 @@ public sealed partial class LoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
+        // Nothing is taken from the caller when it may not: its next pass finds the same result again.
+        if (run.Status == LoopRunStatus.WaitingHuman && !await MayActAsync(scope.ServiceProvider, run)) return;
 
         // Under the run's lock, on the rows as they are now, as an answer is: a
         // signal that read the run before an answer committed must not then
@@ -81,6 +83,7 @@ public sealed partial class LoopEngine
         var run = await loopRunStore.GetByIdAsync(runId)
             ?? throw new HumanFeedbackRefusedException("The run this answer is for no longer exists.");
         var loopNodeId = EnsureStillWaiting(run, await loopRunStore.GetWaitingHumanLoopNodeIdAsync(runId, runNodeId));
+        await RequireClaimAsync(sp, run);
 
         await sp.GetRequiredService<IEventLogService>().AppendAlongsideAsync(
             runId, EventType.HumanFeedbackReceived, feedback, loopNodeId, runNodeId, edgeName,

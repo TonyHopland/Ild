@@ -20,6 +20,7 @@ public sealed partial class LoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
+        await RequireClaimAsync(scope.ServiceProvider, run);
         // A wait requires a signal; only a pause laid on it is lifted here.
         if (!await loopRunStore.TryChangeRunAsync(run,
                 r => r.Status == LoopRunStatus.Running || (r.Status == LoopRunStatus.WaitingHuman && r.IsPaused && !r.IsHalted),
@@ -36,6 +37,7 @@ public sealed partial class LoopEngine
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
+        await RequireClaimAsync(scope.ServiceProvider, run);
         if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => r.IsPaused = true)) return;
         if (_runCts.TryGetValue(runId, out var cts))
         {
@@ -58,7 +60,7 @@ public sealed partial class LoopEngine
         // happened. The work item id still comes back: its slot is free either
         // way, which is all the caller asked.
         var old = run.Status;
-        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r =>
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !_completing.ContainsKey(runId), r =>
             {
                 old = r.Status;
                 r.Status = LoopRunStatus.Cancelled;
@@ -98,6 +100,12 @@ public sealed partial class LoopEngine
 
     public async Task CancelRunAsync(Guid runId)
     {
+        using (var asking = _sp.CreateScope())
+        {
+            if (await asking.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId) is { } asked)
+                await RequireClaimAsync(asking.ServiceProvider, asked);
+        }
+
         // Take the work item id from StopRunAsync rather than loading the run.
         // A LoopRun tracked in this scope before that call would still say
         // Running afterwards, and TransitionAsync below re-resolves the run
@@ -112,7 +120,8 @@ public sealed partial class LoopEngine
         using var scope = _sp.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().TransitionAsync(
             RunActor(runId, workItemId), workItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled);
+            reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled,
+            currentLoopRunId: runId);
     }
 
     public async Task HaltRunAsync(Guid runId)
@@ -133,6 +142,7 @@ public sealed partial class LoopEngine
         var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         var node = nodes.FirstOrDefault(n => n.Id == run.CurrentNodeId.Value);
         if (node is null || node.NodeType != NodeType.AI) return;
+        await RequireClaimAsync(sp, run);
         // Read before the cancel below, which turns the running execution Interrupted.
         var haltedRunNode = await loopRunStore.GetRunNodeAsync(run.Id, node.Id);
         var haltedRunNodeId = haltedRunNode?.Status == LoopRunNodeStatus.Running ? haltedRunNode.Id : (Guid?)null;
@@ -267,6 +277,10 @@ public sealed partial class LoopEngine
         if (run is null) return;
         // Only a halted, parked run can be steered/resumed here.
         if (run.Status != LoopRunStatus.WaitingHuman || !run.IsHalted) return;
+        if (trigger == ResumeTrigger.Person)
+            await RequireClaimAsync(sp, run);
+        else if (!await MayActAsync(sp, run))
+            return;
         await KillStrayCommandsAsync(sp, runId);
         var old = run.Status;
         // A non-null note (empty allowed) flags the AI node to continue the
@@ -314,6 +328,14 @@ public sealed partial class LoopEngine
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Running);
         _ = LaunchAfterAwaitAsync(runId);
     }
+
+    /// <summary>For what a person, a chat or an agent asked for: throws unless the run still has its work item.</summary>
+    private static Task RequireClaimAsync(IServiceProvider sp, LoopRun run)
+        => sp.GetService<IWorkItemClaims>()?.RequireAsync(run.WorkItemId, run.Id) ?? Task.CompletedTask;
+
+    /// <summary>For what ILD does of its own accord, which is left out when this is false.</summary>
+    private static async Task<bool> MayActAsync(IServiceProvider sp, LoopRun run)
+        => sp.GetService<IWorkItemClaims>() is not { } claims || await claims.ConfirmAsync(run.WorkItemId, run.Id) is ClaimCheck.Held;
 
     /// <summary>
     /// Before a node runs again: the run host ends anything still running for the run. A disconnect halts the node

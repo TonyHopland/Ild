@@ -92,6 +92,7 @@ public sealed partial class LoopEngine
             resume = (target.AiSessionId!, WithNote(outOfMemory ? OutOfMemoryNote(target.Error, resumed: true) : ResumeNote(target.Error), note));
         }
 
+        if (!ended) await RequireClaimAsync(scope.ServiceProvider, run);
         await KillStrayCommandsAsync(scope.ServiceProvider, runId);
         if (ended)
             await ReopenToRetryAsync(run, target, prevOutput, resume, loopRunStore, workItems, eventLog, scope.ServiceProvider.GetService<IWorkItemClaims>());

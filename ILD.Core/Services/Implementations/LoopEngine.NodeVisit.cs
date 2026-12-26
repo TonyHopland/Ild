@@ -402,7 +402,7 @@ public sealed partial class LoopEngine
     {
         await CompleteRunNodeAsync(visit.Store, visit.RunNodeId, LoopRunNodeStatus.Succeeded, t.Output, null);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Succeeded);
-        await CompleteRunAsync(visit.Run, visit.EntryStatus, visit.Store, visit.WorkItems, visit.EventLog);
+        await CompleteRunAsync(visit);
         return ParkResult.Stop;
     }
 
