@@ -132,7 +132,7 @@ export default function UserSettings() {
           </SettingRow>
           <SettingRow
             label="AI chat bubble"
-            help="Shows the floating chat bubble in the lower corner. Turn it off to hide the bubble entirely so it cannot obstruct the view."
+            help="Shows the floating chat bubble. Turn it off to hide the bubble entirely so it cannot obstruct the view."
           >
             <Switch checked={chatEnabled} onChange={setChatEnabled} label="Enable AI chat bubble" />
           </SettingRow>

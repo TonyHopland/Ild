@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **On a phone, a waiting work item shows more of what you answer, and answers just name the next step.**
+- **The chat button can now be dragged on a phone, and dropping it on Remove turns it off on any screen.**
 - **Texts and error messages are corrected and much shorter, and use one word for one thing.**
 - **An agent's direct calls to its AI provider follow the network mode and lists, and appear in the Network Log, like any other call.**
 - **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.

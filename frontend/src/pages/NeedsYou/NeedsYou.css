@@ -271,6 +271,37 @@ a.needs-you-chip:hover {
     display: inline-flex;
   }
 
+  /* The page's padding is the only one between the screen and the content. */
+  .needs-you-detail {
+    background: none;
+    border: none;
+    border-radius: 0;
+  }
+
+  /* Room for a focus ring, which the scroll box would clip, taken back outside it. */
+  .needs-you-detail > .needs-you-scroll {
+    margin: -4px;
+    padding: 4px;
+  }
+
+  /* The detail scrolls as one: a box of its own would leave the question and answers very little. */
+  .needs-you-answer .wiv2-feedback {
+    margin: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .needs-you-answer .feedback-scroll {
+    border-left: none;
+    background: none;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .needs-you-detail .edit-proposal-diff {
+    max-height: none;
+  }
+
   /* No keyboard to hint at. */
   .needs-you .needs-you-keys,
   .needs-you kbd {

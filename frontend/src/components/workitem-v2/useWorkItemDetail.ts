@@ -289,11 +289,7 @@ export function useWorkItemDetail(
             needsConfirm: outputConfirmationOf(node.config),
             colorOf: outputColorOf(node.config),
             defaultOutput: defaultOutputOf(node.config),
-            destinationOf: destinationOf(
-              { nodes, edges },
-              node.id,
-              (run.nodes ?? []).map((visited) => visited.nodeId),
-            ),
+            destinationOf: destinationOf({ nodes, edges }, node.id),
           }
         : { status: "error" };
     };

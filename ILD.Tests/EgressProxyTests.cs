@@ -247,6 +247,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         var (monitored, monitoredStatus) = await ConnectAsync(GatewayRoutes.AnthropicHost, provider);
         monitored.Dispose();
         Assert.StartsWith("HTTP/1.1 200", monitoredStatus);
+        await WaitUntilAsync(() => _proxy!.OpenTunnelCount == 0);
 
         await SetModeAsync(NetworkMode.Whitelist);
 

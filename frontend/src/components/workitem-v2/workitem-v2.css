@@ -2265,7 +2265,7 @@
   .wiv2-footer .btn {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-2);
   }
 
@@ -2275,13 +2275,66 @@
     order: -1;
   }
 
-  /* Answers fill the width row by row, each as wide as its label needs, with
-     room for a thumb. */
+  /* Answers fill the width row by row, each as wide as its label needs. */
   .wiv2-feedback .feedback-actions > .btn {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: 44px;
     margin-left: 0;
+  }
+
+  /* Room for a thumb on the answers and on what confirms them. */
+  .wiv2-feedback .feedback-actions > .btn,
+  .wiv2-feedback .wiv2-abandon-confirm > .btn,
+  .wiv2-pr-details .feedback-actions > .btn,
+  .merge-confirm-actions > .btn,
+  .merge-confirm-option {
+    min-height: 44px;
+  }
+
+  .wiv2-feedback > .feedback-actions > .btn-primary:first-child {
+    flex-basis: 100%;
+  }
+
+  /* The thread takes the screen's width: the dialog's padding is enough. */
+  .wiv2-tabpanel-action {
+    padding: 0;
+  }
+
+  .wiv2-bubble-row-ai,
+  .wiv2-bubble-row-human {
+    margin: 0;
+  }
+
+  /* One scroll: what a person answers scrolls with the tab, or with the Needs you pane. */
+  .wiv2-bubble .feedback-scroll,
+  .wiv2-failed-output,
+  .wiv2-interruption-output,
+  .pr-view-description {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* One line while empty, then as high as what is typed. A browser without
+     field-sizing keeps the field its rows ask for. */
+  @supports (field-sizing: content) {
+    .wiv2-feedback > .feedback-textarea {
+      field-sizing: content;
+      min-height: 44px;
+      max-height: none;
+      resize: none;
+    }
+
+    /* A long placeholder would otherwise wrap and make the empty field higher. */
+    .wiv2-feedback > .feedback-textarea:placeholder-shown {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wiv2-feedback > .feedback-textarea::placeholder {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   /* Runs: the run list is a strip that scrolls sideways; a step's status and

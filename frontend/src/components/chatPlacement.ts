@@ -26,6 +26,7 @@ export const DEFAULT_PANEL_SIZE: Size = { width: 384, height: 512 }; // 24rem ×
 export const MIN_PANEL_SIZE: Size = { width: 280, height: 320 };
 
 export const FAB_POSITION_KEY = PreferenceKeys.ChatFabPosition;
+export const FAB_PHONE_POSITION_KEY = PreferenceKeys.ChatFabPositionPhone;
 export const PANEL_SIZE_KEY = PreferenceKeys.ChatPanelSize;
 export const PANEL_POSITION_KEY = PreferenceKeys.ChatPanelPosition;
 
@@ -70,12 +71,26 @@ export function clampPanelSize(size: Size, vp: Size): Size {
   };
 }
 
-/** The original lower-right resting spot, used until the user drags the icon. */
-export function defaultFabPosition(vp: Size): Point {
-  return {
+/**
+ * Where the icon sits until the user drags it: the lower-right corner, but on a phone high on the
+ * right edge, as the answers and other controls at the end of a page reach the bottom.
+ */
+export function defaultFabPosition(vp: Size, phone = false): Point {
+  const corner = {
     x: vp.width - FAB_SIZE - VIEWPORT_MARGIN,
     y: vp.height - FAB_SIZE - VIEWPORT_MARGIN,
   };
+  return phone ? clampFabPosition({ x: corner.x, y: Math.round(vp.height * 0.3) }, vp) : corner;
+}
+
+/** The spot, bottom centre, where letting go of a dragged icon removes it. */
+export function removeSpot(vp: Size): Point {
+  return { x: (vp.width - FAB_SIZE) / 2, y: vp.height - FAB_SIZE - VIEWPORT_MARGIN };
+}
+
+export function isOverRemoveSpot(fab: Point, vp: Size): boolean {
+  const spot = removeSpot(vp);
+  return Math.hypot(fab.x - spot.x, fab.y - spot.y) <= FAB_SIZE;
 }
 
 /**
@@ -112,20 +127,21 @@ function readPair(value: unknown, a: string, b: string): [number, number] | null
 
 /**
  * The icon position the user dragged it to, unclamped, or `null` when it was
- * never moved and sits in the default corner.
+ * never moved and sits at its first place.
  */
-export function loadFabPosition(): Point | null {
-  const pair = readPair(readJson(FAB_POSITION_KEY), "x", "y");
+export function loadFabPosition(phone = false): Point | null {
+  const pair = readPair(readJson(phone ? FAB_PHONE_POSITION_KEY : FAB_POSITION_KEY), "x", "y");
   return pair ? { x: pair[0], y: pair[1] } : null;
 }
 
-/** Where the icon is drawn: the chosen spot pulled into view, or the default corner. */
-export function renderedFabPosition(chosen: Point | null, vp: Size): Point {
-  return chosen ? clampFabPosition(chosen, vp) : defaultFabPosition(vp);
+/** Where the icon is drawn: the chosen spot pulled into view, or the first place. */
+export function renderedFabPosition(chosen: Point | null, vp: Size, phone = false): Point {
+  return chosen ? clampFabPosition(chosen, vp) : defaultFabPosition(vp, phone);
 }
 
-export function saveFabPosition(pos: Point): void {
-  setPreference(FAB_POSITION_KEY, JSON.stringify(pos));
+/** Keep a spot, or with `null` forget it so the icon is back at its first place. */
+export function saveFabPosition(pos: Point | null, phone = false): void {
+  setPreference(phone ? FAB_PHONE_POSITION_KEY : FAB_POSITION_KEY, JSON.stringify(pos));
 }
 
 /** The panel size the user chose, unclamped, or the default size. Clamp it when drawing. */

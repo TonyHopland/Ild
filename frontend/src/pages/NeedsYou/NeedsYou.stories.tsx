@@ -190,9 +190,9 @@ export const Question: Story = {
     await expect(within(path).getByText("Review Proposal").tagName).toBe("STRONG");
     const approve = await inDetail.findByRole("button", { name: "Approve" });
     await expect(approve).toHaveClass("btn-primary");
-    await expect(approve).toHaveAccessibleDescription("→ continues to Develop");
+    await expect(approve).toHaveAccessibleDescription("→ Develop");
     await expect(inDetail.getByRole("button", { name: "Needs Work" })).toHaveAccessibleDescription(
-      "→ back to Plan",
+      "→ Plan",
     );
     await expect(inDetail.getByRole("button", { name: "Reject" })).toHaveAccessibleDescription(
       "→ run stops",
@@ -240,7 +240,7 @@ export const PrAwaitingMerge: Story = {
       "https://forge.example/o/r/pull/7",
     );
     const merge = await canvas.findByRole("button", { name: "Merge" });
-    await expect(merge).toHaveAccessibleDescription("→ continues to Develop");
+    await expect(merge).toHaveAccessibleDescription("→ Develop");
     await staysInsideTheViewport(canvasElement);
   },
 };

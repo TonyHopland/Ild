@@ -367,6 +367,8 @@ test.describe("needs you", () => {
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
       await expect(answers).toHaveCount(3);
+      const question = detail.locator(".feedback-scroll .markdown-container");
+      expect((await box(question)).width).toBeGreaterThanOrEqual(330);
       const filter = page.locator(".needs-you-filter select");
       await expect(filter).toContainText("extraordinarily");
       await expectOnScreen(page, filter);
@@ -375,6 +377,65 @@ test.describe("needs you", () => {
       await expectClearOfChat(page, detail.locator("textarea"));
       await expect(detail.locator("kbd:visible")).toHaveCount(0);
       await expect(detail.getByRole("button", { name: /Back to the list/ })).toBeVisible();
+    },
+  );
+
+  test(
+    "on a phone many long answers scroll with the page, not in a box of their own",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      const names = ["Narrow the scope", "Widen the scope", "Ask for another design proposal"];
+      const outputs = [...names, ...names.map((name) => `${name} and start over from triage`)];
+      ask(server, item("92", { humanFeedbackActions: ["OnSuccess", ...outputs].join() }));
+      server.loops[0] = {
+        ...server.loops[0],
+        ...graph({
+          ...reviewNode,
+          config: { outputs: [{ name: "OnSuccess" }, ...outputs.map((name) => ({ name }))] },
+        }),
+      };
+      server.prompt = `${PLAN}\n\n`.repeat(30);
+      await page.goto("/needs-you?item=parked:92");
+      const detail = page.getByRole("region", { name: /Proposal 92/ });
+      const answers = detail.locator(".feedback-actions > button");
+      await expect(answers).toHaveCount(outputs.length + 1);
+      await expectOnScreen(page, answers, { scrolled: true });
+      await expectClearOfChat(page, answers);
+      for (const answer of await answers.all())
+        expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
+      const inner = await page
+        .locator(".needs-you-detail .needs-you-scroll")
+        .evaluate((pane) =>
+          [...pane.querySelectorAll("*")]
+            .filter(
+              (e) =>
+                ["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
+                e.scrollHeight > e.clientHeight + 1,
+            )
+            .map((e) => e.className),
+        );
+      expect(inner).toEqual([]);
+
+      server.requests = [
+        {
+          id: "edit",
+          kind: "workItemEdit",
+          state: "pending",
+          requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+          workItemId: "92",
+          workItemTitle: "Proposal 92",
+          repositoryId: null,
+          payload: { description: "One more line of the new description.\n".repeat(40) },
+          snapshot: { description: "" },
+          details: null,
+          createdAt: AGO(5),
+        },
+      ];
+      await page.goto("/needs-you?item=request:edit");
+      const diff = page.locator(".needs-you-detail .edit-proposal-diff");
+      await expect(diff).toContainText("new description");
+      expect(await diff.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
     },
   );
 
