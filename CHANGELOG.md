@@ -54,7 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opening a work item shows its run's checks faster.**
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
-- **A repository's URL must name a host and a path, and no two repositories can have the same address.**
+- **A new or changed repository URL must name a host and a path that no other repository has.**
+- **Pause, Halt and Cancel work while the WorkItem Server does not answer, and a waiting run says why.**
+- **A new WorkItem Server address is refused while runs are live, unless it is the same server moved.**
 - **A card shows the loop its work item will run, no longer every tag that matches a loop.**
 - **A work item whose loop is missing stays in the Work queue and says so, instead of going to Needs you.**
 - **Renaming a loop or an AI agent also renames it on the unfinished work items that use it.**

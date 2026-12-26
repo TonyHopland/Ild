@@ -11,9 +11,13 @@ The WorkItem Server knew that an item was claimed, but not by whom. Any ILD's he
 - **Only two things end a claim:** its holder, when the run ends or the item moves on, and 15 minutes without a heartbeat from the holder. No person and no other ILD can break one. The server's clock alone decides, and the timeout holds in every status, so no claim outlives its ILD.
 - **Only the holder's heartbeat counts.** The answer tells an ILD which of its items it still holds, which have timed out, and which are lost.
 - **After a timeout a running item goes back to Ready** for any ILD, which starts it from scratch. An item that has a pull request, open or merged, goes to Needs you instead with a link to it: starting again would repeat or duplicate work that may already be done.
+- **A silent older ILD's item with a pull request goes to Needs you too**, although it has no holder to name.
 - **An item that waits for a person stays in Needs you after the timeout**, with what it waited for and the ILD that stopped answering. A person can then send it to the Work queue, the Backlog or Done from any ILD.
 - **The previous holder may take the item back in place**, as long as nobody claimed or moved it. That is what the number is for: if it changed, the old run ends without touching the item. A decision made while an ILD was away stands. A Retry of a run that has ended takes the item back the same way, and is refused once the item was moved on.
-- **A restored board gives a run its item back only when nothing was done to it since.** The board then has a lower number than the run. All of a restored item is older than a run it does not know of, so anything in its history that is younger than the run was decided after the restore, and stands. The run then ends with its work kept.
+- **A restored board is taken as it is.** A run whose claim is the same in the backup goes on. One whose claim is not ends, with its work kept: the server does not try to tell from the item's history what the run may still do. For the first 2 minutes after a restore, and after any gap in its checks, the server gives no item to an ILD that does not hold it, so that each ILD can report its own first.
+- **A run knows which server its item is on.** The server has an id of its own, made once and kept in its database, and gives it with every heartbeat answer. Item numbers overlap between servers, so a request names the server its run is of, and another server answers "elsewhere" and writes nothing. ILD neither continues nor ends such a run. A new address is refused in Settings while runs are live, unless the same server answers there.
+- **Stopping needs no answer.** Pause, Halt and Cancel disturb no other ILD, so they work while the server is away. The item catches up once it answers: ILD remembers, also across a restart, that a cancelled run's item has to go to Needs you, and holds its claim until it has moved it.
+- **The holder is not refused its own item** because a dependency was reopened.
 - **A held item is read-only for everyone else**, whether a person, a chat or an external agent asks. The server enforces it and the refusal names the holder. Exempt is what does not disturb a run: recording a pull request, filling in what an item lacks, and the server's own upkeep of dependencies and board order.
 - **The server is asked first, and only then does an ILD act.** Before an answer, a push, a comment, a merge, a clean-up or a deletion, ILD confirms that it still holds the item. A refusal changes nothing, here or at the git provider. Without an answer a run waits and asks again, and a person, a chat or an agent is told "The WorkItem Server did not answer. Nothing was changed."
 - **A run is completed only after the server took the move to Done.** While the server does not answer, the run waits. Otherwise the item would time out with nobody left to finish it, and be worked on again.
@@ -21,8 +25,12 @@ The WorkItem Server knew that an item was claimed, but not by whom. Any ILD's he
 - **A run that lost its item keeps its work.** It ends, but its worktree, branch and sessions stay for the retention time, and its reason says where. The answer may be wrong, as from a server on an empty or restored database, and unpushed work exists nowhere else.
 - **A question asked while the server is away is not lost.** The run waits for its answer here, and the item moves to Needs you once the server is back.
 - **An outage of the server costs no claim.** When the server finds that it has not checked claims for a while, after an outage or a restore, every claim gets a fresh 15 minutes.
-- **One claim per custom branch.** Two items of one repository can name the same branch, and two ILDs cannot see each other's worktrees. The server refuses the second claim while the first is held. An ILD says with each heartbeat which branch its run works on, so a renamed one counts.
-- **Older ILDs** send no identity. They work as before until the first ILD with an identity connects. After that the server refuses their claims, heartbeats and moves, because it cannot tell whose they are. A new ILD takes no work from a server that does not know claims.
+- **One claim per custom branch.** Two items of one repository can name the same branch, and two ILDs cannot see each other's worktrees. The server refuses the second claim while the first is held. An ILD says with each heartbeat, and when it takes an item back, which branch its run works on, so a renamed one counts.
+- **Older ILDs** send no identity. They work as before until the first ILD with an identity connects. After that the server refuses their claims, heartbeats and moves, because it cannot tell whose they are. A new ILD takes no work from a server that does not know claims. Once a server has answered, a 404 or 405 from its address is a server that does not answer, not an older one.
+
+## What the contract carries
+
+A heartbeat answer has the server's id. A heartbeat, a resume, a move and a reorder name the server id and the branch of the run they act for. They are facts about a claim, which an adapter keeps beside the tracker's item, as below.
 
 ## Considered options
 
@@ -47,6 +55,7 @@ A tracker can hold an assignee, not a holder with a number and a clock. An adapt
 
 - After an ILD is switched off, others can touch its items only when the 15 minutes are over.
 - An ILD whose data folder is lost is a new ILD. It cannot take its old items back, and the runs in a database restored beside it end.
+- A work item server that moves keeps its id with its database. One set up empty has a new id, and the runs of the old one stay as they are until a person cancels them, which keeps their work for the retention time.
 - A copy of the data folder gives a second ILD the identity of the first. Only the database may be copied to set one up.
 - Upgrade and start the first ILD before you start a copy. The runs of an older ILD carry no claim number and no name, so a copy that starts first takes them for its own.
 - The full question of a run can be read, and answered, only on the ILD that runs it.

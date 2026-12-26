@@ -16,7 +16,7 @@ ILD finds an item's repository by address, and its loop and AI agent by name, an
 
 - **Missing repository**: no repository of this ILD has the item's address. Add the repository, or, if it was renamed or moved, add the old address to its other addresses.
 - **Confirm repository**: the item is from before items stored the address of their repository, or an older ILD made or moved it. Say on its **Action** tab which repository it belongs to. One answer counts for every item made for that repository; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
-- **Several repositories match**: more than one repository of this ILD has the address. Leave it on one of them.
+- **Several repositories match**: more than one repository of this ILD has the address, and the item was made for none of them. Edit the item and choose one, or leave the address on one of them.
 - **No repository set**: every loop needs a repository. Edit the item and choose one.
 - **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or unarchive it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too, and an item that another ILD held during the rename keeps the old name.
 - **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Edit the item and pick its loop.
@@ -39,6 +39,14 @@ This ILD was off, asleep or cut off from the WorkItem Server for more than 15 mi
 **A card in the Work queue waits for a branch**
 
 Another work item with the same custom branch is claimed, here or on another ILD. The item starts once that one is finished or its claim has ended. Start does not get past it.
+
+**A run says that it is waiting**
+
+It waits for the WorkItem Server and goes on by itself once that answers. If it says that the server refused the API key, or answers with an error, put that right under Settings → WorkItem Server or in the server's log. Pause, Halt and Cancel work meanwhile, and the item catches up afterwards.
+
+**A new WorkItem Server address is refused, or a run says its item is on another WorkItem Server**
+
+Item numbers overlap between servers, so a run stays with the server it began on. Finish or cancel the live runs before you change the address, or, if you moved that server, enter its new address once it answers there. A run of a server ILD no longer uses can only be cancelled; its work stays for the retention time.
 
 **"The WorkItem Server did not answer. Nothing was changed."**
 

@@ -92,6 +92,10 @@ Upgrade in this order:
    repository it belongs to, once per repository. Existing items have no address and do not start
    without one.
 
+Repositories that already share a clone URL keep working on this ILD: each item uses the entry it
+was made for. A new repository with an address another one has is refused. A repository whose URL is
+a local path or a `file://` URL has no address, so work items cannot use it.
+
 About that question:
 
 - One answer counts for every work item made for the same repository, Backlog and Done included. It
@@ -435,7 +439,7 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 
 The order is not a convention: when ILD starts it ends every run whose work item is gone or Done, so the work items must be there first. The worktree and branch of a run ended that way stay for the retention time, and the run's reason says where. The WorkItem Server ends a claim after 15 minutes without a heartbeat. Its import gives every claim a fresh 15 minutes, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD takes its items back, unless another ILD on the same WorkItem Server claimed them or a person moved them, which is why the second step has 15 minutes.
 
-When you restore only the work items, from a backup that is older than a run that is still going, ILD takes that run's item back as long as nobody did anything to it after the restore: no claim, move or edit, and no claim of it that timed out. Otherwise the run ends and its worktree and branch stay for the retention time. The run also ends when the item was last changed less than 5 minutes before the run began, or when the backup has it in the Backlog, the Work queue or Done.
+When you restore only the work items, a run whose claim is the same in the backup goes on. A run whose item was claimed, or moved by somebody, after the backup was made ends, and its worktree and branch stay for the retention time. For the first 2 minutes after the restore the server gives no item to another ILD, so that the one that was working on it reports first.
 
 ILD knows its claims by the file `instance-id` in its data folder. When you restore on a new machine and want the unfinished runs to go on, copy that file into the new data folder before ILD's first start, and never start the old ILD again. Without it this is a new ILD: the restored runs end, and their items are free after the 15 minutes.
 
@@ -563,6 +567,13 @@ A project that needs system packages beyond the slim runner (a database client, 
 A `vX.Y.Z` git tag publishes `X.Y.Z`, `X.Y`, and `latest` for all of them (amd64 + arm64, each built on a native runner and joined into one multi-arch manifest); pushes to `main` build and test but publish nothing. The compose stack still builds ILD and the runner image locally with `--build` — it does not pull these images.
 
 **One-time setup:** the first push lands each package **private**. Flip each to **public** once in its GHCR package settings (Package → Settings → Change visibility).
+
+## Moving the WorkItem Server
+
+Item numbers are only unique on one server, so ILD remembers which server each run's item is on. While
+runs are live, **Settings → WorkItem Server** refuses a new address unless the same server, with the
+same database, answers there: finish or cancel the runs first, or move the server before you enter its
+new address. A new address is used at once, without a restart.
 
 ## Shutdown and run draining
 
