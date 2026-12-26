@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import {
-  MissingDetails,
   ApiError,
   PackageFeed,
   Repository,
@@ -13,7 +12,6 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
-import MissingDetailsDialog from "./MissingDetailsDialog";
 import AddressMoveDialog from "./AddressMoveDialog";
 import { namesAnotherPlace } from "./namesAnotherPlace";
 import ProviderDialog from "./ProviderDialog";
@@ -43,8 +41,6 @@ export default function Repositories() {
   const [otherAddresses, setOtherAddresses] = useState("");
   // Whether a changed clone URL is the same repository at a new address is being asked.
   const [askingMove, setAskingMove] = useState(false);
-  const [missingDetails, setMissingDetails] = useState<MissingDetails | null>(null);
-  const [showMissingDetails, setShowMissingDetails] = useState(false);
   const [remoteProviderId, setRemoteProviderId] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
@@ -93,16 +89,7 @@ export default function Repositories() {
       .catch(() => setPackageFeedsError("Could not load the package feeds."));
   }, []);
 
-  const loadMissingDetails = async () => {
-    try {
-      setMissingDetails(await repositoryService.getMissingDetails());
-    } catch {
-      // The work item server may be away; the repositories themselves do not need it.
-    }
-  };
-
   const loadData = async () => {
-    void loadMissingDetails();
     try {
       const [repos, provs] = await Promise.all([
         repositoryService.getEvery(),
@@ -411,23 +398,6 @@ export default function Repositories() {
         )}
       </div>
 
-      {missingDetails &&
-        (missingDetails.total > 0 ||
-          missingDetails.duplicates.length > 0 ||
-          missingDetails.unmapped.total > 0 ||
-          missingDetails.withoutLoop.total > 0) && (
-          <div className="missing-details-offer">
-            <p>
-              {missingDetails.total > 0
-                ? "Some work items do not name their repository, loop or AI agent, so they may not start."
-                : "Some work items or repositories need sorting out before they can start."}
-            </p>
-            <button className="btn btn-secondary" onClick={() => setShowMissingDetails(true)}>
-              Fill in missing details
-            </button>
-          </div>
-        )}
-
       {loadError !== null ? (
         <div className="repo-load-error" role="alert">
           <p>{`Couldn't load the providers and repositories: ${loadError}`}</p>
@@ -534,18 +504,6 @@ export default function Repositories() {
             if (searchParams.has("new")) setSearchParams({}, { replace: true });
           }}
           onSaved={loadData}
-        />
-      )}
-
-      {showMissingDetails && missingDetails && (
-        <MissingDetailsDialog
-          preview={missingDetails}
-          onFill={async () => {
-            const { written } = await repositoryService.fillMissingDetails();
-            await loadMissingDetails();
-            return written;
-          }}
-          onClose={() => setShowMissingDetails(false)}
         />
       )}
 

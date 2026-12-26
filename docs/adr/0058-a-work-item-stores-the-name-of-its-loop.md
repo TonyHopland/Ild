@@ -14,7 +14,7 @@ An item's tags said which loop runs it, and each run looked that up again among 
 - **A rename on an ILD goes along to the unfinished items that name the loop**, unless another loop there still has the old name. An item that another ILD holds is not changed and keeps the old name. It is best effort: an item that could not be updated shows "Missing loop" until another loop is picked for it.
 - **A pinned AI agent works the same way**, as `agentName`. The agent's id stays on the item for older ILDs and does not pick an agent, with one exception: an item that was in progress before names were stored has no `agentName`, and still uses its stored id when that agent exists on this ILD. Otherwise the upgrade would break a run half way.
 - **An older ILD that changes the tags or the pinned agent clears the name.** It knows only its own ids and tags, so the stored name would be the previous choice.
-- **A person fills in the names of existing items** with the same button as the addresses, on the ILD that owns them, for the same reasons as in ADR-0057.
+- **Existing items get their names when a person confirms their repository** ([ADR-0057](./0057-a-work-item-names-its-repository-by-address.md)), from the loops and AI agents of that ILD, and only where exactly one matches. An item that gets none says so on its card, and a person picks the loop or the agent on it.
 
 ## Considered options
 
@@ -28,5 +28,5 @@ An item's tags said which loop runs it, and each run looked that up again among 
 - Two ILDs may have loops with the same name and different content. Each runs its own.
 - A loop has to be renamed on every ILD that has it. After a rename on one, the others show "Missing loop" for the items that got the new name, and the one that renamed it shows it for an item that another ILD held at that moment.
 - Queueing an item that has no loop name yet needs its loop on that ILD, so queue it from an ILD that has the loop.
-- After the upgrade, items already in the Work queue do not start until the button is pressed.
+- After the upgrade, items already in the Work queue do not start until a person has confirmed their repository.
 - A run in progress is not affected by any of this: it pinned its loop and version when it started.

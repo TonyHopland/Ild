@@ -1,7 +1,13 @@
 import { workItem } from "../src/test-fixtures/runs";
-import { WorkItemStatus } from "../src/types";
+import { WorkItemStatus, type RepositoryQuestion } from "../src/types";
 import { expect, test } from "./support/app";
-import { expectInside, expectNoSidewaysScroll } from "./support/geometry";
+import {
+  box,
+  expectClearOfChat,
+  expectInside,
+  expectNoSidewaysScroll,
+  expectOnScreen,
+} from "./support/geometry";
 
 test(
   "a Ready item this ILD cannot start says why on its card and what to do in its dialog",
@@ -80,5 +86,81 @@ test(
     await expect(dialog.getByText(/^Create or unarchive a loop/)).toBeVisible();
     await expectInside(dialog.getByText(`Missing loop: ${name}`), dialog);
     await expectNoSidewaysScroll(page, dialog);
+  },
+);
+
+test(
+  "confirming the repository on the Action tab takes the bullet off every card with that repository",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const address = "dev.azure.com/example-org/a-project-with-a-long-name/ild-web";
+    const phone = page.viewportSize()!.width <= 390;
+    server.items = ["wi-1", "wi-2"].map((id) =>
+      workItem({
+        id,
+        title: `Add the export button ${id}`,
+        status: WorkItemStatus.Ready,
+        repositoryId: null,
+        startBlock: { kind: "noRepositoryAddress" },
+        currentLoopRunId: null,
+        latestLoopRunId: null,
+      }),
+    );
+    server.on(
+      "GET",
+      "/workitems/*/repository-question",
+      () =>
+        ({
+          suggestedRepositoryId: "repo-1",
+          otherItems: 1,
+          otherIlds: true,
+          repositories: [
+            { id: "repo-2", name: "docs", address: null },
+            { id: "repo-1", name: "ild-web", address },
+          ],
+        }) satisfies RepositoryQuestion,
+    );
+    server.on("POST", "/workitems/*/repository-question", ({ body }) => {
+      for (const item of server.items)
+        Object.assign(item, { ...body, repositoryAddress: address, startBlock: null });
+      server.push("work-item", "WorkItemBoardReordered", { workItemId: null });
+      return { written: server.items.length };
+    });
+    await page.goto("/taskboard");
+    const cards = page.locator("[data-work-item-id]");
+    const column = page.getByRole("tab", { name: /Work queue/ });
+    await expect(cards.or(column).first()).toBeVisible();
+    if (await column.isVisible()) await column.click();
+    await expect(cards.getByText("Confirm repository")).toHaveCount(2);
+
+    await cards.first().click();
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await expect(dialog.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await dialog.getByRole("tab", { name: "Action" }).click();
+    const repository = dialog.getByRole("combobox", { name: /^Which repository/ });
+    const confirm = dialog.getByRole("button", { name: "Confirm" });
+    await expect(repository).toHaveValue("repo-1");
+    await expect(dialog.getByText("No action required.")).toHaveCount(0);
+    await expectOnScreen(page, repository.or(confirm));
+    await expectNoSidewaysScroll(page, dialog);
+    if (phone) {
+      for (const control of [repository, confirm])
+        expect((await box(control)).height).toBeGreaterThanOrEqual(44);
+      await expectClearOfChat(page, repository.or(confirm));
+      await expect(dialog.getByText(address, { exact: true })).toBeVisible();
+    }
+
+    await confirm.click();
+    await expect(repository).toHaveCount(0);
+    expect(server.writes).toContainEqual({
+      call: "POST /workitems/wi-1/repository-question",
+      body: { repositoryId: "repo-1" },
+    });
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(cards).toHaveCount(2);
+    await expect(cards.getByText("Confirm repository")).toHaveCount(0);
   },
 );

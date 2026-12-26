@@ -111,7 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.
-- **Existing work items do not start until you press "Fill in missing details" once, in Settings → Repositories.** Do it only on the ILD they were made on.
+- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their cards say "Confirm repository".
 - **ILD keeps its identity in its data folder and does not start when it cannot write there.** Keep that folder on a volume.
 - **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
 

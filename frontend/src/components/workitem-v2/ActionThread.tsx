@@ -10,12 +10,14 @@ import { sameData } from "../../utils/sameData";
 import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
+import ConfirmRepository from "./ConfirmRepository";
 import HaltSteerControls from "./HaltSteerControls";
 import { CheckRunCard, runProgress, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import {
   OPEN_PR_AWAITING_APPROVAL,
   asksForManualMerge,
+  asksWhichRepository,
   providerMayStillMerge,
   waitsToMerge,
 } from "./offers";
@@ -401,6 +403,8 @@ function RunThread({
       />
     ));
 
+  const asksRepository = asksWhichRepository(workItem);
+
   const isEmpty =
     !elsewhere &&
     requests.length === 0 &&
@@ -410,6 +414,7 @@ function RunThread({
     !streaming &&
     !awaitingHuman &&
     !detail.movedOn &&
+    !asksRepository &&
     !hasPrDetails(workItem, detail, runId);
 
   // One keyed list, so a card that moves to a new slot (its step's turn
@@ -489,6 +494,14 @@ function RunThread({
       runId={runId}
       onOpen={revealFromTop}
     />,
+    asksRepository && (
+      <ConfirmRepository
+        key={`repository:${workItem.id}`}
+        workItemId={workItem.id}
+        active={active}
+        onConfirmed={detail.refetchWorkItem}
+      />
+    ),
     ...(asksToOpen || !feedback
       ? []
       : [

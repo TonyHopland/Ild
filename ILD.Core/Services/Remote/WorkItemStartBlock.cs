@@ -38,19 +38,19 @@ public sealed record WorkItemStartBlock(
         WorkItemStartBlockKind.MissingRepository =>
             "This ILD has no repository with the work item's repository address. Add the repository, or add that address to the repository's other addresses.",
         WorkItemStartBlockKind.NoRepositoryAddress =>
-            "The work item has no repository address. Use Fill in missing details under Settings → Repositories, or choose the item's repository again.",
+            "The work item has no repository address. A person must confirm its repository on the item's Action tab.",
         WorkItemStartBlockKind.SeveralRepositoriesMatch =>
             "Several repositories of this ILD have the work item's repository address. Leave it on one of them under Settings → Repositories.",
         WorkItemStartBlockKind.NoRepositorySet => "The work item has no repository. Edit it and choose one.",
         WorkItemStartBlockKind.MissingLoop =>
             $"This ILD has no loop named \"{Name}\". Add or rename a loop, or edit the work item and choose another loop.",
         WorkItemStartBlockKind.NoLoopSet =>
-            "The work item has no loop set. Edit it and choose a loop. For items queued before ILD stored their loop, use Fill in missing details under Settings → Repositories.",
+            "The work item has no loop set. Edit it and choose a loop.",
         WorkItemStartBlockKind.SeveralLoopsMatch => Name is null
             ? "Several loops match the work item's tags. Edit it and choose one loop."
             : $"Several loops of this ILD are named \"{Name}\". Rename all but one of them.",
         WorkItemStartBlockKind.MissingAgent => Name is null
-            ? "The work item is pinned to an AI agent but does not name it. Use Fill in missing details under Settings → Repositories, or edit it and choose the agent again."
+            ? "The work item is pinned to an AI agent but does not name it. Edit it and choose the agent again."
             : $"This ILD has no AI agent named \"{Name}\". Add or rename an agent, or edit the work item and choose another one.",
         _ => $"Several AI agents of this ILD are named \"{Name}\". Rename all but one of them.",
     };

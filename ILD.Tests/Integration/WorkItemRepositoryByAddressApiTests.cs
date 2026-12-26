@@ -19,11 +19,10 @@ namespace ILD.Tests.Integration;
 /// Two ILDs on one board (ADR-0057) have a repository with the id <see cref="SharedBoardHost.SharedId"/>, but not the same one:
 /// only an item's address may say which repository it is about.
 /// </summary>
-// A host per test: the address fill and a scheduler pass act on every item of the board.
+// A host per test: confirming a repository and a scheduler pass act on every item of the board.
 public sealed class WorkItemRepositoryByAddressApiTests
 {
     private const string OwnersAddress = SharedBoardHost.OwnersAddress;
-    private const string AddressFill = "/api/v1/repositories/address-fill";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -69,38 +68,69 @@ public sealed class WorkItemRepositoryByAddressApiTests
         host.Engine.Verify(e => e.StartRunAsync(missing, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private static string QuestionOf(string item) => $"/api/v1/workitems/{item}/repository-question";
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, string item, Guid repository)
+        => client.PostAsJsonAsync(QuestionOf(item), new { repositoryId = repository }, Ct);
+
+    private static async Task<string?> AddressAsync(SharedBoardHost host, string item)
+        => (await host.GetAsync(item)).GetProperty("repositoryAddress").GetString();
+
     [Fact]
-    public async Task An_item_from_before_addresses_starts_only_once_a_person_has_filled_them_in()
+    public async Task Confirming_the_repository_of_one_item_answers_for_every_item_with_its_id_and_no_other()
     {
         await using var host = await new SharedBoardHost().StartAsync();
         var legacy = await host.WrittenElsewhereAsync("legacy", host.OwnersId, address: null);
-        await host.WrittenElsewhereAsync("finished", host.OwnersId, address: null, status: WorkItemStatus.Done);
-        var lost = await host.WrittenElsewhereAsync("lost", Guid.NewGuid(), address: null, status: WorkItemStatus.Backlog);
-        await host.WrittenElsewhereAsync("lost and finished", Guid.NewGuid(), address: null, status: WorkItemStatus.Done);
+        var finished = await host.WrittenElsewhereAsync("finished", host.OwnersId, address: null, status: WorkItemStatus.Done);
+        var waiting = await host.WrittenElsewhereAsync("not queued", host.OwnersId, address: null, status: WorkItemStatus.Backlog);
+        var addressed = await host.WrittenElsewhereAsync("addressed", host.OwnersId, "example.com/not/here");
+        var another = await host.WrittenElsewhereAsync("another repository's", host.SharedId, address: null);
 
         Assert.Empty((await host.SchedulerPassAsync()).Claimed);
         Assert.Equal(HttpStatusCode.Conflict, (await host.StartItemAsync(legacy)).StatusCode);
-        var waiting = await host.GetAsync(legacy);
-        Assert.Equal("noRepositoryAddress", BlockKind(waiting));
-        Assert.Equal(JsonValueKind.Null, waiting.GetProperty("repositoryAddress").ValueKind);
+        Assert.Equal("noRepositoryAddress", BlockKind(await host.GetAsync(legacy)));
 
-        var preview = await ReadAsync(await host.Human.GetAsync(AddressFill, Ct));
-        Assert.Equal(2, preview.GetProperty("total").GetInt32());
-        var filled = Assert.Single(preview.GetProperty("repositories").EnumerateArray());
-        Assert.Equal((host.OwnersId, "owners", OwnersAddress, 2), (filled.GetProperty("id").GetGuid(), filled.GetProperty("name").GetString(),
-            filled.GetProperty("address").GetString(), filled.GetProperty("items").GetInt32()));
-        var unmapped = preview.GetProperty("unmapped");
-        Assert.Equal(1, unmapped.GetProperty("total").GetInt32());
-        Assert.Equal(lost, Assert.Single(unmapped.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        var question = await ReadAsync(await host.Human.GetAsync(QuestionOf(legacy), Ct));
+        Assert.Equal((host.OwnersId, 2), (question.GetProperty("suggestedRepositoryId").GetGuid(), question.GetProperty("otherItems").GetInt32()));
+        Assert.Equal([("owners", OwnersAddress), ("unrelated", "example.com/other/unrelated")],
+            question.GetProperty("repositories").EnumerateArray().Select(r => (r.GetProperty("name").GetString(), r.GetProperty("address").GetString())));
 
-        var written = await ReadAsync(await host.Human.PostAsJsonAsync(AddressFill, new { }, Ct));
+        var written = await ReadAsync(await ConfirmAsync(host.Human, legacy, host.OwnersId));
 
-        Assert.Equal(2, written.GetProperty("written").GetInt32());
-        Assert.Equal(0, (await ReadAsync(await host.Human.GetAsync(AddressFill, Ct))).GetProperty("total").GetInt32());
+        Assert.Equal(3, written.GetProperty("written").GetInt32());
+        foreach (var item in new[] { legacy, finished, waiting })
+            Assert.Equal(OwnersAddress, await AddressAsync(host, item));
+        Assert.Equal(("example.com/not/here", null), (await AddressAsync(host, addressed), await AddressAsync(host, another)));
         host.Notifier.Verify(n => n.WorkItemBoardReorderedAsync(null), Times.Once);
         host.Scheduler.Verify(s => s.Pulse(), Times.AtLeastOnce);
-        Assert.Equal(HttpStatusCode.OK, (await host.StartItemAsync(legacy)).StatusCode);
-        Assert.Equal(host.OwnersId, (await host.GetAsync(legacy)).GetProperty("repositoryId").GetGuid());
+        Assert.Equal([legacy], (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id));
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Human.GetAsync(QuestionOf(legacy), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await ConfirmAsync(host.Human, legacy, host.SharedId)).StatusCode);
+        Assert.Equal(OwnersAddress, await AddressAsync(host, legacy));
+    }
+
+    [Fact]
+    public async Task An_item_whose_id_is_not_here_suggests_nothing_and_can_be_given_a_repository_that_has_an_address()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        var local = Guid.NewGuid();
+        using (var scope = host.Ild.Services.CreateScope())
+        {
+            var provider = scope.ServiceProvider.GetRequiredService<AppDbContext>().Repositories.Select(r => r.RemoteProviderId).First();
+            await host.AddAsync(new Repository { Id = local, Name = "local", CloneUrl = "/srv/git/local", RemoteProviderId = provider });
+        }
+        var lost = await host.WrittenElsewhereAsync("lost", Guid.NewGuid(), address: null, status: WorkItemStatus.Backlog);
+
+        var question = await ReadAsync(await host.Human.GetAsync(QuestionOf(lost), Ct));
+        Assert.Equal((JsonValueKind.Null, 0), (question.GetProperty("suggestedRepositoryId").ValueKind, question.GetProperty("otherItems").GetInt32()));
+        Assert.Equal(JsonValueKind.Null, question.GetProperty("repositories").EnumerateArray().First().GetProperty("address").ValueKind);
+
+        foreach (var refused in new[] { local, Guid.NewGuid() })
+            Assert.Equal(HttpStatusCode.BadRequest, (await ConfirmAsync(host.Human, lost, refused)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ConfirmAsync(host.Human, "no-such-item", host.OwnersId)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(host.Human, lost, host.OwnersId)).StatusCode);
+        Assert.Equal(OwnersAddress, await AddressAsync(host, lost));
     }
 
     private static HttpClient AgentOf(ApiFactory ild)
@@ -111,17 +141,18 @@ public sealed class WorkItemRepositoryByAddressApiTests
     }
 
     [Fact]
-    public async Task Only_a_signed_in_person_sees_or_fills_in_addresses()
+    public async Task Only_a_signed_in_person_is_asked_or_confirms_a_repository()
     {
         await using var host = await new SharedBoardHost().StartAsync();
+        var legacy = await host.WrittenElsewhereAsync("legacy", host.OwnersId, address: null);
 
         foreach (var (client, refusal) in new[]
                  {
                      (host.Ild.CreateClient(), HttpStatusCode.Unauthorized), (AgentOf(host.Ild), HttpStatusCode.Forbidden),
                  })
         {
-            Assert.Equal(refusal, (await client.GetAsync(AddressFill, Ct)).StatusCode);
-            Assert.Equal(refusal, (await client.PostAsJsonAsync(AddressFill, new { }, Ct)).StatusCode);
+            Assert.Equal(refusal, (await client.GetAsync(QuestionOf(legacy), Ct)).StatusCode);
+            Assert.Equal(refusal, (await ConfirmAsync(client, legacy, host.OwnersId)).StatusCode);
         }
     }
 }

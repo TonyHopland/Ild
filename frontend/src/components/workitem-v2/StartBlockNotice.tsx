@@ -30,12 +30,7 @@ function adviceFor({ kind, name }: StartBlock, address: string | null): ReactNod
         </>
       );
     case "noRepositoryAddress":
-      return (
-        <>
-          Use “Fill in missing details” on the {repositories}, or edit the item and choose its
-          repository.
-        </>
-      );
+      return "Say on the Action tab which repository it belongs to.";
     case "severalRepositoriesMatch":
       return (
         <>
@@ -53,12 +48,7 @@ function adviceFor({ kind, name }: StartBlock, address: string | null): ReactNod
         </>
       );
     case "noLoopSet":
-      return (
-        <>
-          Edit the item and pick its loop. To do this for many items at once, use “Fill in missing
-          details” on the {repositories}.
-        </>
-      );
+      return "Edit the item and pick its loop.";
     case "severalLoopsMatch":
       return name ? (
         <>

@@ -23,7 +23,4 @@ public sealed class RepositoryAddresses
         => RepositoryAddress.Normalize(address) is { } normalized ? _byAddress[normalized].ToList() : [];
 
     public string? AddressOf(Guid repositoryId) => _own.GetValueOrDefault(repositoryId);
-
-    /// <summary>The addresses several repositories have, with those repositories.</summary>
-    public IEnumerable<IGrouping<string, Guid>> Shared => _byAddress.Where(holders => holders.Count() > 1);
 }

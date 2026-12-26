@@ -146,47 +146,54 @@ public sealed class WorkItemLoopByNameApiTests
         Assert.Equal("Build", Text(await host.GetAsync(finished), "loopName"));
     }
 
-    [Fact]
-    public async Task Items_queued_before_names_wait_until_a_person_fills_them_in()
+    private static async Task<int> ConfirmRepositoryAsync(SharedBoardHost host, string item)
     {
-        await using var host = await new SharedBoardHost().StartAsync();
-        Task<string> Item(string title, WorkItemStatus status, string? address, Guid? agent, params string[] tags)
-            => host.WrittenElsewhereAsync(title, host.OwnersId, address, status, loopName: null, tags: tags, agentId: agent);
-        var legacy = await Item("legacy", WorkItemStatus.Ready, null, host.ReviewerId, "build");
-        var addressed = await Item("addressed", WorkItemStatus.Ready, SharedBoardHost.OwnersAddress, null, "Build");
-        var running = await Item("running", WorkItemStatus.Running, SharedBoardHost.OwnersAddress, host.ReviewerId, "Docs");
-        var unclear = await Item("unclear", WorkItemStatus.WorkQueue, SharedBoardHost.OwnersAddress, null, "Build", "Docs");
-        await Item("not queued", WorkItemStatus.Backlog, SharedBoardHost.OwnersAddress, null, "Build");
-
-        Assert.Equal("noLoopSet", SharedBoardHost.Block(await host.GetAsync(addressed)).Kind);
-        // The run in progress goes on with the agent it was started with.
-        Assert.Equal(host.ReviewerId, (await host.GetAsync(running)).GetProperty("aiProviderOverrideId").GetGuid());
-
-        var preview = await SharedBoardHost.ReadAsync(await host.Human.GetAsync("/api/v1/repositories/address-fill", Ct));
-        Assert.Equal(3, preview.GetProperty("total").GetInt32());
-        Assert.Equal("""[{"name":"Build","items":2},{"name":"Docs","items":1}]""", preview.GetProperty("loops").GetRawText());
-        Assert.Equal("""[{"name":"Reviewer","items":2}]""", preview.GetProperty("agents").GetRawText());
-        Assert.Equal($$"""{"total":1,"items":[{"id":"{{unclear}}","title":"unclear"}]}""", preview.GetProperty("withoutLoop").GetRawText());
-
-        var written = await SharedBoardHost.ReadAsync(await host.Human.PostAsJsonAsync("/api/v1/repositories/address-fill", new { }, Ct));
-
-        Assert.Equal(3, written.GetProperty("written").GetInt32());
-        Assert.Equal(new[] { legacy, addressed }.Order(), (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id).Order());
-        Assert.Equal("Reviewer", Text(await host.GetAsync(legacy), "agentName"));
+        var answer = await host.Human.PostAsJsonAsync($"/api/v1/workitems/{item}/repository-question", new { repositoryId = host.OwnersId }, Ct);
+        await AssertOkAsync(answer);
+        return (await SharedBoardHost.ReadAsync(answer)).GetProperty("written").GetInt32();
     }
 
     [Fact]
-    public async Task Changing_only_the_mode_of_an_item_from_before_names_keeps_its_agent_for_the_fill()
+    public async Task Confirming_the_repository_names_the_one_loop_and_agent_of_items_from_before_names()
     {
         await using var host = await new SharedBoardHost().StartAsync();
-        var id = await host.WrittenElsewhereAsync("legacy", host.OwnersId, SharedBoardHost.OwnersAddress, WorkItemStatus.Backlog, agentId: host.ReviewerId);
+        Task<string> Item(string title, WorkItemStatus status, string? loop, Guid? agent, params string[] tags)
+            => host.WrittenElsewhereAsync(title, host.OwnersId, address: null, status, loop, tags, agent);
+        var legacy = await Item("legacy", WorkItemStatus.Ready, null, host.ReviewerId, "build");
+        var named = await Item("named", WorkItemStatus.Ready, "Docs", null, "Build");
+        var running = await Item("running", WorkItemStatus.Running, null, host.ReviewerId, "Docs");
+        var unclear = await Item("unclear", WorkItemStatus.WorkQueue, null, null, "Build", "Docs");
+        var resting = await Item("not queued", WorkItemStatus.Backlog, null, null, "Build");
+        // The run in progress goes on with the agent it was started with.
+        Assert.Equal(host.ReviewerId, (await host.GetAsync(running)).GetProperty("aiProviderOverrideId").GetGuid());
+
+        Assert.Equal(5, await ConfirmRepositoryAsync(host, legacy));
+
+        async Task<(string?, string?)> NamesAsync(string id)
+        {
+            var item = await host.GetAsync(id);
+            return (Text(item, "loopName"), Text(item, "agentName"));
+        }
+
+        Assert.Equal(("Build", "Reviewer"), await NamesAsync(legacy));
+        Assert.Equal(("Docs", null), await NamesAsync(named));
+        Assert.Equal(("Docs", "Reviewer"), await NamesAsync(running));
+        Assert.Equal((null, null), await NamesAsync(resting));
+        Assert.Equal("severalLoopsMatch", SharedBoardHost.Block(await host.GetAsync(unclear)).Kind);
+    }
+
+    [Fact]
+    public async Task Changing_only_the_mode_of_an_item_from_before_names_keeps_its_agent_until_its_repository_is_confirmed()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        var id = await host.WrittenElsewhereAsync("legacy", host.OwnersId, address: null, WorkItemStatus.Backlog, agentId: host.ReviewerId);
 
         await AssertOkAsync(await host.PutAsync(id, new { aiProviderOverride = "OverrideDefault" }));
 
         var changed = await host.GetAsync(id);
         Assert.Equal(("OverrideDefault", null, true),
             (Text(changed, "aiProviderOverride"), Text(changed, "agentName"), changed.GetProperty("agentIsMissing").GetBoolean()));
-        await AssertOkAsync(await host.Human.PostAsJsonAsync("/api/v1/repositories/address-fill", new { }, Ct));
+        await ConfirmRepositoryAsync(host, id);
         Assert.Equal("Reviewer", Text(await host.GetAsync(id), "agentName"));
     }
 

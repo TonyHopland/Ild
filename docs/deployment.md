@@ -88,18 +88,21 @@ Upgrade in this order:
    has connected, the server refuses an older one, so update every ILD that uses it. To set up a
    second ILD from a copy of the first one's database, upgrade and start the first ILD before you
    start the copy: otherwise the copy takes over the runs of the first.
-3. Once, under **Settings → Repositories**, press **Fill in missing details**. Existing items
-   have no address and no loop name, and do not start without them.
+3. Open a work item whose card says **Confirm repository** and confirm on its **Action** tab which
+   repository it belongs to, once per repository. Existing items have no address and do not start
+   without one.
 
-About that button:
+About that question:
 
-- Press it only on the ILD the items were made on. It reads the ids on the items as its own, so
-  another ILD on the same WorkItem Server could write wrong addresses and names.
-- Look at the preview first. It lists repositories that share an address, whose items cannot
-  start until only one of them has it, items it cannot give an address, and queued items whose
-  tags do not name one loop; choose the repository or the loop of those again on the item.
-- Press it again after restoring work items from a backup made before, or after running an older
-  ILD on the same board. It never overwrites an address or a name.
+- One answer counts for every work item made for the same repository, Backlog and Done included. It
+  never overwrites an address.
+- The preselected repository is a suggestion: it has the id that the item stores, and on another ILD
+  that id can be another repository. Answer it on the ILD the items were made on where you can, as
+  the answer also names the loop and the AI agent of the items from that ILD's own.
+- A card that then says **No loop set** or **Several loops match** has tags that do not name one
+  loop. Edit the item and pick its loop.
+- Items are asked about again after you restore them from a backup made before, or when an older ILD
+  on the same board makes or moves them.
 
 Other ILDs on the board show this one by name. Set `ILD_INSTANCE_NAME`, or change the name under
 **Settings → General**. ILD keeps the id behind the name in the file `instance-id` in its data folder
@@ -436,7 +439,7 @@ When you restore only the work items, from a backup that is older than a run tha
 
 ILD knows its claims by the file `instance-id` in its data folder. When you restore on a new machine and want the unfinished runs to go on, copy that file into the new data folder before ILD's first start, and never start the old ILD again. Without it this is a new ILD: the restored runs end, and their items are free after the 15 minutes.
 
-Work items from a backup made before they stored their repository's address and their loop's name do not start until you fill these in again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
+Work items from a backup made before they stored the address of their repository do not start until you confirm their repository again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
 
 A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering or an agent terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 

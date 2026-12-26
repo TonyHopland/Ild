@@ -64,7 +64,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRepositoryAddressBook, RepositoryAddressBook>();
         services.AddScoped<ILocalNameBook, LocalNameBook>();
         services.AddScoped<ILocalNameChanges, LocalNameChanges>();
-        services.AddScoped<RepositoryAddressFill>();
+        services.AddScoped<RepositoryConfirmation>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IRequestEvents, RequestEvents>();

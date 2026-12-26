@@ -5,13 +5,11 @@ import { AuthContext } from "../../hooks/useAuth";
 import Repositories from "./index";
 import * as services from "../../services/auth";
 import { reply, stubFetch, type Call } from "../../test-support";
-import { missingDetails } from "../../test-fixtures/missingDetails";
 
 // The feed list is its own request, made on mount; stubbing it keeps the queued
 // fetch responses below in step with the requests they answer.
 beforeEach(() => {
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
-  vi.spyOn(services.repositoryService, "getMissingDetails").mockResolvedValue(missingDetails());
 });
 
 afterEach(() => {
@@ -205,43 +203,6 @@ describe("Repositories page", () => {
       expect(requestsOf(calls, "PUT", "/repositories/repo-1")[0].body).toMatchObject({
         otherAddresses: ["git.example.com/x/alpha", "git.example.com/y/alpha"],
       });
-    });
-  });
-
-  describe("filling in missing details", () => {
-    const offer = () => screen.findByRole("button", { name: "Fill in missing details" });
-
-    test("is not offered when there is nothing to fill in or sort out", async () => {
-      serve({ repos: [storedRepo("repo-1", "alpha-app")] });
-      renderPageOnly();
-      await screen.findByText("alpha-app");
-      expect(screen.queryByRole("button", { name: "Fill in missing details" })).toBeNull();
-    });
-
-    test("writes once confirmed and says how many work items got something", async () => {
-      serve({ repos: [storedRepo("repo-1", "alpha-app")] });
-      vi.spyOn(services.repositoryService, "getMissingDetails")
-        .mockResolvedValueOnce(
-          missingDetails({
-            total: 3,
-            repositories: [
-              { id: "repo-1", name: "alpha-app", address: "git.example.com/a/alpha", items: 3 },
-            ],
-          }),
-        )
-        .mockResolvedValue(missingDetails());
-      const fill = vi
-        .spyOn(services.repositoryService, "fillMissingDetails")
-        .mockResolvedValue({ written: 3 });
-      renderPageOnly();
-      fireEvent.click(await offer());
-      expect(fill).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole("button", { name: "Fill in 3 work items" }));
-      expect((await screen.findByRole("status")).textContent).toBe("3 work items filled in.");
-      expect(fill).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
-      expect(screen.queryByRole("button", { name: "Fill in missing details" })).toBeNull();
     });
   });
 

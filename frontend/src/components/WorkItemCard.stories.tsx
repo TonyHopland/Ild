@@ -39,7 +39,7 @@ export const MissingRepository: Story = {
 
 export const NoRepositoryAddress: Story = {
   args: { workItem: blocked("noRepositoryAddress") },
-  play: shows("No repository address"),
+  play: shows("Confirm repository"),
 };
 
 export const SeveralRepositoriesMatch: Story = {

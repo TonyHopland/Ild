@@ -1124,18 +1124,15 @@ export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
 
-/** Which work items lack a repository address, loop name or agent name that can be filled in, and what stands in the way of the others. */
-export interface MissingDetails {
-  /** How many work items filling in would change; one that gets several details counts once. */
-  total: number;
-  repositories: { id: string; name: string; address: string; items: number }[];
-  duplicates: { address: string; repositories: { id: string; name: string }[] }[];
-  loops: { name: string; items: number }[];
-  agents: { name: string; items: number }[];
-  /** `items` holds at most the first 50 of `total`. */
-  unmapped: { total: number; items: { id: string; title: string }[] };
-  /** Queued items whose tags do not name one loop of this ILD; `items` as above. */
-  withoutLoop: { total: number; items: { id: string; title: string }[] };
+/** Which repository a work item belongs to that stores only the id of one. */
+export interface RepositoryQuestion {
+  /** This ILD's repository with the stored id, when an item can name it. */
+  suggestedRepositoryId: string | null;
+  /** How many other items get the same answer. */
+  otherItems: number;
+  /** Another ILD works on this board, and may be the one that has the repository. */
+  otherIlds: boolean;
+  repositories: { id: string; name: string; address: string | null }[];
 }
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */

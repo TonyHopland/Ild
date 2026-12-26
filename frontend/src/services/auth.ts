@@ -20,6 +20,7 @@ import {
   TurnVariableChange,
   Repository,
   RepositoryInput,
+  RepositoryQuestion,
   PackageFeed,
   GlobalVariable,
   AiRequest,
@@ -29,7 +30,6 @@ import {
   RemoteProviderTypeOption,
   ConnectionTestResult,
   CliReview,
-  MissingDetails,
   AiAgent,
   AiAgentInput,
   AiAgentPreview,
@@ -469,6 +469,15 @@ export const workItemService = {
    */
   startAnyway: async (id: string): Promise<WorkItem> => {
     return api.post<WorkItem>(`/workitems/${id}/start`, {});
+  },
+
+  getRepositoryQuestion: async (id: string): Promise<RepositoryQuestion> => {
+    return api.get<RepositoryQuestion>(`/workitems/${id}/repository-question`);
+  },
+
+  /** Answers it for every item that stores the same repository id, and says how many were written. */
+  confirmRepository: async (id: string, repositoryId: string): Promise<{ written: number }> => {
+    return api.post<{ written: number }>(`/workitems/${id}/repository-question`, { repositoryId });
   },
 
   /** Moves an item to a status and reads it back as the server now holds it. */
@@ -911,14 +920,6 @@ export const repositoryService = {
 
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/repositories/${id}`);
-  },
-
-  getMissingDetails: async (): Promise<MissingDetails> => {
-    return api.get<MissingDetails>("/repositories/address-fill");
-  },
-
-  fillMissingDetails: async (): Promise<{ written: number }> => {
-    return api.post<{ written: number }>("/repositories/address-fill", {});
   },
 
   inspectRemote: async (

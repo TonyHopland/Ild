@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 import { LoopRunStatus, WorkItemStatus } from "../../types";
 import type { LoopRun, WorkItem } from "../../types";
+import { heldBy } from "../../test-fixtures/claims";
 import {
   asksForManualMerge,
+  asksWhichRepository,
   providerMayStillMerge,
   repositoryHoldOf,
   startOfferOf,
@@ -27,6 +29,27 @@ describe("repositoryHoldOf: the repository limit holding a Ready item back", () 
     ["HumanFeedback", { status: WorkItemStatus.HumanFeedback, repositoryParallelismHold: hold }],
   ])("%s has no hold", (_, item) => {
     expect(repositoryHoldOf(item)).toBeNull();
+  });
+});
+
+describe("asksWhichRepository: whether a person is asked for the item's repository", () => {
+  const startBlock = { kind: "noRepositoryAddress" as const };
+
+  test.each<[string, Pick<WorkItem, "status" | "startBlock" | "claim">, boolean]>([
+    ["in the Backlog, which has no bullet", { status: WorkItemStatus.Backlog, startBlock }, true],
+    ["when Done", { status: WorkItemStatus.Done, startBlock }, false],
+    [
+      "held by another ILD",
+      { status: WorkItemStatus.Running, startBlock, claim: heldBy("Gaming PC") },
+      false,
+    ],
+    [
+      "with an address no repository here has",
+      { status: WorkItemStatus.Ready, startBlock: { kind: "missingRepository" } },
+      false,
+    ],
+  ])("%s", (_, item, asked) => {
+    expect(asksWhichRepository(item)).toBe(asked);
   });
 });
 

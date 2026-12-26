@@ -3,7 +3,6 @@ import { expect, spyOn, userEvent, within } from "storybook/test";
 import Repositories from "./index";
 import { packageFeedService, remoteProviderService, repositoryService } from "../../services/auth";
 import { WorkItemStatus, type RemoteProvider, type Repository } from "../../types";
-import { missingDetails } from "../../test-fixtures/missingDetails";
 
 const repository = (id: string, name: string, extra: Partial<Repository>): Repository => ({
   id,
@@ -37,14 +36,6 @@ const meta = {
       repository("r2", "local-copy", { cloneUrl: "/srv/git/local-copy", address: null }),
     ]);
     spyOn(repositoryService, "getPreviewEnv").mockResolvedValue("");
-    spyOn(repositoryService, "getMissingDetails").mockResolvedValue(
-      missingDetails({
-        total: 3,
-        repositories: [
-          { id: "r1", name: "ild-web", address: "git.example.com/example/ild-web", items: 3 },
-        ],
-      }),
-    );
   },
   globals: { viewport: { value: "phone" } },
   parameters: {
@@ -61,9 +52,6 @@ export const ListOnAPhone: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(/gives no address/)).toBeVisible();
-    await expect(
-      await canvas.findByRole("button", { name: "Fill in missing details" }),
-    ).toBeVisible();
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };

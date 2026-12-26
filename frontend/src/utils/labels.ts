@@ -141,7 +141,7 @@ export function reviewStateLabel(state: string): string {
 /** Waiting changes none of these. `named` ones say which; an address is shown beside them already. Amber where only a person here can, muted where another ILD may be the one to run it. */
 const START_BLOCK: Record<StartBlock["kind"], { label: string; tone: Tone; named?: boolean }> = {
   missingRepository: { label: "Missing repository", tone: "muted" },
-  noRepositoryAddress: { label: "No repository address", tone: "attention" },
+  noRepositoryAddress: { label: "Confirm repository", tone: "attention" },
   severalRepositoriesMatch: { label: "Several repositories match", tone: "attention" },
   noRepositorySet: { label: "No repository set", tone: "attention" },
   missingLoop: { label: "Missing loop", tone: "muted", named: true },

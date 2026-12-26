@@ -32,6 +32,17 @@ export function waitsForAnswer(
     : !!workItem.humanFeedbackActions;
 }
 
+/** Whether a person can still say which repository the item belongs to, queued or not. */
+export function asksWhichRepository(
+  workItem: Pick<WorkItem, "status" | "startBlock" | "claim">,
+): boolean {
+  return (
+    workItem.startBlock?.kind === "noRepositoryAddress" &&
+    workItem.status !== WorkItemStatus.Done &&
+    !holderElsewhere(workItem)
+  );
+}
+
 /** The repository limit holding a Ready item back, or null when it is not held or could not start anyway. */
 export function repositoryHoldOf(
   workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock" | "branchHold">,

@@ -15,13 +15,13 @@ If the log says "The WorkItem Server is older than this ILD. Update it first.", 
 ILD finds an item's repository by address, and its loop and AI agent by name, and does not guess. Another ILD on the board that has them can still start the item. What the card says decides what to do:
 
 - **Missing repository**: no repository of this ILD has the item's address. Add the repository, or, if it was renamed or moved, add the old address to its other addresses.
-- **No repository address**: the item is from before items had one, or an older ILD made or moved it. Press **Fill in missing details** under Settings → Repositories, on the ILD the item was made on; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
+- **Confirm repository**: the item is from before items stored the address of their repository, or an older ILD made or moved it. Say on its **Action** tab which repository it belongs to. One answer counts for every item made for that repository; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
 - **Several repositories match**: more than one repository of this ILD has the address. Leave it on one of them.
 - **No repository set**: every loop needs a repository. Edit the item and choose one.
 - **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or unarchive it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too, and an item that another ILD held during the rename keeps the old name.
-- **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Press **Fill in missing details**, or pick the loop on the item.
+- **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Edit the item and pick its loop.
 - **Several loops match**: the item's tags name more than one loop, or two loops here have the same name. Leave one loop on the item, or rename one of the two.
-- **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item. If the card names no agent, the item was pinned before items stored the name: press **Fill in missing details**.
+- **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item. If the card names no agent, the item was pinned before items stored the name: pick the agent on it again.
 - **Several AI agents match**: two AI agents here have the name the item is pinned to. Rename one.
 
 **A work item says "Claimed by" another ILD, and nothing can be changed**

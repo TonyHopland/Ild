@@ -3,7 +3,6 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import Repositories from "./index";
 import * as services from "../../services/auth";
-import { missingDetails } from "../../test-fixtures/missingDetails";
 
 const provider = {
   id: "prov-1",
@@ -69,7 +68,6 @@ function mockServices(repos: unknown[]) {
   vi.spyOn(services.remoteProviderService, "getAll").mockResolvedValue([provider] as any);
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue(feeds as any);
   vi.spyOn(services.repositoryService, "getPreviewEnv").mockResolvedValue("");
-  vi.spyOn(services.repositoryService, "getMissingDetails").mockResolvedValue(missingDetails());
   vi.spyOn(services.repositoryService, "inspectRemote").mockResolvedValue({} as any);
   return {
     update: vi.spyOn(services.repositoryService, "update").mockResolvedValue(repo() as any),
