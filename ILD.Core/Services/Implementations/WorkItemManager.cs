@@ -70,7 +70,8 @@ public class WorkItemManager : IWorkItemManager
         AgentTerminalHolds terminals,
         IRepositoryAddressBook addresses,
         // Optional: diagnostics only, no rule depends on it.
-        ILogger<WorkItemManager>? logger = null)
+        ILogger<WorkItemManager>? logger = null,
+        IWorkItemClaims? claims = null)
     {
         _addresses = addresses;
         _issueLinks = issueLinks;
@@ -89,7 +90,7 @@ public class WorkItemManager : IWorkItemManager
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
         _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
-        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies);
+        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies, claims);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
         _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance);

@@ -25,6 +25,7 @@ internal sealed class WorkItemTransitions
     private readonly ILogger _logger;
     private readonly WorkItemReader _reader;
     private readonly WorkItemDependencies _dependencies;
+    private readonly IWorkItemClaims? _claims;
 
     public WorkItemTransitions(
         IWorkItemServerClient server,
@@ -41,7 +42,8 @@ internal sealed class WorkItemTransitions
         ILoopTemplateResolver loopResolver,
         ILogger logger,
         WorkItemReader reader,
-        WorkItemDependencies dependencies)
+        WorkItemDependencies dependencies,
+        IWorkItemClaims? claims)
     {
         _server = server;
         _options = options;
@@ -58,6 +60,7 @@ internal sealed class WorkItemTransitions
         _logger = logger;
         _reader = reader;
         _dependencies = dependencies;
+        _claims = claims;
     }
 
     /// <summary>
@@ -251,6 +254,8 @@ internal sealed class WorkItemTransitions
         if (wi == null) return false;
         if (wi.Status != RemoteWorkItemStatus.Backlog && wi.Status != RemoteWorkItemStatus.HumanFeedback)
             return false;
+        // Queuing gives the claim up, which would end the run; that is what Clean up is for.
+        if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) != null) return false;
         RequireLoop(wi.Tags);
 
         var queued = await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.WorkQueue, spot: spot);
@@ -395,14 +400,20 @@ internal sealed class WorkItemTransitions
         Guid? currentLoopRunId = null,
         string? humanFeedbackReason = null)
     {
+        var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
+        // A run whose claim timed out has to take it back first: to the server its move would be one of an item nobody
+        // holds, which is the end of that run.
+        if (_claims is not null && live is not null && (live.Id == currentLoopRunId || targetStatus == RemoteWorkItemStatus.WaitingForIld)
+            && await _claims.ConfirmAsync(workItemId, live.Id) is ClaimCheck.Refused)
+            return false;
+
         var prevWi = await _reader.GetWorkItemAsync(workItemId);
         if (prevWi == null) return false;
 
         var prev = prevWi.Status;
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         // Needs you keeps the claim only for a run that waits there; without one the item is anybody's again.
-        var release = targetStatus == RemoteWorkItemStatus.HumanFeedback
-            && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null;
+        var release = targetStatus == RemoteWorkItemStatus.HumanFeedback && live is null;
         RemoteWorkItemStatus actual;
         if (spot is null)
         {
