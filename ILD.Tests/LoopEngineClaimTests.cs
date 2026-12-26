@@ -130,6 +130,22 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancelling_a_run_of_another_server_keeps_its_work_and_leaves_the_item_here_alone()
+    {
+        _h.AddNode("ai", NodeType.AI);
+        var runId = _h.SeedRun("ai", LoopRunStatus.Running).Id;
+        using (var seeding = _h.Db.Fresh())
+            seeding.LoopRuns.Where(r => r.Id == runId).ExecuteUpdate(s => s.SetProperty(r => r.WorktreePath, "/worktrees/theirs"));
+        _claims.OfAnotherServer = true;
+
+        await _h.Engine.CancelRunAsync(runId);
+
+        var run = _h.ReloadRun();
+        Assert.Equal((LoopRunStatus.Cancelled, true, false), (run.Status, run.WorkKept, run.ItemToMove));
+        VerifyMoves(RemoteWorkItemStatus.HumanFeedback, Times.Never());
+    }
+
+    [Fact]
     public async Task A_run_that_lost_its_item_does_not_complete()
     {
         SeedAtCleanup();

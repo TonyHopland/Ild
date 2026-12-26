@@ -31,6 +31,7 @@ public sealed class BackupEndpointsTests
         public int ImportCalls;
         public int ExportCalls;
         public Task? HoldImport;
+        public Action? Replace;
         public TaskCompletionSource ImportEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<ArchiveInfo> DescribeAsync(CancellationToken cancellationToken)
@@ -49,6 +50,7 @@ public sealed class BackupEndpointsTests
             var buffer = new byte[81920];
             int read;
             while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0) Interlocked.Add(ref ImportedBytes, read);
+            Replace?.Invoke();
             if (HoldImport is not null) await HoldImport;
         }
     }
@@ -69,6 +71,12 @@ public sealed class BackupEndpointsTests
             foreach (var id in db.Database.GetMigrations())
                 db.Database.ExecuteSqlRaw(
                     "INSERT OR IGNORE INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES ({0}, {1})", id, "10.0.0");
+        }
+
+        public void OnDatabase(Func<WorkItemServerDbContext, int> act)
+        {
+            using var scope = Services.CreateScope();
+            act(scope.ServiceProvider.GetRequiredService<WorkItemServerDbContext>());
         }
 
         public HttpClient Client(bool withKey = true) => withKey ? AuthedClient() : CreateClient();
@@ -141,6 +149,29 @@ public sealed class BackupEndpointsTests
         var limit = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
         Assert.NotNull(limit);
         Assert.Null(limit!.MaxRequestBodySize);
+    }
+
+    [Fact]
+    public async Task An_import_of_a_backup_without_a_server_id_keeps_the_servers_and_holds_new_claims_back()
+    {
+        using var server = new Server();
+        server.MarkMigrationsApplied();
+        var id = Guid.NewGuid();
+        server.OnDatabase(db => db.SweepState.ExecuteUpdate(s => s.SetProperty(x => x.ServerId, id)));
+        server.Archive.Replace = () => server.OnDatabase(db => db.SweepState.ExecuteUpdate(s => s.SetProperty(x => x.ServerId, (Guid?)null)));
+        using var client = server.Client();
+        var before = DateTime.UtcNow;
+
+        using var response = await client.PostAsync("/maintenance/backup/import", Body(), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        server.OnDatabase(db =>
+        {
+            var state = db.SweepState.AsNoTracking().Single();
+            Assert.Equal(id, state.ServerId);
+            Assert.InRange(state.NoNewClaimsBefore!.Value, before.AddSeconds(119), DateTime.UtcNow.AddSeconds(121));
+            return 0;
+        });
     }
 
     [Fact]

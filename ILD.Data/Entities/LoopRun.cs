@@ -133,7 +133,8 @@ public class LoopRun : IHasUpdatedAt
     public bool Retain { get; set; }
 
     /// <summary>
-    /// True when the run was ended because it lost its work item. Nobody decided about its work, which may exist nowhere
+    /// True when the run was ended because it lost its work item, or cancelled while its item is on another server.
+    /// Nobody decided about its work, which may exist nowhere
     /// else, so its worktree, branch and sessions stay for as long as finished runs are kept, or until a person cleans up.
     /// </summary>
     public bool WorkKept { get; set; }
@@ -193,9 +194,6 @@ public class LoopRun : IHasUpdatedAt
     public DateTime? ThrottleResetAt { get; set; }
 
     public DateTime? StartedAt { get; set; }
-
-    [NotMapped]
-    public DateTime BeganAt => StartedAt ?? CreatedAt;
 
     public DateTime? CompletedAt { get; set; }
 

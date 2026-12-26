@@ -383,17 +383,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 s => s.SetProperty(r => r.Status, release ? LoopRunStatus.Failed : LoopRunStatus.WaitingHuman), Ct));
         }
 
-        /// <summary>The item's run here merges its pull request and moves the item to Done.</summary>
-        public async Task<bool> FinishAsync(string workItemId, string pullRequest)
-        {
-            var run = (await RunOfAsync(workItemId))!;
-            using var scope = Factory.Services.CreateScope();
-            var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
-            var actor = ILD.Core.Services.Remote.WorkItemActor.System("test", "test");
-            await workItems.RecordPullRequestAsync(actor, workItemId, pullRequest, run.Id, merged: true);
-            return await workItems.TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, currentLoopRunId: run.Id);
-        }
-
         public Task AddRepositoryAsync() => InDatabaseAsync(async db =>
         {
             var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "p", Type = "forgejo", Url = "https://example.com" };

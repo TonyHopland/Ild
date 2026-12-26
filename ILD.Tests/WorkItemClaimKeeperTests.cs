@@ -16,13 +16,14 @@ public sealed class WorkItemClaimKeeperTests : IDisposable
     private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly ServiceProvider _services;
     private readonly WorkItemClaimKeeper _keeper;
+    private WorkItemSchedulerOptions _options = new() { Enabled = true, BaseUrl = "http://server.test" };
 
     public WorkItemClaimKeeperTests()
     {
         _claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ClaimSweep(true, []));
         _services = new ServiceCollection().AddSingleton(_client.Object).BuildServiceProvider();
         var options = new Mock<IOptionsMonitor<WorkItemSchedulerOptions>>();
-        options.Setup(o => o.CurrentValue).Returns(new WorkItemSchedulerOptions { Enabled = true, BaseUrl = "http://server.test" });
+        options.Setup(o => o.CurrentValue).Returns(() => _options);
         _keeper = new WorkItemClaimKeeper(_services.GetRequiredService<IServiceScopeFactory>(), _claims.Object, new Mock<IInstanceIdentity>().Object,
             options.Object, _notifier.Object, _time, NullLogger<WorkItemClaimKeeper>.Instance);
     }
@@ -45,6 +46,19 @@ public sealed class WorkItemClaimKeeperTests : IDisposable
 
         await TickAfterAsync(TimeSpan.FromHours(6));
         VerifyBeats(3);
+    }
+
+    [Fact]
+    public async Task Turns_to_a_new_address_at_once_and_reads_its_changes_from_the_start()
+    {
+        Changes(after: null, latest: 7);
+        await TickAfterAsync(TimeSpan.Zero);
+        _options = new WorkItemSchedulerOptions { Enabled = true, BaseUrl = "http://moved.test" };
+
+        await TickAfterAsync(TimeSpan.FromSeconds(5));
+
+        _claims.Verify(c => c.SettleAllAsync(It.Is<WorkItemServerOptions>(o => o.BaseUrl == "http://moved.test"), It.IsAny<CancellationToken>()), Times.Once);
+        _client.Verify(c => c.GetChangesAsync(It.Is<WorkItemServerOptions>(o => o.BaseUrl == "http://moved.test"), null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

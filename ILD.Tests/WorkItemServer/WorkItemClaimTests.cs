@@ -318,9 +318,9 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("feature/other", true)]
-    [InlineData("feature/taken", false)]
-    public async Task An_item_is_taken_back_for_the_branch_its_run_works_on(string runBranch, bool given)
+    [InlineData("feature/other", "feature/taken", true)]
+    [InlineData("feature/taken", "feature/free", false)]
+    public async Task An_item_is_taken_back_for_the_branch_its_run_works_on(string runBranch, string namedNow, bool given)
     {
         await BothSeenAsync();
         var id = await ItemAsync(branch: "feature/a", address: Address);
@@ -328,7 +328,7 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         await SilentFor20MinutesAsync();
         await OkAsync(MoveAsync(_cluster, await ItemAsync(branch: "feature/taken", address: Address), WorkItemStatus.Running));
         // What the item names now is not what the run works on.
-        await _cluster.UpdateAsync(id, new UpdateWorkItemRequest { BranchNameOverride = "feature/taken" }, Ct);
+        await _cluster.UpdateAsync(id, new UpdateWorkItemRequest { BranchNameOverride = namedNow }, Ct);
 
         var back = await ResumeAsync(_gaming, id, 1, branch: runBranch);
 

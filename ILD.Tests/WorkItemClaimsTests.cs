@@ -58,6 +58,7 @@ public sealed class WorkItemClaimsTests : IDisposable
     public async Task A_lapsed_item_is_taken_back_where_its_run_is(string run, RemoteWorkItemStatus place)
     {
         var live = Seed(claimNumber: 4);
+        live.BranchName = "feature/x";
         switch (run)
         {
             case "driven":
@@ -84,7 +85,7 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.Empty(sweep.Ended);
         Assert.Equal([live.Id], _claims.DrainTakenBack());
-        Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Status, sent.Actions));
+        Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null, "feature/x"), (sent!.Number, sent.Status, sent.Actions, sent.Branch));
         _notifier.Verify(n => n.HumanFeedbackRequiredAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
@@ -184,6 +185,28 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.Equal((RemoteWorkItemStatus.Running, 4L), (sent!.TargetStatus, sent.ClaimNumber));
         _recovery.Verify(r => r.RecoverRunAsync(live.Id), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_item_of_a_cancelled_run_moves_to_Needs_you_once_the_server_answers_also_after_a_restart()
+    {
+        var cancelled = Seed(claimNumber: 4);
+        (cancelled.Status, cancelled.ItemToMove, cancelled.CompletedAt) = (LoopRunStatus.Cancelled, true, DateTime.UtcNow);
+        _db.Context.SaveChanges();
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("down"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken));
+        Answers(cancelled, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
+        RemoteTransitionRequest? sent = null;
+        _client.Setup(c => c.TransitionAsync(Opts, cancelled.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) => sent = r)
+            .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
+        var restarted = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log, _clock);
+
+        await restarted.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal((RemoteWorkItemStatus.HumanFeedback, true, 4L), (sent!.TargetStatus, sent.Release, sent.ClaimNumber));
+        Assert.Empty(await _db.LoopRuns.GetRunsWithItemToMoveAsync());
     }
 
     [Fact]

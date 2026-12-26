@@ -22,9 +22,9 @@ namespace ILD.Core.Services.Implementations;
 /// <item>as a backstop, removes the worktree, branch and session snapshots still
 /// left by a finished run (a crash, a failed removal, a run that ended before
 /// end-of-run removal existed) through the same cleaner, keeping the row. A
-/// Failed run is only cleaned once its work item is Done or gone, since one of
-/// an item still in play may be reopened; while the server has no such item, or
-/// the run is of another server, it is cleaned only after the retention time. A run that lost its work item
+/// Failed run is only cleaned once its work item is Done, since one of an item
+/// still in play may be reopened; while the server has no such item, or the run
+/// is of another server, it is cleaned only after the retention time. A run that lost its work item
 /// (<c>LoopRun.WorkKept</c>) is only cleaned after the retention time, and then
 /// whatever became of the item: it may be another ILD's for good.</item>
 /// </list>
