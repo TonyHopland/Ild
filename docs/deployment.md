@@ -99,8 +99,8 @@ About that button:
 - Press it again after restoring work items from a backup made before, or after running an older
   ILD on the same board. It never overwrites an address or a name.
 
-Other ILDs on the board show this one by name. Set `ILD_INSTANCE_NAME`, or change the name in
-Settings. ILD keeps the id behind the name in the file `instance-id` in its data folder
+Other ILDs on the board show this one by name. Set `ILD_INSTANCE_NAME`, or change the name under
+**Settings → General**. ILD keeps the id behind the name in the file `instance-id` in its data folder
 (`/data`), and does not start when it cannot write it there. Keep that folder on a volume: an
 ILD that loses the file is a new ILD to the server and cannot take its old items back.
 

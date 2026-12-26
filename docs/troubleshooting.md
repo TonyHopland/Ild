@@ -18,7 +18,7 @@ ILD finds an item's repository by address, and its loop and AI agent by name, an
 - **No repository address**: the item is from before items had one, or an older ILD made or moved it. Press **Fill in missing details** under Settings → Repositories, on the ILD the item was made on; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
 - **Several repositories match**: more than one repository of this ILD has the address. Leave it on one of them.
 - **No repository set**: every loop needs a repository. Edit the item and choose one.
-- **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or restore it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too.
+- **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or unarchive it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too, and an item that another ILD held during the rename keeps the old name.
 - **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Press **Fill in missing details**, or pick the loop on the item.
 - **Several loops match**: the item's tags name more than one loop, or two loops here have the same name. Leave one loop on the item, or rename one of the two.
 - **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item. If the card names no agent, the item was pinned before items stored the name: press **Fill in missing details**.
@@ -34,11 +34,15 @@ The ILD that had the item was not heard from for 15 minutes, so its claim ended.
 
 **A run ended with "Claimed by" or "The work item was moved while this ILD was away"**
 
-This ILD was off, asleep or cut off from the WorkItem Server for more than 15 minutes, and meanwhile another ILD claimed the item or somebody moved it. That decision stands, so the old run ends. Its history stays.
+This ILD was off, asleep or cut off from the WorkItem Server for more than 15 minutes, and meanwhile another ILD claimed the item or somebody moved it. That decision stands, so the old run ends. Its history stays. **Retry** of a run that ended is refused for the same reason once its item was moved on: send the item to the Work queue for a new run.
+
+**A card in the Work queue waits for a branch**
+
+Another work item with the same custom branch is claimed, here or on another ILD. The item starts once that one is finished or its claim has ended. Start does not get past it.
 
 **"The WorkItem Server did not answer. Nothing was changed."**
 
-ILD asks the server whether it still has the item before it acts on it. Check that the WorkItem Server runs and that its URL and key under Settings → WorkItem Server are right, then try again.
+ILD asks the server whether it still has the item before it acts on it. Check that the WorkItem Server runs and that its URL and key under Settings → WorkItem Server are right, then try again. A run that is under way waits and goes on by itself once the server answers.
 
 **ILD does not start: it cannot read or store its instance id**
 
