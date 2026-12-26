@@ -62,6 +62,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
         services.AddScoped<IRepositoryAddressBook, RepositoryAddressBook>();
+        services.AddScoped<ILocalNameBook, LocalNameBook>();
+        services.AddScoped<ILocalNameChanges, LocalNameChanges>();
         services.AddScoped<RepositoryAddressFill>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
@@ -368,7 +370,6 @@ public static class ServiceCollectionExtensions
         // WorkItemServerUrl exists, at which point its options snapshot
         // refreshes the next time the host starts.
         services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>();
-        services.AddScoped<ILoopTemplateResolver, DbLoopTemplateResolver>();
         services.AddScoped<IWorkItemServerOptionsResolver, DbWorkItemServerOptionsResolver>();
         services.AddSingleton<IInstanceIdentity>(sp =>
         {

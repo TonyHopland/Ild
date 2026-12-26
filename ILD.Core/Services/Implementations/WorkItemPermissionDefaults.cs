@@ -68,7 +68,7 @@ internal sealed class WorkItemPermissionDefaults
     internal async Task<RemoteWorkItemPermissions> ReadAsDefaultsAsync(RemoteWorkItem remote, PermissionDefaults defaults)
     {
         var permissions = await InitialPermissionsAsync(remote, defaults);
-        if (remote.Ild?.Permissions is null && remote.StartBlock is null)
+        if (remote.Ild?.Permissions is null && remote.StartBlock is not { HidesRepository: true })
             defaults.Missing.Add(new RemoteIldDefault(remote.Id, new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions }));
         return permissions;
     }

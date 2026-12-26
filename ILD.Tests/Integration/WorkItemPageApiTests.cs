@@ -52,7 +52,7 @@ public class WorkItemPageApiTests
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(Server.Client);
-                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
                 services.ReplaceSingleton<ILD.Core.Services.Implementations.IWorkItemDefaultsWriter>(Defaults);
             });
         }
@@ -483,7 +483,7 @@ public class WorkItemPageApiTests
         var counts = await GetJsonAsync(host.Human, $"/api/v1/workitems/counts?{filter}");
 
         Assert.Equal(
-            StatusNames.OrderBy(n => n, StringComparer.Ordinal),
+            StatusNames.Append("cannotStart").OrderBy(n => n, StringComparer.Ordinal),
             counts.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         foreach (var status in StatusNames)
         {

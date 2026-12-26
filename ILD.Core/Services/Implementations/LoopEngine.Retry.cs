@@ -46,7 +46,7 @@ public sealed partial class LoopEngine
         if (wi is null) return "work item not found";
         var cfg = NodeConfig.Parse<NodeConfig.Ai>(node.Config);
         var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
-            sp.GetRequiredService<IProviderStore>(), cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
+            sp.GetRequiredService<IProviderStore>(), cfg.AiProviderTag, wi.AgentOverride);
         if (agent is null) return agentError;
         var traits = sp.GetRequiredService<IAgentAdapterRegistry>().GetTraits(agent.AiProvider!.Type);
         return traits.SupportsSessionResume ? null : $"{traits.DisplayName} can't resume sessions";

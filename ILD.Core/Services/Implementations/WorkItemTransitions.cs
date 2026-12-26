@@ -21,7 +21,7 @@ internal sealed class WorkItemTransitions
     private readonly IWorktreePreviewService _previewService;
     private readonly IFinishedRunCleaner _finishedRunCleaner;
     private readonly AgentTerminalHolds _terminals;
-    private readonly ILoopTemplateResolver _loopResolver;
+    private readonly WorkItemNaming _naming;
     private readonly ILogger _logger;
     private readonly WorkItemReader _reader;
     private readonly WorkItemDependencies _dependencies;
@@ -39,7 +39,7 @@ internal sealed class WorkItemTransitions
         IWorktreePreviewService previewService,
         IFinishedRunCleaner finishedRunCleaner,
         AgentTerminalHolds terminals,
-        ILoopTemplateResolver loopResolver,
+        WorkItemNaming naming,
         ILogger logger,
         WorkItemReader reader,
         WorkItemDependencies dependencies,
@@ -56,7 +56,7 @@ internal sealed class WorkItemTransitions
         _previewService = previewService;
         _finishedRunCleaner = finishedRunCleaner;
         _terminals = terminals;
-        _loopResolver = loopResolver;
+        _naming = naming;
         _logger = logger;
         _reader = reader;
         _dependencies = dependencies;
@@ -256,7 +256,7 @@ internal sealed class WorkItemTransitions
             return false;
         // Queuing gives the claim up, which would end the run; that is what Clean up is for.
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) != null) return false;
-        RequireLoop(wi.Tags);
+        await _naming.RequireLoopAsync(actor, workItemId);
 
         var queued = await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.WorkQueue, spot: spot);
         // A drop the server could not place leaves the item where it was.
@@ -279,18 +279,9 @@ internal sealed class WorkItemTransitions
         if (!await _dependencies.IsReadyAsync(workItemId)) return false;
         if (wi.Status != RemoteWorkItemStatus.WorkQueue && wi.Status != RemoteWorkItemStatus.Backlog)
             return false;
-        if (requireLoop) RequireLoop(wi.Tags);
+        if (requireLoop) await _naming.RequireLoopAsync(actor, workItemId);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
     }
-
-    private void RequireLoop(IReadOnlyList<string> tags)
-    {
-        if (!HasLoop(tags))
-            throw new LoopRequiredException();
-    }
-
-    internal bool HasLoop(IReadOnlyList<string> tags)
-        => _loopResolver.Resolve(tags).Kind != LoopTemplateResolutionKind.None;
 
     public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)
         => TransitionToRunningAsync(actor, workItemId, spot: null);
@@ -410,10 +401,10 @@ internal sealed class WorkItemTransitions
         var prev = prevWi.Status;
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        // Only a run waits for ILD, though that move names none.
+        // Only an item with a live run goes there, though not every caller names it.
         var mover = !byRun ? null
             : currentLoopRunId is { } moverId && moverId != Guid.Empty ? await _loopRunStore.GetByIdAsync(moverId)
-            : targetStatus == RemoteWorkItemStatus.WaitingForIld ? live : null;
+            : targetStatus is RemoteWorkItemStatus.WaitingForIld or RemoteWorkItemStatus.Running ? live : null;
         var claimNumber = mover is null ? (long?)null : mover.ClaimNumber ?? 0;
         // Needs you keeps the claim only for a run that waits there; without one the item is anybody's again.
         var release = targetStatus == RemoteWorkItemStatus.HumanFeedback && live is null;

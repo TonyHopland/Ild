@@ -352,14 +352,11 @@ public class LoopEngineStartRunTests
             Tags = new[] { "tag" },
             BranchNameOverride = branchNameOverride,
         };
+        wi.LoopName = template.Name;
         workItems.Setup(w => w.GetWorkItemAsync(workItemId)).ReturnsAsync(wi);
         workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(true);
-
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, template.Id, new[] { "t" }));
 
         // The Start node executor just terminates so the background loop exits
         // quickly and deterministically.
@@ -374,7 +371,7 @@ public class LoopEngineStartRunTests
         services.AddSingleton<ILoopTemplateStore>(db.LoopTemplates);
         services.AddSingleton<IEventLogService>(new EventLogService(db.EventLogs, new NoopRunNotifier()));
         services.AddSingleton<IWorkItemManager>(workItems.Object);
-        services.AddSingleton(resolver.Object);
+        services.AddSingleton<ILocalNameBook>(new LocalNameBook(db.Context));
         services.AddSingleton<IRunNotifier, NoopRunNotifier>();
         services.AddSingleton<INodeExecutorRegistry>(registry);
 

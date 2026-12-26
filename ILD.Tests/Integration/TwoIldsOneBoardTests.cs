@@ -111,9 +111,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
 
         public Ild(string name, WorkItemServerFactory board)
         {
-            var resolver = new Mock<ILoopTemplateResolver>();
-            resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), []));
             var engine = new Mock<ILoopEngine>();
             engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([]);
             engine.Setup(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
@@ -131,7 +128,7 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 services =>
                 {
                     services.ReplaceSingleton(engine.Object);
-                    services.ReplaceSingleton(resolver.Object);
+                    services.ReplaceSingleton<ILocalNameBook>(new EveryItemHasALoop());
                     services.RemoveAll<IWorkItemServerClient>();
                     services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>()
                         .ConfigurePrimaryHttpMessageHandler(() => board.Server.CreateHandler());

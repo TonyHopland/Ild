@@ -14,6 +14,7 @@ internal sealed class WorkItemEdits
     private readonly IIssueLinkService _issueLinks;
     private readonly WorkItemReader _reader;
     private readonly WorkItemDependencies _dependencies;
+    private readonly WorkItemNaming _naming;
 
     public WorkItemEdits(
         IWorkItemServerClient server,
@@ -21,7 +22,8 @@ internal sealed class WorkItemEdits
         IWorkItemNotifier notifier,
         IIssueLinkService issueLinks,
         WorkItemReader reader,
-        WorkItemDependencies dependencies)
+        WorkItemDependencies dependencies,
+        WorkItemNaming naming)
     {
         _server = server;
         _options = options;
@@ -29,6 +31,7 @@ internal sealed class WorkItemEdits
         _issueLinks = issueLinks;
         _reader = reader;
         _dependencies = dependencies;
+        _naming = naming;
     }
 
     public async Task<WorkItemEditResult> ApplyEditAsync(
@@ -49,31 +52,31 @@ internal sealed class WorkItemEdits
         if (await RefuseUnacceptableChangesAsync(current, edit, ct) is { } refused)
             return new(WorkItemEditOutcome.Refused, refused);
 
+        var request = new RemoteUpdateWorkItemRequest
+        {
+            Title = edit.Title,
+            Description = edit.Description,
+            BranchNameOverride = edit.BranchNameOverride,
+            BaseBranchOverride = edit.BaseBranchOverride,
+            LinkedIssueUrl = edit.LinkedIssueUrl,
+            AddDependencies = edit.AddDependencies,
+            RemoveDependencies = edit.RemoveDependencies,
+            Reason = edit.Rationale,
+            Expected = new RemoteExpectedWorkItem
+            {
+                Title = expected.Title,
+                Description = expected.Description,
+                Tags = expected.Tags,
+                BranchNameOverride = expected.BranchNameOverride,
+                BaseBranchOverride = expected.BaseBranchOverride,
+                LinkedIssueUrl = expected.LinkedIssueUrl,
+                Dependencies = expected.Dependencies,
+            },
+        };
         RemoteWorkItem? updated;
         try
         {
-            updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
-            {
-                Title = edit.Title,
-                Description = edit.Description,
-                Tags = edit.Tags,
-                BranchNameOverride = edit.BranchNameOverride,
-                BaseBranchOverride = edit.BaseBranchOverride,
-                LinkedIssueUrl = edit.LinkedIssueUrl,
-                AddDependencies = edit.AddDependencies,
-                RemoveDependencies = edit.RemoveDependencies,
-                Reason = edit.Rationale,
-                Expected = new RemoteExpectedWorkItem
-                {
-                    Title = expected.Title,
-                    Description = expected.Description,
-                    Tags = expected.Tags,
-                    BranchNameOverride = expected.BranchNameOverride,
-                    BaseBranchOverride = expected.BaseBranchOverride,
-                    LinkedIssueUrl = expected.LinkedIssueUrl,
-                    Dependencies = expected.Dependencies,
-                },
-            }, actor, ct);
+            updated = await UpdateAsync(opts, request, current, edit, expected, actor, ct);
         }
         catch (WorkItemEditConflictException)
         {
@@ -86,6 +89,27 @@ internal sealed class WorkItemEdits
         if (updated is null)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
         return await AppliedAsync(updated, edit);
+    }
+
+    /// <summary>Makes the edit, again when only the item's Ild block changed since it was read: the edit does not depend on that.</summary>
+    private async Task<RemoteWorkItem?> UpdateAsync(
+        WorkItemServerOptions opts, RemoteUpdateWorkItemRequest request, RemoteWorkItem current, RequestPayloads.WorkItemEdit edit,
+        RequestPayloads.WorkItemEditSnapshot expected, WorkItemActor actor, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            await _naming.CompleteAsync(request, current, new WorkItemNamedChanges(edit.Tags));
+            try
+            {
+                return await _server.UpdateAsync(opts, current.Id, request, actor, ct);
+            }
+            catch (WorkItemEditConflictException) when (request.Ild is not null && attempt < WorkItemNaming.MaxAttempts)
+            {
+                if (await _server.GetAsync(opts, current.Id, ct) is not { } reread) return null;
+                if (!StillMatches(reread, expected)) throw;
+                current = reread;
+            }
+        }
     }
 
     /// <summary>An applied edit is an edit like any other, so the board hears of it the way UpdateAsync announces one.</summary>

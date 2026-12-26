@@ -96,7 +96,7 @@ public class WorkItemsControllerBranchNameTests
         using var _db = db;
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, branchNameOverride: "Planning");
 
-        var result = await controller.Update(id, new WorkItemCreateRequest { Title = "t", BaseBranchOverride = "Planning" });
+        var result = await controller.Update(id, new WorkItemUpdateRequest { Title = "t", BaseBranchOverride = "Planning" });
 
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Null((await mgr.GetWorkItemAsync(id))!.BaseBranchOverride);
@@ -107,8 +107,9 @@ public class WorkItemsControllerBranchNameTests
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _db = db;
-        var provider = Guid.NewGuid();
-        db.Context.AiProviders.Add(new AiProvider { Id = provider, Name = "p", Type = "claude-code", Model = "m" });
+        var agent = Guid.NewGuid();
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "p", Type = "claude-code", Model = "m" };
+        db.Context.AddRange(provider, new AiAgent { Id = agent, AiProviderId = provider.Id, Name = "a" });
         db.Context.SaveChanges();
 
         var result = await controller.Create(new WorkItemCreateBody
@@ -116,12 +117,12 @@ public class WorkItemsControllerBranchNameTests
             Title = "t",
             RepositoryId = repoId.ToString(),
             AiProviderOverride = "OverrideAll",
-            AiProviderOverrideId = provider.ToString(),
+            AiProviderOverrideId = agent.ToString(),
         });
 
         var id = Assert.IsType<WorkItemView>(Assert.IsType<CreatedAtActionResult>(result).Value).Id;
         var stored = (await mgr.GetWorkItemAsync(id))!;
-        Assert.Equal(provider, stored.AiProviderOverrideId);
+        Assert.Equal((agent, "a"), (stored.AiProviderOverrideId, stored.AgentName));
     }
 
 
@@ -189,7 +190,7 @@ public class WorkItemsControllerBranchNameTests
         using var _db = db;
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
 
-        var result = await controller.Update(id, Request(field, repoId, "../escape"));
+        var result = await controller.Update(id, Change(field, repoId, "../escape"));
 
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Null(Stored(field, (await mgr.GetWorkItemAsync(id))!));
@@ -205,7 +206,7 @@ public class WorkItemsControllerBranchNameTests
             ? await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, branchNameOverride: "feature/foo")
             : await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, baseBranchOverride: "release/1.0");
 
-        var result = await controller.Update(id, Request(field, repoId, ""));
+        var result = await controller.Update(id, Change(field, repoId, ""));
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Null(Stored(field, (await mgr.GetWorkItemAsync(id))!));
@@ -230,6 +231,13 @@ public class WorkItemsControllerBranchNameTests
     private static WorkItemCreateBody Request(string field, Guid repoId, string value) => new()
     {
         Title = "t",
+        RepositoryId = repoId.ToString(),
+        BranchNameOverride = field == "branch" ? value : null,
+        BaseBranchOverride = field == "base" ? value : null,
+    };
+
+    private static WorkItemUpdateRequest Change(string field, Guid repoId, string value) => new()
+    {
         RepositoryId = repoId.ToString(),
         BranchNameOverride = field == "branch" ? value : null,
         BaseBranchOverride = field == "base" ? value : null,

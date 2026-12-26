@@ -73,7 +73,7 @@ public sealed class WorkItemClaims(
             }, _actor, t), ct);
             if (resumed.Success) return new ClaimCheck.Held();
             if (resumed.ClaimedBy is { } claimedBy) return ClaimedBy(claimedBy);
-            return new ClaimCheck.Refused("The work item was moved on, so this run can no longer be retried", null);
+            return new ClaimCheck.Refused(resumed.Reason ?? "The work item was moved on, so this run can no longer be retried", null);
         }, ct);
     }
 

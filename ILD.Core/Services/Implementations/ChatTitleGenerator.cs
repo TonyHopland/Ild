@@ -82,7 +82,7 @@ public sealed class ChatTitleGenerator
 
         var tag = (await _settings.GetByKeyAsync(AppSettingKeys.ChatTitleProviderTag, ct))?.Value;
         var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
-            _providers, tag, RemoteAiProviderOverrideMode.None, overrideId: null);
+            _providers, tag, AiAgentOverride.None);
         if (agent is null)
         {
             _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, agentError);

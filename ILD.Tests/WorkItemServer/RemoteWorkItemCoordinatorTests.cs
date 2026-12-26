@@ -46,82 +46,14 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         Assert.Single(result.Claimed);
         // The claim's whole point is the local run behind it — that run is what
         // holds the slot and keeps the item heartbeated from here on.
         engine.Verify(e => e.StartRunAsync(ready.Id, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Theory]
-    [InlineData(LoopTemplateResolutionKind.None, "No loop")]
-    [InlineData(LoopTemplateResolutionKind.Ambiguous, "Multiple loop templates")]
-    public async Task Escalates_to_humanfeedback_when_the_template_does_not_resolve_uniquely(
-        LoopTemplateResolutionKind kind, string reason)
-    {
-        var ready = Item(Guid.NewGuid().ToString(), RemoteWorkItemStatus.Ready, "build", "deploy");
-        RemoteTransitionRequest? captured = null;
-
-        var client = new Mock<IWorkItemServerClient>();
-        client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new RemotePollResponse { ReadyItems = new[] { ready } });
-        client.Setup(c => c.TransitionAsync(Opts, ready.Id, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-              .Callback<WorkItemServerOptions, string, RemoteTransitionRequest, WorkItemActor, CancellationToken>((_, _, r, _, _) => captured = r)
-              .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
-
-        var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(kind, null, new[] { "build", "deploy" }));
-
-        var runs = NoLiveRunsMock();
-        var notifier = new Mock<IWorkItemNotifier>();
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, runs.Object, TestActors.Instance,
-            workItemNotifier: notifier.Object);
-        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
-
-        Assert.Single(result.EscalatedToHumanFeedback);
-        Assert.Equal(RemoteWorkItemStatus.HumanFeedback, captured!.TargetStatus);
-        runs.Verify(s => s.SetWorkItemStatusReasonAsync(ready.Id, It.Is<string>(r => r.Contains(reason))), Times.Once);
-        notifier.Verify(n => n.WorkItemStateChangedAsync(ready.Id,
-            RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.HumanFeedback), Times.Once);
-    }
-
-    [Theory]
-    [InlineData(LoopTemplateResolutionKind.None)]
-    [InlineData(LoopTemplateResolutionKind.Ambiguous)]
-    public async Task Failed_template_escalation_leaves_item_ready_without_local_side_effects(LoopTemplateResolutionKind kind)
-    {
-        var ready = Item(NewId(), RemoteWorkItemStatus.Ready, "unknown");
-        var client = new Mock<IWorkItemServerClient>();
-        client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new RemotePollResponse { ReadyItems = new[] { ready } });
-        client.Setup(c => c.TransitionAsync(Opts, ready.Id,
-                It.Is<RemoteTransitionRequest>(r => r.TargetStatus == RemoteWorkItemStatus.HumanFeedback),
-                It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Ready });
-
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(kind, null, Array.Empty<string>()));
-        var runs = NoLiveRunsMock();
-        var notifier = new Mock<IWorkItemNotifier>();
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, new Mock<ILoopEngine>().Object,
-            runs.Object, TestActors.Instance, workItemNotifier: notifier.Object);
-
-        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
-
-        Assert.Empty(result.EscalatedToHumanFeedback);
-        Assert.Empty(result.SlotHolders);
-        runs.Verify(s => s.SetWorkItemStatusReasonAsync(ready.Id, It.IsAny<string>()), Times.Never);
-        notifier.Verify(n => n.WorkItemStateChangedAsync(ready.Id,
-            It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Never);
     }
 
     [Fact]
@@ -138,11 +70,10 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
         var runStore = NoLiveRunsMock();
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = waiting.Id, Status = LoopRunStatus.Running };
         runStore.Setup(s => s.GetActiveByWorkItemAsync(waiting.Id)).ReturnsAsync(run);
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, runStore.Object, TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, runStore.Object, TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         Assert.Single(result.Resumed);
@@ -169,7 +100,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var engine = new Mock<ILoopEngine>();
         var notifier = new Mock<IWorkItemNotifier>();
         var sut = new RemoteWorkItemCoordinator(
-            client.Object, new Mock<ILoopTemplateResolver>().Object, engine.Object, runStore.Object, TestActors.Instance,
+            client.Object, engine.Object, runStore.Object, TestActors.Instance,
             workItemNotifier: notifier.Object);
 
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
@@ -193,11 +124,8 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
 
         Assert.Single(result.Claimed);
@@ -216,11 +144,8 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Ready });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Claimed);
@@ -260,8 +185,7 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemotePollResponse { ActiveItems = new[] { hf } });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         Assert.True(result.HasActiveHumanFeedback);
@@ -279,13 +203,10 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
         var notifier = new Mock<IWorkItemNotifier>();
         var sut = new RemoteWorkItemCoordinator(
-            client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance,
+            client.Object, engine.Object, NoLiveRuns(), TestActors.Instance,
             workItemNotifier: notifier.Object);
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
@@ -308,14 +229,13 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
 
         var notifier = new Mock<IWorkItemNotifier>();
         var runStore = NoLiveRunsMock();
         runStore.Setup(s => s.GetActiveByWorkItemAsync(waiting.Id))
                 .ReturnsAsync(new LoopRun { Id = Guid.NewGuid(), WorkItemId = waiting.Id, Status = LoopRunStatus.Running });
         var sut = new RemoteWorkItemCoordinator(
-            client.Object, resolver.Object, engine.Object, runStore.Object, TestActors.Instance,
+            client.Object, engine.Object, runStore.Object, TestActors.Instance,
             workItemNotifier: notifier.Object);
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
@@ -341,7 +261,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var engine = new Mock<ILoopEngine>();
         engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(driven ? [run.Id] : []);
         var recovery = new Mock<IRecoveryManager>();
-        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, engine.Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
             runStore.Object, TestActors.Instance, claims: Claims(new ClaimSweep(true, [run.Id], [])), recovery: recovery.Object);
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, claimReadyItems: false, ct: TestContext.Current.CancellationToken);
@@ -356,13 +276,13 @@ public sealed class RemoteWorkItemCoordinatorTests
         var client = new Mock<IWorkItemServerClient>();
         client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
               .ReturnsAsync(new RemotePollResponse { ReadyItems = [ready] });
-        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, new Mock<ILoopEngine>().Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopEngine>().Object,
             NoLiveRunsMock().Object, TestActors.Instance, claims: Claims(new ClaimSweep(false, [], [])));
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
         var byHand = await sut.StartIgnoringRepositoryLimitAsync(Opts, ready.Id, 1, TestActors.Human, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HandStartResult.ServerTooOld, byHand);
+        Assert.Equal(HandStartResult.ServerTooOld, byHand.Result);
         client.Verify(c => c.TransitionAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<RemoteTransitionRequest>(),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -384,11 +304,8 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemotePollResponse { ReadyItems = new[] { ready } });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object, NoLiveRuns(), TestActors.Instance);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, claimReadyItems: false, ct: TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Claimed);
@@ -457,13 +374,10 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Ready });
 
         var engine = new Mock<ILoopEngine>();
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
         var notifier = new Mock<IWorkItemNotifier>();
         var sut = new RemoteWorkItemCoordinator(
-            client.Object, resolver.Object, engine.Object, NoLiveRuns(), TestActors.Instance,
+            client.Object, engine.Object, NoLiveRuns(), TestActors.Instance,
             workItemNotifier: notifier.Object);
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
@@ -511,14 +425,6 @@ public sealed class RemoteWorkItemCoordinatorTests
         return (client, heartbeats);
     }
 
-    private static Mock<ILoopTemplateResolver> SingleTemplateResolver()
-    {
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
-        return resolver;
-    }
-
     /// <summary>
     /// A run store whose Active Work Item Set is read live from
     /// <paramref name="active"/> on every call, so a test can move runs in and
@@ -539,7 +445,7 @@ public sealed class RemoteWorkItemCoordinatorTests
 
     private static RemoteWorkItemCoordinator Coordinator(
         Mock<IWorkItemServerClient> client, Mock<ILoopRunStore> runStore, Mock<ILoopEngine>? engine = null) =>
-        new(client.Object, SingleTemplateResolver().Object, (engine ?? new Mock<ILoopEngine>()).Object,
+        new(client.Object, (engine ?? new Mock<ILoopEngine>()).Object,
             runStore.Object, TestActors.Instance);
 
     [Fact]
@@ -815,7 +721,7 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ThrowsAsync(new InvalidOperationException("no start node"));
         var runs = RunStoreWithActive(NoActiveRuns());
         var notifier = new Mock<IWorkItemNotifier>();
-        var sut = new RemoteWorkItemCoordinator(client.Object, SingleTemplateResolver().Object, engine.Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
             runs.Object, TestActors.Instance, workItemNotifier: notifier.Object);
 
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
@@ -912,7 +818,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         runStore.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(Array.Empty<string>());
 
         var sut = new RemoteWorkItemCoordinator(
-            client.Object, new Mock<ILoopTemplateResolver>().Object, new Mock<ILoopEngine>().Object,
+            client.Object, new Mock<ILoopEngine>().Object,
             runStore.Object, TestActors.Instance, providerStore: providerStore, aiTracker: concurrency);
 
         return (sut, waiting);
@@ -1035,11 +941,8 @@ public sealed class RemoteWorkItemCoordinatorTests
               .ReturnsAsync(new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Running, Reason = "Already claimed" });
         var providers = new Mock<IProviderStore>();
         providers.Setup(p => p.GetRepositoryByIdAsync(repository.Id)).ReturnsAsync(repository);
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, resolver.Object, new Mock<ILoopEngine>().Object, NoLiveRuns(),
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopEngine>().Object, NoLiveRuns(),
             TestActors.Instance, providerStore: providers.Object);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
@@ -1069,7 +972,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         providers.Setup(p => p.GetRepositoryByIdAsync(repository.Id)).ReturnsAsync(repository);
         var notifier = new Mock<IWorkItemNotifier>();
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, new Mock<ILoopEngine>().Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopEngine>().Object,
             NoLiveRuns(), TestActors.Instance, providerStore: providers.Object, workItemNotifier: notifier.Object,
             repositoryHolds: new RepositoryParallelismHolds());
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);

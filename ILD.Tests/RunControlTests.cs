@@ -39,7 +39,7 @@ public class RunControlTests
                 settings.Object, options.Object, Scheduler.Object, new BranchHolds(), NullLogger<RunControl>.Instance);
         }
 
-        public void StartAnswers(HandStartResult result)
+        public void StartAnswers(HandStart result)
             => Coordinator.Setup(c => c.StartIgnoringRepositoryLimitAsync(It.IsAny<WorkItemServerOptions>(), ItemId, 3, It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(result);
 
@@ -266,6 +266,16 @@ public class RunControlTests
 
         AssertRefused(await world.Control.StartAsync(TestActors.Human, ItemId, TestContext.Current.CancellationToken), error);
         world.Scheduler.Verify(s => s.Pulse(), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_start_this_ILD_cannot_make_is_refused_with_what_the_item_lacks()
+    {
+        var world = new World(latest: null);
+        world.StartAnswers(new HandStart(HandStartResult.Blocked, new WorkItemStartBlock(WorkItemStartBlockKind.MissingAgent, "Reviewer")));
+
+        AssertRefused(await world.Control.StartAsync(TestActors.Human, ItemId, TestContext.Current.CancellationToken),
+            "This ILD has no AI agent named \"Reviewer\". Add or rename an agent, or edit the work item and choose another one.");
     }
 
     [Fact]

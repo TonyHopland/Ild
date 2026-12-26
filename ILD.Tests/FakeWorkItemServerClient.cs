@@ -82,6 +82,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         Ild = Convert<RemoteIldBlock>(dto.Ild),
         AiProviderOverride = (RemoteAiProviderOverrideMode)(int)dto.AiProviderOverride,
         AiProviderOverrideId = dto.AiProviderOverrideId,
+        StoredAiProviderOverrideId = dto.AiProviderOverrideId,
     };
 
     public async Task<RemoteWorkItem> CreateAsync(WorkItemServerOptions opts, RemoteCreateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
@@ -168,7 +169,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         }
         catch (IldBlockConflictException)
         {
-            throw new WorkItemIldConflictException(id);
+            throw req.Expected is not null ? new WorkItemEditConflictException(id) : new WorkItemIldConflictException(id);
         }
         catch (WorkItemFieldsConflictException)
         {
@@ -180,7 +181,11 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto { Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild), ExpectedRepositoryId = d.ExpectedRepositoryId }).ToList(), ct);
+        var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto
+        {
+            Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild), ExpectedRepositoryId = d.ExpectedRepositoryId, ExpectedTags = d.ExpectedTags,
+            ExpectedAiProviderOverrideId = d.ExpectedAiProviderOverrideId,
+        }).ToList(), ct);
         // The batch writes around the tracker, as the server does; its next request reads with a context of its own.
         _db.ChangeTracker.Clear();
         return written;

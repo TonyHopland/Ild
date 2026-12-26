@@ -147,15 +147,18 @@ public class WorkItemsController : ControllerBase
         });
     }
 
-    /// <summary>The taskboard's per-status totals under the same filter as <see cref="GetPage"/>.</summary>
+    /// <summary>The taskboard's totals under the same filter as <see cref="GetPage"/>: one per status, and <c>cannotStart</c>.</summary>
     [HttpGet("counts")]
     public async Task<IActionResult> GetCounts([FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null)
     {
         if (!TryBoardQuery(repositoryId, search, tags, out var filter))
             return BadRequest(new { error = "repositoryId must be a GUID." });
 
-        return await ListFromServerAsync(nameof(IWorkItemManager.CountByStatusAsync), async () =>
-            (await _workItemManager.CountByStatusAsync(filter)).ToDictionary(c => c.Key.ToString(), c => c.Value));
+        return await ListFromServerAsync(nameof(IWorkItemManager.CountAsync), async () =>
+        {
+            var counts = await _workItemManager.CountAsync(filter);
+            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value))) { ["cannotStart"] = counts.CannotStart };
+        });
     }
 
     [HttpGet("tags")]
@@ -261,6 +264,9 @@ public class WorkItemsController : ControllerBase
                 return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
         }
 
+        RemoteAiProviderOverrideMode? overrideMode =
+            Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode) ? parsedMode : null;
+
         string id;
         try
         {
@@ -273,19 +279,13 @@ public class WorkItemsController : ControllerBase
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
                 issueUrl: request.IssueUrl,
-                permissions: permissions);
+                permissions: permissions,
+                aiProviderOverride: overrideMode,
+                aiProviderOverrideId: ParseGuid(request.AiProviderOverrideId));
         }
-        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException or AiAgentNameException)
         {
             return BadRequest(new { error = ex.Message });
-        }
-
-        if (Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var overrideMode)
-            && overrideMode != RemoteAiProviderOverrideMode.None)
-        {
-            await _workItemManager.UpdateAsync(
-                user, id, request.Title, request.Description, request.Tags, overrideMode,
-                Guid.TryParse(request.AiProviderOverrideId, out var overrideProviderId) ? overrideProviderId : null);
         }
 
         // Creation broadcasts over SignalR from WorkItemManager.CreateWorkItemAsync,
@@ -295,22 +295,24 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    public async Task<IActionResult> Update(string id, [FromBody] WorkItemCreateRequest request)
+    public async Task<IActionResult> Update(string id, [FromBody] WorkItemUpdateRequest request)
     {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
         if (SignedInUser is not { } user)
             return Unauthorized();
 
-        // A supplied (parseable) override mode replaces the work item's override;
-        // the target id travels with it. An unset/unparseable mode leaves the
-        // existing override untouched.
-        RemoteAiProviderOverrideMode? overrideMode = null;
-        Guid? overrideProviderId = null;
-        if (!string.IsNullOrWhiteSpace(request.AiProviderOverride)
-            && Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode))
+        RemoteAiProviderOverrideMode? overrideMode =
+            Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode) ? parsedMode : null;
+        Guid? overrideAgentId = null;
+        if (request.AiProviderOverrideId is { } sentAgentId)
         {
-            overrideMode = parsedMode;
-            if (Guid.TryParse(request.AiProviderOverrideId, out var parsedProviderId))
-                overrideProviderId = parsedProviderId;
+            if (string.IsNullOrWhiteSpace(sentAgentId))
+                overrideAgentId = Guid.Empty;
+            else if (Guid.TryParse(sentAgentId, out var parsedAgentId))
+                overrideAgentId = parsedAgentId;
+            else
+                return BadRequest(new { error = "aiProviderOverrideId does not name an AI agent." });
         }
 
         // Same rules as create, and the same reason they must be enforced here:
@@ -338,10 +340,10 @@ public class WorkItemsController : ControllerBase
         try
         {
             ok = await _workItemManager.UpdateAsync(
-                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
+                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideAgentId,
                 request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl);
         }
-        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException or AiAgentNameException)
         {
             return BadRequest(new { error = ex.Message });
         }

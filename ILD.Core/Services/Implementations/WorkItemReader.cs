@@ -177,14 +177,15 @@ internal sealed class WorkItemReader
     internal async Task<Guid?> IssueRepositoryIdAsync(RemoteWorkItem item)
         => item.RepositoryId ?? CurrentRun(await _loopRunStore.GetAllByWorkItemAsync(item.Id))?.RepositoryId;
 
-    public async Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
+    public async Task<WorkItemCounts> CountAsync(WorkItemListQuery query)
     {
         var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);
         var all = await _server.ListAsync(opts, status: null, tags: null);
-        var byStatus = ApplyListQuery(all, query with { Statuses = null }, all.ToDictionary(w => w.Id, w => w.Status))
-            .GroupBy(w => w.Status)
-            .ToDictionary(g => g.Key, g => g.Count());
-        return Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s));
+        var matching = ApplyListQuery(all, query with { Statuses = null }, all.ToDictionary(w => w.Id, w => w.Status)).ToList();
+        var byStatus = matching.GroupBy(w => w.Status).ToDictionary(g => g.Key, g => g.Count());
+        return new WorkItemCounts(
+            Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s)),
+            matching.Count(w => w.StartBlock is not null && w.Status is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready));
     }
 
     public async Task<IReadOnlyList<string>> ListTagsAsync()
@@ -251,7 +252,9 @@ internal sealed class WorkItemReader
                 w.CreatedByExternalGrantId,
                 w.LinkedIssueUrl,
                 w.Ild?.RepositoryAddress,
-                w.StartBlock))
+                w.StartBlock,
+                w.Ild?.LoopName,
+                w.Ild?.AgentName))
             .ToList();
     }
 
@@ -382,6 +385,9 @@ internal sealed class WorkItemReader
             HumanFeedbackActions = remote.HumanFeedbackActions,
             AiProviderOverride = remote.AiProviderOverride,
             AiProviderOverrideId = remote.AiProviderOverrideId,
+            AgentName = remote.Ild?.AgentName,
+            AgentIsMissing = remote.AgentOverride.IsMissing,
+            LoopName = remote.Ild?.LoopName,
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,
             IssueUrl = remote.LinkedIssueUrl,

@@ -26,20 +26,15 @@ public sealed class RunControl(
     {
         var opts = await serverOptions.ResolveForWorkItemAsync(workItemId, ct);
         var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(ct);
-        switch (await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct))
+        var start = await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct);
+        switch (start.Result)
         {
             case HandStartResult.NotFound:
                 return RunControlOutcome.WorkItemNotFound;
             case HandStartResult.NotReady:
                 return RunControlOutcome.Refused("Only a Ready item can be started.");
-            case HandStartResult.NoLoop:
-                return RunControlOutcome.Refused(LoopRequiredException.Text);
-            case HandStartResult.MissingRepository:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository).Reason);
-            case HandStartResult.NoRepositoryAddress:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress).Reason);
-            case HandStartResult.SeveralRepositoriesMatch:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch).Reason);
+            case HandStartResult.Blocked:
+                return RunControlOutcome.Refused(start.StartBlock!.Reason);
             case HandStartResult.ServerTooOld:
                 return RunControlOutcome.Refused(WorkItemClaims.ServerTooOld);
             case HandStartResult.BranchInUse:

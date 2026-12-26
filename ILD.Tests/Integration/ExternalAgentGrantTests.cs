@@ -25,7 +25,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         public ApiFactory Factory { get; } = new(configureServices: services =>
         {
             SettlingFinishedRunCleaner.Register(services);
-            services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+            services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
         });
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
