@@ -20,11 +20,16 @@ public static partial class RepositoryAddress
     [GeneratedRegex(@"^(?<host>\[[^\]]+\]|[^:]+)(:(?<port>\d*))?$")]
     private static partial Regex HostAndPort();
 
-    [GeneratedRegex(@"^(?<user>[^/@]*@)?(?<host>\[[^\]/]+\]|[^:/@]+):(?<path>.*)$")]
+    [GeneratedRegex(@"^(?<user>[^/@]*@)?(?<host>\[[^\]/]+\]|[^\[:/@][^:/@]*):(?<path>.*)$")]
     private static partial Regex HostColonPath();
 
-    [GeneratedRegex(@"^([./~\\]|[a-z]:)", RegexOptions.IgnoreCase)]
+    // A drive letter, but not a one-letter host with a port.
+    [GeneratedRegex(@"^([./~\\]|[a-z]:(?!\d+/))", RegexOptions.IgnoreCase)]
     private static partial Regex LocalPath();
+
+    // "user:password@" before the host. An SSH remote, whose "@" comes before its ":", has none.
+    [GeneratedRegex(@"^[^/]*:[^/]+@")]
+    private static partial Regex UserAndPassword();
 
     [GeneratedRegex(@"^\d+(/|$)")]
     private static partial Regex PortNumber();
@@ -33,9 +38,11 @@ public static partial class RepositoryAddress
     public static string? Normalize(string? urlOrAddress)
     {
         var text = (urlOrAddress ?? string.Empty).Trim();
+        if (!LocalPath().IsMatch(text)) text = UserAndPassword().Replace(text, "");
         if (text.IndexOfAny(['?', '#']) is >= 0 and var end) text = text[..end];
 
-        if (Locate(text) is not var (host, port, path) || Uri.CheckHostName(host) == UriHostNameType.Unknown) return null;
+        if (Locate(text) is not var (host, port, path)
+            || host.Any(char.IsWhiteSpace) || Uri.CheckHostName(host) == UriHostNameType.Unknown) return null;
 
         var segments = Segments(path);
         (host, segments) = AzureDevOps(host, segments) ?? (host, segments);
@@ -101,7 +108,7 @@ public static partial class RepositoryAddress
     private static (string Host, List<string> Segments)? AzureDevOps(string host, List<string> segments)
     {
         if (host is "ssh.dev.azure.com" or "vs-ssh.visualstudio.com")
-            return segments is ["v3", var organization, var project, var repo] ? (AzureHost, [organization, project, repo]) : null;
+            return segments is ["v3", var organization, not "_git" and var project, var repo] ? (AzureHost, [organization, project, repo]) : null;
 
         List<string> path = segments;
         if (host.EndsWith(AzureLegacySuffix, StringComparison.Ordinal))
@@ -112,7 +119,7 @@ public static partial class RepositoryAddress
         return path switch
         {
             [var organization, "_git", var repo] => (AzureHost, [organization, repo, repo]),
-            [var organization, var project, "_git", var repo] => (AzureHost, [organization, project, repo]),
+            [var organization, not "_git" and var project, "_git", var repo] => (AzureHost, [organization, project, repo]),
             _ => null,
         };
     }
