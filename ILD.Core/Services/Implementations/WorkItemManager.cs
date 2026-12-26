@@ -93,7 +93,7 @@ public class WorkItemManager : IWorkItemManager
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
         _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance);
-        _edits = new WorkItemEdits(server, options, notifier, issueLinks, _dependencies);
+        _edits = new WorkItemEdits(server, options, notifier, issueLinks, _reader, _dependencies);
     }
 
     // ──────────────────────────────────────────────────────────────────
@@ -286,7 +286,8 @@ public class WorkItemManager : IWorkItemManager
             if (issueUrl is not null || repositoryId is not null)
             {
                 if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-                request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
+                var issueRepositoryId = issueUrl is null ? current.RepositoryId : await _reader.IssueRepositoryIdAsync(current);
+                request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(issueRepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
                 await SetRepositoryAsync(request, current, repositoryId);
             }
             try
@@ -335,7 +336,7 @@ public class WorkItemManager : IWorkItemManager
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, null, issueUrl);
+        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, null, issueUrl);
         var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
             LinkedIssueUrl = linkedIssueUrl,

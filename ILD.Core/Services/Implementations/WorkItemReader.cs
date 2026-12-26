@@ -170,6 +170,10 @@ internal sealed class WorkItemReader
         => runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman)
            ?? (LatestRun(runs) is { Status: not LoopRunStatus.Completed } latest ? latest : null);
 
+    /// <summary>As <see cref="WorkItemView.IssueRepositoryId"/>, for an item read without its view.</summary>
+    internal async Task<Guid?> IssueRepositoryIdAsync(RemoteWorkItem item)
+        => item.RepositoryId ?? CurrentRun(await _loopRunStore.GetAllByWorkItemAsync(item.Id))?.RepositoryId;
+
     public async Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
     {
         var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);

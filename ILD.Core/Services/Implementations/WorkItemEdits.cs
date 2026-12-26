@@ -12,6 +12,7 @@ internal sealed class WorkItemEdits
     private readonly IWorkItemServerOptionsResolver _options;
     private readonly IWorkItemNotifier _notifier;
     private readonly IIssueLinkService _issueLinks;
+    private readonly WorkItemReader _reader;
     private readonly WorkItemDependencies _dependencies;
 
     public WorkItemEdits(
@@ -19,12 +20,14 @@ internal sealed class WorkItemEdits
         IWorkItemServerOptionsResolver options,
         IWorkItemNotifier notifier,
         IIssueLinkService issueLinks,
+        WorkItemReader reader,
         WorkItemDependencies dependencies)
     {
         _server = server;
         _options = options;
         _notifier = notifier;
         _issueLinks = issueLinks;
+        _reader = reader;
         _dependencies = dependencies;
     }
 
@@ -111,7 +114,7 @@ internal sealed class WorkItemEdits
     private async Task<string?> RefuseUnacceptableChangesAsync(RemoteWorkItem item, RequestPayloads.WorkItemEdit edit, CancellationToken ct)
     {
         var link = edit.LinkedIssueUrl ?? string.Empty;
-        if (link.Length > 0 && await _issueLinks.CheckApprovalAsync(item.RepositoryId, link, ct) is { } linkProblem)
+        if (link.Length > 0 && await _issueLinks.CheckApprovalAsync(await _reader.IssueRepositoryIdAsync(item), link, ct) is { } linkProblem)
             return linkProblem;
         foreach (var addition in edit.AddDependencies ?? [])
         {

@@ -287,7 +287,7 @@ public sealed class RequestService : IRequestService
         if (workItem.IssueUrl != payload.IssueUrl)
             return new(LinkChanged);
 
-        var posted = await _tracker.CommentAsync(workItem.RepositoryId ?? workItem.RunRepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
+        var posted = await _tracker.CommentAsync(workItem.IssueRepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
         return posted.Ok ? new(null, posted.Url) : new(posted.Message ?? "The provider refused the comment.");
     }
 

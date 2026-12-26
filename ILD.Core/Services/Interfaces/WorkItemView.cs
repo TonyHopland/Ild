@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 
@@ -81,6 +82,10 @@ public sealed class WorkItemView
         set => _runRepositoryId = value;
     }
     private Guid? _runRepositoryId;
+
+    /// <summary>The repository through whose provider the linked issue is reached: the item's, or its run's while this ILD cannot tell the item's.</summary>
+    [JsonIgnore]
+    public Guid? IssueRepositoryId => RepositoryId ?? RunRepositoryId;
 
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
