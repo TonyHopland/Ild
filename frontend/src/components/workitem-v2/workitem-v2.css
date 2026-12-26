@@ -59,6 +59,12 @@
   overflow-wrap: anywhere;
 }
 
+.wiv2-header-pills .wiv2-start-block-pill {
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .wiv2-header-title-row {
   display: flex;
   align-items: center;

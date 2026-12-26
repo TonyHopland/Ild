@@ -26,13 +26,14 @@ import {
   pillClass,
   repositoryHoldLabel,
   startBlockLabel,
+  startBlockOf,
   startBlockTone,
   workItemStatusLabel,
   workItemStatusTone,
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { repositoryHoldOf, startBlockOf, startOfferOf, waitsForAnswer } from "./offers";
+import { repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -677,7 +678,9 @@ export default function WorkItemModalV2({
                   </span>
                 )}
                 {startBlock && (
-                  <span className={pillClass(startBlockTone(startBlock))}>
+                  <span
+                    className={`${pillClass(startBlockTone(startBlock))} wiv2-start-block-pill`}
+                  >
                     {startBlockLabel(startBlock)}
                   </span>
                 )}

@@ -75,3 +75,37 @@ describe("the Work queue column's order note", () => {
     expect(document.body.textContent).not.toContain("top-most item");
   });
 });
+
+describe("the Work queue column's count of items this ILD cannot start", () => {
+  const blocked = {
+    ...item("a", WorkItemStatus.Ready),
+    startBlock: { kind: "noLoopSet" as const },
+  };
+  const column = (props: { total?: number; folded?: boolean }) =>
+    render(
+      <TaskboardColumn
+        status={WorkItemStatus.WorkQueue}
+        label="Work queue"
+        workItems={[blocked, item("b", WorkItemStatus.Ready)]}
+        total={props.total ?? 2}
+        onWorkItemUpdate={() => {}}
+        foldChoice={props.folded ?? false}
+        onFoldChange={() => {}}
+      />,
+    );
+
+  test("counts the loaded cards, and says so when there are more", () => {
+    const { unmount } = column({});
+    expect(screen.getByText("1 cannot start here")).toBeTruthy();
+    unmount();
+    column({ total: 30 });
+    expect(screen.getByText("1+ cannot start here")).toBeTruthy();
+  });
+
+  test("a folded column says it in its name", () => {
+    column({ folded: true });
+    expect(
+      screen.getByRole("button", { name: "Work queue: 2 items, 1 cannot start here. Show column" }),
+    ).toBeTruthy();
+  });
+});

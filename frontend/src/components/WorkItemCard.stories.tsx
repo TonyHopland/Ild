@@ -48,3 +48,13 @@ export const SeveralRepositoriesMatch: Story = {
   },
   play: shows("Several repositories match"),
 };
+
+export const MissingLoop: Story = {
+  args: {
+    workItem: workItem({
+      status: WorkItemStatus.Ready,
+      startBlock: { kind: "missingLoop", name: "a-loop-with-a-rather-long-name" },
+    }),
+  },
+  play: shows("Missing loop: a-loop-with-a-rather-long-name"),
+};

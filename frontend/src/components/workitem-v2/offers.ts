@@ -5,6 +5,7 @@ import {
   WorkItemPermissionState,
   WorkItemStatus,
 } from "../../types";
+import { startBlockOf } from "../../utils/labels";
 
 // Whether the footer offers to start a Ready item early, and whether a pull
 // request asks to be merged by hand. Plain rules the modal and the action
@@ -30,16 +31,11 @@ export function waitsForAnswer(
     : !!workItem.humanFeedbackActions;
 }
 
-/** Why this ILD cannot start a Ready item, or null when it can. */
-export function startBlockOf(workItem: Pick<WorkItem, "status" | "startBlock">) {
-  return workItem.status === WorkItemStatus.Ready ? (workItem.startBlock ?? null) : null;
-}
-
 /** The repository limit holding a Ready item back, or null when it is not held or could not start anyway. */
 export function repositoryHoldOf(
   workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
 ): WorkItem["repositoryParallelismHold"] {
-  return workItem.status === WorkItemStatus.Ready && !workItem.startBlock
+  return workItem.status === WorkItemStatus.Ready && !startBlockOf(workItem)
     ? (workItem.repositoryParallelismHold ?? null)
     : null;
 }

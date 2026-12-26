@@ -5,6 +5,7 @@ import { workItemService } from "../services/auth";
 import WorkItemCard, { WORK_ITEM_DRAG_TYPE } from "./WorkItemCard";
 import { errorMessage } from "../utils/errorMessage";
 import { itemRepositoryName } from "../utils/repositoryName";
+import { startBlockOf } from "../utils/labels";
 import Icon from "./Icon";
 import "./TaskboardColumn.css";
 
@@ -95,6 +96,10 @@ export default function TaskboardColumn({
   const collapsed = (foldChoice ?? foldedByDefault) && !dragOver && !alone;
   const needsYou = status === WorkItemStatus.HumanFeedback && !empty;
   const hasMore = onLoadMore !== undefined && workItems.length < total;
+  const blocked = workItems.filter((item) => startBlockOf(item)).length;
+  // Only the loaded cards are known, so there may be more.
+  const blockedNote =
+    blocked > 0 ? `${blocked}${workItems.length < total ? "+" : ""} cannot start here` : null;
 
   // The drop spot is above the first loaded card whose middle is below the
   // pointer, or after the last one; read from the pointer's height alone, so a
@@ -211,7 +216,8 @@ export default function TaskboardColumn({
   };
 
   if (collapsed) {
-    const summary = empty ? "empty" : `${total} ${total === 1 ? "item" : "items"}`;
+    const items = empty ? "empty" : `${total} ${total === 1 ? "item" : "items"}`;
+    const summary = blockedNote ? `${items}, ${blockedNote}` : items;
     return (
       <div
         className={`taskboard-column taskboard-column--collapsed${needsYou ? " taskboard-column--needs" : ""}`}
@@ -277,9 +283,11 @@ export default function TaskboardColumn({
               <Icon name="back" size={14} />
             </button>
           </div>
+          {blockedNote && <p className="taskboard-column-blocked">{blockedNote}</p>}
         </div>
       )}
       <div className="taskboard-column-body">
+        {alone && blockedNote && <p className="taskboard-column-blocked">{blockedNote}</p>}
         {alone && orderNote && (
           <p className="taskboard-column-note">
             <Icon name="info" size={14} />

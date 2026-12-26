@@ -40,3 +40,45 @@ test(
     await expectNoSidewaysScroll(page, dialog);
   },
 );
+
+test(
+  "the Work queue says how many items cannot start here, and a loop's name fits its card and dialog",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const name = "a-loop-that-somebody-gave-a-rather-long-name-without-spaces";
+    const queued = (id: string, more: Parameters<typeof workItem>[0]) =>
+      workItem({
+        id,
+        status: WorkItemStatus.Ready,
+        repositoryId: "repo-1",
+        currentLoopRunId: null,
+        latestLoopRunId: null,
+        ...more,
+      });
+    server.items = [
+      queued("wi-1", { loopName: name, startBlock: { kind: "missingLoop", name } }),
+      queued("wi-2", { startBlock: { kind: "noLoopSet" } }),
+      queued("wi-3", { loopName: "Feature loop" }),
+    ];
+    if (page.viewportSize()!.width > 390) await page.setViewportSize({ width: 800, height: 900 });
+    await page.goto("/taskboard");
+    const cards = page.locator("[data-work-item-id]");
+    const column = page.getByRole("tab", { name: /Work queue/ });
+    await expect(cards.or(column).first()).toBeVisible();
+    if (await column.isVisible()) await column.click();
+
+    await expect(page.getByText("2 cannot start here")).toBeVisible();
+    await expectInside(
+      page.getByText("2 cannot start here"),
+      page.locator('.taskboard-column[data-status="WorkQueue"]'),
+    );
+    const label = cards.first().getByText(`Missing loop: ${name}`);
+    await expectInside(label, cards.first());
+
+    await cards.first().click();
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await expect(dialog.getByText(/^Create or unarchive a loop/)).toBeVisible();
+    await expectInside(dialog.getByText(`Missing loop: ${name}`), dialog);
+    await expectNoSidewaysScroll(page, dialog);
+  },
+);

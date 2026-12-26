@@ -29,7 +29,13 @@ import type { BranchSyncAct } from "./useBranchSync";
 import type { PullRequestMergeAct } from "./usePullRequestMerge";
 import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
-import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../../utils/labels";
+import {
+  feedbackReasonLabel,
+  pillClass,
+  startBlockOf,
+  type Tone,
+  FEEDBACK_REASON,
+} from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
@@ -1403,14 +1409,14 @@ export function MetaPanel({
   // moment the run finishes and could never show more than one (WI-203).
   const prHistory: WorkItemPullRequest[] = workItem.pullRequests ?? [];
 
-  // While the item is mid run, surface the pinned loop's name and the node the
-  // engine is currently on. Both come from the current run's detail.
+  // While the item is mid run, the loop is the one its run is pinned to, with the node the engine is on.
+  const isRunning = workItem.status === WorkItemStatus.Running;
   const { currentRun } = detail;
-  const loopName = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name ?? null;
+  const runLoop = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name;
+  const loopName = (isRunning ? runLoop : null) ?? workItem.loopName ?? null;
   const currentNodeLabel = workItem.preparingContainer
     ? "Preparing container"
     : (currentRun?.nodes.find((n) => n.nodeId === currentRun.currentNodeId)?.nodeLabel ?? null);
-  const isRunning = workItem.status === WorkItemStatus.Running;
 
   return (
     <div className="wiv2-meta">
@@ -1435,12 +1441,17 @@ export function MetaPanel({
           </span>
         </div>
       )}
-      {isRunning && loopName && (
+      {loopName && (
         <div className="wiv2-meta-row">
           <span className="detail-label">Loop</span>
           <span className="detail-value">
             {loopName}
-            {currentNodeLabel && <span className="wiv2-meta-node"> · {currentNodeLabel}</span>}
+            {isRunning && currentNodeLabel && (
+              <span className="wiv2-meta-node"> · {currentNodeLabel}</span>
+            )}
+            {startBlockOf(workItem)?.kind === "missingLoop" && (
+              <span className="wiv2-meta-node"> · not on this ILD</span>
+            )}
           </span>
         </div>
       )}

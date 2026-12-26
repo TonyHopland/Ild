@@ -441,6 +441,19 @@ describe("WorkItemCard", () => {
       },
     );
 
+    test("a loop this ILD does not have is named, also on an item that waits on dependencies", () => {
+      render(
+        <WorkItemCard
+          workItem={makeItem({
+            status: WorkItemStatus.WorkQueue,
+            startBlock: { kind: "missingLoop", name: "Fast" },
+          })}
+        />,
+      );
+      expect(screen.getByText("Missing loop: Fast")).toBeTruthy();
+      expect(screen.queryByText("Waiting on dependencies")).toBeNull();
+    });
+
     test("a Ready card this ILD cannot start looks held", () => {
       const { container } = render(
         <WorkItemCard

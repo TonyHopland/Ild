@@ -318,9 +318,11 @@ export default function WorkItemCard({
           margin-bottom: 0.375rem;
         }
 
-        /* The repository hold's reason is long for a narrow column. */
+        /* The repository hold's reason and a loop's name are long for a narrow column. */
         .work-item-queue-status .pill {
+          border-radius: 12px;
           white-space: normal;
+          overflow-wrap: anywhere;
         }
 
         /* A Ready item that cannot start yet steps back, so the ones about to start
