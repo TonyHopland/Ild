@@ -47,10 +47,13 @@ public class RemoteWorkItemStartupReconcilerTests
         Assert.Equal(LoopRunStatus.Running, FreshStatus(db, run.Id));
     }
 
-    [Fact]
-    public async Task Item_back_in_Ready_is_claimed_again_and_its_run_recovered()
+    [Theory]
+    [InlineData(LoopRunStatus.Running, null)]
+    // A clean shutdown parks the run; it waits for no person.
+    [InlineData(LoopRunStatus.WaitingHuman, HaltReason.Shutdown)]
+    public async Task Item_back_in_Ready_is_claimed_again_and_its_run_recovered(LoopRunStatus status, HaltReason? haltReason)
     {
-        var (db, run) = SeedRun(LoopRunStatus.Running);
+        var (db, run) = SeedRun(status, isHalted: haltReason is not null, haltReason: haltReason);
         using var _ = db;
         var recovery = new Mock<IRecoveryManager>();
         var workItems = WorkItems(claim: true);
@@ -59,8 +62,10 @@ public class RemoteWorkItemStartupReconcilerTests
             ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), workItems: workItems);
 
         VerifyMoved(workItems, run, RemoteWorkItemStatus.Running);
+        workItems.Verify(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), RemoteWorkItemStatus.HumanFeedback,
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
         recovery.Verify(r => r.RecoverRunAsync(run.Id), Times.Once);
-        Assert.Equal(LoopRunStatus.Running, FreshStatus(db, run.Id));
+        Assert.Equal(status, FreshStatus(db, run.Id));
     }
 
     [Fact]
