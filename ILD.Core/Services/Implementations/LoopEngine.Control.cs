@@ -118,10 +118,18 @@ public sealed partial class LoopEngine
         // The disposition half, which is this method's whole difference from
         // StopRunAsync: a cancelled run's item is waiting on a human.
         using var scope = _sp.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().TransitionAsync(
-            RunActor(runId, workItemId), workItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled,
-            currentLoopRunId: runId);
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().TransitionAsync(
+                RunActor(runId, workItemId), workItemId, RemoteWorkItemStatus.HumanFeedback,
+                reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled,
+                currentLoopRunId: runId);
+        }
+        catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, CancellationToken.None))
+        {
+            _logger.LogWarning(ex, "Run {RunId} is cancelled, but work item {WorkItemId} was not moved", runId, workItemId);
+            throw new WorkItemServerNoAnswerException(WorkItemTransitions.StoppedButNotMoved);
+        }
     }
 
     public async Task HaltRunAsync(Guid runId)

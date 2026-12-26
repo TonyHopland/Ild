@@ -109,6 +109,23 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cancel_whose_move_gets_no_answer_says_so_and_the_next_one_moves_the_item()
+    {
+        _h.AddNode("ai", NodeType.AI);
+        var runId = _h.SeedRun("ai", LoopRunStatus.WaitingHuman).Id;
+        var away = true;
+        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).Returns(() => away ? throw new HttpRequestException("away") : Task.FromResult(true));
+
+        var told = await Assert.ThrowsAsync<WorkItemServerNoAnswerException>(() => _h.Engine.CancelRunAsync(runId));
+        Assert.StartsWith("The run was stopped, but", told.Message);
+        Assert.Equal(LoopRunStatus.Cancelled, _h.ReloadRun().Status);
+
+        away = false;
+        await _h.Engine.CancelRunAsync(runId);
+        VerifyMoves(RemoteWorkItemStatus.HumanFeedback, Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task A_run_that_lost_its_item_does_not_complete()
     {
         SeedAtCleanup();

@@ -16,6 +16,8 @@ internal sealed class WorkItemMerges
 {
     internal const string HeadMovedRefusal = "New commits were pushed after this merge was asked for. Check them, then merge again.";
 
+    internal const string MergedButNotContinued = "The pull request is merged, but the run could not go on from it.";
+
     private readonly IWorkItemServerClient _server;
     private readonly IWorkItemServerOptionsResolver _options;
     private readonly ILoopRunStore _loopRunStore;
@@ -221,14 +223,27 @@ internal sealed class WorkItemMerges
             branchDeleted = branchWarning is null;
         }
 
-        try { await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy); }
-        // The pull request is merged all the same, which is what the caller asked for.
-        catch (Exception ex) when (ex is WorkItemClaimedException or WorkItemServerNoAnswerException)
-        {
-            _logger.LogWarning(ex, "{PrUrl} is merged, but run {RunId} could not go on from it", wi.PrUrl, runId);
-        }
+        if (await GoOnFromMergeAsync(wi.Id, runId, fresh, wired, mergedBy) is null)
+            branchWarning = branchWarning is null ? MergedButNotContinued : $"{branchWarning} {MergedButNotContinued}";
 
         return new MergePullRequestResult(true, null, branchDeleted, branchWarning);
+    }
+
+    /// <summary>
+    /// Continue the run after a merge, or answer null when its item is not this ILD's any more or the WorkItem server cannot
+    /// be reached: the pull request is merged all the same, so this must not read as a merge to try again.
+    /// </summary>
+    private async Task<string?> GoOnFromMergeAsync(string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
+    {
+        try
+        {
+            return await FireMergeEdgeAsync(workItemId, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy);
+        }
+        catch (Exception ex) when (ex is WorkItemClaimedException or WorkItemServerNoAnswerException or HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogWarning(ex, "The pull request of work item {WorkItemId} is merged, but run {RunId} could not go on from it", workItemId, runId);
+            return null;
+        }
     }
 
     /// <summary>
@@ -251,7 +266,11 @@ internal sealed class WorkItemMerges
             : PrNodeEdges.HighestPriority(states.Where(x => x is LoopOutputs.OnMergeConflict or LoopOutputs.OnCiFailed));
         if (edge is not null)
         {
-            var output = await FireMergeEdgeAsync(workItemId, runId, edge, fresh, wired, mergedBy);
+            var output = edge == LoopOutputs.OnMerged
+                ? await GoOnFromMergeAsync(workItemId, runId, fresh, wired, mergedBy)
+                : await FireMergeEdgeAsync(workItemId, runId, edge, fresh, wired, mergedBy);
+            if (output is null)
+                return new MergePullRequestResult(false, MergedButNotContinued, false, null) { NoLongerHolds = true };
             return new MergePullRequestResult(false, null, false, null) { FiredEdge = edge, FiredOutput = output };
         }
 

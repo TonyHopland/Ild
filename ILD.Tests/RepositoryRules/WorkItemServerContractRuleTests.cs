@@ -24,7 +24,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(UpdateWorkItemRequest)] = "Title Description Tags Priority BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild ExpectedIld ExpectNoIld Expected Reason AddDependencies RemoveDependencies RepositoryId AiProviderOverride AiProviderOverrideId",
         [typeof(WorkItemHistoryEntryDto)] = "SaveId Timestamp Kind Username ActorKind ActorDetail ActorWorkItemId Field OldValue NewValue Reason",
         [typeof(TransitionRequest)] = "TargetStatus Actions Reason Release ClaimNumber",
-        [typeof(TransitionResponse)] = "Success ActualStatus Reason ClaimNumber ClaimedBy",
+        [typeof(TransitionResponse)] = "Success ActualStatus Reason ClaimNumber ClaimedBy Refusal",
         [typeof(ReorderWorkItemRequest)] = "AboveId BelowId TargetStatus Actions Reason Release ClaimNumber",
         [typeof(ReorderWorkItemResponse)] = "Outcome Item Renumbered Reason ClaimedBy",
         [typeof(ReorderWorkItemOutcome)] = "Moved NotFound InvalidNeighbour TransitionRefused",

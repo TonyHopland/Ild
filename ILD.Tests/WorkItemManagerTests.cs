@@ -1996,8 +1996,29 @@ public class WorkItemManagerTests
 
         Assert.True(result!.Merged);
         Assert.Contains(why, result.BranchWarning);
+        Assert.EndsWith(WorkItemMerges.MergedButNotContinued, result.BranchWarning);
         remote.Verify(r => r.DeleteBranchAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         Assert.True(db.Fresh().LoopRuns.Single(r => r.Id == runId).IsPrMerged);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_that_happened_is_never_an_outage_to_try_again_though_the_forge_may_report_it_as_failed(bool reported)
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>())).ReturnsAsync(reported);
+        ExpectGateThenSnapshot(remote, "42", MergeSnapshot(state: "closed", merged: true));
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        engine.Setup(e => e.DeliverHumanFeedbackAsync(runId, It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()))
+            .ThrowsAsync(new HttpRequestException("away"));
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
+
+        Assert.Equal((reported, !reported), (result!.Merged, result.NoLongerHolds));
+        Assert.Equal(WorkItemMerges.MergedButNotContinued, reported ? result.BranchWarning : result.Error);
     }
 
     [Fact]
