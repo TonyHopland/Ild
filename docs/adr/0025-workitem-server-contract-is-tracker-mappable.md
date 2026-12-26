@@ -40,3 +40,7 @@ The contract now carries a work item's change history, because trackers keep one
 ## Amendment: the linked issue ([ADR-0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md))
 
 A work item's linked issue is stored with the work item on the WorkItem Server (`linkedIssueUrl`), so that it takes part in the work item's history and in the compare-and-apply of its edit requests ([ADR-0022](./0022-agent-edits-are-human-approved-proposals.md)). An adapter over an external tracker has to carry it.
+
+## Amendment: the claim ([ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md))
+
+The claim that instances coordinate with has a holder, a number and a time of the last heartbeat, and the contract says who the instances are and which items changed since an instance last asked. It also carries why an item waits for a person, since that has to be readable on every instance. An adapter keeps these in its side table and checks them inside each write.
