@@ -10,7 +10,7 @@ Confirm the WorkItem Server is configured (under Settings → WorkItem Server) w
 
 **A work item is stuck in `Running` remotely**
 
-The WorkItem Server reclaims stale running items when heartbeats stop arriving. Check that ILD is still tracking the item and that the poller is reaching the remote server.
+The WorkItem Server returns a running item to Ready when heartbeats stop arriving for 15 minutes. An ILD that still has a live run for the item claims it back when it starts, or when it reaches the server again, also while the scheduler is paused. Check that ILD is still tracking the item and that the poller is reaching the remote server.
 
 **Webhook updates are not reaching ILD**
 

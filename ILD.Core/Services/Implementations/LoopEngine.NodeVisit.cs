@@ -358,21 +358,18 @@ public sealed partial class LoopEngine
         // Read after the checkpoint above, so a run stopped during it does not have its item moved.
         if (!await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus))
             return ParkResult.Stop;
-        var outEdges = await visit.Store.GetEdgesForNodeIdsAsync(new[] { visit.Node.Id });
         // Custom edges surface by their name (the Human node's button
         // labels); default/fallback edges surface by their role name.
-        var versionNodes = await visit.Store.GetNodesForVersionAsync(visit.Run.LoopTemplateVersionId);
-        var connected = ParkedNode.AnswersFor(wa.Reason, visit.Node.Id, outEdges, versionNodes);
+        var connected = await ParkedNode.AnswersAtAsync(visit.Store, visit.Run, visit.Node.Id, wa.Reason);
         // A fixed list of actions (the ask to open the pull request) only offers what is connected.
         var fixedActions = wa.Actions?.Split(',');
         var offered = fixedActions is { Length: > 0 } ? connected.Where(a => fixedActions.Contains(a.Output)).ToList() : connected;
-        var actions = string.Join(",", offered.Select(a => a.Output));
         var listedOutputs = offered.Select(a => a.ToString()).ToList();
         // The item waits on a person before the run will take an
         // answer, so an answer's move back to Running always lands
         // after this one.
         await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: wa.Reason, actions: string.IsNullOrEmpty(actions) ? null : actions,
+            reason: wa.Reason, actions: ParkedNode.Actions(offered),
             humanFeedbackReason: wa.Reason, currentLoopRunId: visit.Run.Id);
         var oldStatus = visit.Run.Status;
         if (!await ParkAtQuestionAsync(visit.Run, visit.EntryStatus, wa, visit.Node.Id, visit.RunNodeId, visit.Store, visit.EventLog))
