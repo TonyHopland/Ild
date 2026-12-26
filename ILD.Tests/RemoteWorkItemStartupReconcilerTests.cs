@@ -147,7 +147,7 @@ public class RemoteWorkItemStartupReconcilerTests
         => db.Fresh().LoopRuns.First(r => r.Id == runId).Status;
 
     /// <summary>
-    /// An engine whose <c>StopRunAsync</c> ends the row the way the real one
+    /// An engine whose <c>EndLostRunAsync</c> ends the row the way the real one
     /// does — terminal status, completion timestamp, reason — so these cases
     /// keep asserting the outcome the reconciler is responsible for rather than
     /// the call it makes to get there.
@@ -155,8 +155,8 @@ public class RemoteWorkItemStartupReconcilerTests
     private static Mock<ILoopEngine> EngineEndingRuns(TestDb db)
     {
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()))
-              .Returns(async (Guid runId, string reason, Guid? _) =>
+        engine.Setup(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()))
+              .Returns(async (Guid runId, string reason, RemoteWorkItemStatus? _) =>
               {
                   using var fresh = db.Fresh();
                   var r = fresh.LoopRuns.First(x => x.Id == runId);
@@ -164,7 +164,6 @@ public class RemoteWorkItemStartupReconcilerTests
                   r.CompletedAt ??= DateTime.UtcNow;
                   r.HumanFeedbackReason = reason;
                   await fresh.SaveChangesAsync();
-                  return (string?)r.WorkItemId;
               });
         return engine;
     }

@@ -32,7 +32,8 @@ public sealed record RemoteClaimLapse(string Name, string? Url, bool WasYou, Dat
 /// <summary>An ILD the WorkItem server has seen. Its id is never told.</summary>
 public sealed record RemoteInstance(string Name, string? Url, DateTime LastSeenAt, bool IsYou);
 
-public sealed record RemoteHeldItem(string Id, long Number);
+/// <param name="Branch">The custom branch the item's run works on, or null when it has a generated one.</param>
+public sealed record RemoteHeldItem(string Id, long Number, string? Branch = null);
 
 public sealed class RemoteHeartbeatResponse
 {
@@ -41,7 +42,8 @@ public sealed class RemoteHeartbeatResponse
 
 /// <param name="State">One of <see cref="RemoteClaimStates"/>.</param>
 /// <param name="ClaimedBy">The name of the ILD that holds the item instead, when one does.</param>
-public sealed record RemoteHeldItemState(string Id, string State, RemoteWorkItemStatus? Status = null, string? ClaimedBy = null);
+/// <param name="BranchInUse">Whether another claimed item works on the branch that was sent.</param>
+public sealed record RemoteHeldItemState(string Id, string State, RemoteWorkItemStatus? Status = null, string? ClaimedBy = null, bool BranchInUse = false);
 
 public static class RemoteClaimStates
 {
@@ -83,6 +85,9 @@ public sealed class WorkItemClaimedException(string reason, string? claimedBy) :
 
     public string? ClaimedBy { get; } = claimedBy;
 }
+
+/// <summary>Another claimed work item works on the branch the item was to get (HTTP 409); nothing was changed.</summary>
+public sealed class WorkItemBranchInUseException(string message) : Exception(message);
 
 /// <summary>The WorkItem server did not say whether this ILD may act on a work item (HTTP 503); nothing was changed, unless the message says what was.</summary>
 public sealed class WorkItemServerNoAnswerException(string message) : Exception(message)

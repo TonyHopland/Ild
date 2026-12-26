@@ -41,6 +41,18 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     }
 
     [Fact]
+    public async Task A_delete_only_succeeds_when_the_item_is_gone()
+    {
+        var answer = HttpStatusCode.NotFound;
+        var client = WorkItemServerClients.Over(new HttpClient(new StubHandler(_ => Task.FromResult(new HttpResponseMessage(answer)))));
+
+        await client.DeleteAsync(_opts, "WI-1", TestActors.Human, TestContext.Current.CancellationToken);
+        answer = HttpStatusCode.InternalServerError;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.DeleteAsync(_opts, "WI-1", TestActors.Human, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task The_briefs_of_many_items_come_in_one_call_and_leave_out_an_id_with_no_item()
     {
         var ct = TestContext.Current.CancellationToken;

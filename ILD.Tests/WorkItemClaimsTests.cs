@@ -3,7 +3,9 @@ using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ILD.Tests;
@@ -16,6 +18,8 @@ public sealed class WorkItemClaimsTests : IDisposable
     private readonly Mock<IWorkItemServerClient> _client = new();
     private readonly Mock<ILoopEngine> _engine = new();
     private readonly Mock<IWorkItemNotifier> _notifier = new();
+    private readonly RecordingLogger<WorkItemClaims> _log = new();
+    private readonly FakeTimeProvider _clock = new();
     private readonly ServiceProvider _services;
     private readonly WorkItemClaims _claims;
 
@@ -31,7 +35,7 @@ public sealed class WorkItemClaimsTests : IDisposable
             .AddSingleton(_notifier.Object)
             .AddSingleton(options.Object)
             .BuildServiceProvider();
-        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance);
+        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log, _clock);
     }
 
     public void Dispose()
@@ -76,7 +80,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         Assert.Equal([live.Id], sweep.TakenBack);
         Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Status, sent.Actions));
         _notifier.Verify(n => n.HumanFeedbackRequiredAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
 
     [Theory]
@@ -91,7 +95,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         var check = await _claims.ConfirmAsync(live.WorkItemId, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(reason, Assert.IsType<ClaimCheck.Refused>(check).Reason);
-        _engine.Verify(e => e.StopRunAsync(live.Id, reason, It.IsAny<Guid?>()), Times.Once);
+        _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
         _client.Verify(c => c.HeartbeatAsync(Opts, It.Is<IReadOnlyList<RemoteHeldItem>>(h => h.Single() == new RemoteHeldItem(live.WorkItemId, 0)),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
         _client.VerifyNoOtherCalls();
@@ -113,7 +117,7 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.Empty(sweep.TakenBack);
         Assert.Equal([live.Id], sweep.Ended);
-        _engine.Verify(e => e.StopRunAsync(live.Id, reason, It.IsAny<Guid?>()), Times.Once);
+        _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
     }
 
     [Fact]
@@ -124,7 +128,7 @@ public sealed class WorkItemClaimsTests : IDisposable
             .ThrowsAsync(new HttpRequestException("down"));
 
         Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
 
     [Theory]
@@ -141,6 +145,87 @@ public sealed class WorkItemClaimsTests : IDisposable
         var check = await _claims.ConfirmAsync("WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Equal(held ? new ClaimCheck.Refused("Claimed by Gaming PC", "Gaming PC") : new ClaimCheck.Held(), check);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_question_that_never_reached_the_board_is_put_there_once_two_passes_have_found_it_missing(bool drivenOn, int moves)
+    {
+        var live = Seed(claimNumber: 4);
+        AskAtHumanNode(live, "approve");
+        _db.Context.SaveChanges();
+        if (drivenOn) _engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([live.Id]);
+        Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
+        RemoteTransitionRequest? sent = null;
+        _client.Setup(c => c.TransitionAsync(Opts, live.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) =>
+            {
+                sent = r;
+                Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.HumanFeedback);
+            })
+            .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
+
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        Assert.Null(sent);
+        for (var pass = 0; pass < 2; pass++)
+            await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        if (!drivenOn)
+            Assert.Equal((RemoteWorkItemStatus.HumanFeedback, "approve", 4L), (sent!.TargetStatus, sent.Actions, sent.ClaimNumber));
+        _notifier.Verify(n => n.WorkItemStateChangedAsync(live.WorkItemId, RemoteWorkItemStatus.Running, RemoteWorkItemStatus.HumanFeedback), Times.Exactly(moves));
+    }
+
+    [Fact]
+    public async Task A_server_that_hangs_costs_everyone_who_waits_one_question_and_the_heartbeat_still_asks_for_itself()
+    {
+        var live = Seed(claimNumber: 4);
+        var asked = 0;
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Returns(async (WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> _, WorkItemActor _, CancellationToken ct) =>
+            {
+                if (++asked == 1) await Task.Delay(Timeout.Infinite, ct);
+                return State(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, null);
+            });
+        Task<ClaimCheck> Ask() => _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken);
+
+        var first = Ask();
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Task<ClaimCheck>[] waiting = [Ask(), Ask()];
+        var heartbeat = _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        _clock.Advance(TimeSpan.FromSeconds(15));
+
+        Assert.All(await Task.WhenAll([first, .. waiting]).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), check => Assert.IsType<ClaimCheck.NoAnswer>(check));
+        Assert.True((await heartbeat.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken)).ServerKnowsClaims);
+        Assert.Equal(2, asked);
+    }
+
+    [Fact]
+    public async Task An_answer_that_leaves_the_item_out_is_no_answer()
+    {
+        var live = Seed(claimNumber: 4);
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteHeartbeatResponse());
+
+        Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_run_on_a_branch_of_its_own_choosing_says_so_and_is_warned_once_that_another_item_has_it()
+    {
+        var live = Seed(claimNumber: 4);
+        live.BranchName = "feature/x";
+        _db.Context.SaveChanges();
+        IReadOnlyList<RemoteHeldItem>? sent = null;
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> held, WorkItemActor _, CancellationToken _) => sent = held)
+            .ReturnsAsync(new RemoteHeartbeatResponse { Items = [new RemoteHeldItemState(live.WorkItemId, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, BranchInUse: true)] });
+
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new RemoteHeldItem(live.WorkItemId, 4, "feature/x")], sent);
+        Assert.Contains("feature/x", Assert.Single(_log.Warnings));
     }
 
     private LoopRun Seed(long? claimNumber)

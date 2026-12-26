@@ -1,7 +1,7 @@
 import { heldBy, lapsedFrom } from "../src/test-fixtures/claims";
 import { item } from "../src/test-fixtures/needsYou";
-import { workItem } from "../src/test-fixtures/runs";
-import { AiProviderOverrideMode, WorkItemStatus, type WorkItem } from "../src/types";
+import { runOf, workItem } from "../src/test-fixtures/runs";
+import { AiProviderOverrideMode, LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
 import { expect, Refusal, test } from "./support/app";
 import { ask } from "./support/ask";
 import { expectClearOfChat, expectInside, expectNoSidewaysScroll } from "./support/geometry";
@@ -102,6 +102,27 @@ test(
     await expect(dialog.getByRole("button", { name: "Move to Work queue" })).toHaveCount(0);
   },
 );
+
+test("a branch name the current run cannot have is not left on the work item", async ({
+  server,
+  page,
+}) => {
+  const refusal = "The branch feature/x is in use by #WI-2";
+  server.items = [workItem({ status: WorkItemStatus.HumanFeedback })];
+  server.runs = [runOf({ status: LoopRunStatus.WaitingHuman })];
+  server.on("GET", "/loopruns/*/branch", () => ({ eligible: true }));
+  server.on("POST", "/loopruns/*/branch", () => new Refusal(409, { error: refusal }));
+  await page.goto("/taskboard/wi-1");
+  const dialog = page.getByRole("dialog", { name: "Work item details" });
+  await dialog.getByRole("tab", { name: "Overview" }).click();
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  await dialog.getByLabel("Branch name (optional)").fill("feature/x");
+  await dialog.getByLabel("Also rename the current run's branch").check();
+  await dialog.getByRole("button", { name: "Update" }).click();
+
+  await expect(dialog.getByRole("alert")).toContainText(refusal);
+  expect(server.writes.filter((w) => w.call.startsWith("PUT /workitems/"))).toEqual([]);
+});
 
 test(
   "the name of this ILD fits General, with the warning about another one of that name",

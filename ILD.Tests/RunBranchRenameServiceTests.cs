@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -24,6 +25,7 @@ public class RunBranchRenameServiceTests : IDisposable
     private readonly Mock<IRunLifecycle> _host = new();
     private readonly Mock<ILoopEngine> _engine = new();
     private readonly FakeClaims _claims = new();
+    private readonly Mock<IWorkItemManager> _workItems = new();
     private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _clone;
     private readonly RunBranchRenameService _svc;
@@ -61,7 +63,7 @@ public class RunBranchRenameServiceTests : IDisposable
 
     private RunBranchRenameService Service(ILoopRunStore runs)
         => new(runs, _db.Providers, _git.Object, new BranchNameOverrideService(_db.LoopRuns, _db.Providers, _git.Object),
-            new EventLogService(_db.EventLogs, new NoopRunNotifier()), _engine.Object, _host.Object, claims: _claims);
+            new EventLogService(_db.EventLogs, new NoopRunNotifier()), _engine.Object, _host.Object, _workItems.Object, TestActors.Instance, claims: _claims);
 
     private void OnOrigin(Func<string, bool?> answer)
         => _git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
@@ -100,7 +102,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         var run = Seed();
         _claims.Answer = FakeClaims.Not(refused);
-        await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken));
         Assert.Null(Reload(run.Id).PendingBranchName);
 
         await _db.LoopRuns.SetPendingBranchNameAsync(run.Id, New);
@@ -141,7 +143,7 @@ public class RunBranchRenameServiceTests : IDisposable
         if (scenario == "unreachable") OnOrigin(_ => null);
 
         var state = await _svc.StateAsync(run.Id, TestContext.Current.CancellationToken);
-        var result = await _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.False(state!.Eligible);
         Assert.Equal(code, state.Lock!.Code);
@@ -154,7 +156,7 @@ public class RunBranchRenameServiceTests : IDisposable
     [Fact]
     public async Task An_illegal_name_is_invalid()
     {
-        var result = await _svc.RequestAsync(Seed().Id, "feature foo", TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(Seed().Id, "feature foo", TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Invalid, result.Outcome);
     }
@@ -164,7 +166,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         Seed(workItem: "WI-9", branch: New, status: LoopRunStatus.Completed);
 
-        var result = await _svc.RequestAsync(Seed().Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(Seed().Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Taken, result.Outcome);
         Assert.Contains("WI-9", result.Message);
@@ -175,7 +177,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         _git.Setup(g => g.LocalBranchExistsAsync(_clone, New)).ReturnsAsync(true);
 
-        var result = await _svc.RequestAsync(Seed().Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(Seed().Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Taken, result.Outcome);
     }
@@ -185,7 +187,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         OnOrigin(branch => branch == New);
 
-        var result = await _svc.RequestAsync(Seed().Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(Seed().Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Taken, result.Outcome);
     }
@@ -195,7 +197,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         var run = Seed();
 
-        var result = await _svc.RequestAsync(run.Id, Old, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, Old, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Unchanged, result.Outcome);
         Assert.Null(Reload(run.Id).PendingBranchName);
@@ -206,10 +208,86 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         var run = Seed();
 
-        var result = await _svc.RequestAsync(run.Id, "  ", TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, "  ", TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Pending, result.Outcome);
         Assert.Equal($"ild/wi-WI-1-run-{run.Id:N}", Reload(run.Id).PendingBranchName);
+    }
+
+    // -- The work item's name ----------------------------------------------------
+
+    private Moq.Language.Flow.ISetup<IWorkItemManager, Task<bool>> ItemHolds(string? name)
+    {
+        _workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ReturnsAsync(new WorkItemView { Id = "WI-1", BranchNameOverride = name });
+        return _workItems.Setup(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", It.IsAny<string>()));
+    }
+
+    [Theory]
+    [InlineData(New, New)]
+    [InlineData("", "")]
+    public async Task The_item_gets_the_name_asked_for_so_the_next_run_uses_it_too(string asked, string written)
+    {
+        ItemHolds(Old).ReturnsAsync(true);
+
+        await _svc.RequestAsync(Seed().Id, asked, TestActors.Human, TestContext.Current.CancellationToken);
+
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(TestActors.Human, "WI-1", written), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_name_another_claimed_item_works_on_is_taken_and_changes_nothing()
+    {
+        ItemHolds(Old).ThrowsAsync(new WorkItemBranchInUseException("in use by #12"));
+        var run = Seed(status: LoopRunStatus.WaitingHuman);
+
+        var result = await _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new(BranchRenameOutcome.Taken, "in use by #12"), result);
+        Assert.Equal((Old, null), (Reload(run.Id).BranchName, Reload(run.Id).PendingBranchName));
+    }
+
+    [Theory]
+    [InlineData(New, "")]
+    [InlineData("chosen/for-the-next-run", null)]
+    public async Task A_dropped_rename_gives_the_item_back_the_name_its_run_has(string itemHolds, string? written)
+    {
+        ItemHolds(itemHolds).ReturnsAsync(true);
+        var run = Seed(r => { r.BranchName = $"ild/wi-WI-1-run-{r.Id:N}"; r.PendingBranchName = New; });
+        OnOrigin(_ => true);
+
+        await _svc.ApplyPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        Assert.Null(Reload(run.Id).PendingBranchName);
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", It.IsAny<string>()), Times.Exactly(written is null ? 0 : 1));
+        if (written is not null)
+            _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", written), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_rename_waits_when_the_item_cannot_have_its_old_name_back_yet()
+    {
+        ItemHolds(New).ThrowsAsync(new HttpRequestException("away"));
+        var run = Seed(r => r.PendingBranchName = New);
+        OnOrigin(_ => true);
+
+        await _svc.ApplyPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(New, Reload(run.Id).PendingBranchName);
+    }
+
+    // -- Kept work ---------------------------------------------------------------
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_kept_work_lets_its_custom_name_go(bool kept)
+    {
+        var run = Seed(r => r.WorkKept = kept, branch: New, status: LoopRunStatus.Cancelled);
+
+        await _svc.FreeCustomNameAsync(run.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(kept ? $"ild/wi-WI-1-run-{run.Id:N}" : New, Reload(run.Id).BranchName);
+        _git.Verify(g => g.RenameBranchAsync(run.WorktreePath!, New, $"ild/wi-WI-1-run-{run.Id:N}", It.IsAny<CancellationToken>()), Times.Exactly(kept ? 1 : 0));
     }
 
     // -- Pending and parked ------------------------------------------------------
@@ -219,7 +297,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         var run = Seed();
 
-        var result = await _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Pending, result.Outcome);
         var after = Reload(run.Id);
@@ -233,7 +311,7 @@ public class RunBranchRenameServiceTests : IDisposable
     {
         var run = Seed(status: LoopRunStatus.WaitingHuman);
 
-        var result = await _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Applied, result.Outcome);
         var after = Reload(run.Id);
@@ -248,7 +326,7 @@ public class RunBranchRenameServiceTests : IDisposable
         _engine.Setup(e => e.ApplyPendingBranchRenameAsync(It.IsAny<Guid>())).ReturnsAsync(false);
         var run = Seed(status: LoopRunStatus.WaitingHuman);
 
-        var result = await _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken);
+        var result = await _svc.RequestAsync(run.Id, New, TestActors.Human, TestContext.Current.CancellationToken);
 
         Assert.Equal(BranchRenameOutcome.Pending, result.Outcome);
         Assert.Equal(New, Reload(run.Id).PendingBranchName);

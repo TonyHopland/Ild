@@ -429,22 +429,20 @@ export default function EditPanel({
       await detail.whileBusy(async () => {
         let saved: WorkItem;
         if (workItem) {
-          saved = await workItemService.update(workItem.id, changes);
-          setBase({ ...sent, loopName: tagsChanged ? (saved.loopName ?? null) : base.loopName });
-          setLoopTouched(false);
-          // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
-          // leaves the form open, saying so — the save itself stands.
+          // Before the save: a name the run cannot have must not stay on the work item.
           if (renameRunBranch && runBranch?.eligible && currentRunId) {
             try {
               await loopRunService.renameBranch(currentRunId, branchNameOverride.trim());
             } catch (err) {
-              onSave(saved);
               setSubmitError(
-                `Saved, but the current run's branch was not renamed: ${errorMessage(err, "Unknown error")}`,
+                `Not saved: the current run's branch was not renamed: ${errorMessage(err, "Unknown error")}`,
               );
               return;
             }
           }
+          saved = await workItemService.update(workItem.id, changes);
+          setBase({ ...sent, loopName: tagsChanged ? (saved.loopName ?? null) : base.loopName });
+          setLoopTouched(false);
         } else if (createdId) {
           // The update carries no permissions, so they are saved first, and nothing is queued under the old ones.
           try {

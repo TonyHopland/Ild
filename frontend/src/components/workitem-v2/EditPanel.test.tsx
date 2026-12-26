@@ -741,11 +741,11 @@ describe("EditPanel current run's branch", () => {
     return { update, onDone, onSave };
   }
 
-  test("an eligible run offers the rename, and ticking it renames after the save", async () => {
+  test("an eligible run offers the rename, and ticking it renames before the save", async () => {
     const rename = vi
       .spyOn(authServices.loopRunService, "renameBranch")
       .mockResolvedValue({ branchName: "feature/x", pending: true, note: null });
-    const { onDone } = setup({ ...eligible });
+    const { onDone, update } = setup({ ...eligible });
 
     const box = await screen.findByLabelText(/Also rename the current run's branch/);
     fireEvent.change(screen.getByLabelText("Branch name (optional)"), {
@@ -758,6 +758,7 @@ describe("EditPanel current run's branch", () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(rename).toHaveBeenCalledWith("run-1", "feature/x");
+    expect(rename.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
   });
 
   test("without the tick the run is not renamed", async () => {
@@ -773,11 +774,11 @@ describe("EditPanel current run's branch", () => {
     expect(rename).not.toHaveBeenCalled();
   });
 
-  test("a refused rename keeps the form open and says why", async () => {
+  test("a refused rename saves nothing, keeps the form open and says why", async () => {
     vi.spyOn(authServices.loopRunService, "renameBranch").mockRejectedValue(
       new Error("The branch is already pushed"),
     );
-    const { onDone, onSave } = setup({ ...eligible });
+    const { onDone, update } = setup({ ...eligible });
     fireEvent.click(await screen.findByLabelText(/Also rename the current run's branch/));
 
     await act(async () => {
@@ -785,7 +786,7 @@ describe("EditPanel current run's branch", () => {
     });
 
     expect(await screen.findByText(/was not renamed: The branch is already pushed/)).toBeTruthy();
-    expect(onSave).toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
   });
 

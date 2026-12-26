@@ -82,6 +82,10 @@ internal sealed class WorkItemEdits
         {
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
         }
+        catch (WorkItemBranchInUseException inUse)
+        {
+            return new(WorkItemEditOutcome.Refused, inUse.Message);
+        }
         catch (Exception ex) when (SentWithoutAnswer(ex, ct))
         {
             return new(WorkItemEditOutcome.Unanswered, "The WorkItem Server did not answer, so the edit may have been made. Approve again to finish.");
