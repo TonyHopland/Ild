@@ -87,7 +87,7 @@ internal sealed class WorkItemTransitions
     }
 
     private Task RemoveLocalStateAsync(LoopRun run)
-        => _finishedRunCleaner.RemoveLocalStateAsync(run.Id, includeKept: run.WorkKept);
+        => _finishedRunCleaner.RemoveLocalStateAsync(run.Id, includeKept: run.Status != LoopRunStatus.Failed);
 
     private static bool IsAlive(LoopRunStatus status)
         => status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman;

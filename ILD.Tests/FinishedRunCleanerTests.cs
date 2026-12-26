@@ -70,6 +70,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
     private readonly Mock<IRunReclaimer> _reclaimer = new();
     private readonly HashSet<Guid> _owned = [];
     private readonly Mock<ILoopEngine> _engine = new();
+    private readonly Mock<IRunBranchRenameService> _names = new();
     private readonly IFinishedRunCleaner _cleaner;
     private readonly Guid _versionId;
 
@@ -89,6 +90,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         services.AddScopedRunStores(_db);
         services.AddSingleton(_reclaimer.Object);
         services.AddSingleton(_engine.Object);
+        services.AddSingleton(_names.Object);
         services.AddRealFinishedRunCleaner();
         _cleaner = services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>();
     }
@@ -135,6 +137,19 @@ public sealed class FinishedRunCleanerTests : IDisposable
 
         _reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
         AssertUntouched(runId);
+    }
+
+    [Fact]
+    public async Task Kept_work_is_left_and_only_lets_its_branch_name_go()
+    {
+        var runId = await SeedRunAsync(LoopRunStatus.Cancelled);
+        (await _db.Context.LoopRuns.FindAsync([runId], TestContext.Current.CancellationToken))!.WorkKept = true;
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
+
+        AssertUntouched(runId);
+        _names.Verify(n => n.FreeCustomNameAsync(runId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
