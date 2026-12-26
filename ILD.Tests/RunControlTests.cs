@@ -237,6 +237,7 @@ public class RunControlTests
     {
         var run = Run(status);
         var world = new World(run);
+        world.WorkItems.Setup(w => w.CleanupToBacklogAsync(Grant, ItemId)).ReturnsAsync(true);
 
         Assert.Equal(RunControlOutcome.Done, await world.Control.StopAsync(Grant, ItemId, run.Id));
 

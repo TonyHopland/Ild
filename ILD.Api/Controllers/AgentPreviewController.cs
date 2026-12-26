@@ -1,3 +1,4 @@
+using ILD.Api.Filters;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
@@ -73,6 +74,7 @@ public class AgentPreviewController : AgentControllerBase
     }
 
     [HttpPost("workitems/{id}/preview/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request)
     {
         if (await CallerMayActAsync(id) is { } forbidden)
@@ -82,6 +84,7 @@ public class AgentPreviewController : AgentControllerBase
     }
 
     [HttpPost("workitems/{id}/preview/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreview(string id)
     {
         if (await CallerMayActAsync(id) is { } forbidden)
@@ -91,6 +94,7 @@ public class AgentPreviewController : AgentControllerBase
     }
 
     [HttpPost("workitems/{id}/preview/services/{service}/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request)
     {
         if (await CallerMayActAsync(id) is { } forbidden)
@@ -100,6 +104,7 @@ public class AgentPreviewController : AgentControllerBase
     }
 
     [HttpPost("workitems/{id}/preview/services/{service}/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreviewService(string id, string service)
     {
         if (await CallerMayActAsync(id) is { } forbidden)
@@ -118,6 +123,7 @@ public class AgentPreviewController : AgentControllerBase
     }
 
     [HttpPut("workitems/{id}/preview/services/{service}/config")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> UpdatePreviewServiceConfig(string id, string service, [FromBody] WorktreePreviewServiceConfigUpdateRequest? request)
     {
         if (await CallerMayActAsync(id) is { } forbidden)

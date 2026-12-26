@@ -56,11 +56,11 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
         return await host.Factory.CreateClient().SendAsync(request, Ct);
     }
 
-    private static async Task AssertReportsTheOutageAsync(HttpResponseMessage response)
+    private static async Task AssertReportsTheOutageAsync(HttpResponseMessage response, string error = "WorkItem Server unreachable")
     {
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
-        Assert.Equal("WorkItem Server unreachable", body.GetProperty("error").GetString());
+        Assert.Equal(error, body.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
     {
         var chat = await SeedChatAsync();
 
-        await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/workitems/WI-1/queue", new { }));
+        await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/workitems/WI-1/queue", new { }), "The WorkItem Server did not answer. Nothing was changed.");
         await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/chat/follows", new { workItemId = "WI-1" }));
     }
 

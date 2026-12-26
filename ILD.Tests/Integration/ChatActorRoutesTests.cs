@@ -185,6 +185,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync(Ct);
+        if (status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman) await host.Factory.PutFromBeforeClaimsAsync(workItemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 

@@ -73,7 +73,10 @@ public sealed class RunControl(
             });
 
     public Task<RunControlOutcome> StopAsync(WorkItemActor actor, string workItemId, Guid runId)
-        => OnCurrentRunAsync(workItemId, runId, StepLimitRefusal, _ => workItems.CleanupToBacklogAsync(actor, workItemId));
+        => OnCurrentRunAsync(workItemId, runId, StepLimitRefusal, async _ =>
+            await workItems.CleanupToBacklogAsync(actor, workItemId)
+                ? RunControlOutcome.Done
+                : RunControlOutcome.Refused("The run was stopped, but the work item could not be moved to Backlog."));
 
     private static RunControlOutcome? StepLimitRefusal(LoopRun run)
         => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals }
@@ -84,6 +87,14 @@ public sealed class RunControl(
 
     private async Task<RunControlOutcome> OnCurrentRunAsync(
         string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task> act)
+        => await OnCurrentRunAsync(workItemId, runId, refuse, async run =>
+        {
+            await act(run);
+            return RunControlOutcome.Done;
+        });
+
+    private async Task<RunControlOutcome> OnCurrentRunAsync(
+        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task<RunControlOutcome>> act)
     {
         if (await workItems.GetWorkItemAsync(workItemId) is null)
             return RunControlOutcome.WorkItemNotFound;
@@ -95,7 +106,6 @@ public sealed class RunControl(
         if (refuse(run) is { } refusal)
             return refusal;
 
-        await act(run);
-        return RunControlOutcome.Done;
+        return await act(run);
     }
 }

@@ -157,7 +157,7 @@ public class WorkItemsController : ControllerBase
         return await ListFromServerAsync(nameof(IWorkItemManager.CountAsync), async () =>
         {
             var counts = await _workItemManager.CountAsync(filter);
-            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value))) 
+            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value)))
             {
                 ["cannotStart"] = counts.CannotStart,
                 ["waitingElsewhere"] = counts.WaitingElsewhere,
@@ -444,6 +444,7 @@ public class WorkItemsController : ControllerBase
     /// of the state it is parked in (ADR-0040).
     /// </summary>
     [HttpPost("{id}/restore-pod")]
+    [NeedsNoClaim("the pod of a run on this ILD is made again and nothing runs in it")]
     public async Task<IActionResult> RestorePod(string id, [FromServices] IRunPodRestorer pods, CancellationToken ct)
     {
         var (workItem, error) = await GetPreviewableWorkItemAsync(id);
@@ -463,18 +464,22 @@ public class WorkItemsController : ControllerBase
         => (await _preview.GetStatusAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
         => (await _preview.StartAsync(id, request, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreview(string id)
         => (await _preview.StopAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
         => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreviewService(string id, string service)
         => (await _preview.StopServiceAsync(id, service)).ToActionResult(forPerson: true);
 
@@ -483,6 +488,7 @@ public class WorkItemsController : ControllerBase
         => (await _preview.GetServiceConfigAsync(id, service)).ToActionResult(forPerson: true);
 
     [HttpPut("{id}/preview/services/{service}/config")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> UpdatePreviewServiceConfig(string id, string service, [FromBody] WorktreePreviewServiceConfigUpdateRequest? request)
         => (await _preview.UpdateServiceConfigAsync(id, service, request)).ToActionResult(forPerson: true);
 

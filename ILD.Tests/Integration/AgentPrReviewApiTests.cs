@@ -167,6 +167,7 @@ public class AgentPrReviewApiTests(AgentPrReviewApiTests.Host host) : IClassFixt
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync();
+        await factory.PutFromBeforeClaimsAsync(workItemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 
