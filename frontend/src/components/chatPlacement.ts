@@ -127,14 +127,14 @@ function readPair(value: unknown, a: string, b: string): [number, number] | null
 
 /**
  * The icon position the user dragged it to, unclamped, or `null` when it was
- * never moved and sits in the default corner.
+ * never moved and sits at its first place.
  */
 export function loadFabPosition(phone = false): Point | null {
   const pair = readPair(readJson(phone ? FAB_PHONE_POSITION_KEY : FAB_POSITION_KEY), "x", "y");
   return pair ? { x: pair[0], y: pair[1] } : null;
 }
 
-/** Where the icon is drawn: the chosen spot pulled into view, or the default corner. */
+/** Where the icon is drawn: the chosen spot pulled into view, or the first place. */
 export function renderedFabPosition(chosen: Point | null, vp: Size, phone = false): Point {
   return chosen ? clampFabPosition(chosen, vp) : defaultFabPosition(vp, phone);
 }

@@ -586,29 +586,38 @@ describe("ChatBubble placement", () => {
   });
 
   test("letting go on Remove turns the bubble off, and it comes back at its first place", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    setPreference(FAB_PHONE_POSITION_KEY, JSON.stringify({ x: 952, y: 100 }));
     chatService.listHistory.mockResolvedValue([]);
 
     await renderChatBubble();
     const fab = await screen.findByLabelText("Open chat");
     expect(screen.queryByTestId("chat-remove-target")).toBeNull();
 
-    // From the corner (952, 696) to the bottom centre (486, 696).
-    fireEvent.pointerDown(fab, { clientX: 978, clientY: 722 });
-    fireEvent.pointerMove(window, { clientX: 700, clientY: 722 });
+    // From the saved spot (952, 100) to the bottom centre above the tab bar (486, 636).
+    fireEvent.pointerDown(fab, { clientX: 978, clientY: 126 });
+    fireEvent.pointerMove(window, { clientX: 700, clientY: 400 });
     expect(screen.getByTestId("chat-remove-target").textContent).toBe("Remove");
-    fireEvent.pointerMove(window, { clientX: 512, clientY: 722 });
+    fireEvent.pointerMove(window, { clientX: 512, clientY: 662 });
     expect(screen.getByTestId("chat-remove-target").textContent).toBe("Release to remove");
-    fireEvent.pointerUp(window, { clientX: 512, clientY: 722 });
+    fireEvent.pointerUp(window, { clientX: 512, clientY: 662 });
 
     expect(screen.queryByLabelText("Open chat")).toBeNull();
     expect(screen.queryByTestId("chat-remove-target")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("User settings");
     expect(getPreference(PreferenceKeys.ChatEnabled)).toBe("false");
+    expect(JSON.parse(getPreference(FAB_PHONE_POSITION_KEY)!)).toBeNull();
 
     act(() => setChatEnabled(true));
     const back = (await screen.findByLabelText("Open chat")) as HTMLElement;
-    expect([back.style.left, back.style.top]).toEqual(["952px", "696px"]);
+    expect([back.style.left, back.style.top]).toEqual(["952px", "212px"]);
     expect(screen.queryByRole("status")).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   test("dragging the icon moves it, persists the spot, and suppresses the open click", async () => {

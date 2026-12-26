@@ -51,7 +51,7 @@ const REMOVED_NOTICE_MS = 8000;
 export default function ChatBubble() {
   // Where the icon sits, how big the panel is and whether it shows at all are
   // the user's preferences: nothing is drawn until they are read, so the icon
-  // never shows in the default corner only to jump to the user's spot.
+  // never shows at its first place only to jump to the user's spot.
   return usePreferencesLoaded() ? <ChatBubbleFrame /> : null;
 }
 

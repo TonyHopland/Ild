@@ -255,10 +255,12 @@ test(
     expect(await scrollers()).toEqual([]);
     // Only the dialog's own 12px on each side lie between the screen and the answer box.
     expect((await box(panel)).width).toBe(page.viewportSize()!.width - 24);
-    // Less a scrollbar, where the browser draws one that takes room.
-    expect((await box(panel.locator(".wiv2-bubble-human"))).width).toBe(
-      await panel.evaluate((e) => e.clientWidth),
-    );
+    // Less a scrollbar, where the browser draws one that takes room. No gap beside a message.
+    const usable = await panel.evaluate((e) => e.clientWidth);
+    for (const bubble of [".wiv2-bubble-ai", ".wiv2-bubble-human"])
+      expect((await box(panel.locator(bubble).filter({ visible: true }).first())).width).toBe(
+        usable,
+      );
     const titleHeight = (await box(heading)).height;
     const empty = await box(field);
     const [merge, needsWork, reject] = await Promise.all(

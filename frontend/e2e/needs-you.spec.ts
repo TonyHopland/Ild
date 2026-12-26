@@ -414,6 +414,26 @@ test.describe("needs you", () => {
             .map((e) => e.className),
         );
       expect(inner).toEqual([]);
+
+      server.requests = [
+        {
+          id: "edit",
+          kind: "workItemEdit",
+          state: "pending",
+          requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+          workItemId: "92",
+          workItemTitle: "Proposal 92",
+          repositoryId: null,
+          payload: { description: "One more line of the new description.\n".repeat(40) },
+          snapshot: { description: "" },
+          details: null,
+          createdAt: AGO(5),
+        },
+      ];
+      await page.goto("/needs-you?item=request:edit");
+      const diff = page.locator(".needs-you-detail .edit-proposal-diff");
+      await expect(diff).toContainText("new description");
+      expect(await diff.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
     },
   );
 

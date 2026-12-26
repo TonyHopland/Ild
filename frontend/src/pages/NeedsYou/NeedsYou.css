@@ -277,6 +277,10 @@ a.needs-you-chip:hover {
     overflow: visible;
   }
 
+  .needs-you-detail .edit-proposal-diff {
+    max-height: none;
+  }
+
   /* No keyboard to hint at. */
   .needs-you .needs-you-keys,
   .needs-you kbd {
