@@ -130,10 +130,9 @@ public sealed class WorkItemClaims(
             foreach (var run in runs)
             {
                 if (!states.TryGetValue(run.WorkItemId, out var state)) continue;
-                var takenBack = false;
-                if (state.State == RemoteClaimStates.Lapsed)
-                    (state, takenBack) = await TakeLapsedBackAsync(sp, opts, run, state, ct);
-                outcomes.Add(new Outcome(run, state, CheckOf(state), takenBack));
+                outcomes.Add(state.State == RemoteClaimStates.Lapsed
+                    ? await TakeLapsedBackAsync(sp, opts, run, state, ct)
+                    : new Outcome(run, state, CheckOf(state), TakenBack: false));
             }
         }
         finally
@@ -155,7 +154,7 @@ public sealed class WorkItemClaims(
         var problem = answer is null ? ServerTooOld : null;
         if (problem is not null && _serverProblem is null) logger?.LogWarning("{Problem} Until then this ILD takes no new work", problem);
         _serverProblem = problem;
-        return answer?.Items.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        return answer?.Items.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
     }
 
     private static ClaimCheck CheckOf(RemoteHeldItemState state) => state.State switch
@@ -166,13 +165,13 @@ public sealed class WorkItemClaims(
         _ => new ClaimCheck.Held(),
     };
 
-    private async Task<(RemoteHeldItemState State, bool TakenBack)> TakeLapsedBackAsync(
+    private async Task<Outcome> TakeLapsedBackAsync(
         IServiceProvider sp, WorkItemServerOptions opts, LoopRun run, RemoteHeldItemState lapsed, CancellationToken ct)
     {
         var runs = sp.GetRequiredService<ILoopRunStore>();
         // A run that ended since it was read gave its claim up itself; the item must not be held for it again.
         await runs.ReloadAsync(run);
-        if (!IsAlive(run)) return (lapsed, false);
+        if (!IsAlive(run)) return new Outcome(run, lapsed, new ClaimCheck.Held(), TakenBack: false);
 
         var client = sp.GetRequiredService<IWorkItemServerClient>();
         var place = await PlaceOfAsync(sp, runs, run);
@@ -184,11 +183,18 @@ public sealed class WorkItemClaims(
             Reason = place.Reason,
         }, _actor, t), ct);
         if (!resumed.Success)
-            return (await AskAsync(sp, opts, [run], ct) is { } states && states.TryGetValue(run.WorkItemId, out var now) ? now : lapsed, false);
+        {
+            var now = await AskAsync(sp, opts, [run], ct) is { } states ? states.GetValueOrDefault(run.WorkItemId, lapsed) : lapsed;
+            // Still nobody's, but not to be had either, such as when another item now works on its branch.
+            var check = now.State == RemoteClaimStates.Lapsed
+                ? new ClaimCheck.Refused(resumed.Reason ?? "The WorkItem Server did not give the work item back", null)
+                : CheckOf(now);
+            return new Outcome(run, now, check, TakenBack: false);
+        }
 
         logger?.LogInformation("Took work item {WorkItemId} back for run {RunId} as {Status}", run.WorkItemId, run.Id, place.Status);
         await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, lapsed.Status ?? place.Status, place.Status);
-        return (lapsed with { State = RemoteClaimStates.Held, Status = place.Status }, true);
+        return new Outcome(run, lapsed with { State = RemoteClaimStates.Held, Status = place.Status }, new ClaimCheck.Held(), TakenBack: true);
     }
 
     /// <summary>Where the item of a live run belongs, whatever the timeout made of it.</summary>

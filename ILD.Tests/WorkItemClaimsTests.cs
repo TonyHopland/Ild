@@ -97,20 +97,23 @@ public sealed class WorkItemClaimsTests : IDisposable
         _client.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task A_refused_take_back_ends_the_run_of_an_item_claimed_meanwhile()
+    [Theory]
+    [InlineData(RemoteClaimStates.Lost, "Claimed by Gaming PC")]
+    [InlineData(RemoteClaimStates.Lapsed, "The branch x is in use by #12")]
+    public async Task A_refused_take_back_ends_the_run(string stateAfter, string reason)
     {
         var live = Seed(claimNumber: 4);
         _client.SetupSequence(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(State(live, RemoteClaimStates.Lapsed, RemoteWorkItemStatus.Ready, null))
-            .ReturnsAsync(State(live, RemoteClaimStates.Lost, RemoteWorkItemStatus.Running, "Gaming PC"));
+            .ReturnsAsync(State(live, stateAfter, RemoteWorkItemStatus.Running, stateAfter == RemoteClaimStates.Lost ? "Gaming PC" : null));
         _client.Setup(c => c.ResumeClaimAsync(Opts, live.WorkItemId, It.IsAny<RemoteResumeClaimRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RemoteTransitionResponse { Success = false });
+            .ReturnsAsync(new RemoteTransitionResponse { Success = false, Reason = "The branch x is in use by #12" });
 
         var sweep = await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
         Assert.Empty(sweep.TakenBack);
         Assert.Equal([live.Id], sweep.Ended);
+        _engine.Verify(e => e.StopRunAsync(live.Id, reason, It.IsAny<Guid?>()), Times.Once);
     }
 
     [Fact]
