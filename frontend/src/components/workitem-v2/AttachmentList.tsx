@@ -9,6 +9,8 @@ import FoldedList from "../FoldedList";
 
 interface AttachmentListProps {
   workItem: WorkItem;
+  /** Lists the files without a way to remove them. */
+  readOnly?: boolean;
   /**
    * A file has left the work item: the list needs rereading so the removal shows
    * without a page reload, and the edit form's staging rows have to let go of it.
@@ -22,7 +24,11 @@ interface AttachmentListProps {
  * name, or, for an image, shown in a lightbox: the token travels in a header, so a bare href would fetch them signed
  * out, and a blob URL opened in a tab would run on ILD's own origin.
  */
-export default function AttachmentList({ workItem, onRemoved }: AttachmentListProps) {
+export default function AttachmentList({
+  workItem,
+  readOnly = false,
+  onRemoved,
+}: AttachmentListProps) {
   // Each row answers for itself. The rows act independently — a download on one
   // while another is being removed — so a single "busy" or a single error would
   // let one row's request re-enable another's controls and wipe its message.
@@ -150,16 +156,18 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
                     <Icon name="eye" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-icon btn-sm btn-secondary"
-                  aria-label={`Remove attachment ${attachment.fileName}`}
-                  title="Remove"
-                  onClick={() => void remove(attachment)}
-                  disabled={busy.has(attachment.id)}
-                >
-                  <Icon name="close" />
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-sm btn-secondary"
+                    aria-label={`Remove attachment ${attachment.fileName}`}
+                    title="Remove"
+                    onClick={() => void remove(attachment)}
+                    disabled={busy.has(attachment.id)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                )}
               </div>
               {errors.get(attachment.id) && (
                 <span className="preview-message preview-error wiv2-attach-row-error">

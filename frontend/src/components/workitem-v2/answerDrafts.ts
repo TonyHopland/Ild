@@ -5,11 +5,21 @@ export interface DraftReply {
   error: string | null;
 }
 
-/** An answer that was not delivered because its run had moved on. */
-export interface MovedOnAnswer {
-  workItemId: string;
+/** Text that was not delivered: its run had moved on, or another ILD had taken the item. */
+export interface Undelivered {
   text: string;
+  /** The other ILD, when that is why. */
+  claimedBy?: string;
 }
+
+export interface MovedOnAnswer extends Undelivered {
+  workItemId: string;
+}
+
+export const notDelivered = ({ claimedBy }: Undelivered) =>
+  claimedBy
+    ? `Claimed by ${claimedBy}. Your feedback was not delivered.`
+    : "The run moved on before your feedback was sent, so it was not delivered.";
 
 export const IDLE_REPLY: DraftReply = { input: "", loading: false, error: null };
 

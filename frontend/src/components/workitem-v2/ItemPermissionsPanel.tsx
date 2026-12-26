@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { ApiError, WorkItem, WorkItemPermissions } from "../../types";
 import { workItemService } from "../../services/auth";
+import { holderElsewhere } from "../../utils/claim";
 import { errorMessage } from "../../utils/errorMessage";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import PermissionsPanel from "./PermissionsPanel";
@@ -45,10 +46,11 @@ export default function ItemPermissionsPanel({
         // A failure stays on screen, through any choice made meanwhile, until a save succeeds.
         setError(null);
       } catch (e) {
+        const refused = e as ApiError | null;
         saveError =
-          (e as ApiError | null)?.status === 409
+          refused?.status === 409 && !refused.claimedBy
             ? "The permissions changed meanwhile. They are read again; make the change again if you still want it."
-            : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`;
+            : `Could not save the permissions: ${errorMessage(e, "unknown error")}`;
         setError(saveError);
       }
       // Saved or not, what the server holds is what the panel shows next.
@@ -71,7 +73,12 @@ export default function ItemPermissionsPanel({
       <h3 id={`wiv2-permissions-${workItem.id}`} className="detail-label">
         Permissions
       </h3>
-      <PermissionsPanel value={value} defaults={defaults} onChange={(next) => void change(next)} />
+      <PermissionsPanel
+        value={value}
+        defaults={defaults}
+        onChange={(next) => void change(next)}
+        readOnly={holderElsewhere(workItem) !== null}
+      />
       {error && (
         <p className="permissions-error" role="alert">
           {error}

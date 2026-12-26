@@ -984,6 +984,12 @@
   overflow-y: auto;
 }
 
+.wiv2-runs-elsewhere {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 .wiv2-run-item {
   display: flex;
   flex-direction: column;
