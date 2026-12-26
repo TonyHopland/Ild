@@ -117,6 +117,34 @@ public sealed class WorkItemLoopByNameApiTests
     }
 
     [Fact]
+    public async Task A_renamed_loop_or_agent_keeps_its_unfinished_items()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        Task<string> Item(WorkItemStatus status) => host.WrittenElsewhereAsync("item", host.SharedId, SharedBoardHost.OwnersAddress, status,
+            agentId: host.ReviewerId, agentName: "Reviewer");
+        var waiting = await Item(WorkItemStatus.Ready);
+        var finished = await Item(WorkItemStatus.Done);
+        var loops = await SharedBoardHost.ReadAsync(await host.Human.GetAsync("/api/v1/looptemplates", Ct));
+        var build = loops.EnumerateArray().Single(l => Text(l, "name") == "Build").GetProperty("id").GetGuid();
+
+        await AssertOkAsync(await host.Human.PutAsJsonAsync($"/api/v1/looptemplates/{build}", new
+        {
+            name = "Ship", description = "", recoveryPolicy = "AutoResume",
+            nodes = new object[]
+            {
+                new { id = "s", type = "Start", label = "Start", config = new { } },
+                new { id = "c", type = "Cleanup", label = "Cleanup", config = new { } },
+            },
+            edges = new object[] { new { id = "e", sourceNodeId = "s", targetNodeId = "c", edgeType = "OnSuccess" } },
+        }, Ct));
+        await AssertOkAsync(await host.Human.PutAsJsonAsync($"/api/v1/aiagents/{host.ReviewerId}", new { name = "Critic" }, Ct));
+
+        var kept = await host.GetAsync(waiting);
+        Assert.Equal(("Ship", "Critic", null), (Text(kept, "loopName"), Text(kept, "agentName"), SharedBoardHost.Block(kept).Kind));
+        Assert.Equal("Build", Text(await host.GetAsync(finished), "loopName"));
+    }
+
+    [Fact]
     public async Task An_agent_nobody_can_tell_from_another_cannot_be_chosen()
     {
         await using var host = await new SharedBoardHost().StartAsync();

@@ -322,7 +322,7 @@ public class AiProvidersControllerTests : IDisposable
     private AiAgentsController Agents()
     {
         _db.ChangeTracker.Clear();
-        return new(_registry.Object, _db, new ProviderStore(_db), new AiUsageLeases());
+        return new(_registry.Object, _db, new ProviderStore(_db), new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
     }
 
     // Marked as the default throughout: an update may not take the mark off the only default.
