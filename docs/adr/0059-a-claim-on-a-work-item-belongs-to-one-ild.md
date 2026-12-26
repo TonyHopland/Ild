@@ -12,9 +12,10 @@ The WorkItem Server knew that an item was claimed, but not by whom. Any ILD's he
 - **Only the holder's heartbeat counts.** The answer tells an ILD which of its items it still holds, which have timed out, and which are lost.
 - **After a timeout a running item goes back to Ready** for any ILD, which starts it from scratch. An item that has a pull request, open or merged, goes to Needs you instead with a link to it: starting again would repeat or duplicate work that may already be done.
 - **An item that waits for a person stays in Needs you after the timeout**, with what it waited for and the ILD that stopped answering. A person can then send it to the Work queue, the Backlog or Done from any ILD.
-- **The previous holder may take the item back in place**, as long as nobody claimed or moved it. That is what the number is for: if it changed, the old run ends without touching the item. A decision made while an ILD was away stands.
+- **The previous holder may take the item back in place**, as long as nobody claimed or moved it. That is what the number is for: if it changed, the old run ends without touching the item. A decision made while an ILD was away stands. A Retry of a run that has ended takes the item back the same way, and is refused once the item was moved on.
 - **A held item is read-only for everyone else**, whether a person, a chat or an external agent asks. The server enforces it and the refusal names the holder. Exempt is what does not disturb a run: recording a pull request, filling in what an item lacks, and the server's own upkeep of dependencies and board order.
-- **The server is asked first, and only then does an ILD act.** Before an answer, a push, a comment, a merge, a clean-up or a deletion, ILD confirms that it still holds the item. A refusal changes nothing, here or at the git provider, and no answer means wait.
+- **The server is asked first, and only then does an ILD act.** Before an answer, a push, a comment, a merge, a clean-up or a deletion, ILD confirms that it still holds the item. A refusal changes nothing, here or at the git provider. Without an answer a run waits and asks again, and a person, a chat or an agent is told "The WorkItem Server did not answer. Nothing was changed."
+- **A run is completed only after the server took the move to Done.** While the server does not answer, the run waits. Otherwise the item would time out with nobody left to finish it, and be worked on again.
 - **Every write checks the holder and the number inside the write itself**, so two ILDs that act at the same moment cannot both succeed.
 - **An outage of the server costs no claim.** When the server finds that it has not checked claims for a while, after an outage or a restore, every claim gets a fresh 15 minutes.
 - **One claim per custom branch.** Two items of one repository can name the same branch, and two ILDs cannot see each other's worktrees. The server refuses the second claim while the first is held.
@@ -29,6 +30,12 @@ The WorkItem Server knew that an item was claimed, but not by whom. Any ILD's he
 - **Keep the id in the database.** Rejected: setting up a second ILD from a backup of the first is the likely way to get one, and both would then hold each other's claims.
 - **Let a run move to the ILD that takes over.** Rejected for now: its worktree, session and container are on the first machine.
 
+## What a claim does not prevent
+
+- What a command or an AI agent does over the network by itself, such as a push or a call to the git provider from its own shell. ILD asks before it starts a step, not before each thing the step does.
+- A claim that is lost between the question and the act. The question is asked right before the act, so the gap is short, but a git provider cannot check a claim.
+- Work that went on during a silence of more than 15 minutes. The claim is over by then, and another ILD may have started the item before the first one hears of it.
+
 ## How it fits an external tracker
 
 A tracker can hold an assignee, not a holder with a number and a clock. An adapter keeps the claim, the identities and the last check in a side table keyed by the tracker's item id, as it does with the Ild block, and may show the holder's name as the assignee. The checks inside each write are the adapter's to make on that table.
@@ -39,4 +46,4 @@ A tracker can hold an assignee, not a holder with a number and a clock. An adapt
 - An ILD whose data folder is lost is a new ILD. It cannot take its old items back, and the runs in a database restored beside it end.
 - A copy of the data folder gives a second ILD the identity of the first. Only the database may be copied to set one up.
 - The full question of a run can be read, and answered, only on the ILD that runs it.
-- An action that worked while the WorkItem Server was down, such as answering a run, now waits for it.
+- An action that worked while the WorkItem Server was down, such as answering a run, is now refused until it answers.

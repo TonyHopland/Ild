@@ -6,13 +6,13 @@ An item's tags said which loop runs it, and each run looked that up again among 
 
 ## Decision
 
-- **The item stores its loop's name**, as `loopName` in the Ild block. Tags still choose the loop. The name is recorded when the item is queued, and chosen again when a change of tags gives another loop.
+- **The item stores its loop's name**, as `loopName` in the Ild block. Tags still choose the loop. The name is recorded when the item is queued, and chosen again when a change of tags gives another loop or takes off the tag that names it.
 - **A name, not an id.** An id belongs to one ILD's database, as with repositories ([ADR-0057](./0057-a-work-item-names-its-repository-by-address.md)). People give loops their names, and a card can say which one is missing. Names are compared trimmed and without regard to case.
 - **An ILD runs only the loop with that name**, and never another one that happens to match a tag.
 - **Only the name is stored.** Each run uses the newest version of that loop on its own ILD and pins it, so an edit to a loop still reaches the next run without touching any item.
 - **No loop means no start, and nothing else.** An item whose loop this ILD lacks, that has no loop name, or whose tags name several loops stays Ready, and its card says so. It does not go to Needs you: another ILD may be able to run it.
-- **A rename on an ILD goes along to the items that name the loop** and are not Done. It is best effort: an item that could not be updated shows "Missing loop" until its tags are changed.
-- **A pinned AI agent works the same way**, as `agentName`. The agent's id stays on the item for older ILDs and never picks an agent.
+- **A rename on an ILD goes along to the unfinished items that name the loop**, unless another loop there still has the old name. An item that another ILD holds is not changed and keeps the old name. It is best effort: an item that could not be updated shows "Missing loop" until another loop is picked for it.
+- **A pinned AI agent works the same way**, as `agentName`. The agent's id stays on the item for older ILDs and does not pick an agent, with one exception: an item that was in progress before names were stored has no `agentName`, and still uses its stored id when that agent exists on this ILD. Otherwise the upgrade would break a run half way.
 - **An older ILD that changes the tags or the pinned agent clears the name.** It knows only its own ids and tags, so the stored name would be the previous choice.
 - **A person fills in the names of existing items** with the same button as the addresses, on the ILD that owns them, for the same reasons as in ADR-0057.
 
@@ -26,7 +26,7 @@ An item's tags said which loop runs it, and each run looked that up again among 
 ## Consequences
 
 - Two ILDs may have loops with the same name and different content. Each runs its own.
-- A loop has to be renamed on every ILD that has it. After a rename on one, the others show "Missing loop" for the items that got the new name.
+- A loop has to be renamed on every ILD that has it. After a rename on one, the others show "Missing loop" for the items that got the new name, and the one that renamed it shows it for an item that another ILD held at that moment.
 - Queueing an item that has no loop name yet needs its loop on that ILD, so queue it from an ILD that has the loop.
 - After the upgrade, items already in the Work queue do not start until the button is pressed.
 - A run in progress is not affected by any of this: it pinned its loop and version when it started.
