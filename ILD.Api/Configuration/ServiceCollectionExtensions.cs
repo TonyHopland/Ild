@@ -62,6 +62,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
         services.AddScoped<IRepositoryAddressBook, RepositoryAddressBook>();
+        services.AddScoped<RepositoryAddressFill>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IRequestEvents, RequestEvents>();
