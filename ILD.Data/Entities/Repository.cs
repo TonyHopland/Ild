@@ -21,6 +21,9 @@ public class Repository : IHasUpdatedAt
     [MaxLength(2048)]
     public string CloneUrl { get; set; } = string.Empty;
 
+    /// <summary>Normalised addresses this repository also goes by, such as the one before it moved, or another host name of its server.</summary>
+    public List<string> OtherAddresses { get; set; } = new();
+
     [MaxLength(128)]
     public string? DefaultBranch { get; set; }
 

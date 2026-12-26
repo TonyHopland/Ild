@@ -26,7 +26,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
     private static object NewRepoPayload(string providerId, string? previewEnv = null) => new
     {
         name = "my-repo",
-        cloneUrl = "https://git.example.com/my-repo.git",
+        cloneUrl = $"https://git.example.com/{providerId}.git",
         defaultBranch = "main",
         remoteProviderId = providerId,
         defaultIntakeStatus = "Backlog",
@@ -183,7 +183,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
 
         Assert.True(await Keep(await client.PutAsJsonAsync($"/api/v1/repositories/{id}", new
         {
-            name = "my-repo", cloneUrl = "https://git.example.com/my-repo.git", defaultBranch = "main",
+            name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
             remoteProviderId = providerId, defaultIntakeStatus = "Backlog", keepPreviewData = true,
         }, ct)));
         Assert.True(await Keep(await client.GetAsync($"/api/v1/repositories/{id}", ct)));
@@ -193,7 +193,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         Assert.True(await Keep(await client.PutAsJsonAsync($"/api/v1/repositories/{id}", NewRepoPayload(providerId), ct)));
         Assert.False(await Keep(await client.PutAsJsonAsync($"/api/v1/repositories/{id}", new
         {
-            name = "my-repo", cloneUrl = "https://git.example.com/my-repo.git", defaultBranch = "main",
+            name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
             remoteProviderId = providerId, defaultIntakeStatus = "Backlog", keepPreviewData = false,
         }, ct)));
 
@@ -213,7 +213,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         var ct = TestContext.Current.CancellationToken;
         object Payload(int? parallelism) => new
         {
-            name = "my-repo", cloneUrl = "https://git.example.com/my-repo.git", defaultBranch = "main",
+            name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
             remoteProviderId = providerId, defaultIntakeStatus = "Backlog", parallelism,
         };
         async Task<int> Parallelism(HttpResponseMessage response)
