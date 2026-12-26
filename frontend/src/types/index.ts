@@ -86,6 +86,8 @@ export interface WorkItem {
   aiProviderOverrideId?: string | null;
   /** The agent the override targets, by name. With it, a null {@link aiProviderOverrideId} says this ILD has none, or several, of that name. */
   agentName?: string | null;
+  /** The override targets an agent this ILD does not have or cannot tell, whether or not {@link agentName} names it. */
+  agentIsMissing?: boolean;
   /**
    * Custom branch name used verbatim by every run of this item, with no
    * `-run-<n>` suffix. Blank/null keeps the generated per-run name. Unlike
@@ -179,9 +181,10 @@ export interface WorkItem {
 export interface ClaimHolder {
   name: string;
   url: string | null;
-  lastSeenAt: string;
-  /** When the item becomes free unless the holder is heard from. */
-  expiresAt: string;
+  /** Null when the server does not know it. */
+  lastSeenAt: string | null;
+  /** When the item becomes free unless the holder is heard from; null when that is not known. */
+  expiresAt: string | null;
 }
 
 /** The end of a claim whose holder stopped answering; kept until the item is claimed or moved. */

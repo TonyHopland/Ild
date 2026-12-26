@@ -294,6 +294,7 @@
 
 .settings-error {
   color: #f87171;
+  overflow-wrap: anywhere;
   font-size: 0.78rem;
 }
 

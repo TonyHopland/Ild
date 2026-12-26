@@ -48,6 +48,15 @@ export const HeldByALongNameWithoutAddress: Story = {
   render: () => <HeldNotice holder={heldBy(LONG_NAME).holder!} itemId="12" />,
 };
 
+export const HeldSinceAnUnknownTime: Story = {
+  render: () => (
+    <HeldNotice
+      holder={heldBy("Gaming PC", { lastSeenAt: null, expiresAt: null }).holder!}
+      itemId="12"
+    />
+  ),
+};
+
 export const LapsedWithPullRequest: Story = {
   render: () =>
     lapsed({
