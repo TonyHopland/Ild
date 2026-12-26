@@ -430,8 +430,8 @@ internal sealed class WorkItemTransitions
             }, actor);
             if (!resp.Success)
             {
-                // Confirming ends a run that lost its item. A refusal of a move to where the item already is says nothing of that.
-                if (_claims is not null && mover is not null && mover.Id == live?.Id && resp.ActualStatus != targetStatus)
+                // The refusal may be that the run lost its item, and confirming then ends it.
+                if (_claims is not null && mover is not null && mover.Id == live?.Id)
                     await _claims.ConfirmAsync(workItemId, mover.Id);
                 return false;
             }

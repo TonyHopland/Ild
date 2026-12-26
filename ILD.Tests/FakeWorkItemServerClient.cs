@@ -201,6 +201,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             Actions = req.Actions,
             Reason = req.Reason,
             Release = req.Release,
+            ClaimNumber = req.ClaimNumber,
         }, ct);
         return ToRemote(resp);
     }
@@ -225,6 +226,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             Actions = req.Actions,
             Reason = req.Reason,
             Release = req.Release,
+            ClaimNumber = req.ClaimNumber,
         }, ct);
         return new RemoteReorderWorkItemResponse
         {
