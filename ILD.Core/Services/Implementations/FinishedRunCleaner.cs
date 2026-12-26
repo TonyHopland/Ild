@@ -83,6 +83,8 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
                 return false;
             if (run.WorkKept && !includeKept)
             {
+                // An item that is elsewhere offers no way to stop it.
+                await sp.GetRequiredService<IRunReclaimer>().StopPreviewAsync(run);
                 // The branch name goes to whichever run needs it next, and the kept work stays under the run's own.
                 if (sp.GetService<IRunBranchRenameService>() is { } names)
                     await names.FreeCustomNameAsync(runId);

@@ -140,7 +140,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
     }
 
     [Fact]
-    public async Task Kept_work_is_left_and_only_lets_its_branch_name_go()
+    public async Task Kept_work_is_left_with_its_preview_stopped_and_its_branch_name_let_go()
     {
         var runId = await SeedRunAsync(LoopRunStatus.Cancelled);
         (await _db.Context.LoopRuns.FindAsync([runId], TestContext.Current.CancellationToken))!.WorkKept = true;
@@ -149,6 +149,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
 
         AssertUntouched(runId);
+        _reclaimer.Verify(r => r.StopPreviewAsync(It.Is<LoopRun>(run => run.Id == runId)), Times.Once);
         _names.Verify(n => n.FreeCustomNameAsync(runId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
