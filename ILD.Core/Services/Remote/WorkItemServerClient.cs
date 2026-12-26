@@ -226,7 +226,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         EnsureSuccess(resp, msg);
         var briefs = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
         var addresses = await AddressesAsync(briefs.Select(b => b.RepositoryAddress), ct);
-        return briefs.Select(b => b with { RepositoryId = WorkItemMatch.Repository(addresses, b.RepositoryAddress, b.RepositoryId).RepositoryId }).ToList();
+        return briefs.Select(b => WorkItemMatch.Brief(b, addresses)).ToList();
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)

@@ -62,8 +62,8 @@ public sealed class RepositoryConfirmation(
 
         var names = await nameBook.ReadAsync(ct);
         var matches = (await addressBook.ReadAsync(ct)).Matches(address);
-        // Where several repositories have the address, the stored id has to name the chosen one or another of them.
-        Guid? chosen = matches.Count > 1 && !matches.Contains(items[0].StoredRepositoryId!.Value) ? repositoryId : null;
+        // Where several repositories have the address, the stored id is what names the chosen one.
+        Guid? chosen = matches.Count > 1 && items[0].StoredRepositoryId != repositoryId ? repositoryId : null;
         var written = 0;
         try
         {

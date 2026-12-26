@@ -1180,6 +1180,8 @@ export interface AiRequest {
   workItemId: string | null;
   /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
   repositoryId: string | null;
+  /** The stored repository of its item while nobody has confirmed it, which filters go by. */
+  unconfirmedRepositoryId?: string | null;
   /** The current title of the work item it concerns; null when it concerns none or the item could not be read. */
   workItemTitle: string | null;
   requester: {

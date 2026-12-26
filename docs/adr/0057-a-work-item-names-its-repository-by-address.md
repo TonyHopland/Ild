@@ -30,5 +30,5 @@ A work item said which repository it is about with an id from the database of th
 - A repository needs a URL that gives an address: one with a local path or a `file://` URL has none, so work items cannot use it.
 - Changing a repository's URL to a new address without keeping the old one leaves its items without a match.
 - An issue link on the host of one of a repository's other addresses is taken to be the issue with the same number on its current host. That holds after a rename or a move that kept the numbers, and not after one that did not.
-- When an item's address is shared by several repositories and its stored id is none of theirs, confirming it writes the chosen one's id too, so the answer holds.
+- When the confirmed address is shared by several repositories and the stored id is not the chosen one's, confirming writes the chosen id too, so the answer holds.
 - An ILD that lacks an item's repository does not know its default permissions, so it writes none and leaves that to one that has it.

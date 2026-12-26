@@ -4,7 +4,7 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>An item's title and repository, without the rest of it.</summary>
-public sealed record WorkItemBrief(string Title, Guid? RepositoryId);
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId, Guid? UnconfirmedRepositoryId = null);
 
 public interface IWorkItemManager
 {

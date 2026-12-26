@@ -98,9 +98,10 @@ export default function NeedsYou() {
     };
   }, []);
 
+  const unconfirmedOf = (e: NeedsYouEntry) =>
+    e.type === "request" ? e.request.unconfirmedRepositoryId : e.item.unconfirmedRepositoryId;
   const shown = (Array.isArray(entries) ? entries : []).filter(
-    (e) =>
-      repositoryId === ALL || (e.repositoryId ?? e.item?.unconfirmedRepositoryId) === repositoryId,
+    (e) => repositoryId === ALL || (e.repositoryId ?? unconfirmedOf(e)) === repositoryId,
   );
   const sections = [
     {

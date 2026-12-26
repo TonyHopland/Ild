@@ -39,9 +39,12 @@
 }
 
 @media (max-width: 767px) {
-  /* Padding on an inline link grows what a finger hits without moving the lines around it. */
+  /* A box of its own, so that the taps of two links on lines next to each other never overlap. */
   .claim-notice a {
-    padding-block: 14px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
   }
 
   .claim-notice-actions .btn {

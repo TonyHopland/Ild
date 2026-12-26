@@ -5,6 +5,7 @@ import { LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
 import { expect, Refusal, test } from "./support/app";
 import { ask } from "./support/ask";
 import {
+  box,
   expectClearOfChat,
   expectInside,
   expectNoSidewaysScroll,
@@ -202,6 +203,27 @@ test(
     await expectNoSidewaysScroll(page, dialog);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText("Discard unsaved changes?")).toBeVisible();
+  },
+);
+
+test(
+  "each of two short links of a lapsed item is hit on its own",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const urls = ["https://git.test/1", "https://git.test/2"];
+    server.items = [
+      item("63", {
+        ...noRunHere,
+        claim: lapsedFrom("Gaming PC"),
+        pullRequests: urls.map((url) => ({ url, merged: false }) as never),
+      }),
+    ];
+    await page.goto("/needs-you?item=parked:63");
+    const links = page.getByRole("region", { name: /Proposal 63/ }).locator(".claim-notice a");
+    await expect(links).toHaveCount(2);
+    await expectTouchable(page, links);
+    const [first, second] = await Promise.all([box(links.first()), box(links.last())]);
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
   },
 );
 

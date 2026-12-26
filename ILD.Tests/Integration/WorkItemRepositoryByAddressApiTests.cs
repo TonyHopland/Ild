@@ -99,6 +99,9 @@ public sealed class WorkItemRepositoryByAddressApiTests
         var listed = await ReadAsync(await host.Human.GetAsync($"/api/v1/workitems/page?repositoryId={host.OwnersId}", Ct));
         Assert.Contains(legacy, listed.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()));
 
+        using (var scope = host.Ild.Services.CreateScope())
+            Assert.Equal(3, (await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().GetBacklogSummaryAsync(host.OwnersId)).Total);
+
         var written = await ReadAsync(await ConfirmAsync(host.Human, legacy, host.OwnersId));
 
         Assert.Equal(3, written.GetProperty("written").GetInt32());
@@ -137,8 +140,10 @@ public sealed class WorkItemRepositoryByAddressApiTests
         Assert.Equal(OwnersAddress, await AddressAsync(host, lost));
     }
 
-    [Fact]
-    public async Task Of_two_entries_with_one_address_the_one_confirmed_is_the_items()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_entries_with_one_address_the_one_confirmed_is_the_items(bool storesTheOtherEntry)
     {
         await using var host = await new SharedBoardHost().StartAsync();
         var second = Guid.NewGuid();
@@ -147,7 +152,7 @@ public sealed class WorkItemRepositoryByAddressApiTests
             var provider = scope.ServiceProvider.GetRequiredService<AppDbContext>().Repositories.Select(r => r.RemoteProviderId).First();
             await host.AddAsync(new Repository { Id = second, Name = "owners again", CloneUrl = "https://example.com/owner/repo.git", RemoteProviderId = provider });
         }
-        var lost = await host.WrittenElsewhereAsync("lost", Guid.NewGuid(), address: null);
+        var lost = await host.WrittenElsewhereAsync("lost", storesTheOtherEntry ? host.OwnersId : Guid.NewGuid(), address: null);
 
         Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(host.Human, lost, second)).StatusCode);
 

@@ -16,6 +16,13 @@ public static class WorkItemMatch
         item.StartBlock = block ?? (IsQueued(item) ? BlockOfQueued(item, names) : null);
     }
 
+    /// <summary>The brief of an item with the repository this ILD finds for it.</summary>
+    public static RemoteWorkItemBrief Brief(RemoteWorkItemBrief brief, RepositoryAddresses addresses) => brief with
+    {
+        RepositoryId = Repository(addresses, brief.RepositoryAddress, brief.RepositoryId).RepositoryId,
+        UnconfirmedRepositoryId = brief.RepositoryAddress is null ? brief.RepositoryId : null,
+    };
+
     public static (Guid? RepositoryId, WorkItemStartBlock? StartBlock) Repository(RepositoryAddresses addresses, string? address, Guid? storedId)
     {
         if (address is null)
@@ -51,7 +58,11 @@ public static class WorkItemMatch
             return loopBlock;
         if (!PinsAgent(item) || item.AiProviderOverrideId is not null)
             return null;
-        var agentName = item.Ild?.AgentName;
+        // Choosing an agent whose name is shared is refused, so an item that only stores its id is told of the name.
+        var agentName = item.Ild?.AgentName
+            ?? (item.StoredAiProviderOverrideId is { } stored && names.Agent(stored) is { } pinned && names.AgentsNamed(pinned.Name).Count > 1
+                ? pinned.Name
+                : null);
         return new WorkItemStartBlock(
             agentName is not null && names.AgentsNamed(agentName).Count > 1 ? WorkItemStartBlockKind.SeveralAgentsMatch : WorkItemStartBlockKind.MissingAgent,
             agentName);

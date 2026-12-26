@@ -17,12 +17,13 @@ public static class RequestView
     /// <param name="includeDocument">A loop template request's whole proposed document, which lists leave out.</param>
     /// <param name="repositoryId">The repository of the work item it concerns; null for a request that has none.</param>
     /// <param name="workItemTitle">The current title of that work item; null when it has none or could not be read.</param>
-    public static object Of(Request r, RequesterInfo? requester = null, object? details = null, bool includeDocument = false, Guid? repositoryId = null, string? workItemTitle = null) => new
+    public static object Of(Request r, RequesterInfo? requester = null, object? details = null, bool includeDocument = false, Guid? repositoryId = null, string? workItemTitle = null, Guid? unconfirmedRepositoryId = null) => new
     {
         id = r.Id,
         kind = r.Kind,
         workItemId = r.WorkItemId,
         repositoryId,
+        unconfirmedRepositoryId,
         workItemTitle,
         requester = new
         {

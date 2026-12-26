@@ -157,6 +157,35 @@ describe("the Needs you page", () => {
   });
 });
 
+test("the repository filter keeps a request on an item whose repository nobody confirmed", async () => {
+  routeEveryHub(signalRHook, fakeHub());
+  stubFetch((call) =>
+    call.path === "/api/v1/requests"
+      ? reply(200, [
+          makeRequest({ id: "u", repositoryId: null, unconfirmedRepositoryId: "repo-1" }),
+          makeRequest({ id: "other", repositoryId: "repo-2" }),
+        ])
+      : call.path === "/api/v1/workitems/page"
+        ? reply(200, { items: [], total: 0 })
+        : reply(200, call.path === "/api/v1/repositories" ? [{ id: "repo-1", name: "Alpha" }] : []),
+  );
+  render(
+    <MemoryRouter>
+      <NeedsYou />
+    </MemoryRouter>,
+    { wrapper: NeedsYouProviders },
+  );
+  await screen.findByRole("option", { name: "Alpha" });
+
+  fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-1" } });
+
+  await waitFor(() =>
+    expect(
+      screen.getAllByTestId("inbox-row").map((el) => el.getAttribute("data-entry-id")),
+    ).toEqual(["request:u"]),
+  );
+});
+
 describe("a pending merge on the Needs you page", () => {
   test("is listed with Approve and Reject", async () => {
     routeEveryHub(signalRHook, fakeHub());
