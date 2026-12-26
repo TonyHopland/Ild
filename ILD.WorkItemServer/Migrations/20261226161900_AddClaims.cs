@@ -24,6 +24,12 @@ namespace ILD.WorkItemServer.Migrations
                 nullable: false,
                 defaultValue: 0L);
 
+            migrationBuilder.AddColumn<string>(
+                name: "ClaimedBranch",
+                table: "WorkItems",
+                type: "text",
+                nullable: true);
+
             migrationBuilder.AddColumn<DateTime>(
                 name: "LapsedAt",
                 table: "WorkItems",
@@ -96,6 +102,10 @@ namespace ILD.WorkItemServer.Migrations
 
             migrationBuilder.DropColumn(
                 name: "ClaimNumber",
+                table: "WorkItems");
+
+            migrationBuilder.DropColumn(
+                name: "ClaimedBranch",
                 table: "WorkItems");
 
             migrationBuilder.DropColumn(

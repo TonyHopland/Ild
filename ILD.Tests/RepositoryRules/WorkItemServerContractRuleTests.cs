@@ -44,9 +44,9 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(LapsedClaimDto)] = "Name Url WasYou At",
         [typeof(ResumeClaimRequest)] = "Number Status Actions Reason",
         [typeof(HeartbeatRequest)] = "Held",
-        [typeof(HeldItemDto)] = "Id Number",
+        [typeof(HeldItemDto)] = "Id Number Branch",
         [typeof(HeartbeatResponse)] = "Items",
-        [typeof(HeartbeatItemDto)] = "Id State Status ClaimedBy",
+        [typeof(HeartbeatItemDto)] = "Id State Status ClaimedBy BranchInUse",
         [typeof(InstanceDto)] = "Name Url LastSeenAt IsYou",
         [typeof(WorkItemChangesDto)] = "Latest Ids",
     };

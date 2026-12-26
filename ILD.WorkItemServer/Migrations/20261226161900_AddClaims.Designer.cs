@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ILD.WorkItemServer.Migrations
 {
     [DbContext(typeof(WorkItemServerDbContext))]
-    [Migration("20261226145617_AddClaims")]
+    [Migration("20261226161900_AddClaims")]
     partial class AddClaims
     {
         /// <inheritdoc />
@@ -148,6 +148,9 @@ namespace ILD.WorkItemServer.Migrations
 
                     b.Property<long>("ClaimNumber")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("ClaimedBranch")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
