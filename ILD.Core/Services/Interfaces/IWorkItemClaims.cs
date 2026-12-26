@@ -9,7 +9,8 @@ public abstract record ClaimCheck
     private ClaimCheck() { }
 
     /// <summary>This ILD holds the item, or nobody does and no run here needs to.</summary>
-    public sealed record Held : ClaimCheck;
+    /// <param name="BranchInUse">Another claimed item works on the branch that was asked for, so this one kept the branch it had.</param>
+    public sealed record Held(bool BranchInUse = false) : ClaimCheck;
 
     /// <param name="Reason">What a person or agent is told, such as "Claimed by Gaming PC".</param>
     /// <param name="ClaimedBy">The ILD that holds the item, when one does.</param>
@@ -20,9 +21,8 @@ public abstract record ClaimCheck
 }
 
 /// <param name="ServerKnowsClaims">False from a server that is older than claims, which said nothing about any run.</param>
-/// <param name="TakenBack">The runs whose item had lapsed and is this ILD's again. Nothing resumed them.</param>
 /// <param name="Ended">The runs that lost their item and were ended.</param>
-public sealed record ClaimSweep(bool ServerKnowsClaims, IReadOnlyList<Guid> TakenBack, IReadOnlyList<Guid> Ended);
+public sealed record ClaimSweep(bool ServerKnowsClaims, IReadOnlyList<Guid> Ended);
 
 /// <summary>
 /// This ILD's claims on work items. A run may go on only while the server still holds its item for this ILD under the
@@ -40,9 +40,22 @@ public interface IWorkItemClaims
     /// <summary>
     /// The heartbeat of every live run, and what follows from its answer: a lapsed item is taken back in the status its
     /// run is in, a run whose item is lost, moved on or gone is ended. Throws when the server does not answer, and then
-    /// changes nothing.
+    /// ends nothing.
     /// </summary>
     Task<ClaimSweep> SettleAllAsync(WorkItemServerOptions opts, CancellationToken ct = default);
+
+    /// <summary>
+    /// The runs whose lapsed item became this ILD's again since this was last called, whoever took it back and whether or not
+    /// that pass got to its end. Nothing resumed them.
+    /// </summary>
+    IReadOnlyList<Guid> DrainTakenBack();
+
+    /// <summary>
+    /// Claims <paramref name="branch"/> for the item of a live run and only then calls <paramref name="rename"/>, which gives
+    /// the run that branch and answers whether it did; if not, the claim gets the run's own branch again. Not called for any
+    /// answer but <see cref="ClaimCheck.Held"/> with the branch free.
+    /// </summary>
+    Task<ClaimCheck> RenameBranchAsync(LoopRun run, string branch, Func<Task<bool>> rename, CancellationToken ct = default);
 
     /// <summary>Takes the item of a run that has ended back into <paramref name="status"/>, for the run to be opened again.</summary>
     Task<ClaimCheck> TakeBackAsync(LoopRun endedRun, RemoteWorkItemStatus status, CancellationToken ct = default);

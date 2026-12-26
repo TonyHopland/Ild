@@ -19,7 +19,7 @@ public sealed class WorkItemClaimKeeperTests : IDisposable
 
     public WorkItemClaimKeeperTests()
     {
-        _claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ClaimSweep(true, [], []));
+        _claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ClaimSweep(true, []));
         _services = new ServiceCollection().AddSingleton(_client.Object).BuildServiceProvider();
         var options = new Mock<IOptionsMonitor<WorkItemSchedulerOptions>>();
         options.Setup(o => o.CurrentValue).Returns(new WorkItemSchedulerOptions { Enabled = true, BaseUrl = "http://server.test" });

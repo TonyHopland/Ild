@@ -77,7 +77,8 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         var sweep = await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
-        Assert.Equal([live.Id], sweep.TakenBack);
+        Assert.Empty(sweep.Ended);
+        Assert.Equal([live.Id], _claims.DrainTakenBack());
         Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Status, sent.Actions));
         _notifier.Verify(n => n.HumanFeedbackRequiredAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
@@ -115,7 +116,7 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         var sweep = await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
-        Assert.Empty(sweep.TakenBack);
+        Assert.Empty(_claims.DrainTakenBack());
         Assert.Equal([live.Id], sweep.Ended);
         _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
     }
@@ -198,6 +199,66 @@ public sealed class WorkItemClaimsTests : IDisposable
         Assert.All(await Task.WhenAll([first, .. waiting]).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), check => Assert.IsType<ClaimCheck.NoAnswer>(check));
         Assert.True((await heartbeat.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken)).ServerKnowsClaims);
         Assert.Equal(2, asked);
+    }
+
+    [Fact]
+    public async Task What_a_pass_took_back_before_its_time_ran_out_is_still_told()
+    {
+        LoopRun[] live = [Seed(claimNumber: 4), Seed(claimNumber: 5)];
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteHeartbeatResponse { Items = [.. live.Select(r => new RemoteHeldItemState(r.WorkItemId, RemoteClaimStates.Lapsed, RemoteWorkItemStatus.Ready))] });
+        List<string> asked = [];
+        _client.Setup(c => c.ResumeClaimAsync(Opts, It.IsAny<string>(), It.IsAny<RemoteResumeClaimRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Returns(async (WorkItemServerOptions _, string id, RemoteResumeClaimRequest _, WorkItemActor _, CancellationToken ct) =>
+            {
+                asked.Add(id);
+                if (asked.Count == 2) await Task.Delay(Timeout.Infinite, ct);
+                return new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running };
+            });
+
+        var pass = _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        _clock.Advance(TimeSpan.FromSeconds(20));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pass.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
+        Assert.Equal([live.Single(r => r.WorkItemId == asked[0]).Id], _claims.DrainTakenBack());
+        Assert.Empty(_claims.DrainTakenBack());
+    }
+
+    [Fact]
+    public async Task A_branch_a_run_is_being_given_is_claimed_until_git_has_failed_whoever_asks_meanwhile()
+    {
+        var live = Seed(claimNumber: 4);
+        live.BranchName = "feature/old";
+        _db.Context.SaveChanges();
+        List<string?> sent = [];
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> held, WorkItemActor _, CancellationToken _) => sent.Add(held.Single().Branch))
+            .ReturnsAsync(State(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, null));
+
+        await _claims.RenameBranchAsync(live, "feature/new", async () =>
+        {
+            await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+            return false;
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["feature/new", "feature/new", "feature/old"], sent);
+    }
+
+    [Fact]
+    public async Task A_branch_is_asked_for_again_once_a_lapsed_item_is_back()
+    {
+        var live = Seed(claimNumber: 4);
+        var inUse = new RemoteHeldItemState(live.WorkItemId, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, BranchInUse: true);
+        _client.SetupSequence(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(State(live, RemoteClaimStates.Lapsed, RemoteWorkItemStatus.Ready, null))
+            .ReturnsAsync(new RemoteHeartbeatResponse { Items = [inUse] });
+        _client.Setup(c => c.ResumeClaimAsync(Opts, live.WorkItemId, It.IsAny<RemoteResumeClaimRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
+
+        var check = await _claims.RenameBranchAsync(live, "feature/new", () => throw new InvalidOperationException("renamed"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ClaimCheck.Held(BranchInUse: true), check);
+        Assert.Empty(_log.Warnings);
     }
 
     [Fact]

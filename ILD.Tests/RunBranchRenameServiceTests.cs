@@ -112,6 +112,21 @@ public class RunBranchRenameServiceTests : IDisposable
         _git.Verify(g => g.RenameBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task A_name_another_item_was_claimed_with_while_the_rename_waited_drops_it_and_the_item_gets_the_runs_name_back()
+    {
+        ItemHolds(New).ReturnsAsync(true);
+        var run = Seed(r => r.PendingBranchName = New);
+        _claims.Answer = new ClaimCheck.Held(BranchInUse: true);
+
+        await _svc.ApplyPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        var after = Reload(run.Id);
+        Assert.Equal((Old, null, BranchRenameNotes.Dropped($"another claimed work item works on {New}")), (after.BranchName, after.PendingBranchName, after.BranchRenameNote));
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", Old), Times.Once);
+        _git.Verify(g => g.RenameBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // -- Eligibility -------------------------------------------------------------
 
     [Fact]

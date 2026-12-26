@@ -262,7 +262,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(driven ? [run.Id] : []);
         var recovery = new Mock<IRecoveryManager>();
         var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
-            runStore.Object, TestActors.Instance, claims: Claims(new ClaimSweep(true, [run.Id], [])), recovery: recovery.Object);
+            runStore.Object, TestActors.Instance, claims: Claims(new ClaimSweep(true, []), run.Id), recovery: recovery.Object);
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, claimReadyItems: false, ct: TestContext.Current.CancellationToken);
 
@@ -277,7 +277,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
               .ReturnsAsync(new RemotePollResponse { ReadyItems = [ready] });
         var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopEngine>().Object,
-            NoLiveRunsMock().Object, TestActors.Instance, claims: Claims(new ClaimSweep(false, [], [])));
+            NoLiveRunsMock().Object, TestActors.Instance, claims: Claims(new ClaimSweep(false, [])));
 
         await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
         var byHand = await sut.StartIgnoringRepositoryLimitAsync(Opts, ready.Id, 1, TestActors.Human, TestContext.Current.CancellationToken);
@@ -287,10 +287,11 @@ public sealed class RemoteWorkItemCoordinatorTests
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static IWorkItemClaims Claims(ClaimSweep sweep)
+    private static IWorkItemClaims Claims(ClaimSweep sweep, params Guid[] takenBack)
     {
         var claims = new Mock<IWorkItemClaims>();
         claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(sweep);
+        claims.Setup(c => c.DrainTakenBack()).Returns(takenBack);
         return claims.Object;
     }
 

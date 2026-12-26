@@ -129,6 +129,27 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_run_gets_a_new_branch_only_when_no_other_ild_works_on_it_and_none_takes_it_while_git_renames()
+    {
+        var first = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        var second = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/z");
+        await _gamingPc.SchedulerPassAsync();
+        Assert.Equal("Gaming PC", (await ClaimAsync(second)).Holder);
+
+        var refused = await _laptop.RenameAsync(first, "feature/z", () => throw new InvalidOperationException("renamed"));
+        var third = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/free");
+        var renamed = await _laptop.RenameAsync(first, "feature/free", async () =>
+        {
+            await _gamingPc.SchedulerPassAsync();
+            return true;
+        });
+
+        Assert.Equal((new ClaimCheck.Held(BranchInUse: true), new ClaimCheck.Held()), (refused, renamed));
+        Assert.Equal((null, WorkItemStatus.Ready), ((await ClaimAsync(third)).Holder, (await ClaimAsync(third)).Status));
+    }
+
+    [Fact]
     public async Task After_the_board_was_restored_from_before_the_claim_an_ild_takes_its_item_back_under_its_number()
     {
         var id = await NewItemAsync(WorkItemStatus.Ready);
@@ -430,6 +451,9 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = node.Id, Status = LoopRunNodeStatus.Running, StartedAt = DateTime.UtcNow });
             return await db.SaveChangesAsync(Ct);
         });
+
+        public async Task<ClaimCheck> RenameAsync(string workItemId, string branch, Func<Task<bool>> rename)
+            => await Factory.Services.GetRequiredService<IWorkItemClaims>().RenameBranchAsync((await RunOfAsync(workItemId))!, branch, rename, Ct);
 
         public Task SetBranchAsync(string workItemId, string branch)
             => InDatabaseAsync(db => db.LoopRuns.Where(r => r.WorkItemId == workItemId).ExecuteUpdateAsync(s => s.SetProperty(r => r.BranchName, branch), Ct));

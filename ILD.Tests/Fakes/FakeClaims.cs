@@ -36,6 +36,14 @@ internal sealed class FakeClaims : IWorkItemClaims, IRemoteRetryDelay
 
     public Task<ClaimSweep> SettleAllAsync(WorkItemServerOptions opts, CancellationToken ct = default) => throw new NotSupportedException();
 
+    public IReadOnlyList<Guid> DrainTakenBack() => throw new NotSupportedException();
+
+    public async Task<ClaimCheck> RenameBranchAsync(LoopRun run, string branch, Func<Task<bool>> rename, CancellationToken ct = default)
+    {
+        if (Answer is ClaimCheck.Held { BranchInUse: false }) await rename();
+        return Answer;
+    }
+
     public Task<ClaimCheck> TakeBackAsync(LoopRun endedRun, RemoteWorkItemStatus status, CancellationToken ct = default) => Task.FromResult(Answer);
 
     public string? ServerProblem => null;

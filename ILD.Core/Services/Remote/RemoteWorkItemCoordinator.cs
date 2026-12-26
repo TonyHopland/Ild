@@ -154,7 +154,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // claimed as new work.
         var settled = _claims is null ? null : await _claims.SettleAllAsync(opts, ct);
         if (settled is { ServerKnowsClaims: false }) claimReadyItems = false;
-        foreach (var runId in settled?.TakenBack ?? []) await DriveIfCutOffAsync(runId);
+        foreach (var runId in _claims?.DrainTakenBack() ?? []) await DriveIfCutOffAsync(runId);
 
         // The Active Work Item Set, derived fresh from the runs still alive
         // locally. Deliberately local rather than the server's Running status:

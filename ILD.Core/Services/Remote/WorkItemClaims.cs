@@ -31,6 +31,10 @@ public sealed class WorkItemClaims(
     private volatile string? _serverProblem;
     private readonly ConcurrentDictionary<string, byte> _sharedBranches = new(StringComparer.Ordinal);
     private volatile IReadOnlySet<Guid> _elsewhere = new HashSet<Guid>();
+    private readonly ConcurrentDictionary<Guid, byte> _takenBack = new();
+    // By work item: the branch its run is being given, null for a generated one. Every heartbeat says it meanwhile, or one sent
+    // while git renames would hand the new name back.
+    private readonly ConcurrentDictionary<string, string?> _renaming = new(StringComparer.Ordinal);
 
     public string? ServerProblem => _serverProblem;
 
@@ -38,16 +42,20 @@ public sealed class WorkItemClaims(
     {
         using var scope = scopes.CreateScope();
         var sp = scope.ServiceProvider;
-        var runs = await sp.GetRequiredService<ILoopRunStore>().GetActiveRunsAsync();
-        // The heartbeat always asks for itself, with the full time from when its turn comes.
-        var settled = await InTurnAsync(() => WithinAsync(t => SettleAsync(sp, opts, runs, t), ct), sharesNoAnswer: false, ct, ct);
+        // The heartbeat always asks for itself, with the full time from when its turn comes. The runs are read then too, so what
+        // changed while it waited, such as a branch, is not told as it was.
+        var settled = await InTurnAsync(async () =>
+        {
+            var runs = await sp.GetRequiredService<ILoopRunStore>().GetActiveRunsAsync();
+            return await WithinAsync(t => SettleAsync(sp, opts, runs, t), ct);
+        }, sharesNoAnswer: false, ct, ct);
         await EndLostAsync(sp, settled);
-        if (settled is not { } outcomes) return new ClaimSweep(false, [], []);
+        if (settled is not { } outcomes) return new ClaimSweep(false, []);
         await MoveToWhereTheyBelongAsync(sp, opts, outcomes, ct);
-        return new ClaimSweep(true,
-            outcomes.Where(o => o.TakenBack).Select(o => o.Run.Id).ToList(),
-            outcomes.Where(o => o.Check is ClaimCheck.Refused).Select(o => o.Run.Id).ToList());
+        return new ClaimSweep(true, outcomes.Where(o => o.Check is ClaimCheck.Refused).Select(o => o.Run.Id).ToList());
     }
+
+    public IReadOnlyList<Guid> DrainTakenBack() => _takenBack.Keys.Where(id => _takenBack.TryRemove(id, out _)).ToList();
 
     public async Task<ClaimCheck> ConfirmAsync(string workItemId, Guid? runId, CancellationToken ct = default)
     {
@@ -68,6 +76,25 @@ public sealed class WorkItemClaims(
                 _ => new ClaimCheck.NoAnswer(),
             };
         }, ct);
+    }
+
+    public async Task<ClaimCheck> RenameBranchAsync(LoopRun run, string branch, Func<Task<bool>> rename, CancellationToken ct = default)
+    {
+        var (claimed, renamed) = (false, false);
+        _renaming[run.WorkItemId] = branch == RunWorktreeNaming.BranchFor(run.WorkItemId, run.Id) ? null : branch;
+        try
+        {
+            var check = await ConfirmAsync(run.WorkItemId, run.Id, ct);
+            claimed = check is ClaimCheck.Held { BranchInUse: false };
+            if (claimed) renamed = await rename();
+            return check;
+        }
+        finally
+        {
+            _renaming.TryRemove(run.WorkItemId, out _);
+            // Without an answer the next heartbeat says it.
+            if (claimed && !renamed) await ConfirmAsync(run.WorkItemId, run.Id, CancellationToken.None);
+        }
     }
 
     public async Task<ClaimCheck> TakeBackAsync(LoopRun endedRun, RemoteWorkItemStatus status, CancellationToken ct = default)
@@ -173,9 +200,16 @@ public sealed class WorkItemClaims(
         foreach (var run in runs)
         {
             if (!states.TryGetValue(run.WorkItemId, out var state)) continue;
-            outcomes.Add(state.State == RemoteClaimStates.Lapsed
+            var outcome = state.State == RemoteClaimStates.Lapsed
                 ? await TakeLapsedBackAsync(sp, opts, run, state, ct)
-                : new Outcome(run, state, CheckOf(state), TakenBack: false));
+                : new Outcome(run, state, CheckOf(state), TakenBack: false);
+            if (outcome.TakenBack)
+            {
+                _takenBack[run.Id] = 0;
+                // It came back with the branch the item names, and the one asked for counts only while the item is held.
+                if (_renaming.ContainsKey(run.WorkItemId) && await SettleAsync(sp, opts, [run], ct) is [var again]) outcome = again;
+            }
+            outcomes.Add(outcome);
         }
         return outcomes;
     }
@@ -190,7 +224,7 @@ public sealed class WorkItemClaims(
     private async Task<Dictionary<string, RemoteHeldItemState>?> AskAsync(
         IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
     {
-        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, RunWorktreeNaming.CustomBranchOf(r))).ToList();
+        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, BranchToClaim(r))).ToList();
         var answer = await sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, ct);
         foreach (var item in answer?.Items ?? [])
             WarnOfSharedBranch(item, held);
@@ -205,9 +239,12 @@ public sealed class WorkItemClaims(
         return answer?.Items.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
     }
 
+    private string? BranchToClaim(LoopRun run)
+        => _renaming.TryGetValue(run.WorkItemId, out var renamedTo) ? renamedTo : RunWorktreeNaming.CustomBranchOf(run);
+
     private void WarnOfSharedBranch(RemoteHeldItemState item, IReadOnlyList<RemoteHeldItem> held)
     {
-        if (!item.BranchInUse) _sharedBranches.TryRemove(item.Id, out _);
+        if (!item.BranchInUse || _renaming.ContainsKey(item.Id)) _sharedBranches.TryRemove(item.Id, out _);
         else if (_sharedBranches.TryAdd(item.Id, 0))
             logger?.LogWarning("The run of work item {WorkItemId} works on branch {Branch}, and so does the run of another claimed item",
                 item.Id, held.FirstOrDefault(h => h.Id == item.Id)?.Branch);
@@ -268,7 +305,7 @@ public sealed class WorkItemClaims(
         RemoteClaimStates.Lost => ClaimedBy(state.ClaimedBy),
         RemoteClaimStates.Moved => new ClaimCheck.Refused(MovedOn, null),
         RemoteClaimStates.Gone => new ClaimCheck.Refused(Deleted, null),
-        _ => new ClaimCheck.Held(),
+        _ => new ClaimCheck.Held(state.BranchInUse),
     };
 
     private async Task<Outcome> TakeLapsedBackAsync(

@@ -137,13 +137,21 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
             return;
         }
 
+        string? failure = null;
+        async Task<bool> RenameNowAsync()
+        {
+            // From the git rename on, a pause or a cancel of the drive does not cut the steps off: stopped halfway, the run would keep the
+            // old name for a branch git no longer has. They finish, or fail and rename back. A stop asked for before this point is honoured.
+            ct.ThrowIfCancellationRequested();
+            failure = await RenameAsync(run, current, target);
+            return failure is null;
+        }
+
+        if (_claims is null) await RenameNowAsync();
         // Not dropped: the run asks again at its next step, or is ended.
-        if (_claims is not null && await _claims.ConfirmAsync(run.WorkItemId, run.Id, ct) is not ClaimCheck.Held) return;
-        // From the git rename on, a pause or a cancel of the drive does not cut the steps off: stopped halfway, the run would keep the
-        // old name for a branch git no longer has. They finish, or fail and rename back. A stop asked for before this point is honoured.
-        ct.ThrowIfCancellationRequested();
-        if (await RenameAsync(run, current, target) is { } failure)
-            await DropAsync(run, failure);
+        else if (await _claims.RenameBranchAsync(run, target, RenameNowAsync, ct) is not ClaimCheck.Held claim) return;
+        else if (claim.BranchInUse) failure = $"another claimed work item works on {target}";
+        if (failure is not null) await DropAsync(run, failure);
     }
 
     public async Task FreeCustomNameAsync(Guid runId, CancellationToken ct = default)

@@ -207,6 +207,8 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                 }
             }
 
+            // Each of them was looked at above. When this pass fails before that, the first poll cycle resumes them.
+            claims.DrainTakenBack();
             _log.LogInformation(
                 "Startup reconciliation complete: {Reconciled} kept alive, {Resumed} resumed, {Cleaned} cleaned up",
                 reconciled, resumed, cleaned);

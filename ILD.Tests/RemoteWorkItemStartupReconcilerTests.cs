@@ -182,7 +182,7 @@ public class RemoteWorkItemStartupReconcilerTests
         services.AddSingleton(TestActors.Instance);
         var claims = new Mock<IWorkItemClaims>();
         claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ClaimSweep(true, [], []));
+            .ReturnsAsync(new ClaimSweep(true, []));
         services.AddSingleton(claims.Object);
         using var sp = services.BuildServiceProvider();
 
