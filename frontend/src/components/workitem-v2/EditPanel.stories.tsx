@@ -4,7 +4,13 @@ import "./workitem-v2.css";
 import EditPanel from "./EditPanel";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import { workItemService } from "../../services/auth";
-import { WorkItemStatus, type LoopTemplate, type Repository, type WorkItem } from "../../types";
+import {
+  AiProviderOverrideMode,
+  WorkItemStatus,
+  type LoopTemplate,
+  type Repository,
+  type WorkItem,
+} from "../../types";
 
 const repository = { id: "repo-1", name: "example-web" } as Repository;
 
@@ -136,6 +142,28 @@ export const RepositoryNotOnThisIld: Story = {
     await expect(address.getBoundingClientRect().right).toBeLessThanOrEqual(
       aside.getBoundingClientRect().right,
     );
+  },
+};
+
+/** The item has a loop and an AI agent of another ILD; both are shown and stay unless another is picked. */
+export const LoopAndAgentNotOnThisIld: Story = {
+  ...New,
+  args: {
+    workItem: {
+      ...workItem,
+      status: WorkItemStatus.Ready,
+      description: "",
+      tags: ["Fast", "frontend"],
+      loopName: "Fast",
+      aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+      aiProviderOverrideId: null,
+      agentName: "Max",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("radio", { name: /Fast \(not on this ILD\)/ })).toBeChecked();
+    await expect(canvas.getByLabelText("Agent")).toHaveDisplayValue("Max (not on this ILD)");
   },
 };
 

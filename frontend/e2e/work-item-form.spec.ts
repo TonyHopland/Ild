@@ -1,4 +1,6 @@
 import type { Locator } from "playwright/test";
+import { workItem } from "../src/test-fixtures/runs";
+import { WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../src/utils/permissions";
 import { box, expectClearOfChat, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
@@ -144,4 +146,29 @@ test.describe("work item form", () => {
     const description = await box(dialog.getByLabel("Description"));
     expect(description.height).toBeGreaterThan(300);
   });
+});
+
+test("saving a title keeps a tag that was changed elsewhere while the form was open", async ({
+  server,
+  page,
+}) => {
+  server.items = [
+    workItem({
+      status: WorkItemStatus.Backlog,
+      repositoryId: "repo-1",
+      tags: ["frontend"],
+      currentLoopRunId: null,
+      latestLoopRunId: null,
+    }),
+  ];
+  await page.goto(`/taskboard/${server.items[0].id}`);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Edit/ }).click();
+  await expect(dialog.getByLabel("Tags")).toHaveValue("frontend");
+  server.items[0].tags = ["urgent"];
+
+  await dialog.getByLabel("Title").fill("Renamed");
+  await dialog.getByRole("button", { name: "Update" }).click();
+  await expect(dialog.getByText("urgent")).toBeVisible();
+  expect(server.items[0]).toMatchObject({ title: "Renamed", tags: ["urgent"] });
 });

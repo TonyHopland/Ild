@@ -24,6 +24,52 @@ import { loopNamedBy, pickableTemplates, splitTags, withoutTag } from "../../uti
 import { errorMessage } from "../../utils/errorMessage";
 import { sameTag } from "../../utils/taskboardFilter";
 
+/** What the form compares its fields with: the item as it was when the form opened, or was last saved from it. */
+interface Baseline {
+  title: string;
+  description: string;
+  /** A list, never joined text: a tag, a loop's name included, may contain a comma. */
+  tags: string[];
+  loopName: string | null;
+  queued: boolean;
+  repositoryId: string;
+  repositoryAddress: string | null;
+  severalRepositoriesMatch: boolean;
+  aiProviderOverride: AiProviderOverrideMode;
+  aiProviderOverrideId: string;
+  agentName: string | null;
+  branchNameOverride: string;
+  baseBranchOverride: string;
+  issueUrl: string;
+}
+
+const overrides = (item: WorkItem | null) =>
+  (item?.aiProviderOverride ?? AiProviderOverrideMode.None) !== AiProviderOverrideMode.None;
+
+const baselineOf = (item: WorkItem | null): Baseline => ({
+  title: item?.title ?? "",
+  description: item?.description ?? "",
+  tags: item ? parseTags(item) : [],
+  loopName: item?.loopName ?? null,
+  queued: item?.status === WorkItemStatus.WorkQueue || item?.status === WorkItemStatus.Ready,
+  repositoryId: item?.repositoryId ?? "",
+  repositoryAddress: item?.repositoryAddress ?? null,
+  severalRepositoriesMatch: item?.startBlock?.kind === "severalRepositoriesMatch",
+  aiProviderOverride: item?.aiProviderOverride ?? AiProviderOverrideMode.None,
+  aiProviderOverrideId: (overrides(item) && item?.aiProviderOverrideId) || "",
+  agentName: (overrides(item) && item?.agentName) || null,
+  branchNameOverride: item?.branchNameOverride ?? "",
+  baseBranchOverride: item?.baseBranchOverride ?? "",
+  issueUrl: item?.issueUrl ?? "",
+});
+
+const sameList = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
+
+/** What the item names, as an option that leaves it alone. */
+const unmatchedOption = (name: string, several: boolean) =>
+  `${name} (${several ? "several" : "not"} on this ILD)`;
+
 interface EditPanelProps {
   /** The item being edited, or null to create a new one. */
   workItem: WorkItem | null;
@@ -52,30 +98,19 @@ export default function EditPanel({
   onDirtyChange,
   onRequestDelete,
 }: EditPanelProps) {
-  // Baselines double as the create-form defaults and the dirty-check reference.
-  const baseTitle = workItem?.title ?? "";
-  const baseDescription = workItem?.description ?? "";
-  // A list, never joined text: a tag, a loop's name included, may contain a comma.
-  const baseTags = workItem ? parseTags(workItem) : [];
-  // Held from when the form opened, or last saved: the item may be moved, or its match lost, while the form is open.
-  const [baseRepositoryId, setBaseRepositoryId] = useState(workItem?.repositoryId ?? "");
+  // Not read from the item again: it may be changed elsewhere while the form is open, and only what the person
+  // changed here is sent.
+  const [base, setBase] = useState(() => baselineOf(workItem));
   // The item names a repository this ILD cannot tell; leaving the field alone leaves the item's own value alone.
-  const unmatchedRepository = workItem !== null && !baseRepositoryId;
-  const baseAiProviderOverride = workItem?.aiProviderOverride ?? AiProviderOverrideMode.None;
-  const baseAiProviderOverrideId = workItem?.aiProviderOverrideId ?? "";
-  const baseBranchNameOverride = workItem?.branchNameOverride ?? "";
-  // "base" here is the baseline-value prefix every field above uses, applied to
-  // the field named baseBranchOverride — not a doubling of the branch's base.
-  const baseBaseBranchOverride = workItem?.baseBranchOverride ?? "";
-  const baseIssueUrl = workItem?.issueUrl ?? "";
+  const unmatchedRepository = workItem !== null && !base.repositoryId;
 
-  const [title, setTitle] = useState(baseTitle);
-  const [description, setDescription] = useState(baseDescription);
+  const [title, setTitle] = useState(base.title);
+  const [description, setDescription] = useState(base.description);
   // The item's tags, used until the Tags field is edited; picking a loop takes the old and new loop's tags out
   // and pins the pick in loopChoice. Once the field is edited, tagsText holds only the other tags, with the loop
   // pinned in loopChoice. Until then the loop is read out of the list against the templates, which may load after
   // the form.
-  const [itemTags, setItemTags] = useState(baseTags);
+  const [itemTags, setItemTags] = useState(base.tags);
   const [tagsText, setTagsText] = useState<string | null>(null);
   const [loopChoice, setLoopChoice] = useState<string | null>(null);
   // Whether the person picked a loop, as opposed to the form preselecting one: only a pick is an edit.
@@ -84,11 +119,12 @@ export default function EditPanel({
   const [loopError, setLoopError] = useState<string | null>(null);
   // Which of the two create buttons was pressed; read when the form submits.
   const queueAfterCreate = useRef(false);
-  const [repositoryId, setRepositoryId] = useState(baseRepositoryId);
-  const [aiProviderOverride, setAiProviderOverride] =
-    useState<AiProviderOverrideMode>(baseAiProviderOverride);
-  const [aiProviderOverrideId, setAiProviderOverrideId] = useState(baseAiProviderOverrideId);
-  const [branchNameOverride, setBranchNameOverride] = useState(baseBranchNameOverride);
+  const [repositoryId, setRepositoryId] = useState(base.repositoryId);
+  const [aiProviderOverride, setAiProviderOverride] = useState<AiProviderOverrideMode>(
+    base.aiProviderOverride,
+  );
+  const [aiProviderOverrideId, setAiProviderOverrideId] = useState(base.aiProviderOverrideId);
+  const [branchNameOverride, setBranchNameOverride] = useState(base.branchNameOverride);
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
   // Whether the item's current run can take a new branch name, and whether the person asked for it.
   const currentRunId = workItem?.currentLoopRunId ?? null;
@@ -96,8 +132,8 @@ export default function EditPanel({
   const [renameRunBranch, setRenameRunBranch] = useState(false);
   // Only what the person changed; the rest follows the repository chosen.
   const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
-  const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
-  const [issueUrl, setIssueUrl] = useState(baseIssueUrl);
+  const [baseBranchOverride, setBaseBranchOverride] = useState(base.baseBranchOverride);
+  const [issueUrl, setIssueUrl] = useState(base.issueUrl);
   const [issueUrlError, setIssueUrlError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -110,15 +146,20 @@ export default function EditPanel({
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   const templates = pickableTemplates(detail.templates);
-  const baseLoop = baseTags.map((t) => loopNamedBy(t, templates)).find(Boolean)?.name ?? "";
-  const tagsLoop =
-    tagsText === null
-      ? itemTags.map((t) => loopNamedBy(t, templates)).find(Boolean)?.name
-      : undefined;
-  // What the person picked, else what the item's tags already name, else what the repository's recent items use.
+  const loopIn = (tags: string[]) => tags.map((t) => loopNamedBy(t, templates)).find(Boolean)?.name;
+  const loopsIn = (tags: string[]) =>
+    templates.map((t) => t.name).filter((name) => tags.some((tag) => sameTag(tag, name)));
+  // The loop the item stores decides, whether or not this ILD has it. A queued item that stores none has no loop,
+  // whatever its tags name; any other gets the one its tags name when it is queued.
+  const storedLoop = base.loopName
+    ? (loopNamedBy(base.loopName, templates)?.name ?? base.loopName)
+    : undefined;
+  const loopOf = (tags: string[]) => storedLoop ?? (base.queued ? undefined : loopIn(tags));
+  const baseLoop = loopOf(base.tags) ?? "";
+  // What the person picked, else what the item already has, else what the repository's recent items use.
   const loopName =
     loopChoice ??
-    tagsLoop ??
+    (tagsText === null ? loopOf(itemTags) : storedLoop) ??
     (workItem === null
       ? (recentLoop ?? (templates.length === 1 ? templates[0].name : null))
       : null) ??
@@ -126,21 +167,38 @@ export default function EditPanel({
   const otherTagList =
     tagsText === null ? itemTags.filter((t) => !sameTag(t, loopName)) : splitTags(tagsText);
   const otherTags = tagsText ?? otherTagList.join(", ");
-  // An item already queued or about to run cannot be left without a loop; any other may be saved without one.
-  const queued =
-    workItem?.status === WorkItemStatus.WorkQueue || workItem?.status === WorkItemStatus.Ready;
-  const typedLoops = otherTagList
-    .map((t) => loopNamedBy(t, templates))
-    .filter((t): t is NonNullable<typeof t> => !!t);
-  // With no loop chosen, the one loop the field names is the one the item would run, so it becomes the choice.
-  const soleTypedLoop =
-    !loopName && new Set(typedLoops.map((t) => t.name)).size === 1 ? typedLoops[0].name : "";
-  const otherLoops = soleTypedLoop ? [] : typedLoops.filter((t) => !sameTag(t.name, loopName));
-  const baseOtherTags = baseTags.filter((t) => !sameTag(t, baseLoop)).join(", ");
+  const typedLoops = loopsIn(otherTagList);
+  const onlyTypedLoop = !loopName && typedLoops.length === 1 ? typedLoops[0] : "";
+  // With no loop chosen, the one loop typed as a tag is the one the item would run, so it becomes the choice.
+  const soleTypedLoop = tagsText === null ? "" : onlyTypedLoop;
+  const chosenLoop = loopName || soleTypedLoop;
+  const loopChanged = !sameTag(chosenLoop, baseLoop);
+  const plainTags = otherTagList.filter((t) => !sameTag(t, chosenLoop));
+  const tagsChanged =
+    loopChanged ||
+    !sameList(
+      plainTags,
+      base.tags.filter((t) => !sameTag(t, baseLoop)),
+    );
+  // The tag is what chooses the loop. An item whose loop was renamed has it under no tag, and keeps it that way.
+  const loopHasTag = loopChanged || base.tags.some((t) => sameTag(t, baseLoop));
+  const tags = chosenLoop && loopHasTag ? [chosenLoop, ...plainTags] : plainTags;
+  // As the server decides it: the stored loop stays while the tags name the same loops here as before.
+  const loopsNow = loopsIn(tags);
+  const keepsStoredLoop = !!storedLoop && !loopChanged && sameList(loopsNow, loopsIn(base.tags));
+  const losesStoredLoop = !!storedLoop && !loopChanged && !loopsNow.includes(storedLoop);
+  const otherLoops =
+    onlyTypedLoop || keepsStoredLoop ? [] : typedLoops.filter((name) => !sameTag(name, loopName));
+  const missingLoop = storedLoop && !loopNamedBy(storedLoop, templates) ? storedLoop : null;
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
+  // An agent this ILD cannot tell: the empty choice stands for it, and leaves it alone.
+  const unmatchedAgent = overridesProvider && !base.aiProviderOverrideId ? base.agentName : null;
+  const agentId = overridesProvider ? aiProviderOverrideId : "";
+  const overrideChanged =
+    aiProviderOverride !== base.aiProviderOverride || agentId !== base.aiProviderOverrideId;
   // Whether the item already sets any of the folded overrides, so they open shown.
   const hasOverrides =
-    baseAiProviderOverride !== AiProviderOverrideMode.None || baseBaseBranchOverride !== "";
+    base.aiProviderOverride !== AiProviderOverrideMode.None || base.baseBranchOverride !== "";
   const attachments = detail.editAttachments;
   const repositoryDefaults =
     detail.repositories.find((r) => r.id === repositoryId)?.defaultWorkItemPermissions ??
@@ -274,7 +332,7 @@ export default function EditPanel({
   // again when the repository changes. The server refuses it on save all the same.
   useEffect(() => {
     const url = issueUrl.trim();
-    if (!url || !repositoryId || url === baseIssueUrl) {
+    if (!url || !repositoryId || url === base.issueUrl) {
       setIssueUrlError(null);
       return;
     }
@@ -293,19 +351,30 @@ export default function EditPanel({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [issueUrl, repositoryId, baseIssueUrl]);
+  }, [issueUrl, repositoryId, base.issueUrl]);
 
+  // An empty value clears the field; one left out stays as it is, whatever it has become meanwhile.
+  const changes: Partial<WorkItem> = {
+    ...(title !== base.title ? { title } : {}),
+    ...(description !== base.description ? { description } : {}),
+    ...(tagsChanged ? { tags } : {}),
+    ...(repositoryId && repositoryId !== base.repositoryId ? { repositoryId } : {}),
+    ...(overrideChanged ? { aiProviderOverride } : {}),
+    ...(overrideChanged && !(unmatchedAgent && !agentId) ? { aiProviderOverrideId: agentId } : {}),
+    ...(branchNameOverride.trim() !== base.branchNameOverride
+      ? { branchNameOverride: branchNameOverride.trim() }
+      : {}),
+    ...(baseBranchOverride.trim() !== base.baseBranchOverride
+      ? { baseBranchOverride: baseBranchOverride.trim() }
+      : {}),
+    ...(issueUrl.trim() !== base.issueUrl ? { issueUrl: issueUrl.trim() } : {}),
+  };
+  // A loop the form preselected for a new item is not an edit.
+  const { tags: _tags, ...otherChanges } = changes;
+  const preselectedOnly = creating && !loopTouched && !soleTypedLoop && plainTags.length === 0;
   const dirty =
-    title !== baseTitle ||
-    description !== baseDescription ||
-    (loopTouched && loopName !== baseLoop) ||
-    otherTags !== baseOtherTags ||
-    repositoryId !== baseRepositoryId ||
-    aiProviderOverride !== baseAiProviderOverride ||
-    aiProviderOverrideId !== baseAiProviderOverrideId ||
-    branchNameOverride !== baseBranchNameOverride ||
-    baseBranchOverride !== baseBaseBranchOverride ||
-    issueUrl.trim() !== baseIssueUrl ||
+    Object.keys(otherChanges).length > 0 ||
+    (tagsChanged && !preselectedOnly) ||
     attachments.staged.length > 0 ||
     hasChangedPermissions;
 
@@ -325,43 +394,27 @@ export default function EditPanel({
       return;
     }
     const queueIt = creating && queueAfterCreate.current;
-    const chosenLoop = loopName || soleTypedLoop;
-    const missingLoop = !chosenLoop && (queueIt || (queued && detail.templatesLoaded));
-    setLoopError(missingLoop ? "Pick the loop that runs it." : null);
-    if (missingLoop) {
+    const needsLoop = queueIt && !chosenLoop;
+    setLoopError(needsLoop ? "Pick the loop that runs it." : null);
+    if (needsLoop) {
       document.getElementById("wiv2-loop")?.focus();
       return;
     }
     setSubmitting(true);
     setSubmitError(null);
 
-    // The loop's tag is what makes the engine run it; the rest are for filtering.
-    const parsedTags = chosenLoop
-      ? [chosenLoop, ...otherTagList.filter((t) => !sameTag(t, chosenLoop))]
-      : otherTagList;
-
-    const data = {
+    const sent: Baseline = {
+      ...base,
       title,
       description,
-      tags: parsedTags,
-      ...(repositoryId && (creating || repositoryId !== baseRepositoryId) ? { repositoryId } : {}),
+      tags: tagsChanged ? tags : base.tags,
+      repositoryId,
       aiProviderOverride,
-      // Only carry a target when actually overriding, so switching back to
-      // "no override" clears the stored provider.
-      aiProviderOverrideId: overridesProvider ? aiProviderOverrideId : "",
-      // Empty means "back to the generated per-run name", which the server
-      // reads as a deliberate clear rather than "leave it alone".
+      aiProviderOverrideId: agentId,
+      agentName: unmatchedAgent && !agentId ? unmatchedAgent : null,
       branchNameOverride: branchNameOverride.trim(),
-      // Same convention: empty is a deliberate "back to the repository's
-      // default branch", not "leave it alone".
       baseBranchOverride: baseBranchOverride.trim(),
-      // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
-      // An item an earlier press created may hold a link the field no longer does, so it is always sent then.
-      ...(createdId || issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
-      // Only a new item takes them here: sent with it, so no run can start under other ones in between.
-      ...(creating && !createdId && hasChangedPermissions
-        ? { permissions: chosenPermissions }
-        : {}),
+      issueUrl: issueUrl.trim(),
     };
 
     try {
@@ -370,8 +423,8 @@ export default function EditPanel({
       await detail.whileBusy(async () => {
         let saved: WorkItem;
         if (workItem) {
-          saved = await workItemService.update(workItem.id, data as Partial<WorkItem>);
-          setBaseRepositoryId(repositoryId);
+          saved = await workItemService.update(workItem.id, changes);
+          setBase({ ...sent, loopName: tagsChanged ? (saved.loopName ?? null) : base.loopName });
           // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
           // leaves the form open, saying so — the save itself stands.
           if (renameRunBranch && runBranch?.eligible && currentRunId) {
@@ -395,14 +448,21 @@ export default function EditPanel({
             );
             return;
           }
-          saved = await workItemService.update(createdId, data as Partial<WorkItem>);
+          saved = await workItemService.update(createdId, changes);
+          setBase(sent);
         } else {
           // The buttons alone decide where it goes, not the repository's "New items start in".
           saved = await workItemService.create({
-            ...(data as Partial<WorkItem>),
+            ...changes,
+            title,
+            description,
+            tags,
+            // Sent with it, so no run can start under other ones in between.
+            ...(hasChangedPermissions ? { permissions: chosenPermissions } : {}),
             startInBacklog: true,
           });
           setCreatedId(saved.id);
+          setBase(sent);
         }
         onSave(saved);
 
@@ -499,14 +559,12 @@ export default function EditPanel({
                 />
               </div>
               <div className="form-group">
-                <span
-                  id="wiv2-loop-label"
-                  className={queued ? "detail-label is-required" : "detail-label"}
-                >
-                  Loop{!queued && <small> (needed to queue)</small>}
+                <span id="wiv2-loop-label" className="detail-label">
+                  Loop <small>{base.queued ? "(needed to start)" : "(needed to queue)"}</small>
                 </span>
                 <LoopPicker
                   templates={templates}
+                  missing={missingLoop}
                   value={loopName}
                   onChange={(name) => {
                     // The old loop's tag leaves with the choice, and so does the new one's if it was typed as a tag.
@@ -521,7 +579,6 @@ export default function EditPanel({
                     setLoopTouched(true);
                     setLoopError(null);
                   }}
-                  required={queued}
                   error={loopName ? null : loopError}
                   unavailable={
                     detail.templatesLoaded
@@ -561,7 +618,14 @@ export default function EditPanel({
                   required={!unmatchedRepository}
                 >
                   <option value="">
-                    {unmatchedRepository ? "Leave unchanged" : "Select repository..."}
+                    {!unmatchedRepository
+                      ? "Select repository..."
+                      : base.repositoryAddress
+                        ? unmatchedOption(
+                            base.repositoryAddress.split("/").pop()!,
+                            base.severalRepositoriesMatch,
+                          )
+                        : "Leave unchanged"}
                   </option>
                   {detail.repositories.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -580,7 +644,7 @@ export default function EditPanel({
                         <>
                           Now:{" "}
                           <span className="wiv2-edit-address">
-                            {workItem.repositoryAddress ?? "no repository address"}
+                            {base.repositoryAddress ?? "no repository address"}
                           </span>
                           . Choosing a repository changes it for every ILD on this board.
                         </>
@@ -638,7 +702,7 @@ export default function EditPanel({
               </div>
               <div className="form-group">
                 <label htmlFor="wiv2-tags">Tags</label>
-                {loopName && (
+                {loopName && loopHasTag && (
                   <span className="wiv2-loop-tag">
                     {loopName} <small>(set by the chosen loop)</small>
                   </span>
@@ -670,10 +734,11 @@ export default function EditPanel({
                     placeholder="e.g. frontend, urgent"
                   />
                 </div>
-                {otherLoops.map((t) => (
-                  <small key={t.id} role="alert" className="form-hint is-problem">
-                    “{t.name}” is also a loop. Two loops match, so neither runs and the item is
-                    parked. Remove the tag or pick that loop instead.
+                {otherLoops.map((name) => (
+                  <small key={name} role="alert" className="form-hint is-problem">
+                    {losesStoredLoop
+                      ? `“${name}” is a loop here and would replace “${storedLoop}”. Remove the tag to keep “${storedLoop}”.`
+                      : `“${name}” is also a loop. Two loops match, so neither runs. Remove the tag or pick that loop instead.`}
                   </small>
                 ))}
                 <small className="form-hint">Other tags, used for filtering on the board.</small>
@@ -754,11 +819,18 @@ export default function EditPanel({
                   <label htmlFor="wiv2-ai-override-agent">Agent</label>
                   <select
                     id="wiv2-ai-override-agent"
-                    value={overridesProvider ? aiProviderOverrideId : ""}
+                    value={agentId}
                     disabled={!overridesProvider}
                     onChange={(e) => setAiProviderOverrideId(e.target.value)}
                   >
-                    <option value="">Select agent...</option>
+                    <option value="">
+                      {unmatchedAgent
+                        ? unmatchedOption(
+                            unmatchedAgent,
+                            detail.aiAgents.some((a) => sameTag(a.name.trim(), unmatchedAgent)),
+                          )
+                        : "Select agent..."}
+                    </option>
                     {overridesProvider &&
                       aiProviderOverrideId &&
                       detail.aiAgents.length > 0 &&

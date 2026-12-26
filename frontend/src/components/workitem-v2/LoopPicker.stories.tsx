@@ -25,13 +25,14 @@ const templates = [
 ];
 
 /** Holds the choice the way the form does. */
-function Hosted(props: { initial: string; error?: string | null }) {
+function Hosted(props: { initial: string; missing?: string | null; error?: string | null }) {
   const [value, setValue] = useState(props.initial);
   return (
     <div style={{ maxWidth: 720 }}>
       <span id="loop-label">Loop</span>
       <LoopPicker
         templates={templates}
+        missing={props.missing}
         value={value}
         onChange={setValue}
         error={props.error}
@@ -44,7 +45,7 @@ function Hosted(props: { initial: string; error?: string | null }) {
 const meta = {
   title: "WorkItem/LoopPicker",
   component: LoopPicker,
-  render: (args) => <Hosted initial={args.value} error={args.error} />,
+  render: (args) => <Hosted initial={args.value} missing={args.missing} error={args.error} />,
   args: { templates, value: "", onChange: () => {}, labelId: "loop-label" },
 } satisfies Meta<typeof LoopPicker>;
 
@@ -67,6 +68,15 @@ export const Preselected: Story = {
   args: { value: "Developer" },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("radio", { name: /Developer/ })).toBeChecked();
+  },
+};
+
+/** The item keeps a loop this ILD does not have unless another is picked. */
+export const NotOnThisIld: Story = {
+  args: { value: "Fast", missing: "Fast" },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByRole("radio", { name: /Fast \(not on this ILD\)/ });
+    await expect(card).toBeChecked();
   },
 };
 

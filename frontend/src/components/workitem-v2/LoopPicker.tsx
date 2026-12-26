@@ -3,12 +3,12 @@ import type { LoopTemplate } from "../../types";
 interface LoopPickerProps {
   /** The loops to choose from: the non-archived templates. */
   templates: LoopTemplate[];
+  /** The loop the item has that is not among them; it can be kept, or picked again. */
+  missing?: string | null;
   /** The chosen loop's name, which is also the tag that makes it run; empty when none. */
   value: string;
   onChange: (name: string) => void;
-  /** Whether the item cannot be saved without one. */
-  required?: boolean;
-  /** Said under the cards when Create or Update is pressed with none chosen. */
+  /** Said under the cards when Create and queue is pressed with none chosen. */
   error?: string | null;
   /** Why there is no list to choose from yet; said instead of the cards and the error. */
   unavailable?: string | null;
@@ -24,9 +24,9 @@ interface LoopPickerProps {
  */
 export default function LoopPicker({
   templates,
+  missing,
   value,
   onChange,
-  required = false,
   error,
   unavailable,
   labelId,
@@ -49,7 +49,20 @@ export default function LoopPicker({
       </small>
     );
   }
-  if (templates.length === 0) {
+  const cards = [
+    ...(missing
+      ? [
+          {
+            id: "missing",
+            name: missing,
+            title: `${missing} (not on this ILD)`,
+            description: "Stays the item's loop unless you pick another.",
+          },
+        ]
+      : []),
+    ...templates.map(({ id, name, description }) => ({ id, name, title: name, description })),
+  ];
+  if (cards.length === 0) {
     return (
       <>
         <small className="form-hint">
@@ -65,22 +78,21 @@ export default function LoopPicker({
         className="loop-picker"
         role="radiogroup"
         aria-labelledby={labelId}
-        aria-required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${labelId}-error` : undefined}
       >
-        {templates.map((t, i) => (
-          <label key={t.id} className={`loop-picker-card${t.name === value ? " is-selected" : ""}`}>
+        {cards.map(({ id, name, title, description }, i) => (
+          <label key={id} className={`loop-picker-card${name === value ? " is-selected" : ""}`}>
             <input
               id={i === 0 ? firstInputId : undefined}
               type="radio"
               name={`${labelId}-loop`}
-              value={t.name}
-              checked={t.name === value}
-              onChange={() => onChange(t.name)}
+              value={name}
+              checked={name === value}
+              onChange={() => onChange(name)}
             />
-            <span className="loop-picker-name">{t.name}</span>
-            {t.description && <span className="loop-picker-description">{t.description}</span>}
+            <span className="loop-picker-name">{title}</span>
+            {description && <span className="loop-picker-description">{description}</span>}
           </label>
         ))}
       </div>
