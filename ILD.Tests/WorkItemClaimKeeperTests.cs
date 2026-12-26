@@ -78,6 +78,20 @@ public sealed class WorkItemClaimKeeperTests : IDisposable
         _notifier.Verify(n => n.WorkItemDeletedAsync("WI-2", It.IsAny<IReadOnlyList<string>>()), Times.Once);
     }
 
+    [Fact]
+    public async Task Announces_a_change_later_when_the_item_could_not_be_read()
+    {
+        _client.SetupSequence(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), "WI-1", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException())
+            .ReturnsAsync(new RemoteWorkItem { Id = "WI-1", Status = RemoteWorkItemStatus.Running });
+        Changes(after: null, latest: 7);
+        Changes(after: 7, latest: 9, "WI-1");
+
+        for (var i = 0; i < 3; i++) await TickAfterAsync(WorkItemClaimKeeper.ChangesInterval);
+
+        _notifier.Verify(n => n.WorkItemStateChangedAsync("WI-1", RemoteWorkItemStatus.Running, RemoteWorkItemStatus.Running), Times.Once);
+    }
+
     private Task TickAfterAsync(TimeSpan by)
     {
         _time.Advance(by);

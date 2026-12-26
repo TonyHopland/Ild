@@ -60,6 +60,13 @@ public static class WorkItemClaimsExtensions
     public static async Task RequireAsync(this IWorkItemClaims claims, string workItemId, Guid? runId = null, CancellationToken ct = default)
         => (await claims.ConfirmAsync(workItemId, runId, ct)).Require();
 
+    /// <summary>As <see cref="RequireAsync"/>, except that an item that no longer exists is left to the caller, which has an answer of its own for it.</summary>
+    public static async Task RequireUnlessGoneAsync(this IWorkItemClaims claims, string workItemId, Guid? runId = null, CancellationToken ct = default)
+    {
+        var check = await claims.ConfirmAsync(workItemId, runId, ct);
+        if (check is not ClaimCheck.Refused { Reason: WorkItemClaims.Deleted }) check.Require();
+    }
+
     public static void Require(this ClaimCheck check)
     {
         switch (check)

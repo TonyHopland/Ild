@@ -158,6 +158,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync(Ct);
+        await factory.PutFromBeforeClaimsAsync(ownItem, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 

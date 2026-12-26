@@ -180,6 +180,7 @@ internal sealed class WorkItemTransitions
                 AboveId = aboveId,
                 BelowId = belowId,
             }, actor);
+            ThrowIfClaimed(spot.Placed.ClaimedBy);
             if (spot.Placed.Item is not { } item) return OutcomeOf(spot.Placed.Outcome);
             await _notifier.WorkItemStateChangedAsync(item.Id, item.Status, item.Status);
         }
@@ -320,11 +321,11 @@ internal sealed class WorkItemTransitions
     }
 
     public Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
-        => ParkWithoutRunAsync(actor, workItemId, reason, spot: null);
+        => ParkWithoutRunAsync(actor, workItemId, reason, spot: null, byPerson: false);
 
-    private async Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason, DropSpot? spot)
+    private async Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason, DropSpot? spot, bool byPerson = true)
     {
-        if (!await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason)) return false;
+        if (!await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason, byPerson: byPerson)) return false;
         await _loopRunStore.SetWorkItemStatusReasonAsync(workItemId, reason);
         return true;
     }
@@ -347,11 +348,39 @@ internal sealed class WorkItemTransitions
     private async Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
         const string reason = "Work item marked Done";
+        await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
+        var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
         if (currentRun != null) await EndRunAsync(currentRun, reason);
-        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, spot, reason,
-            currentLoopRunId: currentRun?.Id ?? Guid.Empty);
+        return await MovedAfterAsync(stopsRun, () => TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, spot, reason,
+            currentLoopRunId: currentRun?.Id ?? Guid.Empty));
     }
+
+    private static void ThrowIfClaimed(string? claimedBy)
+    {
+        if (claimedBy is not null) throw new WorkItemClaimedException(claimedBy);
+    }
+
+    private Task RequireNoOtherHolderAsync(string workItemId)
+        => _claims?.RequireUnlessGoneAsync(workItemId) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// The move that follows the end of the item's run. The run stays ended when the server cannot be reached for it: the
+    /// person is told so, and doing the same again then only moves the item.
+    /// </summary>
+    private static async Task<bool> MovedAfterAsync(bool stoppedRun, Func<Task<bool>> move)
+    {
+        try
+        {
+            return await move();
+        }
+        catch (Exception ex) when (stoppedRun && ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new WorkItemServerNoAnswerException(StoppedButNotMoved);
+        }
+    }
+
+    public const string StoppedButNotMoved = "The run was stopped, but the WorkItem Server did not answer, so the work item was not moved. Try again.";
 
     public Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus)
         => MoveCoreAsync(actor, workItemId, targetStatus, spot: null);
@@ -376,14 +405,15 @@ internal sealed class WorkItemTransitions
         string? actions = null,
         Guid? currentLoopRunId = null,
         string? humanFeedbackReason = null)
-        => TransitionAsync(actor, workItemId, targetStatus, spot: null, reason, actions, currentLoopRunId, humanFeedbackReason, byRun: true);
+        => TransitionAsync(actor, workItemId, targetStatus, spot: null, reason, actions, currentLoopRunId, humanFeedbackReason, byRun: true, byPerson: false);
 
     /// <summary>
     /// Every status change goes through here. With a <paramref name="spot"/> the
     /// server write also places the item there, in the same server transaction.
     /// <paramref name="byRun"/> says that the move is made for the run behind the item: the
     /// server then refuses it when the run no longer has the item, and a live run
-    /// that lost it is ended.
+    /// that lost it is ended. <paramref name="byPerson"/> says that a person or an agent asked for
+    /// it, who is told which ILD holds the item: then a refusal over that throws.
     /// </summary>
     private async Task<bool> TransitionAsync(
         WorkItemActor actor,
@@ -394,7 +424,8 @@ internal sealed class WorkItemTransitions
         string? actions = null,
         Guid? currentLoopRunId = null,
         string? humanFeedbackReason = null,
-        bool byRun = false)
+        bool byRun = false,
+        bool byPerson = true)
     {
         var prevWi = await _reader.GetWorkItemAsync(workItemId);
         if (prevWi == null) return false;
@@ -427,6 +458,7 @@ internal sealed class WorkItemTransitions
                 // The refusal may be that the run lost its item, and confirming then ends it.
                 if (_claims is not null && mover is not null && mover.Id == live?.Id)
                     await _claims.ConfirmAsync(workItemId, mover.Id);
+                if (byPerson) ThrowIfClaimed(resp.ClaimedBy);
                 return false;
             }
             actual = resp.ActualStatus;
@@ -443,6 +475,7 @@ internal sealed class WorkItemTransitions
                 Release = release,
                 ClaimNumber = claimNumber,
             }, actor);
+            ThrowIfClaimed(spot.Placed.ClaimedBy);
             if (spot.Placed.Item is not { } placed) return false;
             actual = placed.Status;
         }
@@ -514,11 +547,13 @@ internal sealed class WorkItemTransitions
 
     public async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
     {
+        await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
         const string reason = "Work item cleaned up to Done";
+        var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
         if (currentRun != null) await EndRunAsync(currentRun, reason);
 
         // Drive the Done transition through the shared path so it clears the
@@ -526,7 +561,8 @@ internal sealed class WorkItemTransitions
         // preview — a finished item can no longer be stopped from the UI.
         try
         {
-            await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, spot: null, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty);
+            return await MovedAfterAsync(stopsRun, () => TransitionAsync(
+                actor, workItemId, RemoteWorkItemStatus.Done, spot: null, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty));
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 
@@ -536,23 +572,31 @@ internal sealed class WorkItemTransitions
     public async Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId)
     {
         const string reason = "Work item sent back to Backlog";
+        await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
+        var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
+        var moved = true;
 
         if (currentRun != null)
             await StopRunIfActiveAsync(currentRun, reason, actor.ChatSessionId);
 
         try
         {
-            var prev = (await _reader.GetWorkItemAsync(workItemId))?.Status;
-            var opts = await _options.ResolveForWorkItemAsync(workItemId);
-            var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
+            moved = await MovedAfterAsync(stopsRun, async () =>
             {
-                TargetStatus = RemoteWorkItemStatus.Backlog,
-                Reason = reason,
-            }, actor);
-            if (resp.Success && prev != resp.ActualStatus)
-                await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
-                    Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
+                var prev = (await _reader.GetWorkItemAsync(workItemId))?.Status;
+                var opts = await _options.ResolveForWorkItemAsync(workItemId);
+                var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
+                {
+                    TargetStatus = RemoteWorkItemStatus.Backlog,
+                    Reason = reason,
+                }, actor);
+                ThrowIfClaimed(resp.ClaimedBy);
+                if (resp.Success && prev != resp.ActualStatus)
+                    await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
+                        Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
+                return resp.Success;
+            });
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 
@@ -568,6 +612,6 @@ internal sealed class WorkItemTransitions
             await RemoveLocalStateAsync(currentRun.Id);
         }
 
-        return true;
+        return moved;
     }
 }

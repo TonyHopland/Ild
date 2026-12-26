@@ -110,6 +110,114 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         Assert.Equal(1, (await _gamingPc.RunOfAsync(second))!.ClaimNumber);
     }
 
+    [Fact]
+    public async Task An_item_another_ild_holds_shows_only_what_the_server_says_and_nothing_here_changes_it()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _gamingPc.AddRunAsync(id, claimNumber: 0, LoopRunStatus.Failed);
+        var old = (await _gamingPc.RunOfAsync(id))!.Id;
+        var request = await _gamingPc.AddRequestAsync(id);
+        await _laptop.SchedulerPassAsync();
+        await _laptop.ParkAsync(id, "Which colour?");
+        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        async Task<JsonElement> GetAsync(string path) => await person.GetFromJsonAsync<JsonElement>($"/api/v1/{path}", Ct);
+        async Task RefusedAsync(HttpMethod method, string path)
+        {
+            var refused = await person.SendAsync(new HttpRequestMessage(method, $"/api/v1/{path}") { Content = JsonContent.Create(new { }) }, Ct);
+            var body = await refused.Content.ReadAsStringAsync(Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.Conflict, $"{method} {path}: {refused.StatusCode} {body}");
+            Assert.Equal("""{"error":"Claimed by Laptop","claimedBy":"Laptop"}""", body);
+        }
+
+        var item = await GetAsync($"workitems/{id}");
+        var claim = item.GetProperty("claim");
+        Assert.Equal(("Laptop", false, JsonValueKind.Null),
+            (claim.GetProperty("holder").GetProperty("name").GetString(), claim.GetProperty("isMine").GetBoolean(), claim.GetProperty("lapsed").ValueKind));
+        Assert.Equal("Which colour?", item.GetProperty("statusReason").GetString());
+        AssertNothingOfThisIld(item);
+        Assert.Equal(claim.GetRawText(), (await GetAsync($"agent/workitems/{id}")).GetProperty("claim").GetRawText());
+        Assert.Equal(claim.GetRawText(), (await GetAsync("agent/workitems"))[0].GetProperty("claim").GetRawText());
+        Assert.Equal(claim.GetRawText(), (await GetAsync("workitems/page?status=HumanFeedback&brief=true")).GetProperty("items")[0].GetProperty("claim").GetRawText());
+        Assert.Equal(1, (await GetAsync("workitems/counts")).GetProperty("waitingElsewhere").GetInt32());
+        Assert.Equal(0, (await GetAsync("requests?state=pending&brief=true")).GetArrayLength());
+
+        await RefusedAsync(HttpMethod.Post, $"workitems/{id}/cleanup-to-done");
+        await RefusedAsync(HttpMethod.Post, $"agent/workitems/{id}/queue");
+        await RefusedAsync(HttpMethod.Post, $"loopruns/{old}/nodes/{Guid.NewGuid()}/retry");
+        await RefusedAsync(HttpMethod.Post, $"requests/{request}/approve");
+        Assert.Equal(RequestStates.Pending, (await GetAsync($"requests/{request}")).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await person.PutAsJsonAsync($"/api/v1/loopruns/{old}/retain", new { retain = true }, Ct)).StatusCode);
+
+        await LapseAsync(id);
+        item = await GetAsync($"workitems/{id}");
+        Assert.Equal(("Laptop", false), (item.GetProperty("claim").GetProperty("lapsed").GetProperty("name").GetString(), item.GetProperty("claim").GetProperty("lapsed").GetProperty("wasMine").GetBoolean()));
+        AssertNothingOfThisIld(item);
+        Assert.Equal(0, (await GetAsync("workitems/counts")).GetProperty("waitingElsewhere").GetInt32());
+    }
+
+    private static void AssertNothingOfThisIld(JsonElement item)
+    {
+        foreach (var field in new[] { "currentLoopRunId", "latestLoopRunId", "worktreePath", "branchName", "humanFeedbackReason", "humanFeedbackActions", "prStatus", "prUrl", "startedAt" })
+            Assert.True(item.GetProperty(field).ValueKind == JsonValueKind.Null, $"{field} is {item.GetProperty(field)}");
+        Assert.Equal(0, item.GetProperty("pendingRequestCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task What_another_ilds_run_left_waiting_is_not_told_as_an_old_run_here_saw_it()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _gamingPc.AddRunAsync(id, claimNumber: 0, LoopRunStatus.Failed);
+        await _laptop.SchedulerPassAsync();
+        await _laptop.ParkAsync(id, "NodeFailed", release: true);
+
+        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        var item = await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{id}", Ct);
+
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("claim").GetProperty("holder").ValueKind);
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("currentLoopRunId").ValueKind);
+        Assert.Equal("NodeFailed", item.GetProperty("statusReason").GetString());
+    }
+
+    [Fact]
+    public async Task Cleaning_up_asks_first_and_can_be_repeated_when_the_server_goes_away_after_the_run_was_stopped()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        var person = await _laptop.Factory.CreateAuthenticatedClientAsync();
+        async Task<(HttpStatusCode, string?)> CleanUpAsync()
+        {
+            var answer = await person.PostAsync($"/api/v1/workitems/{id}/cleanup-to-done", null, Ct);
+            var body = await answer.Content.ReadAsStringAsync(Ct);
+            return (answer.StatusCode, body.Length == 0 ? null : JsonDocument.Parse(body).RootElement.GetProperty("error").GetString());
+        }
+
+        _laptop.Unreachable = _ => true;
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "The WorkItem Server did not answer. Nothing was changed."), await CleanUpAsync());
+        Assert.Equal(LoopRunStatus.Running, (await _laptop.RunOfAsync(id))!.Status);
+
+        _laptop.Unreachable = path => path.EndsWith("/transition", StringComparison.Ordinal);
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "The run was stopped, but the WorkItem Server did not answer, so the work item was not moved. Try again."), await CleanUpAsync());
+        Assert.Equal(LoopRunStatus.Cancelled, (await _laptop.RunOfAsync(id))!.Status);
+
+        _laptop.Unreachable = _ => false;
+        Assert.Equal((HttpStatusCode.OK, null), await CleanUpAsync());
+        Assert.Equal((null, 1L, WorkItemStatus.Done), await ClaimAsync(id));
+    }
+
+    [Fact]
+    public async Task Deleting_the_run_an_item_waits_with_gives_the_item_up()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        await _laptop.ParkAsync(id, "Which colour?");
+        var person = await _laptop.Factory.CreateAuthenticatedClientAsync();
+
+        var deleted = await person.DeleteAsync($"/api/v1/loopruns/{(await _laptop.RunOfAsync(id))!.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal((null, 1L, WorkItemStatus.HumanFeedback), await ClaimAsync(id));
+    }
+
     private async Task<string> NewItemAsync(WorkItemStatus status, string? branch = null)
     {
         using var client = _board.AuthedClient();
@@ -142,6 +250,9 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
 
         public ApiFactory Factory { get; }
 
+        /// <summary>The paths of the WorkItem server that this ILD gets no answer from.</summary>
+        public Func<string, bool> Unreachable { get; set; } = _ => false;
+
         public Ild(string name, WorkItemServerFactory board)
         {
             var engine = new Mock<ILoopEngine>();
@@ -164,8 +275,37 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                     services.ReplaceSingleton<ILocalNameBook>(new EveryItemHasALoop());
                     services.RemoveAll<IWorkItemServerClient>();
                     services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>()
-                        .ConfigurePrimaryHttpMessageHandler(() => board.Server.CreateHandler());
+                        .ConfigurePrimaryHttpMessageHandler(() => new Line(this) { InnerHandler = board.Server.CreateHandler() });
                 });
+        }
+
+        private sealed class Line(Ild ild) : DelegatingHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+                => ild.Unreachable(request.RequestUri!.AbsolutePath) ? throw new HttpRequestException("no route") : base.SendAsync(request, ct);
+        }
+
+        public Task<Guid> AddRequestAsync(string workItemId) => InDatabaseAsync(async db =>
+        {
+            var request = new Request
+            {
+                Id = Guid.NewGuid(), Kind = RequestKinds.WorkItemEdit, WorkItemId = workItemId, TargetKey = "edit", Payload = "{}", Snapshot = "{}",
+                State = RequestStates.Pending, RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(), RequesterDetail = "a chat", CreatedAt = DateTime.UtcNow,
+            };
+            db.Add(request);
+            await db.SaveChangesAsync(Ct);
+            return request.Id;
+        });
+
+        /// <summary>The item's run here stops for a person, or ends when it gives the item up.</summary>
+        public async Task ParkAsync(string workItemId, string reason, bool release = false)
+        {
+            using var scope = Factory.Services.CreateScope();
+            var moved = await scope.ServiceProvider.GetRequiredService<IWorkItemServerClient>().TransitionAsync(await OptionsAsync(scope), workItemId,
+                new RemoteTransitionRequest { TargetStatus = RemoteWorkItemStatus.HumanFeedback, Reason = reason, Release = release }, ILD.Core.Services.Remote.WorkItemActor.System("test", "test"), Ct);
+            Assert.True(moved.Success, moved.Reason);
+            await InDatabaseAsync(db => db.LoopRuns.Where(r => r.WorkItemId == workItemId).ExecuteUpdateAsync(
+                s => s.SetProperty(r => r.Status, release ? LoopRunStatus.Failed : LoopRunStatus.WaitingHuman), Ct));
         }
 
         public Task AddRepositoryAsync() => InDatabaseAsync(async db =>
@@ -188,14 +328,14 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
             await scope.ServiceProvider.GetRequiredService<IWorkItemClaims>().SettleAllAsync(await OptionsAsync(scope), Ct);
         }
 
-        public Task AddRunAsync(string workItemId, long? claimNumber) => InDatabaseAsync(async db =>
+        public Task AddRunAsync(string workItemId, long? claimNumber, LoopRunStatus status = LoopRunStatus.Running) => InDatabaseAsync(async db =>
         {
             var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"t-{Guid.NewGuid():N}" };
             var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
             var node = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, Label = "ai", NodeType = NodeType.AI };
             var run = new LoopRun
             {
-                Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running,
+                Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = status,
                 StartedAt = DateTime.UtcNow, ClaimNumber = claimNumber,
             };
             db.AddRange(template, version, node, run,

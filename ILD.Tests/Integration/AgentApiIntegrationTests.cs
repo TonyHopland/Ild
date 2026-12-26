@@ -375,6 +375,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
             });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
+        await factory.PutFromBeforeClaimsAsync(itemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
 
         var put = await client.PutAsJsonAsync($"/api/v1/workitems/{itemId}", new
         {

@@ -93,6 +93,10 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ILD_DB_CONNECTION_STRING", null);
     }
 
+    /// <inheritdoc cref="FakeWorkItemServerHarness.PutFromBeforeClaimsAsync"/>
+    public Task PutFromBeforeClaimsAsync(string id, ILD.Core.Services.Remote.RemoteWorkItemStatus status)
+        => _serverHarness.PutFromBeforeClaimsAsync(id, status);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");

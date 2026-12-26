@@ -284,6 +284,7 @@ public class LoopEngineStartRunEventsTests
         rig.Loops(rig.Template());
         rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
+        await rig.Db.Server.PutFromBeforeClaimsAsync(workItemId, RemoteWorkItemStatus.Running);
 
         await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();

@@ -81,8 +81,12 @@ internal sealed class WorkItemReader
         WorkItemPermissionDefaults.PermissionDefaults defaults)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
+        if (remote.Claim?.IsElsewhere == true) (runs, statusReason, pendingRequests) = ([], null, 0);
         var currentRun = CurrentRun(runs);
+        if (currentRun is not null && WaitsForAnotherIld(remote, currentRun, statusReason)) currentRun = null;
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
+        if (currentRun is null && remote.StatusReason is { } reason && reason != view.StatusReason)
+            (view.StatusReason, view.StatusReasonAt) = (reason, null);
         view.PendingRequestCount = pendingRequests;
         view.Permissions ??= await _permissions.ReadAsDefaultsAsync(remote, defaults);
         if (view.Attachments.Count > 0)
@@ -173,6 +177,20 @@ internal sealed class WorkItemReader
         => runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman)
            ?? (LatestRun(runs) is { Status: not LoopRunStatus.Completed } latest ? latest : null);
 
+    /// <summary>
+    /// Whether the unclaimed item waits for a person over something newer than <paramref name="run"/>, which ended here: its
+    /// number went up since, and the reason it waits is not one this ILD gave.
+    /// </summary>
+    private static bool WaitsForAnotherIld(RemoteWorkItem item, LoopRun run, WorkItemStatusReason? given)
+        => item is { Status: RemoteWorkItemStatus.HumanFeedback, StatusReason: { } reason, Claim: { Holder: null } claim }
+            && RunCleanup.IsFinished(run) && claim.Number > (run.ClaimNumber ?? 0) && reason != given?.Text;
+
+    public async Task<IReadOnlySet<string>> ListElsewhereAsync()
+    {
+        var all = await _server.ListAsync(await _options.ResolveForRepositoryAsync(null), status: null, tags: null);
+        return all.Where(w => w.Claim?.IsElsewhere == true).Select(w => w.Id).ToHashSet();
+    }
+
     /// <summary>As <see cref="WorkItemView.IssueRepositoryId"/>, for an item read without its view.</summary>
     internal async Task<Guid?> IssueRepositoryIdAsync(RemoteWorkItem item)
         => item.RepositoryId ?? CurrentRun(await _loopRunStore.GetAllByWorkItemAsync(item.Id))?.RepositoryId;
@@ -185,7 +203,8 @@ internal sealed class WorkItemReader
         var byStatus = matching.GroupBy(w => w.Status).ToDictionary(g => g.Key, g => g.Count());
         return new WorkItemCounts(
             Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s)),
-            matching.Count(w => w.StartBlock is not null && w.Status is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready));
+            matching.Count(w => w.StartBlock is not null && w.Status is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready),
+            matching.Count(w => w.Status == RemoteWorkItemStatus.HumanFeedback && w.Claim?.IsHeldElsewhere == true));
     }
 
     public async Task<IReadOnlyList<string>> ListTagsAsync()
@@ -254,7 +273,9 @@ internal sealed class WorkItemReader
                 w.Ild?.RepositoryAddress,
                 w.StartBlock,
                 w.Ild?.LoopName,
-                w.Ild?.AgentName))
+                w.Ild?.AgentName,
+                w.StatusReason,
+                WorkItemClaimView.From(w.Claim)))
             .ToList();
     }
 
@@ -382,7 +403,7 @@ internal sealed class WorkItemReader
             Priority = remote.Priority,
             Status = remote.Status,
             Tags = remote.Tags,
-            HumanFeedbackActions = remote.HumanFeedbackActions,
+            HumanFeedbackActions = remote.Claim?.IsElsewhere == true ? null : remote.HumanFeedbackActions,
             AiProviderOverride = remote.AiProviderOverride,
             AiProviderOverrideId = remote.AiProviderOverrideId,
             AgentName = remote.Ild?.AgentName,
@@ -408,6 +429,7 @@ internal sealed class WorkItemReader
             HumanFeedbackReason = run?.HumanFeedbackReason,
             StatusReason = statusReason?.Text,
             StatusReasonAt = statusReason?.At,
+            Claim = WorkItemClaimView.From(remote.Claim),
             CurrentLoopRunId = run?.Id,
             LatestLoopRunId = timingRun?.Id,
             CurrentNodeLabel = ResolveCurrentNodeLabel(run),

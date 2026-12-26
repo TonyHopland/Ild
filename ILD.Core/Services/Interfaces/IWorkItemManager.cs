@@ -90,6 +90,9 @@ public interface IWorkItemManager
     /// </summary>
     Task<WorkItemCounts> CountAsync(WorkItemListQuery query);
 
+    /// <summary>The items another ILD holds or was the last to hold, whose requests here nobody can decide now.</summary>
+    Task<IReadOnlySet<string>> ListElsewhereAsync();
+
     /// <summary>Every distinct tag carried by any work item, sorted case-insensitively.</summary>
     Task<IReadOnlyList<string>> ListTagsAsync();
 

@@ -20,9 +20,11 @@ public class RequestsController : ControllerBase
     private readonly IRequestStore _requests;
     private readonly ILoopRunStore _runs;
     private readonly RequestViewer _viewer;
+    private readonly IWorkItemManager _workItems;
 
-    public RequestsController(IRequestService service, IRequestStore requests, ILoopRunStore runs, RequestViewer viewer)
+    public RequestsController(IRequestService service, IRequestStore requests, ILoopRunStore runs, RequestViewer viewer, IWorkItemManager workItems)
     {
+        _workItems = workItems;
         _service = service;
         _requests = requests;
         _runs = runs;
@@ -58,8 +60,25 @@ public class RequestsController : ControllerBase
             if (requesterIds.Count == 0) return Ok(Array.Empty<object>());
         }
         var found = await _requests.ListAsync(new RequestQuery(workItemId, requesterKind, requesterId, state, kind, requesterIds), ct);
+        if (state == RequestStates.Pending && requesterKind is null)
+            found = await WithoutThoseElsewhereAsync(found);
         if (brief) return Ok(found.Select(r => new { r.Id, r.Kind, r.WorkItemId, r.CreatedAt }));
         return Ok(await _viewer.ViewAsync(found, User.Identity?.Name, includeDocument: false, ct));
+    }
+
+    /// <summary>A request on an item another ILD holds cannot be decided here, so it does not wait for anybody meanwhile.</summary>
+    private async Task<IReadOnlyList<Request>> WithoutThoseElsewhereAsync(IReadOnlyList<Request> requests)
+    {
+        if (requests.All(r => r.WorkItemId is null)) return requests;
+        try
+        {
+            var elsewhere = await _workItems.ListElsewhereAsync();
+            return requests.Where(r => r.WorkItemId is not { } id || !elsewhere.Contains(id)).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            return requests;
+        }
     }
 
     /// <summary>One request, with a loop template request's whole document.</summary>

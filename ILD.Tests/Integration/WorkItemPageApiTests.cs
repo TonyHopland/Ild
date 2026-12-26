@@ -483,7 +483,7 @@ public class WorkItemPageApiTests
         var counts = await GetJsonAsync(host.Human, $"/api/v1/workitems/counts?{filter}");
 
         Assert.Equal(
-            StatusNames.Append("cannotStart").OrderBy(n => n, StringComparer.Ordinal),
+            StatusNames.Append("cannotStart").Append("waitingElsewhere").OrderBy(n => n, StringComparer.Ordinal),
             counts.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         foreach (var status in StatusNames)
         {

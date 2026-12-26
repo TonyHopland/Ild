@@ -121,12 +121,20 @@ public sealed class WorkItemView
     public string? HumanFeedbackReason { get; set; }
 
     /// <summary>
-    /// Why the item waits on a person when no run says so: a start that failed
-    /// before its run existed, or a manual move to HumanFeedback with no live
-    /// run. Null once a run starts. Kept on this ILD instance, not the server.
+    /// Why the item waits on a person when no run here says so: a start that failed
+    /// before its run existed, a manual move to HumanFeedback with no live run, or what
+    /// another ILD's run waits for. Null once a run starts here.
     /// </summary>
     public string? StatusReason { get; set; }
+
+    /// <summary>When this ILD gave <see cref="StatusReason"/>; null when another did.</summary>
     public DateTime? StatusReasonAt { get; set; }
+
+    /// <summary>
+    /// Which ILD works on the item; null from a server without claims. While another one holds it, and after it stopped
+    /// answering, everything this view takes from a run of this ILD is left out.
+    /// </summary>
+    public WorkItemClaimView? Claim { get; set; }
 
     public Guid? CurrentLoopRunId { get; set; }
 

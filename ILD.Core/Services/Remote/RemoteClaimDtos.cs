@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ILD.Core.Services.Remote;
 
 /// <summary>The claim on a work item (mirrors the WorkItem server's): which ILD works on it, and which one last did.</summary>
@@ -14,6 +16,13 @@ public sealed class RemoteWorkItemClaim
 
     /// <summary>This ILD held the item last and nobody touched it since, so its run can take it back.</summary>
     public bool CanResume { get; set; }
+
+    [JsonIgnore]
+    public bool IsHeldElsewhere => Holder is { IsYou: false };
+
+    /// <summary>Another ILD holds the item or was the last to, so nothing this ILD still has of it says how it stands.</summary>
+    [JsonIgnore]
+    public bool IsElsewhere => IsHeldElsewhere || (Holder is null && Lapsed is { WasYou: false });
 }
 
 public sealed record RemoteClaimHolder(string Name, string? Url, bool IsYou, DateTime? LastSeenAt, DateTime? ExpiresAt);
@@ -75,8 +84,12 @@ public sealed class WorkItemClaimedException(string reason, string? claimedBy) :
     public string? ClaimedBy { get; } = claimedBy;
 }
 
-/// <summary>The WorkItem server did not say whether this ILD may act on a work item (HTTP 503); nothing was changed.</summary>
-public sealed class WorkItemServerNoAnswerException() : Exception(Text)
+/// <summary>The WorkItem server did not say whether this ILD may act on a work item (HTTP 503); nothing was changed, unless the message says what was.</summary>
+public sealed class WorkItemServerNoAnswerException(string message) : Exception(message)
 {
+    public WorkItemServerNoAnswerException() : this(Text)
+    {
+    }
+
     public const string Text = "The WorkItem Server did not answer. Nothing was changed.";
 }
