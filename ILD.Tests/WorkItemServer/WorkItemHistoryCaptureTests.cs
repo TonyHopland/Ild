@@ -522,6 +522,7 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
         var row = await _db.WorkItems.SingleAsync(w => w.Id == item.Id, Ct);
         row.LastHeartbeatAt = _clock.Now.AddHours(-2);
         _db.Entry(row).Property(w => w.LastHeartbeatAt).IsModified = true;
+        (await _db.SweepState.SingleAsync(Ct)).LastSweepAt = _clock.Now;
         await _db.SaveChangesAsync(Ct);
         var before = (await RowsAsync(item.Id)).Count;
 
