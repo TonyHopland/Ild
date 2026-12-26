@@ -81,6 +81,19 @@ export const OnlyThingsToSortOut: Story = {
   },
 };
 
+export const FewerThanOffered: Story = {
+  ...phone,
+  args: { onFill: fn(async () => 0) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Fill in 42 work items" }));
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      /^0 of 42 work items got a repository address\. .*WorkItem Server is older/,
+    );
+    await fitsWidth(canvasElement);
+  },
+};
+
 export const Refused: Story = {
   ...phone,
   args: {
