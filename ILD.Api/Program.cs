@@ -311,9 +311,9 @@ try
 
             // When the remote work-item scheduler is enabled, startup recovery
             // belongs to RemoteWorkItemStartupReconciler: it consults the
-            // server before resuming, so a run whose work item the server has
-            // since reclaimed (stale heartbeat) is cancelled instead of blindly
-            // resumed into a duplicate of the freshly claimed run.
+            // server before resuming, claims back a work item the server has
+            // since reclaimed (stale heartbeat), and cancels the run only if
+            // that claim is refused or the item is finished, gone or moved away.
             var schedulerOpts = scope.ServiceProvider
                 .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<ILD.Core.Services.Remote.WorkItemSchedulerOptions>>()
                 .CurrentValue;

@@ -13,13 +13,18 @@ namespace ILD.Core.Services.Remote;
 /// <summary>
 /// Runs once at startup to reconcile local loop-run state with the remote
 /// WorkItem server. For every local LoopRun in Running or WaitingHuman
-/// status the reconciler queries the server for the work item's current
-/// state and either resumes execution via the recovery manager (server says
+/// status the reconciler polls the server for the work item's current state
+/// and either resumes execution via the recovery manager (server says
 /// Running), leaves the run parked without resuming (server says
-/// HumanFeedback/WaitingForIld — a human has to respond first), or cancels
-/// the local run (item gone, Done, or reclaimed by the server) so an
-/// orphaned Running row can't be resurrected by a later restart and fight
-/// the fresh run.
+/// HumanFeedback/WaitingForIld — a human has to respond first), takes the item
+/// back first (server says Ready, see <see cref="WorkItemTakeBack"/>), or
+/// cancels the local run (item gone, Done, moved away, or claimed by someone
+/// else) so an orphaned Running row can't be resurrected by a later restart
+/// and fight the fresh run.
+///
+/// The poll heartbeats every item before it returns the statuses, so the
+/// server cannot hand one back to Ready between the read and the next
+/// heartbeat.
 ///
 /// Cancelling is what makes the poller's derived active set honest: the
 /// scheduler heartbeats exactly the work items behind live local runs, so a
@@ -77,6 +82,8 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
             var recovery = sp.GetRequiredService<IRecoveryManager>();
             var engine = sp.GetRequiredService<ILoopEngine>();
             var client = sp.GetRequiredService<IWorkItemServerClient>();
+            var takeBack = sp.GetRequiredService<WorkItemTakeBack>();
+            var actor = WorkItemActor.System(sp.GetRequiredService<BootstrapCredentials>().Username, "recovery");
 
             var serverOpts = new WorkItemServerOptions
             {
@@ -92,11 +99,14 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
             var resumed = 0;
             var cleaned = 0;
 
+            var items = allActive.Count == 0
+                ? new Dictionary<string, RemoteWorkItem>()
+                : (await client.PollAsync(serverOpts, allActive.Select(r => r.WorkItemId).Distinct().ToList(), actor, cancellationToken))
+                    .ActiveItems.ToDictionary(w => w.Id);
+
             foreach (var run in allActive)
             {
-                var wi = await client.GetAsync(serverOpts, run.WorkItemId, cancellationToken);
-
-                if (wi == null)
+                if (!items.TryGetValue(run.WorkItemId, out var wi))
                 {
                     // Work item no longer exists on server — cancel the orphan
                     // run so a later restart can't resurrect it.
@@ -108,7 +118,30 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                     continue;
                 }
 
-                switch (wi.Status)
+                var status = wi.Status;
+                if (status == RemoteWorkItemStatus.Ready)
+                {
+                    try
+                    {
+                        if (!await takeBack.TakeBackAsync(run))
+                        {
+                            cleaned++;
+                            continue;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // Not a refusal: the run is kept, and a scheduler pass tries again.
+                        _log.LogWarning(ex,
+                            "Startup reconcile: could not take work item {WorkItemId} back for run {RunId}",
+                            run.WorkItemId, run.Id);
+                        reconciled++;
+                        continue;
+                    }
+                    status = RemoteWorkItemStatus.Running;
+                }
+
+                switch (status)
                 {
                     case RemoteWorkItemStatus.Running:
                         if (run.Status == LoopRunStatus.Running)
@@ -179,10 +212,9 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                         break;
 
                     default:
-                        // Backlog, WorkQueue, Ready — the server reclaimed or
-                        // reset the item and will hand it out as a fresh run.
-                        // Cancel the local run so two loops never fight over
-                        // one work item.
+                        // Backlog, WorkQueue — a person reset the item and it
+                        // will be handed out as a fresh run. Cancel the local
+                        // run so two loops never fight over one work item.
                         await engine.StopRunAsync(run.Id, $"Server reset work item to {wi.Status}");
                         cleaned++;
                         _log.LogInformation(

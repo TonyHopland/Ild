@@ -324,6 +324,47 @@ public sealed class RemoteWorkItemCoordinatorTests
             waiting.Id, RemoteWorkItemStatus.WaitingForIld, RemoteWorkItemStatus.Running), Times.Once);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, false, true)]
+    public async Task Takes_back_a_live_runs_item_instead_of_claiming_it_as_new(bool claimed, bool driven, bool atCapacityGate = false)
+    {
+        var ready = Item(NewId(), RemoteWorkItemStatus.Ready, "build");
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = ready.Id, Status = LoopRunStatus.Running };
+
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+              .ReturnsAsync(new RemotePollResponse { ActiveItems = new[] { ready }, ReadyItems = new[] { ready } });
+        var runStore = NoLiveRunsMock();
+        runStore.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(new[] { ready.Id });
+        runStore.Setup(s => s.GetActiveByWorkItemAsync(ready.Id)).ReturnsAsync(run);
+        // The capacity gate parks a run before any node of it is under way.
+        runStore.Setup(s => s.GetRunningNodeIdAsync(run.Id)).ReturnsAsync(atCapacityGate ? null : Guid.NewGuid());
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), ready.Id, RemoteWorkItemStatus.Running,
+                It.IsAny<string?>(), It.IsAny<string?>(), run.Id, It.IsAny<string?>()))
+            .ReturnsAsync(claimed);
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(driven ? [run.Id] : []);
+        var recovery = new Mock<IRecoveryManager>();
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, engine.Object,
+            runStore.Object, TestActors.Instance,
+            takeBack: new WorkItemTakeBack(workItems.Object, runStore.Object, engine.Object, TestActors.Instance),
+            recovery: recovery.Object);
+
+        // The driven run's pass is also paused and at the cap: neither holds its item back.
+        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: driven ? 1 : 5, claimReadyItems: !driven, ct: TestContext.Current.CancellationToken);
+
+        engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>(), It.IsAny<Guid?>()), claimed ? Times.Never() : Times.Once());
+        Assert.Equal(claimed ? [ready.Id] : [], result.SlotHolders);
+        // Only a run that was cut off meets the recovery policy, and none is started a second time.
+        recovery.Verify(r => r.RecoverRunAsync(run.Id), driven || atCapacityGate ? Times.Never() : Times.Once());
+        engine.Verify(e => e.ResumeRecoveredRunAsync(run.Id), atCapacityGate ? Times.Once() : Times.Never());
+        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task Does_not_claim_ready_items_when_paused()
     {

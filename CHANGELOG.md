@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A run now survives ILD or the WorkItem Server being off for a long time, unless another ILD took its item.**
 - **Rows of the Traffic log in Settings → Network have one straight line, and their text lines up.**
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
 - **A refused move says why.**

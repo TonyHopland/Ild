@@ -368,6 +368,7 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>();
         services.AddScoped<ILoopTemplateResolver, DbLoopTemplateResolver>();
         services.AddScoped<IWorkItemServerOptionsResolver, DbWorkItemServerOptionsResolver>();
+        services.AddScoped<WorkItemTakeBack>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();
         services.AddSingleton<ReadyClaimGate>();

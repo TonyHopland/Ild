@@ -399,7 +399,7 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 1. Restore the **work items** first.
 2. Restore the **ILD data**, within 15 minutes.
 
-The order is not a convention: when ILD starts it cancels every run whose work item is gone, Done or reclaimed, so the work items must be there first. The WorkItem Server hands a claimed item back to Ready after 15 minutes without a heartbeat. Its import sets the heartbeat of every claimed item to the import time, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted, which is why the second step has 15 minutes.
+The order is not a convention: when ILD starts it cancels every run whose work item is gone or Done, so the work items must be there first. The WorkItem Server hands a claimed item back to Ready after 15 minutes without a heartbeat. Its import sets the heartbeat of every claimed item to the import time, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD claims the items back, but another ILD on the same WorkItem Server may have taken them, which is why the second step has 15 minutes.
 
 A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering or an agent terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 
@@ -542,10 +542,9 @@ mid-park and you are back to the hard kill draining exists to replace.
   already clears the 25s host timeout. No manifest change is needed unless you
   raise `ILD_SHUTDOWN_DRAIN_SECONDS`; if you do, raise this to match.
 
-Note that draining bounds how long a stop takes, not whether a run survives one:
-a process down longer than the work-item server's stale-claim window (~15
-minutes) still has its item reclaimed and its local run cancelled on startup, as
-it always did.
+A run also survives a long stop. After about 15 minutes without a heartbeat the
+work-item server returns the item to Ready, and ILD claims it back when it starts
+again. The run is cancelled only if another ILD took the item meanwhile.
 
 ### What happens to the containers and pods ILD made
 

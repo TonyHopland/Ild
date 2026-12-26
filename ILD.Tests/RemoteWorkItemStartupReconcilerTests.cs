@@ -47,24 +47,67 @@ public class RemoteWorkItemStartupReconcilerTests
         Assert.Equal(LoopRunStatus.Running, FreshStatus(db, run.Id));
     }
 
-    [Fact]
-    public async Task Server_reclaimed_item_cancels_the_local_run()
+    [Theory]
+    [InlineData(LoopRunStatus.Running, null)]
+    // A clean shutdown parks the run; it waits for no person.
+    [InlineData(LoopRunStatus.WaitingHuman, HaltReason.Shutdown)]
+    public async Task Item_back_in_Ready_is_claimed_again_and_its_run_recovered(LoopRunStatus status, HaltReason? haltReason)
     {
-        // The server flipped the item back to Ready (stale heartbeat while we
-        // were down). It will be claimed as a fresh run — the orphaned local
-        // Running run must be cancelled, or a later restart resurrects it, it
-        // keeps holding a concurrency slot, and two loops fight over one work
-        // item.
+        var (db, run) = SeedRun(status, isHalted: haltReason is not null, haltReason: haltReason);
+        using var _ = db;
+        var recovery = new Mock<IRecoveryManager>();
+        var workItems = WorkItems(claim: true);
+
+        await RunReconcilerAsync(db, recovery,
+            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), workItems: workItems);
+
+        VerifyMoved(workItems, run, RemoteWorkItemStatus.Running);
+        workItems.Verify(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), RemoteWorkItemStatus.HumanFeedback,
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
+        recovery.Verify(r => r.RecoverRunAsync(run.Id), Times.Once);
+        Assert.Equal(status, FreshStatus(db, run.Id));
+    }
+
+    [Fact]
+    public async Task Run_is_cancelled_when_somebody_else_took_its_item()
+    {
         var (db, run) = SeedRun(LoopRunStatus.Running);
         using var _ = db;
         var recovery = new Mock<IRecoveryManager>();
-        var engine = EngineEndingRuns(db);
 
         await RunReconcilerAsync(db, recovery,
-            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), engine);
+            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), workItems: WorkItems(claim: false));
 
         recovery.Verify(r => r.RecoverRunAsync(It.IsAny<Guid>()), Times.Never);
-        engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
+        Assert.Equal(LoopRunStatus.Cancelled, FreshStatus(db, run.Id));
+    }
+
+    [Fact]
+    public async Task Done_item_ends_the_local_run()
+    {
+        var (db, run) = SeedRun(LoopRunStatus.Running);
+        using var _ = db;
+
+        await RunReconcilerAsync(db, new Mock<IRecoveryManager>(),
+            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Done));
+
+        Assert.Equal(LoopRunStatus.Cancelled, FreshStatus(db, run.Id));
+    }
+
+    [Fact]
+    public async Task Waiting_run_taken_back_still_waits_for_its_person_with_its_buttons()
+    {
+        var (db, run) = SeedRun(LoopRunStatus.WaitingHuman);
+        using var _ = db;
+        ParkAtHumanNode(db, run, "approve");
+        var recovery = new Mock<IRecoveryManager>();
+        var workItems = WorkItems(claim: true);
+
+        await RunReconcilerAsync(db, recovery,
+            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), workItems: workItems);
+
+        VerifyMoved(workItems, run, RemoteWorkItemStatus.HumanFeedback, actions: "approve");
+        recovery.Verify(r => r.RecoverRunAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -112,22 +155,6 @@ public class RemoteWorkItemStartupReconcilerTests
         Assert.Equal(LoopRunStatus.WaitingHuman, FreshStatus(db, run.Id));
     }
 
-    [Fact]
-    public async Task Shutdown_halted_run_whose_item_the_server_reclaimed_is_cancelled_not_resumed()
-    {
-        // The item is being handed out as a fresh run. Resuming ours would put
-        // two loops on one work item — the drain's park does not change that.
-        var (db, run) = SeedRun(LoopRunStatus.WaitingHuman, isHalted: true, haltReason: HaltReason.Shutdown);
-        using var _ = db;
-        var recovery = new Mock<IRecoveryManager>();
-
-        await RunReconcilerAsync(db, recovery,
-            ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready));
-
-        recovery.Verify(r => r.RecoverRunAsync(It.IsAny<Guid>()), Times.Never);
-        Assert.Equal(LoopRunStatus.Cancelled, FreshStatus(db, run.Id));
-    }
-
     // ----- plumbing -----
 
     private static (TestDb db, LoopRun run) SeedRun(
@@ -156,11 +183,43 @@ public class RemoteWorkItemStartupReconcilerTests
     private static Mock<IWorkItemServerClient> ServerReturns(string workItemId, RemoteWorkItemStatus? status)
     {
         var client = new Mock<IWorkItemServerClient>();
-        client.Setup(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), workItemId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(status is null
-                ? null
-                : new RemoteWorkItem { Id = workItemId, Status = status.Value });
+        client.Setup(c => c.PollAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemotePollResponse
+            {
+                ActiveItems = status is null ? [] : [new RemoteWorkItem { Id = workItemId, Status = status.Value }],
+            });
         return client;
+    }
+
+    private static Mock<IWorkItemManager> WorkItems(bool claim)
+    {
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .ReturnsAsync(claim);
+        return workItems;
+    }
+
+    private static void VerifyMoved(Mock<IWorkItemManager> workItems, LoopRun run, RemoteWorkItemStatus status, string? actions = null)
+        => workItems.Verify(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), run.WorkItemId, status,
+            It.IsAny<string?>(), actions, run.Id, It.IsAny<string?>()), Times.Once);
+
+    private static void ParkAtHumanNode(TestDb db, LoopRun run, string answer)
+    {
+        var ask = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = run.LoopTemplateVersionId, Label = "ask", NodeType = NodeType.Human };
+        var next = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = run.LoopTemplateVersionId, Label = "next", NodeType = NodeType.Cleanup };
+        db.Context.LoopNodes.AddRange(ask, next);
+        db.Context.LoopNodeEdges.Add(new LoopNodeEdge
+        {
+            Id = Guid.NewGuid(), SourceNodeId = ask.Id, TargetNodeId = next.Id, EdgeType = EdgeType.Custom, Name = answer,
+        });
+        db.Context.LoopRunNodes.Add(new LoopRunNode
+        {
+            Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = ask.Id, Status = LoopRunNodeStatus.WaitingHuman, StartedAt = DateTime.UtcNow,
+        });
+        run.CurrentNodeId = ask.Id;
+        run.HumanFeedbackReason = HumanFeedbackReasons.HumanInputNeeded;
+        db.Context.SaveChanges();
     }
 
     private static LoopRunStatus FreshStatus(TestDb db, Guid runId)
@@ -193,13 +252,17 @@ public class RemoteWorkItemStartupReconcilerTests
         TestDb db,
         Mock<IRecoveryManager> recovery,
         Mock<IWorkItemServerClient> client,
-        Mock<ILoopEngine>? engine = null)
+        Mock<ILoopEngine>? engine = null,
+        Mock<IWorkItemManager>? workItems = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton(recovery.Object);
         services.AddSingleton(client.Object);
         services.AddSingleton((engine ?? EngineEndingRuns(db)).Object);
+        services.AddSingleton((workItems ?? WorkItems(claim: true)).Object);
+        services.AddSingleton(TestActors.Instance);
+        services.AddSingleton<WorkItemTakeBack>();
         using var sp = services.BuildServiceProvider();
 
         var options = new Mock<IOptionsMonitor<WorkItemSchedulerOptions>>();
