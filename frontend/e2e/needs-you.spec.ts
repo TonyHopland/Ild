@@ -367,6 +367,8 @@ test.describe("needs you", () => {
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
       await expect(answers).toHaveCount(3);
+      const question = detail.locator(".feedback-scroll .markdown-container");
+      expect((await box(question)).width).toBeGreaterThanOrEqual(330);
       const filter = page.locator(".needs-you-filter select");
       await expect(filter).toContainText("extraordinarily");
       await expectOnScreen(page, filter);
