@@ -4,7 +4,14 @@ using ILD.Data.Enums;
 using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
-public sealed record GitAuthOptions(string RemoteUrl, string? ApiKey, string? ProviderType = null);
+public sealed record GitAuthOptions(string RemoteUrl, string? ApiKey, string? ProviderType = null)
+{
+    /// <summary>
+    /// Asked by a push as the last thing before the remote is written to, since the pre-push hook ahead of it can run for
+    /// minutes. It throws to keep the push from going out, and the push throws the same.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforePush { get; init; }
+}
 
 /// <summary>
 /// Details inferred from a remote when adding a repository: the default branch

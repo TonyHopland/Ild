@@ -206,16 +206,24 @@ internal sealed class GitMirror
                 imported = true;
             }
 
-            var push = await GitAsync(["push", "--quiet", "--", auth.RemoteUrl, $"{sha}:refs/heads/{branch}"], auth, ct);
-            if (push.Success)
+            try
             {
-                var track = await GitAsync(["update-ref", $"refs/heads/{branch}", sha], null, ct);
-                if (!track.Success)
-                    _owner._logger?.LogWarning("The mirror could not record {Branch} at {Sha}: {Error}", branch, sha, RepositoryManager.RedactUserInfo(track.StdErr.Trim()));
+                if (auth.BeforePush is { } ask)
+                    await ask(ct);
+                var push = await GitAsync(["push", "--quiet", "--", auth.RemoteUrl, $"{sha}:refs/heads/{branch}"], auth, ct);
+                if (push.Success)
+                {
+                    var track = await GitAsync(["update-ref", $"refs/heads/{branch}", sha], null, ct);
+                    if (!track.Success)
+                        _owner._logger?.LogWarning("The mirror could not record {Branch} at {Sha}: {Error}", branch, sha, RepositoryManager.RedactUserInfo(track.StdErr.Trim()));
+                }
+                return push.Success ? (true, null) : (false, RepositoryManager.RedactUserInfo(push.StdErr));
             }
-            if (imported)
-                await GitAsync(["update-ref", "-d", StagingRef], null, ct);
-            return push.Success ? (true, null) : (false, RepositoryManager.RedactUserInfo(push.StdErr));
+            finally
+            {
+                if (imported)
+                    await GitAsync(["update-ref", "-d", StagingRef], null, CancellationToken.None);
+            }
         }
 
         /// <summary>Null when the mirror does not hold <paramref name="descendant"/>; a commit it lacks is no ancestor of one it holds.</summary>
