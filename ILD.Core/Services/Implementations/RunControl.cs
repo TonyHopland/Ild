@@ -19,26 +19,26 @@ public sealed class RunControl(
     ISchedulerSettingsService schedulerSettings,
     IWorkItemServerOptionsResolver serverOptions,
     IWorkItemScheduler scheduler,
+    BranchHolds branchHolds,
     ILogger<RunControl> logger) : IRunControl
 {
     public async Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
     {
         var opts = await serverOptions.ResolveForWorkItemAsync(workItemId, ct);
         var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(ct);
-        switch (await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct))
+        var start = await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct);
+        switch (start.Result)
         {
             case HandStartResult.NotFound:
                 return RunControlOutcome.WorkItemNotFound;
             case HandStartResult.NotReady:
                 return RunControlOutcome.Refused("Only a Ready item can be started.");
-            case HandStartResult.NoLoop:
-                return RunControlOutcome.Refused(LoopRequiredException.Text);
-            case HandStartResult.MissingRepository:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository).Reason);
-            case HandStartResult.NoRepositoryAddress:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress).Reason);
-            case HandStartResult.SeveralRepositoriesMatch:
-                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch).Reason);
+            case HandStartResult.Blocked:
+                return RunControlOutcome.Refused(start.StartBlock!.Reason);
+            case HandStartResult.ServerTooOld:
+                return RunControlOutcome.Refused(WorkItemClaims.ServerTooOld);
+            case HandStartResult.BranchInUse:
+                return RunControlOutcome.Refused(branchHolds.Get(workItemId)?.Reason ?? "The branch of this item is in use by another item.");
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
             case HandStartResult.ShuttingDown:

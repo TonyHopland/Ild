@@ -88,7 +88,7 @@ public class AiProvidersControllerTagConflictTests
         store.Setup(s => s.CreateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>())).Returns(RivalWins);
         store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>())).Returns(RivalWins);
         var providers = Controller(db, store.Object);
-        var agents = new AiAgentsController(new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits(), db.Context, store.Object, new AiUsageLeases());
+        var agents = new AiAgentsController(new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits(), db.Context, store.Object, new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
         var providerDto = Dto();
         providerDto.IsDefault = true;
         var agentDto = new AiAgentDto { AiProviderId = mine.Id, Name = "mine", IsDefault = true };

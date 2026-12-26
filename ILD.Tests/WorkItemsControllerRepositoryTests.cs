@@ -27,7 +27,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "t",
             RepositoryId = s.RepoB.ToString(),
@@ -53,7 +53,7 @@ public class WorkItemsControllerRepositoryTests
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
         SeedRun(s.Db, id, status, s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "t",
             RepositoryId = s.RepoB.ToString(),
@@ -78,10 +78,10 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "renamed",
-            RepositoryId = sent!,
+            RepositoryId = sent,
         });
 
         Assert.IsType<OkObjectResult>(result);
@@ -99,7 +99,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "renamed",
             RepositoryId = sent,
@@ -120,7 +120,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
         SeedRun(s.Db, id, LoopRunStatus.WaitingHuman, s.RepoA);
-        await s.Controller.Update(id, new WorkItemCreateRequest { Title = "t", RepositoryId = s.RepoB.ToString() });
+        await s.Controller.Update(id, new WorkItemUpdateRequest { Title = "t", RepositoryId = s.RepoB.ToString() });
         Assert.Equal(s.RepoB, (await s.Mgr.GetWorkItemAsync(id))!.RepositoryId);
 
         await s.Controller.GetFiles(id);

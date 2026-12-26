@@ -94,6 +94,10 @@ services:
       # anything that can only write the database. Required rather than optional:
       # unset, the hash is the token's public SHA-256 and the row is forgeable.
       - "ILD_SESSION_TOKEN_PEPPER=${ILD_SESSION_TOKEN_PEPPER:?Set ILD_SESSION_TOKEN_PEPPER in your .env (generate one with: openssl rand -hex 32)}"
+      # The name other ILDs on the same board show for this one, and the address
+      # people reach it at. Empty counts as not set; see docs/configuration.md.
+      - ILD_INSTANCE_NAME=${ILD_INSTANCE_NAME:-}
+      - ILD_PUBLIC_URL=${ILD_PUBLIC_URL:-}
       - ILD_ALLOWED_ORIGINS=${ILD_ALLOWED_ORIGINS:-}
       # The reverse proxies whose X-Forwarded-For ILD believes, as addresses or CIDR
       # ranges; see docs/configuration.md.

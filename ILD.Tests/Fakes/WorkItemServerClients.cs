@@ -11,6 +11,7 @@ internal static class WorkItemServerClients
     public static WorkItemServerClient Over(HttpClient http, params (Guid Id, string CloneUrl)[] repositories)
         => new(http, new ServiceCollection()
             .AddSingleton<IRepositoryAddressBook>(new FixedAddressBook(repositories))
+            .AddSingleton<ILocalNameBook>(new EveryItemHasALoop())
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
 
     private sealed class FixedAddressBook((Guid Id, string CloneUrl)[] repositories) : IRepositoryAddressBook

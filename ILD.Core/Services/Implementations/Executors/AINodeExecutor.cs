@@ -43,7 +43,7 @@ public sealed class AINodeExecutor : INodeExecutor
         // which must peek capacity on the same agent this executor claims a
         // slot against.
         var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
-            providerStore, cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
+            providerStore, cfg.AiProviderTag, wi.AgentOverride);
         if (agent is null)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, agentError!);

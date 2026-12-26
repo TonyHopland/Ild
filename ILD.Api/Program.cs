@@ -180,6 +180,8 @@ try
     hostLogger = Log.Logger;
 
 
+    var identity = app.Services.GetRequiredService<ILD.Core.Services.Interfaces.IInstanceIdentity>();
+
     // Attached here rather than injected: the buffer is a sink, so it is built
     // before the container holding the hub is.
     var logNotifier = app.Services.GetRequiredService<ILD.Api.Configuration.SignalRLogNotifier>();
@@ -305,15 +307,16 @@ try
 
             var settingStore = scope.ServiceProvider.GetRequiredService<ILD.Data.Stores.Interfaces.IAppSettingStore>();
             await ILD.Api.Configuration.TemplateSeeder.SeedWorkItemServerAsync(settingStore);
+            await identity.RefreshNameAsync();
 
             // Recorded once, here, before any work item is read: an item created after it gets no permissions from its old tags (ADR-0047).
             await scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Implementations.WorkItemPermissionCutoff>().GetAsync();
 
             // When the remote work-item scheduler is enabled, startup recovery
             // belongs to RemoteWorkItemStartupReconciler: it consults the
-            // server before resuming, claims back a work item the server has
-            // since reclaimed (stale heartbeat), and cancels the run only if
-            // that claim is refused or the item is finished, gone or moved away.
+            // server before resuming, takes back a work item whose claim timed
+            // out, and cancels the run only if that is refused or the item is
+            // finished, gone or moved away.
             var schedulerOpts = scope.ServiceProvider
                 .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<ILD.Core.Services.Remote.WorkItemSchedulerOptions>>()
                 .CurrentValue;
@@ -366,6 +369,7 @@ try
     app.UseMiddleware<RequestTooLargeMiddleware>();
     app.UseMiddleware<MaintenanceMiddleware>();
     app.UseMiddleware<RunPodLostMiddleware>();
+    app.UseMiddleware<WorkItemClaimedMiddleware>();
 
     var wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
     // Vite names every file under assets/ by its content hash, so a new build

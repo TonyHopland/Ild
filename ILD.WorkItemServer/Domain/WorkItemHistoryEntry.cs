@@ -75,4 +75,7 @@ public class WorkItemHistoryEntry
 
     [MaxLength(WorkItemHistoryFields.MaxReasonLength)]
     public string? Reason { get; set; }
+
+    /// <summary>The ILD that made the change, or null for the server itself and for an ILD without an identity. Never answered.</summary>
+    public Guid? InstanceId { get; set; }
 }

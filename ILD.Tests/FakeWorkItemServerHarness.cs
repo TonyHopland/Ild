@@ -21,6 +21,16 @@ public sealed class FakeWorkItemServerHarness : IDisposable
     public IWorkItemService Service { get; }
     public IWorkItemAttachmentService Attachments { get; }
     public IWorkItemServerClient Client { get; }
+
+    /// <summary>Puts an item where a live run a test seeds without a claim belongs, as an ILD from before claims left it.</summary>
+    public async Task PutFromBeforeClaimsAsync(string id, RemoteWorkItemStatus status)
+    {
+        await ServerDb.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(w => w.Status, (ILD.WorkItemServer.Domain.WorkItemStatus)(int)status)
+            .SetProperty(w => w.ClaimNumber, 0)
+            .SetProperty(w => w.LastInstanceId, (Guid?)null));
+        ServerDb.ChangeTracker.Clear();
+    }
     public IWorkItemServerOptionsResolver Options { get; } = new StubWorkItemServerOptionsResolver();
 
     /// <param name="limits">

@@ -421,7 +421,7 @@ public sealed class ChatScheduleService
     private async Task<(Guid? ChatId, string? Error)> ChatForFiringAsync(ChatSchedule schedule, CancellationToken ct)
     {
         var (agent, error) = await AiNodeProviderResolver.ResolveAsync(
-            _providers, schedule.AiTag, RemoteAiProviderOverrideMode.None, overrideId: null);
+            _providers, schedule.AiTag, AiAgentOverride.None);
         if (agent is null) return (null, error);
 
         if (schedule.ContinueSession && schedule.ContinueChatSessionId is { } continued

@@ -1,5 +1,7 @@
 # ADR-0029: Backup and restore are two encrypted app-level exports
 
+> **Amended by [ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md).** A claim times out in every status, not only Running and WaitingForIld, and every claim gets a fresh 15 minutes after a restore. No backup contains the identity of an ILD, which is a file in its data folder: without it the restored runs end.
+
 A logged-in user can take a backup of ILD's data and restore it on the same or a new
 instance, from Settings > Storage. The first use is the PostgreSQL 17 to 18 upgrade:
 back up on 17, start a fresh 18 volume, restore. A hand-run `pg_dumpall` or

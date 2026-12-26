@@ -8,6 +8,9 @@ public static class AppSettingKeys
     public const string SchedulerMaxConcurrent = "scheduler.maxConcurrent";
     public const string SchedulerIsPaused = "scheduler.isPaused";
 
+    /// <summary>The name this ILD shows on every ILD of its board; unset or blank is the default (<see cref="IInstanceIdentity.Name"/>).</summary>
+    public const string InstanceName = "instance.name";
+
     /// <summary>
     /// Where the first-run "Set up ILD" checklist is: empty before it is first read, <c>started</c> once it has been shown,
     /// <c>completed</c> once a repository, an AI provider, a loop and a work item exist (at once on an install that had the

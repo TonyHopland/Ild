@@ -98,6 +98,19 @@ internal static class WorkItemMapper
 
     public static IldBlockDto? ReadIld(WorkItem w) => ReadIld(w.IldJson);
 
+    /// <summary>The address in the block. Null as well for a block that cannot be read, so that one item does not take a read of several with it.</summary>
+    public static string? ReadRepositoryAddress(string? ildJson)
+    {
+        try
+        {
+            return ReadIld(ildJson)?.RepositoryAddress;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
     public static IldBlockDto? ReadingDefaults(IldBlockDto? ild)
     {
@@ -116,13 +129,14 @@ internal static class WorkItemMapper
         return ild;
     }
 
-    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults, the repository address and the extra members, whatever their text.</summary>
+    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults, the repository address, the loop and agent names and the extra members, whatever their text.</summary>
     public static bool SameIld(IldBlockDto? a, IldBlockDto? b)
     {
         if (a == null || b == null) return a == null && b == null;
         return a.Version == b.Version
             && SamePermissions(a.Permissions, b.Permissions)
             && a.RepositoryAddress == b.RepositoryAddress
+            && a.LoopName == b.LoopName && a.AgentName == b.AgentName
             && SameMembers(a.Extra, b.Extra);
     }
 
@@ -149,7 +163,7 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// Why a block cannot be stored, or null: its version is at least 1, its permissions, when present, give
-    /// all five values (ADR-0049), and its repository address, when present, is not blank or too long.
+    /// all five values (ADR-0049), and its repository address and names, when present, are not blank or too long.
     /// </summary>
     public static string? ValidateIld(IldBlockDto? ild)
     {
@@ -161,6 +175,9 @@ internal static class WorkItemMapper
         if (ild.RepositoryAddress is { } address
             && (string.IsNullOrWhiteSpace(address) || address.Length > IldBlockDto.RepositoryAddressMaxLength))
             return $"The repository address must be 1 to {IldBlockDto.RepositoryAddressMaxLength} characters.";
+        foreach (var (what, name) in new[] { ("loop", ild.LoopName), ("AI agent", ild.AgentName) })
+            if (name != null && (string.IsNullOrWhiteSpace(name) || name.Length > IldBlockDto.NameMaxLength))
+                return $"The {what} name must be 1 to {IldBlockDto.NameMaxLength} characters.";
         return null;
     }
 
@@ -175,24 +192,24 @@ internal static class WorkItemMapper
     }
 
     /// <summary>
-    /// The column value of the stored block with the permissions and, <paramref name="withAddress"/>, the address it lacks
-    /// taken from <paramref name="defaults"/>, or null when there is nothing to take.
+    /// The column value of the stored block with what it lacks taken from <paramref name="defaults"/>: the permissions, the
+    /// address and the loop and agent names. Null when there is nothing to take.
     /// </summary>
-    public static string? FillIld(string? storedJson, IldBlockDto defaults, bool withAddress = true)
+    public static string? FillIld(string? storedJson, IldBlockDto defaults)
     {
-        if (!withAddress) defaults = new IldBlockDto { Version = defaults.Version, Permissions = defaults.Permissions, Extra = defaults.Extra };
         if (ReadIld(storedJson) is not { } stored)
-            return defaults.Permissions == null && defaults.RepositoryAddress == null ? null : SerializeIld(defaults);
-        var lacksPermissions = stored.Permissions == null && defaults.Permissions != null;
-        var lacksAddress = stored.RepositoryAddress == null && defaults.RepositoryAddress != null;
-        if (!lacksPermissions && !lacksAddress) return null;
+            return defaults is { Permissions: null, RepositoryAddress: null, LoopName: null, AgentName: null } ? null : SerializeIld(defaults);
+        var before = (stored.Permissions, stored.RepositoryAddress, stored.LoopName, stored.AgentName);
         stored.Permissions ??= defaults.Permissions;
         stored.RepositoryAddress ??= defaults.RepositoryAddress;
+        stored.LoopName ??= defaults.LoopName;
+        stored.AgentName ??= defaults.AgentName;
+        if (before == (stored.Permissions, stored.RepositoryAddress, stored.LoopName, stored.AgentName)) return null;
         stored.Version = Math.Max(stored.Version, defaults.Version);
         return SerializeIld(stored);
     }
 
-    public static WorkItemDto ToDto(WorkItem w) => new()
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim) => new()
     {
         Id = w.Id,
         Title = w.Title,
@@ -206,6 +223,8 @@ internal static class WorkItemMapper
         Dependencies = ReadDependencies(w),
         PullRequests = ReadPullRequests(w),
         HumanFeedbackActions = w.HumanFeedbackActions,
+        StatusReason = w.StatusReason,
+        Claim = claim,
         CreatedByLoopRunId = w.CreatedByLoopRunId,
         CreatedByChatSessionId = w.CreatedByChatSessionId,
         CreatedByExternalGrantId = w.CreatedByExternalGrantId,
@@ -220,12 +239,12 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// The item with its attachment metadata, for the reads a human or an agent
-    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem)"/>
+    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem, WorkItemClaimDto)"/>
     /// so the poll heartbeat keeps answering without a second query per item.
     /// </summary>
-    public static WorkItemDto ToDto(WorkItem w, IReadOnlyList<WorkItemAttachmentDto> attachments)
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim, IReadOnlyList<WorkItemAttachmentDto> attachments)
     {
-        var dto = ToDto(w);
+        var dto = ToDto(w, claim);
         dto.Attachments = attachments;
         return dto;
     }

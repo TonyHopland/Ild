@@ -249,7 +249,7 @@ public sealed class SetupControllerTests : IDisposable
     public async Task An_unreachable_work_item_server_answers_503_and_leaves_the_state_alone()
     {
         var workItems = new Moq.Mock<ILD.Core.Services.Interfaces.IWorkItemManager>();
-        workItems.Setup(m => m.CountByStatusAsync(Moq.It.IsAny<ILD.Core.Services.Interfaces.WorkItemListQuery>()))
+        workItems.Setup(m => m.CountAsync(Moq.It.IsAny<ILD.Core.Services.Interfaces.WorkItemListQuery>()))
             .Throws(new HttpRequestException("down"));
         using var factory = new ApiFactory(configureServices: services =>
         {

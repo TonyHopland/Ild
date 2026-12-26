@@ -35,7 +35,8 @@ public delegate Task<(NodeSignal Signal, bool ByPerson)?> SignalSource(LoopRun r
 
 public interface ILoopEngine
 {
-    Task StartRunAsync(string workItemId, CancellationToken cancellationToken = default);
+    /// <param name="claimNumber">The number of the claim the item was moved to Running with; the run keeps it.</param>
+    Task StartRunAsync(string workItemId, long? claimNumber = null, CancellationToken cancellationToken = default);
     Task PauseRunAsync(Guid runId);
     Task ResumeRunAsync(Guid runId);
 

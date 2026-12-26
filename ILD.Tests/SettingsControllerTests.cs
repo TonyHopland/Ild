@@ -27,7 +27,7 @@ public sealed class SettingsControllerTests : IDisposable
     private SettingsController Build()
         => new(_db.Settings, _notifier.Object, _scheduler.Object, _schedulerSettings.Object,
             _prPoller.Object, _db.NetworkEdits(_policy.Object, _networkNotifier.Object),
-            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), _runHost);
+            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), _runHost, Mock.Of<IWorkItemClaims>());
 
     private static string RunHostJson(IActionResult result)
         => System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(result).Value!);

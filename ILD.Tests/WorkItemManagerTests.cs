@@ -145,6 +145,7 @@ public class WorkItemManagerTests
             });
         }
         db.Context.SaveChanges();
+        db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running).GetAwaiter().GetResult();
         mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.PrAwaitingMerge).GetAwaiter().GetResult();
         return (id, runId, runNodeId);
     }
@@ -158,6 +159,7 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
         await mgr.TransitionToReadyAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Ready);
 
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
@@ -736,9 +738,8 @@ public class WorkItemManagerTests
         using var _ = db;
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToReadyAsync(TestActors.Human, id);
-        await mgr.TransitionToRunningAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
 
         var ok = await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "PR Awaiting Merge");
 
@@ -2477,6 +2478,7 @@ public class WorkItemManagerTests
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         var runId = SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "Need approval", "[\"approve\",\"reject\"]",
             currentLoopRunId: runId);
 
@@ -2512,6 +2514,7 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         var run = RunTimeline.SeedRun(db, id, RunTimeline.SeedVersion(db), LoopRunStatus.WaitingHuman);
 
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "Need approval", currentLoopRunId: run.Id);
 
         await using (var read = db.Fresh())
@@ -2531,10 +2534,10 @@ public class WorkItemManagerTests
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "reason", "actions");
-        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Backlog);
 
         var wi = await mgr.GetWorkItemAsync(id);
-        Assert.Equal(RemoteWorkItemStatus.Running, wi!.Status);
+        Assert.Equal(RemoteWorkItemStatus.Backlog, wi!.Status);
         Assert.Null(wi.HumanFeedbackReason);
         Assert.Null(wi.HumanFeedbackActions);
     }
@@ -2972,6 +2975,8 @@ public class WorkItemManagerTests
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "ship it", "", repoId);
         var runId = SeedRunWithPr(db, ltvId, id, "https://forgejo/repo/pulls/1", LoopRunStatus.Running, DateTime.UtcNow.AddHours(-1));
+
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
 
         // While the run is alive the PR is visible both ways.
         var before = await mgr.GetWorkItemAsync(id);

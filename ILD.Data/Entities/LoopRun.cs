@@ -217,6 +217,12 @@ public class LoopRun : IHasUpdatedAt
 
     public Guid? RepositoryId { get; set; }
 
+    /// <summary>
+    /// The number of the claim on the work item this run was started under. The run may go on only while that is still
+    /// the item's number. Null on a run from before claims, which the server knows as 0.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
+
     public Guid? CreatedByLoopRunId { get; set; }
 
     [MaxLength(512)]

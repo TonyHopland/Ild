@@ -258,7 +258,7 @@
         "default": null
       },
       "tags": {
-        "description": "Optional list of tags. Each tag determines which loop template executes the work item — a tag must match a loop template name on the ILD instance.",
+        "description": "Optional list of tags. Include the name of exactly one loop to choose what runs the item; other tags are labels.",
         "type": [
           "array",
           "null"

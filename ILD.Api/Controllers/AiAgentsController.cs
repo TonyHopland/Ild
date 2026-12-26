@@ -23,9 +23,12 @@ public class AiAgentsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IProviderStore _providerStore;
     private readonly IAiUsageLeases _leases;
+    private readonly ILocalNameChanges _nameChanges;
 
-    public AiAgentsController(IAgentAdapterRegistry adapterRegistry, AppDbContext db, IProviderStore providerStore, IAiUsageLeases leases)
+    public AiAgentsController(
+        IAgentAdapterRegistry adapterRegistry, AppDbContext db, IProviderStore providerStore, IAiUsageLeases leases, ILocalNameChanges nameChanges)
     {
+        _nameChanges = nameChanges;
         _leases = leases;
         _adapterRegistry = adapterRegistry;
         _db = db;
@@ -98,6 +101,7 @@ public class AiAgentsController : ControllerBase
             return BadRequest(new { error = problem.Message, field = problem.Field });
         if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
+        await _nameChanges.AnnounceAsync();
         return CreatedAtAction(nameof(GetById), new { id = agent.Id }, ToResponse(agent, provider));
     }
 
@@ -119,12 +123,14 @@ public class AiAgentsController : ControllerBase
         Apply(changed, request, agent.AiProvider!.Type);
         if (Problem(agent.AiProvider!, changed) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
+        var nameBefore = agent.Name;
         Apply(agent, request, agent.AiProvider!.Type);
         // Saving the settings is what answers a value the update could not convert.
         if (request.Settings is not null) LegacySettingsConversion.Answered(agent);
         agent.UpdatedAt = DateTime.UtcNow;
         if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags, request.IsDefault == true)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
+        await _nameChanges.AgentRenamedAsync(nameBefore, agent.Name);
         return Ok(ToResponse(agent, agent.AiProvider!));
     }
 
@@ -292,9 +298,10 @@ public class AiAgentsController : ControllerBase
         using var reserved = _leases.TryReserveAgent(id);
         if (reserved is null) return Conflict(new { error = "A run or chat turn is using this agent." });
         // Conditional, so a default mark given meanwhile is never deleted with its agent.
-        return await _db.AiAgents.Where(a => a.Id == id && !a.IsDefault).ExecuteDeleteAsync() > 0
-            ? NoContent()
-            : Conflict(new { error = OnlyDefault });
+        if (await _db.AiAgents.Where(a => a.Id == id && !a.IsDefault).ExecuteDeleteAsync() == 0)
+            return Conflict(new { error = OnlyDefault });
+        await _nameChanges.AnnounceAsync();
+        return NoContent();
     }
 
     private static void Apply(AiAgent agent, AiAgentDto request, string providerType)

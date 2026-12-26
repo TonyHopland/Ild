@@ -22,8 +22,7 @@ public class AgentWorkItemUpdateRequest
 
     /// <summary>
     /// Optional replacement list of tags. Omit (null) to leave tags unchanged;
-    /// tags determine which loop template executes the work item — a tag must
-    /// match a loop template name on the ILD instance.
+    /// different ones choose the item's loop again (ADR-0058).
     /// </summary>
     public List<string>? Tags { get; set; }
 

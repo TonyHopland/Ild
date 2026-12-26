@@ -253,6 +253,7 @@ public class WorkItemsControllerTransitionTests
 
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.HumanFeedback);
         SeedLiveRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.HumanFeedback);
 
         var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Running" });
 

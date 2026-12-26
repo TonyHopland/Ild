@@ -46,7 +46,7 @@ public sealed partial class LoopEngine
         if (wi is null) return "work item not found";
         var cfg = NodeConfig.Parse<NodeConfig.Ai>(node.Config);
         var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
-            sp.GetRequiredService<IProviderStore>(), cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
+            sp.GetRequiredService<IProviderStore>(), cfg.AiProviderTag, wi.AgentOverride);
         if (agent is null) return agentError;
         var traits = sp.GetRequiredService<IAgentAdapterRegistry>().GetTraits(agent.AiProvider!.Type);
         return traits.SupportsSessionResume ? null : $"{traits.DisplayName} can't resume sessions";
@@ -94,7 +94,7 @@ public sealed partial class LoopEngine
 
         await KillStrayCommandsAsync(scope.ServiceProvider, runId);
         if (ended)
-            await ReopenToRetryAsync(run, target, prevOutput, resume, loopRunStore, workItems, eventLog);
+            await ReopenToRetryAsync(run, target, prevOutput, resume, loopRunStore, workItems, eventLog, scope.ServiceProvider.GetService<IWorkItemClaims>());
         else
         {
             var retryNote = resume is not null ? null : WithNote(outOfMemory && await IsAiNodeAsync(scope.ServiceProvider, run, target) ? OutOfMemoryNote(target.Error, resumed: false) : "", note);
@@ -188,15 +188,24 @@ public sealed partial class LoopEngine
     /// live run, while the item still waits on a person; any other ended run is
     /// refused and stays ended. The reopen event and the whole retry are written
     /// together under the run's lock, so a concurrent end or second reopen cannot
-    /// split them and a run is never left reopened but not retried.
+    /// split them and a run is never left reopened but not retried. The run gave its
+    /// claim on the item up when it ended, so it takes that back first.
     /// </summary>
     private static async Task ReopenToRetryAsync(LoopRun run, LoopRunNode target, string? prevOutput, (string SessionId, string Note)? resume,
-        ILoopRunStore store, IWorkItemManager workItems, IEventLogService eventLog)
+        ILoopRunStore store, IWorkItemManager workItems, IEventLogService eventLog, IWorkItemClaims? claims)
     {
         if ((await store.GetLatestByWorkItemAsync(run.WorkItemId))?.Id != run.Id
             || await store.GetActiveByWorkItemAsync(run.WorkItemId) is not null
             || (await workItems.GetWorkItemAsync(run.WorkItemId))?.Status != RemoteWorkItemStatus.HumanFeedback)
             throw new InvalidOperationException(RetryOfEndedRunRefused);
+        if (claims is not null)
+            switch (await claims.TakeBackAsync(run, RemoteWorkItemStatus.Running))
+            {
+                case ClaimCheck.Refused refused:
+                    throw new InvalidOperationException(refused.Reason);
+                case ClaimCheck.NoAnswer:
+                    throw new InvalidOperationException("The WorkItem Server did not answer. Nothing was changed.");
+            }
 
         await eventLog.AppendAlongsideAsync(run.Id, EventType.RunReopened,
             $"Reopened to retry {target.NodeLabel ?? "a step"}", target.LoopNodeId, target.Id, edgeName: null,

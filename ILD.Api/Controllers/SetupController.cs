@@ -52,9 +52,9 @@ public class SetupController : ControllerBase
         if (!finished && canRun)
         {
             var (counts, outage) = await WorkItemServerOutage.TryAsync(
-                _logger, "Setup status", () => _workItemManager.CountByStatusAsync(new WorkItemListQuery()));
+                _logger, "Setup status", () => _workItemManager.CountAsync(new WorkItemListQuery()));
             if (outage is not null) return outage;
-            hasWorkItem = counts!.Values.Sum() > 0;
+            hasWorkItem = counts!.ByStatus.Values.Sum() > 0;
         }
 
         if (!finished)

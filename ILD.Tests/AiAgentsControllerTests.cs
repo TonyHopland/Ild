@@ -32,7 +32,7 @@ public sealed class AiAgentsControllerTests : IDisposable
     private AiAgentsController Agents()
     {
         _db.Context.ChangeTracker.Clear();
-        return new(Registry(), _db.Context, _db.Providers, new AiUsageLeases());
+        return new(Registry(), _db.Context, _db.Providers, new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
     }
 
     private AiProvidersController Providers()
@@ -203,7 +203,7 @@ public sealed class AiAgentsControllerTests : IDisposable
                 await _db.Providers.UpdateAiAgentAsync(saved, tags, makeDefault);
             });
         _db.Context.ChangeTracker.Clear();
-        var controller = new AiAgentsController(Registry(), _db.Context, store.Object, new AiUsageLeases());
+        var controller = new AiAgentsController(Registry(), _db.Context, store.Object, new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
 
         var error = Error<ConflictObjectResult>(await controller.Update(agent, new() { Name = "Renamed" }));
 

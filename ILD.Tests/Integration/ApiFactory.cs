@@ -133,6 +133,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
             services.RemoveHostedService<ILD.Core.Services.Remote.RemoteWorkItemStartupReconciler>();
             services.RemoveHostedService<ILD.Core.Services.Remote.WorkItemScheduler>();
+            services.RemoveHostedService<ILD.Core.Services.Remote.WorkItemClaimKeeper>();
             // Its passes would use the one shared connection beside every request.
             services.RemoveForwardedHostedService<ILD.Core.Services.Implementations.ChatScheduleScheduler>();
             // Its one-second pass reads the database on the one shared connection beside every request; tests that need it run a pass themselves.

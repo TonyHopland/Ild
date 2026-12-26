@@ -29,7 +29,7 @@ public sealed class CliConfigureSaveTests : IDisposable
     {
         _db.Context.ChangeTracker.Clear();
         var registry = new Mock<IAgentAdapterRegistry>().Object.WithDeclaredTraits();
-        return new(registry, _db.Context, store ?? _db.Providers, new AiUsageLeases());
+        return new(registry, _db.Context, store ?? _db.Providers, new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
     }
 
     private async Task<(AiProvider Provider, AiAgent Agent)> SeedAsync()

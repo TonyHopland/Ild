@@ -263,4 +263,74 @@ public sealed class WorkItemServerIldBlockTests : IClassFixture<WorkItemServerIl
         Assert.Equal([Address, null, null], new[] { addressed, bare, broken }
             .Select(id => briefs.EnumerateArray().Single(b => b.GetProperty("id").GetString() == id).GetProperty("repositoryAddress").GetString()));
     }
+
+    private static string? NameOf(JsonElement ild, string name) => ild.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    private static object Named(string loop, string agent) => new { version = 4, repositoryAddress = Address, loopName = loop, agentName = agent };
+
+    private async Task<string> CreateNamedAsync(Guid agentId)
+    {
+        var resp = await _http.PostAsJsonAsync("/workitems", new { title = "Title", tags = new[] { "feature", "small" }, ild = Named("Feature", "Fast") }, Ct);
+        var id = (await resp.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
+        await PutAsync(id, new { aiProviderOverride = 1, aiProviderOverrideId = agentId, ild = Named("Feature", "Fast") });
+        return id;
+    }
+
+    public static TheoryData<string, object, string?, string?> UpdatesWithoutABlock => new()
+    {
+        { "other tags", new { tags = new[] { "bug" } }, null, "Fast" },
+        { "the same tags and agent", new { tags = new[] { "small", "feature" }, aiProviderOverride = 1, aiProviderOverrideId = Guid.Empty }, "Feature", "Fast" },
+        { "another agent", new { aiProviderOverride = 1, aiProviderOverrideId = Guid.NewGuid() }, "Feature", null },
+        { "another mode", new { aiProviderOverride = 2, aiProviderOverrideId = Guid.Empty }, "Feature", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(UpdatesWithoutABlock))]
+    public async Task An_ild_that_does_not_know_the_names_clears_the_one_its_change_makes_wrong(string _, object update, string? loop, string? agent)
+    {
+        var id = await CreateNamedAsync(Guid.Empty);
+
+        var resp = await PutAsync(id, update);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var ild = await IldAsync(id);
+        Assert.Equal((loop, agent, Address), (NameOf(ild, "loopName"), NameOf(ild, "agentName"), AddressOf(ild)));
+    }
+
+    [Fact]
+    public async Task A_replacement_may_drop_the_names_and_one_that_expects_other_names_conflicts()
+    {
+        var id = await CreateNamedAsync(Guid.Empty);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await PutAsync(id, new { ild = Named("Other", "Fast"), expectedIld = Named("Feature", "Slow") })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(id, new { ild = new { version = 4, repositoryAddress = Address } })).StatusCode);
+
+        var ild = await IldAsync(id);
+        Assert.Equal((null, null), (NameOf(ild, "loopName"), NameOf(ild, "agentName")));
+    }
+
+    [Theory]
+    [InlineData(256, HttpStatusCode.Created)]
+    [InlineData(257, HttpStatusCode.BadRequest)]
+    public async Task A_loop_name_is_at_most_256_characters(int length, HttpStatusCode expected)
+        => Assert.Equal(expected, (await _http.PostAsJsonAsync("/workitems",
+            new { title = "Title", ild = new { version = 4, loopName = new string('a', length) } }, Ct)).StatusCode);
+
+    [Fact]
+    public async Task Defaults_fill_a_name_only_while_the_item_has_the_expected_tags_and_agent()
+    {
+        var agent = Guid.NewGuid();
+        var id = await CreateNamedAsync(agent);
+        await PutAsync(id, new { ild = new { version = 4, repositoryAddress = Address } });
+        async Task FillAsync(string[] tags, Guid agentId) => await _http.PostAsJsonAsync("/workitems/ild/defaults",
+            new[] { new { id, ild = Named("Feature", "Fast"), expectedTags = tags, expectedAiProviderOverrideId = agentId } }, Ct);
+
+        await FillAsync(["bug"], Guid.NewGuid());
+        var unfilled = await IldAsync(id);
+        await FillAsync(["feature", "small"], agent);
+        var filled = await IldAsync(id);
+
+        Assert.Equal((null, null), (NameOf(unfilled, "loopName"), NameOf(unfilled, "agentName")));
+        Assert.Equal(("Feature", "Fast"), (NameOf(filled, "loopName"), NameOf(filled, "agentName")));
+    }
 }
