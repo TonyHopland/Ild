@@ -37,7 +37,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(WorkItemDependentDto)] = "Id Title",
         [typeof(PollResponse)] = "ActiveItems ReadyItems",
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
-        [typeof(IldDefaultDto)] = "Id Ild",
+        [typeof(IldDefaultDto)] = "Id Ild ExpectedRepositoryId",
         [typeof(IldDefaultsResponse)] = "Written",
     };
 

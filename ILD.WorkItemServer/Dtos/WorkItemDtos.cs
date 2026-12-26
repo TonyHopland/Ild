@@ -387,6 +387,9 @@ public sealed class IldDefaultDto
 {
     public string Id { get; set; } = "";
     public IldBlockDto? Ild { get; set; }
+
+    /// <summary>When given, the address of <see cref="Ild"/> is filled in only while this is the item's <c>RepositoryId</c>.</summary>
+    public Guid? ExpectedRepositoryId { get; set; }
 }
 
 public sealed class IldDefaultsResponse

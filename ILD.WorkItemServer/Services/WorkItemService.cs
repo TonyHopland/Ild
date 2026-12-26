@@ -237,35 +237,42 @@ public sealed class WorkItemService : IWorkItemService
     {
         var ids = defaults.Select(d => d.Id).Distinct().ToList();
         var stored = await _db.WorkItems.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => x.IldJson, ct);
+            .ToDictionaryAsync(x => x.Id, x => new StoredFacts(x.IldJson, x.RepositoryId), ct);
         var written = 0;
         foreach (var item in defaults)
-            if (item.Ild != null && stored.TryGetValue(item.Id, out var seen) && await FillIldAsync(item.Id, seen, item.Ild, ct))
+            if (item.Ild != null && stored.TryGetValue(item.Id, out var seen) && await FillIldAsync(seen, item, item.Ild, ct))
                 written++;
         return written;
     }
 
-    /// <summary>Whether the item lacked something and got it. The write is conditional on the block it was worked out from, and worked out again when another writer was first.</summary>
-    private async Task<bool> FillIldAsync(string id, string? seen, IldBlockDto defaults, CancellationToken ct)
+    private sealed record StoredFacts(string? IldJson, Guid? RepositoryId);
+
+    /// <summary>
+    /// Whether the item lacked something and got it. The write is conditional on the block and the repository it was worked
+    /// out from, and worked out again when another writer was first.
+    /// </summary>
+    private async Task<bool> FillIldAsync(StoredFacts seen, IldDefaultDto item, IldBlockDto defaults, CancellationToken ct)
     {
         while (true)
         {
             string? json;
             try
             {
-                json = WorkItemMapper.FillIld(seen, defaults);
+                json = WorkItemMapper.FillIld(seen.IldJson, defaults,
+                    withAddress: item.ExpectedRepositoryId == null || item.ExpectedRepositoryId == seen.RepositoryId);
             }
             catch (JsonException)
             {
                 return false;
             }
             if (json == null) return false;
-            var rows = await _db.WorkItems.Where(x => x.Id == id && x.IldJson == seen)
+            var (seenJson, seenRepositoryId) = seen;
+            var rows = await _db.WorkItems.Where(x => x.Id == item.Id && x.IldJson == seenJson && x.RepositoryId == seenRepositoryId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
             if (rows > 0) return true;
-            var now = await _db.WorkItems.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.IldJson }).FirstOrDefaultAsync(ct);
-            if (now == null) return false;
-            seen = now.IldJson;
+            if (await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
+                    .Select(x => new StoredFacts(x.IldJson, x.RepositoryId)).FirstOrDefaultAsync(ct) is not { } now) return false;
+            seen = now;
         }
     }
 

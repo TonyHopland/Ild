@@ -175,12 +175,14 @@ internal static class WorkItemMapper
     }
 
     /// <summary>
-    /// The column value of the stored block with the permissions and the address it lacks taken from
-    /// <paramref name="defaults"/>, or null when it lacks neither.
+    /// The column value of the stored block with the permissions and, <paramref name="withAddress"/>, the address it lacks
+    /// taken from <paramref name="defaults"/>, or null when there is nothing to take.
     /// </summary>
-    public static string? FillIld(string? storedJson, IldBlockDto defaults)
+    public static string? FillIld(string? storedJson, IldBlockDto defaults, bool withAddress = true)
     {
-        if (ReadIld(storedJson) is not { } stored) return SerializeIld(defaults);
+        if (!withAddress) defaults = new IldBlockDto { Version = defaults.Version, Permissions = defaults.Permissions, Extra = defaults.Extra };
+        if (ReadIld(storedJson) is not { } stored)
+            return defaults.Permissions == null && defaults.RepositoryAddress == null ? null : SerializeIld(defaults);
         var lacksPermissions = stored.Permissions == null && defaults.Permissions != null;
         var lacksAddress = stored.RepositoryAddress == null && defaults.RepositoryAddress != null;
         if (!lacksPermissions && !lacksAddress) return null;

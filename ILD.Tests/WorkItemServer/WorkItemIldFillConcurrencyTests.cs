@@ -93,6 +93,21 @@ public sealed class WorkItemIldFillConcurrencyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_address_is_not_filled_in_once_the_item_has_another_repository_than_expected()
+    {
+        var id = await CreateAsync();
+        await using var changingContext = NewContext();
+        var expected = (await Service(changingContext).GetAsync(id, Ct))!.RepositoryId;
+        await using var fillingContext = NewContext(new AfterFirstRead(() => Service(changingContext).UpdateAsync(
+            id, new UpdateWorkItemRequest { RepositoryId = Guid.NewGuid() }, Ct)));
+        var fill = new IldDefaultDto { Id = id, Ild = new IldBlockDto { Version = 3, RepositoryAddress = Address }, ExpectedRepositoryId = expected };
+
+        Assert.Equal(0, await Service(fillingContext).WriteIldDefaultsAsync([fill], Ct));
+
+        Assert.Null(await StoredAsync(id));
+    }
+
+    [Fact]
     public async Task An_address_filled_while_the_repository_changes_does_not_stay_on_the_item()
     {
         var id = await CreateAsync();
