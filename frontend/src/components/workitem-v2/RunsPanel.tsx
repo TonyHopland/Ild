@@ -385,13 +385,32 @@ interface RunsPanelProps {
   runLock?: RunActionLock;
 }
 
+const asDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Where the work of a run that lost its work item is, while it is there. */
+function KeptWorkNote({ run }: { run: LoopRun }) {
+  return (
+    <p className="wiv2-run-ended-note">
+      This run lost its work item. Its work is kept{" "}
+      {run.historyKeptUntil
+        ? `until ${asDate(run.historyKeptUntil)}`
+        : "for as long as the run is pinned"}
+      : worktree <code>{run.worktreePath}</code>, branch <code>{run.branchName}</code>. Clean up
+      worktree under Run actions removes it now.
+    </p>
+  );
+}
+
 /**
  * Where an ended run's worktree went and until when its history is kept. The
  * date is the server's: the run ended plus the retention days. Retention also
  * waits for the work item to be Done, so until it is the date is a lower bound.
  */
 function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boolean }) {
-  if (!runHasEnded(run.status) || run.hasLocalGitState !== false) return null;
+  if (!runHasEnded(run.status)) return null;
+  if (run.workKept && run.worktreePath) return <KeptWorkNote run={run} />;
+  if (run.hasLocalGitState !== false) return null;
   if (run.retain)
     return (
       <p className="wiv2-run-ended-note">
@@ -399,9 +418,7 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
       </p>
     );
   if (!run.historyKeptUntil) return null;
-  const until = new Date(run.historyKeptUntil).toLocaleDateString(undefined, {
-    dateStyle: "medium",
-  });
+  const until = asDate(run.historyKeptUntil);
   return (
     <p className="wiv2-run-ended-note">
       Worktree removed when the run ended.{" "}

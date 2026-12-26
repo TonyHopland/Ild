@@ -826,6 +826,8 @@ export interface LoopRun {
   branchRenameDropped?: boolean;
   /** Whether the run still owns a worktree or local branch to reclaim. */
   hasLocalGitState?: boolean;
+  /** Whether the run lost its work item, and so keeps its worktree and branch after its end until {@link historyKeptUntil}. */
+  workKept?: boolean;
   nodeExecutionCount: number;
   /** AI nodes run since a human last touched the run; reset by every human interaction. */
   aiTraversalCount?: number;

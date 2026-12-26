@@ -103,6 +103,31 @@ test(
   },
 );
 
+test(
+  "the Runs tab says where the work of a run is that lost its item, once the item has moved on",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const worktreePath = `/data/worktrees/${"a-long-repository-name-".repeat(6)}`;
+    server.items = [workItem({ ...noRunHere, status: WorkItemStatus.Ready })];
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.Cancelled,
+        completedAt: "2026-06-01T11:00:00Z",
+        historyKeptUntil: "2026-06-15T11:00:00Z",
+        workKept: true,
+        worktreePath,
+        branchName: "ild/wi-1-run-1",
+      }),
+    ];
+    await page.goto("/taskboard/wi-1");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("tab", { name: "Runs" }).click();
+
+    await expectInside(dialog.getByText(worktreePath), dialog);
+    await expectNoSidewaysScroll(page, dialog);
+  },
+);
+
 test("a branch name the current run cannot have is not left on the work item", async ({
   server,
   page,

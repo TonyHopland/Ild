@@ -213,6 +213,7 @@ public class LoopRunsController : ControllerBase
             branchRenameNote = run.BranchRenameNote,
             branchRenameDropped = BranchRenameNotes.IsDropped(run.BranchRenameNote),
             hasLocalGitState = HasLocalGitState(run),
+            workKept = run.WorkKept,
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
             // on a MaxAiTraversals park so the person is told how far it got.
