@@ -380,7 +380,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<BootstrapCredentials>().Username,
                 sp.GetRequiredService<IServiceScopeFactory>());
         });
-        services.AddScoped<WorkItemTakeBack>();
+        services.AddSingleton<IWorkItemClaims, WorkItemClaims>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();
         services.AddSingleton<ReadyClaimGate>();
@@ -395,6 +395,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISchedulerSettingsService, SchedulerSettingsService>();
         services.AddSingleton<WorkItemScheduler>();
         services.AddSingleton<IWorkItemScheduler>(sp => sp.GetRequiredService<WorkItemScheduler>());
+        // Before the reconciler, whose recovery of many runs can take longer than a claim
+        // lives without a heartbeat; and so still running during the shutdown drain.
+        services.AddHostedService<WorkItemClaimKeeper>();
         // Order matters: hosted services start sequentially, and the reconciler
         // does its whole job inside StartAsync. Registering it first means the
         // scheduler's first pass derives its active set from runs the reconciler

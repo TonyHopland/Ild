@@ -155,7 +155,7 @@ public class LoopEngineStartRunEventsTests
         rig.UseManager(ManagerSeeing(workItemId));
         rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         var run = Assert.Single(rig.Runs(workItemId));
@@ -191,7 +191,7 @@ public class LoopEngineStartRunEventsTests
             })
             .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, templateId, new[] { "t" }));
 
-        var thrown = await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken));
+        var thrown = await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken));
         await rig.DrainAsync();
 
         Assert.Null(thrown);
@@ -214,7 +214,7 @@ public class LoopEngineStartRunEventsTests
                 : (false, null)));
         rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
 
-        await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken));
+        await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken));
         await rig.DrainAsync();
 
         var run = Assert.Single(rig.Runs(workItemId));
@@ -260,7 +260,7 @@ public class LoopEngineStartRunEventsTests
         }
         var before = DateTime.UtcNow.AddSeconds(-5);
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         Assert.Equal(earlier.Id, Assert.Single(rig.Runs(workItemId)).Id);
@@ -282,7 +282,7 @@ public class LoopEngineStartRunEventsTests
         rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         Assert.Equal(2, rig.Runs(workItemId).Count);

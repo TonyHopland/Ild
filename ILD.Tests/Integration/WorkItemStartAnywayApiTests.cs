@@ -146,11 +146,11 @@ public class WorkItemStartAnywayApiTests
         Assert.Equal(ready, view.GetProperty("id").GetString());
         Assert.Equal("Running", view.GetProperty("status").GetString());
         Assert.Equal("Running", await host.StatusOfAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<CancellationToken>()), Times.Once);
+        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
 
         await AssertRefusedAsync(await host.StartAnywayAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<CancellationToken>()), Times.Once);
-        host.Engine.Verify(e => e.StartRunAsync(backlog, It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
+        host.Engine.Verify(e => e.StartRunAsync(backlog, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public class WorkItemStartAnywayApiTests
 
         await AssertRefusedAsync(await host.StartAnywayAsync(ready));
         Assert.Equal("Ready", await host.StatusOfAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>
@@ -183,7 +183,7 @@ public class WorkItemStartAnywayApiTests
         var claimedByPass = await host.CreateAsync("claimed by the pass", "Ready");
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.Engine.Setup(e => e.StartRunAsync(claimedByPass, It.IsAny<CancellationToken>()))
+        host.Engine.Setup(e => e.StartRunAsync(claimedByPass, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                    .Returns(async () => { reached.TrySetResult(); await release.Task; });
         var opts = await host.Factory.Services.GetRequiredService<IWorkItemServerOptionsResolver>()
             .ResolveForRepositoryAsync(null, Ct);

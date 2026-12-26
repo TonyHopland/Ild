@@ -76,7 +76,7 @@ public sealed partial class LoopEngine : ILoopEngine
     /// <summary>A start that never made a run: the scheduler asked for it, and nothing else acted.</summary>
     private WorkItemActor SchedulerActor => WorkItemActor.System(_instance.Username, "scheduler");
 
-    public async Task StartRunAsync(string workItemId, CancellationToken cancellationToken = default)
+    public async Task StartRunAsync(string workItemId, long? claimNumber = null, CancellationToken cancellationToken = default)
     {
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
@@ -172,6 +172,7 @@ public sealed partial class LoopEngine : ILoopEngine
             StartedAt = DateTime.UtcNow,
             CurrentNodeId = startNode.Id,
             RepositoryId = wi.RepositoryId,
+            ClaimNumber = claimNumber,
             // Pinned on the run, so a later edit to the work item's override
             // never renames the branch this run is already on.
             BranchName = branchOverride,

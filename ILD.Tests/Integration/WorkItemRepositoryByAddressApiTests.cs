@@ -146,7 +146,7 @@ public sealed class WorkItemRepositoryByAddressApiTests
         var card = Assert.Single(page.GetProperty("items").EnumerateArray());
         Assert.Equal("missingRepository", BlockKind(card));
         Assert.Equal(JsonValueKind.Null, card.GetProperty("repositoryId").ValueKind);
-        host.Engine.Verify(e => e.StartRunAsync(missing, It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(missing, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

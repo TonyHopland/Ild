@@ -39,6 +39,8 @@ public sealed class RunControl(
                 return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress).Reason);
             case HandStartResult.SeveralRepositoriesMatch:
                 return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch).Reason);
+            case HandStartResult.ServerTooOld:
+                return RunControlOutcome.Refused(WorkItemClaims.ServerTooOld);
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
             case HandStartResult.ShuttingDown:

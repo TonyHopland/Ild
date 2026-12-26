@@ -186,6 +186,10 @@ public sealed class StuckRunWatchdog : BackgroundService
                 && !(wi.Status == RemoteWorkItemStatus.HumanFeedback
                     && await ParkedNode.UnfinishedWaitAsync(runStore, run) is not null))
                 continue;
+            // Running says that some ILD works on the item, not that it is this one.
+            if (sp.GetService<IWorkItemClaims>() is { } claims
+                && await claims.ConfirmAsync(run.WorkItemId, run.Id, ct) is not ClaimCheck.Held)
+                continue;
 
             _log.LogWarning(
                 "Recovering orphaned run {RunId} (work item {WorkItemId}): {Status} with no driving task since {LastTouched:o}",

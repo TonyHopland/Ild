@@ -56,7 +56,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         Assert.Single(result.Claimed);
         // The claim's whole point is the local run behind it — that run is what
         // holds the slot and keeps the item heartbeated from here on.
-        engine.Verify(e => e.StartRunAsync(ready.Id, It.IsAny<CancellationToken>()), Times.Once);
+        engine.Verify(e => e.StartRunAsync(ready.Id, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -201,7 +201,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
 
         Assert.Single(result.Claimed);
-        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Claimed);
-        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -325,44 +325,53 @@ public sealed class RemoteWorkItemCoordinatorTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, false, true)]
-    public async Task Takes_back_a_live_runs_item_instead_of_claiming_it_as_new(bool claimed, bool driven, bool atCapacityGate = false)
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Recovers_a_run_whose_item_was_taken_back_only_when_it_was_cut_off(bool driven, bool atCapacityGate, bool recovered)
     {
-        var ready = Item(NewId(), RemoteWorkItemStatus.Ready, "build");
-        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = ready.Id, Status = LoopRunStatus.Running };
-
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = NewId(), Status = LoopRunStatus.Running };
         var client = new Mock<IWorkItemServerClient>();
         client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new RemotePollResponse { ActiveItems = new[] { ready }, ReadyItems = new[] { ready } });
+              .ReturnsAsync(new RemotePollResponse());
         var runStore = NoLiveRunsMock();
-        runStore.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(new[] { ready.Id });
-        runStore.Setup(s => s.GetActiveByWorkItemAsync(ready.Id)).ReturnsAsync(run);
+        runStore.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
         // The capacity gate parks a run before any node of it is under way.
         runStore.Setup(s => s.GetRunningNodeIdAsync(run.Id)).ReturnsAsync(atCapacityGate ? null : Guid.NewGuid());
-        var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), ready.Id, RemoteWorkItemStatus.Running,
-                It.IsAny<string?>(), It.IsAny<string?>(), run.Id, It.IsAny<string?>()))
-            .ReturnsAsync(claimed);
         var engine = new Mock<ILoopEngine>();
         engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(driven ? [run.Id] : []);
         var recovery = new Mock<IRecoveryManager>();
         var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, engine.Object,
-            runStore.Object, TestActors.Instance,
-            takeBack: new WorkItemTakeBack(workItems.Object, runStore.Object, engine.Object, TestActors.Instance),
-            recovery: recovery.Object);
+            runStore.Object, TestActors.Instance, claims: Claims(new ClaimSweep(true, [run.Id], [])), recovery: recovery.Object);
 
-        // The driven run's pass is also paused and at the cap: neither holds its item back.
-        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: driven ? 1 : 5, claimReadyItems: !driven, ct: TestContext.Current.CancellationToken);
+        await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, claimReadyItems: false, ct: TestContext.Current.CancellationToken);
 
-        engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>(), It.IsAny<Guid?>()), claimed ? Times.Never() : Times.Once());
-        Assert.Equal(claimed ? [ready.Id] : [], result.SlotHolders);
-        // Only a run that was cut off meets the recovery policy, and none is started a second time.
-        recovery.Verify(r => r.RecoverRunAsync(run.Id), driven || atCapacityGate ? Times.Never() : Times.Once());
-        engine.Verify(e => e.ResumeRecoveredRunAsync(run.Id), atCapacityGate ? Times.Once() : Times.Never());
-        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        recovery.Verify(r => r.RecoverRunAsync(run.Id), recovered ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task Takes_no_new_work_from_a_server_that_does_not_know_claims()
+    {
+        var ready = Item(NewId(), RemoteWorkItemStatus.Ready, "build");
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.PollAsync(Opts, It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+              .ReturnsAsync(new RemotePollResponse { ReadyItems = [ready] });
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopTemplateResolver>().Object, new Mock<ILoopEngine>().Object,
+            NoLiveRunsMock().Object, TestActors.Instance, claims: Claims(new ClaimSweep(false, [], [])));
+
+        await sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);
+        var byHand = await sut.StartIgnoringRepositoryLimitAsync(Opts, ready.Id, 1, TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HandStartResult.ServerTooOld, byHand);
+        client.Verify(c => c.TransitionAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<RemoteTransitionRequest>(),
+            It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static IWorkItemClaims Claims(ClaimSweep sweep)
+    {
+        var claims = new Mock<IWorkItemClaims>();
+        claims.Setup(c => c.SettleAllAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(sweep);
+        return claims.Object;
     }
 
     [Fact]
@@ -386,7 +395,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         // Nothing should have been transitioned (no claim, no escalation) and no
         // run started — Ready items are left untouched for a human to promote.
         client.Verify(c => c.TransitionAsync(Opts, It.IsAny<string>(), It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
-        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -775,7 +784,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var (client, _) = ScriptedClient(new RemotePollResponse { ReadyItems = new[] { doomed, next } });
 
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.StartRunAsync(doomed.Id, It.IsAny<CancellationToken>()))
+        engine.Setup(e => e.StartRunAsync(doomed.Id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
               .ThrowsAsync(new InvalidOperationException("no start node"));
 
         var runs = RunStoreWithActive(NoActiveRuns());
@@ -802,7 +811,7 @@ public sealed class RemoteWorkItemCoordinatorTests
                 It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
               .ReturnsAsync(new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Running });
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.StartRunAsync(doomed.Id, It.IsAny<CancellationToken>()))
+        engine.Setup(e => e.StartRunAsync(doomed.Id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
               .ThrowsAsync(new InvalidOperationException("no start node"));
         var runs = RunStoreWithActive(NoActiveRuns());
         var notifier = new Mock<IWorkItemNotifier>();

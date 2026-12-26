@@ -489,7 +489,7 @@ public class WorkItemRunEventsTests
             .Returns(noTemplate
                 ? new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>())
                 : new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), new[] { "t" }));
-        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<CancellationToken>()))
+        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Matched template t has a broken graph"));
 
         await new RemoteWorkItemCoordinator(client.Object, resolver.Object, rig.Engine.Object, rig.Db.LoopRuns, TestActors.Instance)

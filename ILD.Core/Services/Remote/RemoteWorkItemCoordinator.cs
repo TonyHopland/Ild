@@ -9,10 +9,9 @@ using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// One pass of the remote-server poll loop: heartbeat the active set, drain
-/// items the server has flipped to <see cref="RemoteWorkItemStatus.WaitingForIld"/>
-/// (resuming them locally), take back items with a live run that are back in
-/// Ready, and — while under the concurrency cap — claim
+/// One pass of the remote-server poll loop: settle the claims behind the live
+/// runs (<see cref="IWorkItemClaims"/>), drain items the server has flipped to <see cref="RemoteWorkItemStatus.WaitingForIld"/>
+/// (resuming them locally), and — while under the concurrency cap — claim
 /// fresh Ready items and start them. Pure orchestration, no timing — that is
 /// the background service's job, which keeps this layer trivially testable.
 ///
@@ -25,8 +24,7 @@ public interface IRemoteWorkItemCoordinator
     /// <param name="claimReadyItems">
     /// When <c>false</c> (the scheduler is paused) the Ready-items claim loop is
     /// skipped, so nothing auto-promotes from Ready into Running. Every other
-    /// step — heartbeating the active set, taking back items whose run is alive
-    /// here, resuming WaitingForIld runs, closing
+    /// step — settling the claims behind the live runs, resuming WaitingForIld runs, closing
     /// runs behind items the server has finished, reporting active human
     /// feedback — runs as normal. Humans can still start a Ready item by hand
     /// with <see cref="StartIgnoringRepositoryLimitAsync"/>.
@@ -57,6 +55,8 @@ public enum HandStartResult
     MissingRepository,
     NoRepositoryAddress,
     SeveralRepositoriesMatch,
+    /// <summary>The WorkItem Server does not know claims, so nothing new is started from it.</summary>
+    ServerTooOld,
 }
 
 public sealed class PollCycleResult
@@ -106,7 +106,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     private readonly RepositoryParallelismHolds _repositoryHolds;
     private readonly ReadyClaimGate _claimGate;
     private readonly IShutdownState _shutdown;
-    private readonly WorkItemTakeBack? _takeBack;
+    private readonly IWorkItemClaims? _claims;
     private readonly IRecoveryManager? _recovery;
 
     public RemoteWorkItemCoordinator(
@@ -122,7 +122,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         RepositoryParallelismHolds? repositoryHolds = null,
         ReadyClaimGate? claimGate = null,
         IShutdownState? shutdown = null,
-        WorkItemTakeBack? takeBack = null,
+        IWorkItemClaims? claims = null,
         IRecoveryManager? recovery = null)
     {
         _client = client;
@@ -137,13 +137,20 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         _repositoryHolds = repositoryHolds ?? new RepositoryParallelismHolds();
         _claimGate = claimGate ?? new ReadyClaimGate();
         _shutdown = shutdown ?? ShutdownState.NeverStopping;
-        _takeBack = takeBack;
+        _claims = claims;
         _recovery = recovery;
     }
 
     public async Task<PollCycleResult> RunPollCycleAsync(WorkItemServerOptions opts, int maxConcurrent, bool claimReadyItems = true, CancellationToken ct = default)
     {
         using var claimTurn = await _claimGate.EnterAsync(ct);
+
+        // Before anything else, so a run that lost its item is ended rather than
+        // driven on, and neither holds a slot nor keeps the item from being
+        // claimed as new work.
+        var settled = _claims is null ? null : await _claims.SettleAllAsync(opts, ct);
+        if (settled is { ServerKnowsClaims: false }) claimReadyItems = false;
+        foreach (var runId in settled?.TakenBack ?? []) await DriveIfCutOffAsync(runId);
 
         // The Active Work Item Set, derived fresh from the runs still alive
         // locally. Deliberately local rather than the server's Running status:
@@ -235,28 +242,12 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             }
         }
 
-        // 3. Take back items the server returned to Ready while their run is
-        //    still alive here (it heard no heartbeat for too long). The run has
-        //    its slot already, so neither a pause nor a limit applies.
-        foreach (var w in poll.ActiveItems.Where(w => w.Status == RemoteWorkItemStatus.Ready))
-        {
-            try
-            {
-                if (!await TakeBackAsync(w.Id))
-                    slotHolders.Remove(w.Id);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Failed to take back work item {WorkItemId}", w.Id);
-            }
-        }
-
         // A Ready item with a live run is never claimed as new work.
         var ready = poll.ReadyItems.Where(w => !activeIds.Contains(w.Id)).ToList();
         // One whose repository this ILD cannot tell is left untouched, and takes no part in the cap or a repository limit.
         var readyItems = ready.Where(w => w.StartBlock is null).ToList();
 
-        // 4. Claim Ready items, room permitting.
+        // 3. Claim Ready items, room permitting.
         var hasActiveHumanFeedback = poll.ActiveItems.Any(w => w.Status == RemoteWorkItemStatus.HumanFeedback);
         var blockedByCap = false;
 
@@ -329,31 +320,28 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         };
     }
 
-    /// <summary>False when the claim was refused, which ended the item's run.</summary>
-    private async Task<bool> TakeBackAsync(string workItemId)
+    /// <summary>
+    /// A run whose item was just taken back and that nobody drives was cut off, by a
+    /// crash or a shutdown. One that waits for capacity has its item in WaitingForIld,
+    /// and is resumed from there.
+    /// </summary>
+    private async Task DriveIfCutOffAsync(Guid runId)
     {
-        if (_takeBack is null || await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not { } run) return true;
-        if (!await _takeBack.TakeBackAsync(run)) return false;
-
-        if (!run.IsRecoverable || run.IsPaused || _shutdown.IsStopping
-            || (await _engine.GetActiveRunIdsAsync()).Contains(run.Id))
-            return true;
-
-        // The recovery policy is for a run that was cut off, and would cancel
-        // or park one that never was.
-        if (await IsWaitingForCapacityAsync(run))
-            await _engine.ResumeRecoveredRunAsync(run.Id);
-        else if (_recovery is not null)
-            await _recovery.RecoverRunAsync(run.Id);
-        return true;
+        try
+        {
+            if (_recovery is null || _shutdown.IsStopping
+                || await _loopRunStore.GetByIdAsync(runId) is not { IsRecoverable: true, IsPaused: false } run
+                || (await _engine.GetActiveRunIdsAsync()).Contains(runId)
+                || (run.Status == LoopRunStatus.Running && await _loopRunStore.GetRunningNodeIdAsync(runId) is null
+                    && await ParkedNode.UnfinishedWaitAsync(_loopRunStore, run) is null))
+                return;
+            await _recovery.RecoverRunAsync(runId);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to resume run {RunId} after taking its work item back", runId);
+        }
     }
-
-    // The capacity gate parks a run before it starts the node, so such a run is
-    // still Running with no execution under way and no question asked.
-    private async Task<bool> IsWaitingForCapacityAsync(LoopRun run)
-        => run.Status == LoopRunStatus.Running
-            && await _loopRunStore.GetRunningNodeIdAsync(run.Id) is null
-            && await ParkedNode.UnfinishedWaitAsync(_loopRunStore, run) is null;
 
     public async Task<HandStartResult> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
     {
@@ -361,10 +349,13 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // Checked once in, because the wait for a pass can outlast the moment
         // shutdown began; the pass itself stops claiming then.
         if (_shutdown.IsStopping) return HandStartResult.ShuttingDown;
+        if (_claims is not null && !(await _claims.SettleAllAsync(opts, CancellationToken.None)).ServerKnowsClaims)
+            return HandStartResult.ServerTooOld;
 
         var item = await _client.GetAsync(opts, workItemId, CancellationToken.None);
         if (item is null) return HandStartResult.NotFound;
-        if (item.Status != RemoteWorkItemStatus.Ready) return HandStartResult.NotReady;
+        if (item.Status != RemoteWorkItemStatus.Ready || await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null)
+            return HandStartResult.NotReady;
         if (item.StartBlock is { } block)
             return block.Kind switch
             {
@@ -456,7 +447,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // the item is handed back for review rather than thrown.
         try
         {
-            await _engine.StartRunAsync(ready.Id, ct);
+            await _engine.StartRunAsync(ready.Id, claim.ClaimNumber, ct);
             return new ClaimOutcome(Claimed: true, Running: true, Escalated: false, HoldsRepositorySlot: true);
         }
         catch (Exception ex)
@@ -477,6 +468,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
                 {
                     TargetStatus = RemoteWorkItemStatus.HumanFeedback,
                     Reason = startFailure,
+                    Release = await _loopRunStore.GetActiveByWorkItemAsync(ready.Id) is null,
                 }, actor, ct);
                 if (!transition.Success)
                 {

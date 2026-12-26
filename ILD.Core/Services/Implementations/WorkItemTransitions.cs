@@ -400,6 +400,9 @@ internal sealed class WorkItemTransitions
 
         var prev = prevWi.Status;
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
+        // Needs you keeps the claim only for a run that waits there; without one the item is anybody's again.
+        var release = targetStatus == RemoteWorkItemStatus.HumanFeedback
+            && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null;
         RemoteWorkItemStatus actual;
         if (spot is null)
         {
@@ -408,6 +411,7 @@ internal sealed class WorkItemTransitions
                 TargetStatus = targetStatus,
                 Actions = actions,
                 Reason = reason,
+                Release = release,
             }, actor);
             if (!resp.Success) return false;
             actual = resp.ActualStatus;
@@ -421,6 +425,7 @@ internal sealed class WorkItemTransitions
                 TargetStatus = targetStatus,
                 Actions = actions,
                 Reason = reason,
+                Release = release,
             }, actor);
             if (spot.Placed.Item is not { } placed) return false;
             actual = placed.Status;

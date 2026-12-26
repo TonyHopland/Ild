@@ -196,6 +196,6 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
         await AssertNeedsLoopAsync(await host.Human.PostAsJsonAsync($"/api/v1/workitems/{id}/start", new { }, Ct), HttpStatusCode.Conflict);
 
         Assert.Equal("Ready", await host.StatusOfAsync(id));
-        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
