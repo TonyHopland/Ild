@@ -457,7 +457,7 @@ public sealed class WorkItemService : IWorkItemService
         TransitionResponse moved;
         await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
         {
-            if (req.TargetStatus == WorkItemStatus.Running) await _claims.LockClaimingAsync(ct);
+            if (MayClaim(req.TargetStatus, req.ClaimNumber)) await _claims.LockClaimingAsync(ct);
             if (await _claims.LockAsync(id, ct) is not { } w)
                 return new TransitionResponse { Success = false, ActualStatus = WorkItemStatus.Backlog, Reason = "Not found" };
             moved = await ApplyTransitionAsync(w, req, ct);
@@ -477,7 +477,7 @@ public sealed class WorkItemService : IWorkItemService
         if (_db.CallerInstanceId == null) return Refused(w, WorkItemClaims.TooOld);
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
 
-        if (!_claims.MayResume(w, req.Number)) return Refused(w, "The work item was moved since this ILD claimed it");
+        if (!_claims.MayResume(w, req.Number)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
         if (!wasHeld && await _claims.BranchInUseAsync(w, ct) is { } inUse) return Refused(w, inUse);
@@ -490,6 +490,11 @@ public sealed class WorkItemService : IWorkItemService
     }
 
     private const string DependenciesNotSatisfied = "Dependencies not satisfied";
+
+    private const string MovedSinceClaimed = "The work item was moved since this ILD claimed it";
+
+    /// <summary>Whether the move can end with the caller holding an item it did not hold, for which claims take turns.</summary>
+    private static bool MayClaim(WorkItemStatus? target, long? claimNumber) => target == WorkItemStatus.Running || claimNumber != null;
 
     private static TransitionResponse Refused(WorkItem w, string reason) => new() { Success = false, ActualStatus = w.Status, Reason = reason };
 
@@ -508,22 +513,31 @@ public sealed class WorkItemService : IWorkItemService
     {
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
         if (await _claims.IsTooOldAsync(ct)) return Refused(w, WorkItemClaims.TooOld);
-        // Running is the only validated target: it needs the dependencies done, and from an unclaimed item it is a claim.
-        if (req.TargetStatus == WorkItemStatus.Running && await WhyNotToRunningAsync(w, ct) is { } reason) return Refused(w, reason);
+        if (req.ClaimNumber is { } number && !_claims.MayResume(w, number)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
+        var takesBack = req.ClaimNumber != null && !wasHeld;
+        // Running is the only validated target: it needs the dependencies done, and from an unclaimed item it is a claim.
+        if (req.TargetStatus == WorkItemStatus.Running && await WhyNotToRunningAsync(w, takesBack, ct) is { } reason) return Refused(w, reason);
+        if (takesBack && WorkItemClaims.KeepsClaim(req.TargetStatus, req.Release) && await _claims.BranchInUseAsync(w, ct) is { } inUse)
+            return Refused(w, inUse);
+
+        if (takesBack) _claims.Hold(w);
         _claims.ApplyMove(w, req.TargetStatus, req.Release);
-        await WriteStatusAsync(w, req.TargetStatus, req.Actions, req.Reason, claimChanged: wasHeld != _claims.IsHeldByCaller(w), ct);
+        await WriteStatusAsync(w, req.TargetStatus, req.Actions, req.Reason, claimChanged: takesBack || wasHeld != _claims.IsHeldByCaller(w), ct);
         return Moved(w);
     }
 
-    private async Task<string?> WhyNotToRunningAsync(WorkItem w, CancellationToken ct)
+    private async Task<string?> WhyNotToRunningAsync(WorkItem w, bool takesBack, CancellationToken ct)
     {
-        if (w.Status == WorkItemStatus.Running) return "Already claimed";
-        if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
+        if (!takesBack)
         {
-            if (w.Status != WorkItemStatus.Ready) return "Only a Ready item can be claimed";
-            if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return inUse;
+            if (w.Status == WorkItemStatus.Running) return "Already claimed";
+            if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
+            {
+                if (w.Status != WorkItemStatus.Ready) return "Only a Ready item can be claimed";
+                if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return inUse;
+            }
         }
         return await DependenciesDoneAsync(w, ct) ? null : DependenciesNotSatisfied;
     }
@@ -637,7 +651,7 @@ public sealed class WorkItemService : IWorkItemService
     public async Task<ReorderWorkItemResponse> ReorderAsync(string id, ReorderWorkItemRequest req, CancellationToken ct = default)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        if (req.TargetStatus == WorkItemStatus.Running) await _claims.LockClaimingAsync(ct);
+        if (MayClaim(req.TargetStatus, req.ClaimNumber)) await _claims.LockClaimingAsync(ct);
         if (await _claims.LockAsync(id, ct) is not { } w) return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.NotFound };
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other)
             return new ReorderWorkItemResponse
@@ -646,6 +660,8 @@ public sealed class WorkItemService : IWorkItemService
                 Reason = WorkItemClaimedException.MessageFor(other),
                 ClaimedBy = other,
             };
+        if (req.ClaimNumber is { } number && !_claims.MayResume(w, number))
+            return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = MovedSinceClaimed };
 
         var above = req.AboveId is null ? null : await BoardKeyOfAsync(req.AboveId, ct);
         var below = req.BelowId is null ? null : await BoardKeyOfAsync(req.BelowId, ct);
@@ -664,6 +680,7 @@ public sealed class WorkItemService : IWorkItemService
                 Actions = req.Actions,
                 Reason = req.Reason,
                 Release = req.Release,
+                ClaimNumber = req.ClaimNumber,
             }, ct);
             if (!moved.Success)
                 return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = moved.Reason };
