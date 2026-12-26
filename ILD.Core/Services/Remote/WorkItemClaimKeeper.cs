@@ -102,9 +102,13 @@ public sealed class WorkItemClaimKeeper(
         var client = scope.ServiceProvider.GetRequiredService<IWorkItemServerClient>();
         if (await client.GetChangesAsync(server, _changesReadTo, ct) is not { } changes) return;
 
-        var readTo = _changesReadTo;
+        if (_changesReadTo is { } readTo) await AnnounceAsync(client, server, changes, readTo, ct);
+        // Last, so what an outage kept from being announced is read again.
         _changesReadTo = changes.Latest;
-        if (readTo is null) return;
+    }
+
+    private async Task AnnounceAsync(IWorkItemServerClient client, WorkItemServerOptions server, RemoteWorkItemChanges changes, long readTo, CancellationToken ct)
+    {
         // The server went back to an older state, so any item may be different.
         if (changes.Latest < readTo || changes.Ids.Count > MostAnnouncedOneByOne)
         {
