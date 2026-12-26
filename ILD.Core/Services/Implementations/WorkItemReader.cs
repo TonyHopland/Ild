@@ -426,7 +426,7 @@ internal sealed class WorkItemReader
             AiProviderOverride = remote.AiProviderOverride,
             AiProviderOverrideId = remote.AiProviderOverrideId,
             AgentName = remote.Ild?.AgentName,
-            AgentIsMissing = remote.AgentOverride.IsMissing,
+            AgentIsMissing = remote.AiProviderOverride != RemoteAiProviderOverrideMode.None && remote.AgentOverride.IsMissing,
             LoopName = remote.Ild?.LoopName,
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,
