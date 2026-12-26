@@ -28,6 +28,12 @@ public sealed class WorkItemDto
     /// </summary>
     public IReadOnlyList<WorkItemAttachmentDto> Attachments { get; set; } = Array.Empty<WorkItemAttachmentDto>();
     public string? HumanFeedbackActions { get; set; }
+
+    /// <summary>Why the item waits for a person. Null in every status but HumanFeedback, and when no reason was given.</summary>
+    public string? StatusReason { get; set; }
+
+    /// <summary>Which ILD holds the item, as the ILD that asks may know it.</summary>
+    public WorkItemClaimDto Claim { get; set; } = WorkItemClaimDto.None;
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
     public Guid? CreatedByExternalGrantId { get; set; }
@@ -231,6 +237,9 @@ public sealed class TransitionRequest
     /// none, and a long one is cut to fit rather than refused.
     /// </summary>
     public string? Reason { get; set; }
+
+    /// <summary>With HumanFeedback, ends the holder's claim: no live run is behind the item any more. No other move needs it.</summary>
+    public bool Release { get; set; }
 }
 
 public sealed class TransitionResponse
@@ -238,6 +247,12 @@ public sealed class TransitionResponse
     public bool Success { get; set; }
     public WorkItemStatus ActualStatus { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>The number of the claim the caller holds on the item after the move, or null when it holds none.</summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>The name of the other ILD that holds the item, when that is why the move was refused.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
 /// <summary>
@@ -255,9 +270,10 @@ public sealed class ReorderWorkItemRequest
     public string? BelowId { get; set; }
     public WorkItemStatus? TargetStatus { get; set; }
 
-    /// <summary>As on a transition: the feedback actions, and why the item moves.</summary>
+    /// <summary>As on a transition: the feedback actions, why the item moves, and that no run is behind it any more.</summary>
     public string? Actions { get; set; }
     public string? Reason { get; set; }
+    public bool Release { get; set; }
 }
 
 public enum ReorderWorkItemOutcome
@@ -270,7 +286,7 @@ public enum ReorderWorkItemOutcome
     /// <summary>No neighbour was given, or one is the item itself or does not exist.</summary>
     InvalidNeighbour = 2,
 
-    /// <summary>The move to the target status was refused; <see cref="ReorderWorkItemResponse.Reason"/> says why.</summary>
+    /// <summary>The move was refused, or another ILD holds the item; <see cref="ReorderWorkItemResponse.Reason"/> says why.</summary>
     TransitionRefused = 3,
 }
 
@@ -288,6 +304,9 @@ public sealed class ReorderWorkItemResponse
     public bool Renumbered { get; set; }
 
     public string? Reason { get; set; }
+
+    /// <summary>The name of the other ILD that holds the item, when that is why it did not move.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
 /// <summary>

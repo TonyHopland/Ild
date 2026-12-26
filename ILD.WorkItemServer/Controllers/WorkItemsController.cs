@@ -7,6 +7,7 @@ namespace ILD.WorkItemServer.Controllers;
 
 [ApiController]
 [Route("workitems")]
+[ClaimRefusalFilter]
 public sealed class WorkItemsController : ControllerBase
 {
     private readonly IWorkItemService _svc;
@@ -33,6 +34,16 @@ public sealed class WorkItemsController : ControllerBase
         var ids = ParseIdList(activeIds);
         return Ok(await _svc.PollAsync(ids, ct));
     }
+
+    /// <summary>What a live run may do with its item: see <see cref="HeartbeatItemDto"/>.</summary>
+    [HttpPost("heartbeat")]
+    public async Task<ActionResult<HeartbeatResponse>> Heartbeat([FromBody] HeartbeatRequest req, CancellationToken ct)
+        => Ok(await _svc.HeartbeatAsync(req, ct));
+
+    /// <summary>The items others changed after the history id <paramref name="after"/>, and the id to ask from next time.</summary>
+    [HttpGet("changes")]
+    public async Task<ActionResult<WorkItemChangesDto>> Changes([FromQuery] long? after, CancellationToken ct)
+        => Ok(await _svc.GetChangesAsync(after, ct));
 
     /// <summary>The title and repository of each item in <c>ids</c> (comma-separated) that exists.</summary>
     [HttpGet("brief")]
@@ -107,6 +118,16 @@ public sealed class WorkItemsController : ControllerBase
         var resp = await _svc.TransitionAsync(id, req, ct);
         if (!resp.Success && resp.Reason == "Not found") return NotFound();
         return Ok(resp);
+    }
+
+    /// <summary>Takes an item back in place. A refusal is a 200 that says why, as on a transition.</summary>
+    [HttpPost("{id}/claim/resume")]
+    public async Task<ActionResult<TransitionResponse>> ResumeClaim(string id, [FromBody] ResumeClaimRequest req, CancellationToken ct)
+    {
+        if (req.Status is not (WorkItemStatus.Running or WorkItemStatus.HumanFeedback or WorkItemStatus.WaitingForIld))
+            return BadRequest(new { error = "A claim is resumed as Running, HumanFeedback or WaitingForIld." });
+        var resp = await _svc.ResumeClaimAsync(id, req, ct);
+        return resp == null ? NotFound() : Ok(resp);
     }
 
     /// <summary>

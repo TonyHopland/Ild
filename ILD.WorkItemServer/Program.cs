@@ -67,6 +67,7 @@ public sealed class WorkItemServerProgram
 
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ImportGate>();
+        builder.Services.AddSingleton(ClaimTimeout.From(builder.Configuration));
         builder.Services.AddScoped<IWorkItemService, WorkItemService>();
         builder.Services.AddScoped<IWorkItemAttachmentService, WorkItemAttachmentService>();
 
@@ -132,6 +133,7 @@ public sealed class WorkItemServerProgram
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         app.MapGet("/health", () => Results.Ok(new { status = "ok", version }));
         app.UseMiddleware<ApiKeyMiddleware>();
+        app.UseMiddleware<InstanceMiddleware>();
         app.UseMiddleware<ActorMiddleware>();
         app.MapControllers();
 

@@ -98,6 +98,19 @@ internal static class WorkItemMapper
 
     public static IldBlockDto? ReadIld(WorkItem w) => ReadIld(w.IldJson);
 
+    /// <summary>The address in the block. Null as well for a block that cannot be read, so that one item does not take a read of several with it.</summary>
+    public static string? ReadRepositoryAddress(string? ildJson)
+    {
+        try
+        {
+            return ReadIld(ildJson)?.RepositoryAddress;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
     public static IldBlockDto? ReadingDefaults(IldBlockDto? ild)
     {
@@ -196,7 +209,7 @@ internal static class WorkItemMapper
         return SerializeIld(stored);
     }
 
-    public static WorkItemDto ToDto(WorkItem w) => new()
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim) => new()
     {
         Id = w.Id,
         Title = w.Title,
@@ -210,6 +223,8 @@ internal static class WorkItemMapper
         Dependencies = ReadDependencies(w),
         PullRequests = ReadPullRequests(w),
         HumanFeedbackActions = w.HumanFeedbackActions,
+        StatusReason = w.StatusReason,
+        Claim = claim,
         CreatedByLoopRunId = w.CreatedByLoopRunId,
         CreatedByChatSessionId = w.CreatedByChatSessionId,
         CreatedByExternalGrantId = w.CreatedByExternalGrantId,
@@ -224,12 +239,12 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// The item with its attachment metadata, for the reads a human or an agent
-    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem)"/>
+    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem, WorkItemClaimDto)"/>
     /// so the poll heartbeat keeps answering without a second query per item.
     /// </summary>
-    public static WorkItemDto ToDto(WorkItem w, IReadOnlyList<WorkItemAttachmentDto> attachments)
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim, IReadOnlyList<WorkItemAttachmentDto> attachments)
     {
-        var dto = ToDto(w);
+        var dto = ToDto(w, claim);
         dto.Attachments = attachments;
         return dto;
     }

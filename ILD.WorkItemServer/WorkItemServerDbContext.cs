@@ -25,12 +25,19 @@ public sealed class WorkItemServerDbContext : DbContext
 
     public DbSet<WorkItemHistoryEntry> WorkItemHistoryEntries => Set<WorkItemHistoryEntry>();
 
+    public DbSet<IldInstance> Instances => Set<IldInstance>();
+
+    public DbSet<SweepState> SweepState => Set<SweepState>();
+
     /// <summary>
     /// Who this context's writes are made for: the request's actor, or a hosted
     /// service's own. A save that changes a tracked work item field without one
     /// is refused, so history never holds an unattributed row.
     /// </summary>
     public WorkItemActor? HistoryActor { get; set; }
+
+    /// <summary>The ILD this context's request comes from; null for one that names none and for the server's own services.</summary>
+    public Guid? CallerInstanceId { get; set; }
 
     /// <summary>
     /// Why the next save changes <paramref name="item"/>, recorded on each of its
@@ -149,7 +156,7 @@ public sealed class WorkItemServerDbContext : DbContext
         }
     }
 
-    private static List<WorkItemHistoryEntry> HistoryRows(
+    private List<WorkItemHistoryEntry> HistoryRows(
         WorkItemActor actor, string saveId, DateTime timestamp, string workItemId, WorkItemHistoryKind kind,
         IEnumerable<(string Field, string? Value)> fields, string? reason)
         => fields.Select(f => new WorkItemHistoryEntry
@@ -165,6 +172,7 @@ public sealed class WorkItemServerDbContext : DbContext
             Field = f.Field,
             Value = f.Value,
             Reason = WorkItemHistoryFields.NormalizeReason(reason),
+            InstanceId = CallerInstanceId,
         }).ToList();
 
     private WorkItemActor RequireActor()
@@ -198,6 +206,14 @@ public sealed class WorkItemServerDbContext : DbContext
             b.Property(w => w.PullRequestsJson).HasDefaultValue("[]");
             b.Property(w => w.IldJson).HasColumnType("text");
             b.HasIndex(w => w.IdempotencyKey).IsUnique();
+        });
+
+        modelBuilder.Entity<IldInstance>().ToTable("Instances");
+        modelBuilder.Entity<SweepState>(b =>
+        {
+            b.ToTable("SweepState");
+            b.Property(s => s.Id).ValueGeneratedNever();
+            b.HasData(new SweepState { Id = Domain.SweepState.OnlyId });
         });
 
         modelBuilder.Entity<WorkItemAttachment>(b =>

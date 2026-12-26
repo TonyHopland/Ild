@@ -49,10 +49,28 @@ public class WorkItem
     [MaxLength(2048)]
     public string? HumanFeedbackActions { get; set; }
 
+    /// <summary>The ILD that holds the item, or null when it is unclaimed. Set only through <c>WorkItemClaims</c>.</summary>
+    public Guid? ClaimInstanceId { get; set; }
+
     /// <summary>
-    /// Set on every successful poll heartbeat that includes this item's ID.
-    /// Null means the item has never been seen by an ILD instance, which the
-    /// stale detector treats as not-yet-claimed (non-stale).
+    /// Goes up with every new claim and every move of the unclaimed item, so a run whose number is still the item's knows
+    /// that nobody touched it. 0 on an item no ILD with an identity has claimed or moved yet.
+    /// </summary>
+    public long ClaimNumber { get; set; }
+
+    /// <summary>The ILD whose claim ended last, which may take the item back while the number is unchanged. Null once someone else moved or claimed it.</summary>
+    public Guid? LastInstanceId { get; set; }
+
+    /// <summary>When the last claim timed out. Null when it ended in any other way.</summary>
+    public DateTime? LapsedAt { get; set; }
+
+    /// <summary>Why the item waits for a person: the reason of its last move to HumanFeedback. Null in every other status.</summary>
+    [MaxLength(WorkItemHistoryFields.MaxReasonLength)]
+    public string? StatusReason { get; set; }
+
+    /// <summary>
+    /// When the holder was last heard from about this item; the claim times out from here. An ILD without an identity
+    /// holds nothing, and its poll sets this on the unclaimed items it works on. Null is never timed out on those.
     /// </summary>
     public DateTime? LastHeartbeatAt { get; set; }
 

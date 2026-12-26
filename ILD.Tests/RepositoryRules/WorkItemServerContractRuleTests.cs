@@ -19,14 +19,14 @@ public sealed class WorkItemServerContractRuleTests
 
     private static readonly Dictionary<Type, string> Contract = new()
     {
-        [typeof(WorkItemDto)] = "Id Title Description CreatedBy CreatedAt UpdatedAt Priority Status Tags Dependencies PullRequests Attachments HumanFeedbackActions CreatedByLoopRunId CreatedByChatSessionId CreatedByExternalGrantId RepositoryId AiProviderOverride AiProviderOverrideId BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild",
+        [typeof(WorkItemDto)] = "Id Title Description CreatedBy CreatedAt UpdatedAt Priority Status Tags Dependencies PullRequests Attachments HumanFeedbackActions StatusReason Claim CreatedByLoopRunId CreatedByChatSessionId CreatedByExternalGrantId RepositoryId AiProviderOverride AiProviderOverrideId BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild",
         [typeof(CreateWorkItemRequest)] = "Title Description CreatedBy Tags Dependencies ForceStatus CreatedByLoopRunId CreatedByChatSessionId CreatedByExternalGrantId RepositoryId BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild",
         [typeof(UpdateWorkItemRequest)] = "Title Description Tags Priority BranchNameOverride BaseBranchOverride LinkedIssueUrl Ild ExpectedIld ExpectNoIld Expected Reason AddDependencies RemoveDependencies RepositoryId AiProviderOverride AiProviderOverrideId",
         [typeof(WorkItemHistoryEntryDto)] = "SaveId Timestamp Kind Username ActorKind ActorDetail ActorWorkItemId Field OldValue NewValue Reason",
-        [typeof(TransitionRequest)] = "TargetStatus Actions Reason",
-        [typeof(TransitionResponse)] = "Success ActualStatus Reason",
-        [typeof(ReorderWorkItemRequest)] = "AboveId BelowId TargetStatus Actions Reason",
-        [typeof(ReorderWorkItemResponse)] = "Outcome Item Renumbered Reason",
+        [typeof(TransitionRequest)] = "TargetStatus Actions Reason Release",
+        [typeof(TransitionResponse)] = "Success ActualStatus Reason ClaimNumber ClaimedBy",
+        [typeof(ReorderWorkItemRequest)] = "AboveId BelowId TargetStatus Actions Reason Release",
+        [typeof(ReorderWorkItemResponse)] = "Outcome Item Renumbered Reason ClaimedBy",
         [typeof(ReorderWorkItemOutcome)] = "Moved NotFound InvalidNeighbour TransitionRefused",
         [typeof(WorkItemPullRequest)] = "Url LoopRunId Merged CreatedAt",
         [typeof(RecordPullRequestRequest)] = "Url LoopRunId Merged CreatedAt",
@@ -39,6 +39,16 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
         [typeof(IldDefaultDto)] = "Id Ild ExpectedRepositoryId ExpectedTags ExpectedAiProviderOverrideId",
         [typeof(IldDefaultsResponse)] = "Written",
+        [typeof(WorkItemClaimDto)] = "Number Holder Lapsed CanResume",
+        [typeof(ClaimHolderDto)] = "Name Url IsYou LastSeenAt ExpiresAt",
+        [typeof(LapsedClaimDto)] = "Name Url WasYou At",
+        [typeof(ResumeClaimRequest)] = "Number Status Actions Reason",
+        [typeof(HeartbeatRequest)] = "Held",
+        [typeof(HeldItemDto)] = "Id Number",
+        [typeof(HeartbeatResponse)] = "Items",
+        [typeof(HeartbeatItemDto)] = "Id State Status ClaimedBy",
+        [typeof(InstanceDto)] = "Name Url LastSeenAt IsYou",
+        [typeof(WorkItemChangesDto)] = "Latest Ids",
     };
 
     /// <summary>The fields of the Ild block and of its permissions as each version defines them. A new version is a new line.</summary>
@@ -79,6 +89,10 @@ public sealed class WorkItemServerContractRuleTests
         "POST workitems",
         "GET workitems/poll",
         "GET workitems/brief",
+        "GET workitems/changes",
+        "POST workitems/heartbeat",
+        "POST workitems/{id}/claim/resume",
+        "GET instances",
         "GET workitems/{id}",
         "PUT workitems/{id}",
         "DELETE workitems/{id}",

@@ -71,6 +71,7 @@ public sealed class WorkItemAttachmentService : IWorkItemAttachmentService
     private readonly WorkItemServerDbContext _db;
     private readonly AttachmentLimits _limits;
     private readonly TimeProvider _clock;
+    private readonly WorkItemClaims _claims;
 
     /// <summary>Longest file name the column holds; longer ones are refused rather than silently cut.</summary>
     private const int MaxFileNameLength = 255;
@@ -83,6 +84,7 @@ public sealed class WorkItemAttachmentService : IWorkItemAttachmentService
         _db = db;
         _limits = limits;
         _clock = clock;
+        _claims = new WorkItemClaims(db, clock);
     }
 
     public async Task<IReadOnlyList<WorkItemAttachmentDto>?> ListAsync(string workItemId, CancellationToken ct = default)
@@ -121,14 +123,15 @@ public sealed class WorkItemAttachmentService : IWorkItemAttachmentService
 
         // The total is a read-then-write, so two uploads to the same work item
         // could each see room for themselves and together go over it. They are
-        // serialised by claiming the owning row first: Postgres holds that row for
+        // serialised by locking the owning row first: Postgres holds that row for
         // the transaction, and the loser, let through once the winner commits,
         // re-reads a total that now includes the winner's files.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        // Claiming nothing means the work item was deleted while this upload was
+        // Locking nothing means the work item was deleted while this upload was
         // being read; its files would fail the foreign key a moment later.
-        if (await WorkItemRows.ClaimAsync(_db, key.Value, ct) == 0)
+        if (await WorkItemRows.LockAsync(_db, key.Value, ct) == 0)
             return AddAttachmentsResult.Refused(AddAttachmentsOutcome.NotFound, "No such work item.");
+        await EnsureWritableAsync(key.Value, ct);
 
         var incoming = files.Sum(f => f.SizeBytes);
         var alreadyStored = await _db.WorkItemAttachments
@@ -214,11 +217,20 @@ public sealed class WorkItemAttachmentService : IWorkItemAttachmentService
         var key = await WorkItemRows.ResolveKeyAsync(_db, workItemId, ct);
         if (key is null) return false;
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await WorkItemRows.LockAsync(_db, key.Value, ct);
+        await EnsureWritableAsync(key.Value, ct);
         // Deleted by key, so the bytes are never read to throw them away.
-        return await _db.WorkItemAttachments
+        var deleted = await _db.WorkItemAttachments
             .Where(a => a.Id == attachmentId && a.WorkItemId == key.Value)
             .ExecuteDeleteAsync(ct) > 0;
+        await transaction.CommitAsync(ct);
+        return deleted;
     }
+
+    private async Task EnsureWritableAsync(int key, CancellationToken ct)
+        => await _claims.EnsureWritableAsync(
+            await _db.WorkItems.Where(w => w.InternalId == key).Select(w => w.ClaimInstanceId).FirstOrDefaultAsync(ct), ct);
 
     /// <summary>
     /// The name as it is stored: the last segment only, since a caller is free
