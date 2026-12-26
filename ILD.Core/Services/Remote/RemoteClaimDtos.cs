@@ -1,0 +1,69 @@
+namespace ILD.Core.Services.Remote;
+
+/// <summary>The claim on a work item (mirrors the WorkItem server's): which ILD works on it, and which one last did.</summary>
+public sealed class RemoteWorkItemClaim
+{
+    /// <summary>Goes up with every new claim, and when a person moves an item nobody holds. A run whose number is behind it has lost the item.</summary>
+    public long Number { get; set; }
+
+    /// <summary>Null when no ILD holds the item.</summary>
+    public RemoteClaimHolder? Holder { get; set; }
+
+    /// <summary>Set only when the last claim ended because its ILD stopped answering.</summary>
+    public RemoteClaimLapse? Lapsed { get; set; }
+
+    /// <summary>This ILD held the item last and nobody touched it since, so its run can take it back.</summary>
+    public bool CanResume { get; set; }
+}
+
+public sealed record RemoteClaimHolder(string Name, string? Url, bool IsYou, DateTime LastSeenAt, DateTime ExpiresAt);
+
+public sealed record RemoteClaimLapse(string Name, string? Url, bool WasYou, DateTime At);
+
+/// <summary>An ILD the WorkItem server has seen. Its id is never told.</summary>
+public sealed record RemoteInstance(string Name, string? Url, DateTime LastSeenAt, bool IsYou);
+
+public sealed record RemoteHeldItem(string Id, long Number);
+
+public sealed class RemoteHeartbeatResponse
+{
+    public IReadOnlyList<RemoteHeldItemState> Items { get; set; } = [];
+}
+
+/// <param name="State">One of <see cref="RemoteClaimStates"/>.</param>
+/// <param name="ClaimedBy">The name of the ILD that holds the item instead, when one does.</param>
+public sealed record RemoteHeldItemState(string Id, string State, RemoteWorkItemStatus? Status = null, string? ClaimedBy = null);
+
+public static class RemoteClaimStates
+{
+    public const string Held = "held";
+    /// <summary>Nobody holds it and this ILD can take it back.</summary>
+    public const string Lapsed = "lapsed";
+    /// <summary>Another ILD holds it.</summary>
+    public const string Lost = "lost";
+    /// <summary>A person moved it on.</summary>
+    public const string Moved = "moved";
+    public const string Gone = "gone";
+}
+
+public sealed class RemoteResumeClaimRequest
+{
+    public long Number { get; set; }
+    public RemoteWorkItemStatus Status { get; set; }
+    public string? Actions { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>The items changed on the board since an earlier read, by anyone but this ILD.</summary>
+public sealed class RemoteWorkItemChanges
+{
+    /// <summary>What the next read passes as <c>after</c>.</summary>
+    public long Latest { get; set; }
+    public IReadOnlyList<string> Ids { get; set; } = [];
+}
+
+/// <summary>The WorkItem server refused a change to an item that another ILD holds (HTTP 409); nothing was written.</summary>
+public sealed class WorkItemClaimedException(string claimedBy) : Exception($"Claimed by {claimedBy}")
+{
+    public string ClaimedBy { get; } = claimedBy;
+}

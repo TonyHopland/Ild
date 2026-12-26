@@ -234,6 +234,12 @@ public sealed class RemoteWorkItem
 
     /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
     public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>Why the item waits in HumanFeedback, as the server holds it for every ILD; null in any other status.</summary>
+    public string? StatusReason { get; set; }
+
+    /// <summary>Null from a server that does not know claims.</summary>
+    public RemoteWorkItemClaim? Claim { get; set; }
 }
 
 public sealed class RemoteCreateWorkItemRequest
@@ -338,6 +344,9 @@ public sealed class RemoteTransitionRequest
 
     /// <summary>Why the item moves, for its history. Optional; never a reason to refuse the move.</summary>
     public string? Reason { get; set; }
+
+    /// <summary>With HumanFeedback: no live run is behind the item, so this ILD gives its claim up.</summary>
+    public bool Release { get; set; }
 }
 
 public sealed class RemoteTransitionResponse
@@ -345,6 +354,12 @@ public sealed class RemoteTransitionResponse
     public bool Success { get; set; }
     public RemoteWorkItemStatus ActualStatus { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>The number of the claim a move to Running made. The run it is made for keeps it.</summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>The ILD that holds the item, when that is why the move was refused.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemRequest: a drop spot, and the status to move to with it.</summary>
@@ -355,6 +370,9 @@ public sealed class RemoteReorderWorkItemRequest
     public RemoteWorkItemStatus? TargetStatus { get; set; }
     public string? Actions { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.Release"/>, for the move made with the drop.</summary>
+    public bool Release { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemOutcome.</summary>
@@ -375,6 +393,9 @@ public sealed class RemoteReorderWorkItemResponse
     public bool Renumbered { get; set; }
 
     public string? Reason { get; set; }
+
+    /// <summary>The ILD that holds the item, when that is why it was refused.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
 /// <summary>

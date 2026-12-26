@@ -370,6 +370,16 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>();
         services.AddScoped<ILoopTemplateResolver, DbLoopTemplateResolver>();
         services.AddScoped<IWorkItemServerOptionsResolver, DbWorkItemServerOptionsResolver>();
+        services.AddSingleton<IInstanceIdentity>(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            return new InstanceIdentity(
+                InstanceIdentity.LoadId(configuration["App:DataPath"] ?? "data"),
+                Environment.GetEnvironmentVariable(InstanceIdentity.NameVariable) ?? configuration[InstanceIdentity.NameVariable],
+                PublicUrl.Configured(configuration),
+                sp.GetRequiredService<BootstrapCredentials>().Username,
+                sp.GetRequiredService<IServiceScopeFactory>());
+        });
         services.AddScoped<WorkItemTakeBack>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();

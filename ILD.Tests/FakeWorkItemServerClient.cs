@@ -348,6 +348,32 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
         => (await _svc.GetDependentsAsync(id, ct)).Select(d => new RemoteWorkItemDependent(d.Id, d.Title)).ToList();
 
+    public async Task<RemoteHeartbeatResponse?> HeartbeatAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteHeldItem> held, WorkItemActor actor, CancellationToken ct = default)
+    {
+        var states = new List<RemoteHeldItemState>();
+        foreach (var claim in held)
+        {
+            var item = await GetAsync(opts, claim.Id, ct);
+            states.Add(new RemoteHeldItemState(claim.Id, item?.Status switch
+            {
+                null => RemoteClaimStates.Gone,
+                RemoteWorkItemStatus.Ready => RemoteClaimStates.Lapsed,
+                RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Done => RemoteClaimStates.Moved,
+                _ => RemoteClaimStates.Held,
+            }, item?.Status));
+        }
+        return new RemoteHeartbeatResponse { Items = states };
+    }
+
+    public Task<RemoteTransitionResponse> ResumeClaimAsync(WorkItemServerOptions opts, string id, RemoteResumeClaimRequest req, WorkItemActor actor, CancellationToken ct = default)
+        => TransitionAsync(opts, id, new RemoteTransitionRequest { TargetStatus = req.Status, Actions = req.Actions, Reason = req.Reason }, actor, ct);
+
+    public Task<IReadOnlyList<RemoteInstance>> ListInstancesAsync(WorkItemServerOptions opts, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<RemoteInstance>>([]);
+
+    public Task<RemoteWorkItemChanges?> GetChangesAsync(WorkItemServerOptions opts, long? after, CancellationToken ct = default)
+        => Task.FromResult<RemoteWorkItemChanges?>(new RemoteWorkItemChanges());
+
     public async Task<RemotePollResponse> PollAsync(WorkItemServerOptions opts, IReadOnlyList<string> activeIds, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
