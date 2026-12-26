@@ -32,8 +32,7 @@
   min-width: 0;
 }
 
-/* The title wraps rather than being cut off, except on a phone away from Overview; the pills go
-   underneath it. */
+/* The title wraps rather than being cut off; the pills go underneath it. */
 .wiv2-title {
   font-size: var(--fs-lg);
   line-height: 1.3;
@@ -2296,13 +2295,32 @@
     flex-basis: 100%;
   }
 
-  /* One line while empty, then as high as what is typed, up to the limit. A browser without
+  /* The thread takes the screen's width: the dialog's padding is enough. */
+  .wiv2-tabpanel-action {
+    padding: 0;
+  }
+
+  .wiv2-bubble-row-ai,
+  .wiv2-bubble-row-human {
+    margin: 0;
+  }
+
+  /* One scroll: what a person answers scrolls with the tab, or with the Needs you pane. */
+  .wiv2-bubble .feedback-scroll,
+  .wiv2-failed-output,
+  .wiv2-interruption-output,
+  .pr-view-description {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* One line while empty, then as high as what is typed. A browser without
      field-sizing keeps the field its rows ask for. */
   @supports (field-sizing: content) {
     .wiv2-feedback > .feedback-textarea {
       field-sizing: content;
       min-height: 44px;
-      max-height: 8rem;
+      max-height: none;
       resize: none;
     }
 
@@ -2317,12 +2335,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-  }
-
-  .wiv2-title-clipped {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* Runs: the run list is a strip that scrolls sideways; a step's status and

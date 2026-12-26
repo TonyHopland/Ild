@@ -225,6 +225,7 @@ test(
       }),
     ];
     server.message = "The export button downloads every row of the table. ".repeat(40);
+    server.prompt = "Does the export cover what the filter hides?\n\n".repeat(30);
     await page.goto("/taskboard/wi-1");
     const dialog = page.getByRole("dialog", { name: "Work item details" });
     const heading = dialog.getByRole("heading", { name: title });
@@ -239,6 +240,26 @@ test(
       .poll(async () => (await box(field)).y - (tabs.y + tabs.height))
       .toBeGreaterThanOrEqual(page.viewportSize()!.height / 2);
     await expectOnScreen(page, answers);
+    await expectClearOfChat(page, answers);
+    const panel = dialog.getByRole("tabpanel", { name: "Action" });
+    const scrollers = () =>
+      panel.evaluate((root) =>
+        [...root.querySelectorAll("*")]
+          .filter(
+            (e) =>
+              ["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
+              e.scrollHeight > e.clientHeight + 1,
+          )
+          .map((e) => e.className),
+      );
+    expect(await scrollers()).toEqual([]);
+    // Only the dialog's own 12px on each side lie between the screen and the answer box.
+    expect((await box(panel)).width).toBe(page.viewportSize()!.width - 24);
+    // Less a scrollbar, where the browser draws one that takes room.
+    expect((await box(panel.locator(".wiv2-bubble-human"))).width).toBe(
+      await panel.evaluate((e) => e.clientWidth),
+    );
+    const titleHeight = (await box(heading)).height;
     const empty = await box(field);
     const [merge, needsWork, reject] = await Promise.all(
       ["Merge", "Needs Work", "Reject"].map((name) =>
@@ -256,8 +277,10 @@ test(
     const grown = (await box(field)).height;
     expect(grown).toBeGreaterThan(empty.height);
     await field.fill("One more line\n".repeat(30));
-    expect((await box(field)).height).toBeLessThan(160);
-    expect(await field.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+    expect((await box(field)).height).toBeGreaterThan(30 * 16);
+    expect(await scrollers()).toEqual([]);
+    expect(await field.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    await field.fill("");
 
     const expectThumbSized = async (controls: Locator) => {
       for (const control of await controls.all())
@@ -274,9 +297,8 @@ test(
     await expectThumbSized(confirmation("Needs Work"));
     await press("Cancel");
 
-    const oneLine = (await box(heading)).height;
     await dialog.getByRole("tab", { name: "Overview" }).click();
-    expect((await box(heading)).height).toBeGreaterThan(oneLine * 1.5);
+    expect((await box(heading)).height).toBe(titleHeight);
     expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 
     server.items[0].humanFeedbackReason = "Node Failed";
@@ -284,10 +306,15 @@ test(
       ...server.runs[0],
       currentNodeId: "build",
       waitingRunNodeId: null,
-      nodes: visits(["build", LoopRunNodeStatus.Failed]),
+      nodes: visits(["build", LoopRunNodeStatus.Failed]).map((n) => ({
+        ...n,
+        error: "Assertion failed in the export test\n".repeat(40),
+      })),
     };
     await page.reload();
     await dialog.getByRole("tab", { name: "Action" }).click();
+    await expectClearOfChat(page, dialog.getByRole("button", { name: /^(Retry|Resume) node$/ }));
+    expect(await scrollers()).toEqual([]);
     await press("Retry node");
     await expectThumbSized(confirmation("Confirm retry"));
     await expectThumbSized(dialog.locator(".wiv2-footer .btn"));

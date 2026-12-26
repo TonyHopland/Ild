@@ -662,9 +662,7 @@ export default function WorkItemModalV2({
           <div className="wiv2-header">
             <div className="wiv2-header-copy">
               <div className="modal-work-item-id">#{workItem.id}</div>
-              <h2 className={`wiv2-title ${activeTab === "overview" ? "" : "wiv2-title-clipped"}`}>
-                {workItem.title}
-              </h2>
+              <h2 className="wiv2-title">{workItem.title}</h2>
               <div className="wiv2-header-pills">
                 <span className={`${pillClass(workItemStatusTone(workItem.status))} pill-dot`}>
                   {workItemStatusLabel(workItem.status)}

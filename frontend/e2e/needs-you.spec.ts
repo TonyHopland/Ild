@@ -393,6 +393,7 @@ test.describe("needs you", () => {
           config: { outputs: [{ name: "OnSuccess" }, ...outputs.map((name) => ({ name }))] },
         }),
       };
+      server.prompt = `${PLAN}\n\n`.repeat(30);
       await page.goto("/needs-you?item=parked:92");
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       const answers = detail.locator(".feedback-actions > button");
@@ -401,8 +402,18 @@ test.describe("needs you", () => {
       await expectClearOfChat(page, answers);
       for (const answer of await answers.all())
         expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
-      const card = detail.locator(".wiv2-feedback");
-      expect(await card.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+      const inner = await page
+        .locator(".needs-you-detail .needs-you-scroll")
+        .evaluate((pane) =>
+          [...pane.querySelectorAll("*")]
+            .filter(
+              (e) =>
+                ["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
+                e.scrollHeight > e.clientHeight + 1,
+            )
+            .map((e) => e.className),
+        );
+      expect(inner).toEqual([]);
     },
   );
 

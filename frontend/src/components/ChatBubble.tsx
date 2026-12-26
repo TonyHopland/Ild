@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useMatch } from "react-router";
-import { useChatEnabled } from "../hooks/useChatEnabled";
+import { setChatEnabled, useChatEnabled } from "../hooks/useChatEnabled";
 import { usePreferencesLoaded } from "../utils/userPreferences";
 import { useIsMobile } from "../hooks/useIsMobile";
 import {
   DEFAULT_PANEL_SIZE,
-  defaultFabPosition,
   clampFabPosition,
   clampPanelSize,
+  isOverRemoveSpot,
   loadFabPosition,
   publishShownFab,
   loadPanelPosition,
   loadPanelSize,
   loadSidebarOpen,
   panelPosition,
+  removeSpot,
   renderedFabPosition,
   saveFabPosition,
   savePanelPosition,
   savePanelSize,
   saveSidebarOpen,
+  FAB_SIZE,
   SIDEBAR_SIDE_BY_SIDE_MIN_WIDTH,
   viewportSize,
   type Point,
@@ -34,6 +36,7 @@ import "./ChatBubble.css";
 // Treat tiny pointer movements as a click, not a drag, so the icon still opens
 // the panel when tapped.
 const DRAG_THRESHOLD_PX = 4;
+const REMOVED_NOTICE_MS = 8000;
 
 /**
  * Persistent chat bubble (ADR-0010) with retained chat history (ADR-0013).
@@ -63,17 +66,23 @@ function ChatBubbleFrame() {
   // moment never overwrites it.
   const chatEnabled = useChatEnabled();
   const [vp, setVp] = useState<Size>(viewportSize);
-  // null until the user drags the icon: it then sits in the default corner.
-  const [chosenFab, setChosenFab] = useState<Point | null>(loadFabPosition);
+  // null until the user drags the icon: it then sits at its first place. A phone and a wide screen
+  // each keep their own, or a spot chosen on one would land on the other's controls.
+  const [chosenFabs, setChosenFabs] = useState(() => ({
+    wide: loadFabPosition(),
+    phone: loadFabPosition(true),
+  }));
+  // Set while the icon is being dragged: whether letting go now would remove it.
+  const [drag, setDrag] = useState<{ removes: boolean } | null>(null);
+  const [removed, setRemoved] = useState(false);
   const [chosenSize, setChosenSize] = useState<Size>(loadPanelSize);
   // The panel's own position once the user drags its header; until then it stays
   // anchored to the icon (null).
   const [panelOverride, setPanelOverride] = useState<Point | null>(loadPanelPosition);
-  // A phone keeps the icon in its corner above the tab bar: a spot dragged to on
-  // a wide screen, which the user's preferences carry here, would sit on the
-  // page's own controls.
   const isMobile = useIsMobile();
-  const fabPos = isMobile ? defaultFabPosition(vp) : renderedFabPosition(chosenFab, vp);
+  const layout = isMobile ? "phone" : "wide";
+  const chosenFab = chosenFabs[layout];
+  const fabPos = renderedFabPosition(chosenFab, vp, isMobile);
   const panelSize = clampPanelSize(chosenSize, vp);
   const fabShown = chatEnabled && !open && !onChatTab;
   useLayoutEffect(() => {
@@ -100,10 +109,8 @@ function ChatBubbleFrame() {
   const unreadBadgeId = useId();
   const chatCovered = sidebarOpen && !wide;
 
-  // Persist what the user chose; a window resize only redraws.
-  useEffect(() => {
-    if (chosenFab) saveFabPosition(chosenFab);
-  }, [chosenFab]);
+  // Persist what the user chose; a window resize only redraws. The icon's spot is saved where a
+  // drag ends, so the spot it is removed at never is.
   useEffect(() => {
     // The default size is not a choice, so a bubble never resized stores nothing.
     if (chosenSize !== DEFAULT_PANEL_SIZE) savePanelSize(chosenSize);
@@ -120,24 +127,58 @@ function ChatBubbleFrame() {
   const startDrag = useCallback(
     (e: React.PointerEvent) => {
       draggedRef.current = false;
+      const { pointerId } = e;
       const origin = { px: e.clientX, py: e.clientY, ox: fabPos.x, oy: fabPos.y };
+      const before = chosenFab;
+      let at: Point | null = null;
+      const choose = (spot: Point | null) => setChosenFabs((fabs) => ({ ...fabs, [layout]: spot }));
       const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
         const dx = ev.clientX - origin.px;
         const dy = ev.clientY - origin.py;
-        if (Math.abs(dx) > DRAG_THRESHOLD_PX || Math.abs(dy) > DRAG_THRESHOLD_PX) {
-          draggedRef.current = true;
-        }
-        setChosenFab(clampFabPosition({ x: origin.ox + dx, y: origin.oy + dy }, viewportSize()));
+        if (!at && Math.abs(dx) <= DRAG_THRESHOLD_PX && Math.abs(dy) <= DRAG_THRESHOLD_PX) return;
+        draggedRef.current = true;
+        const now = viewportSize();
+        at = clampFabPosition({ x: origin.ox + dx, y: origin.oy + dy }, now);
+        choose(at);
+        setDrag({ removes: isOverRemoveSpot(at, now) });
       };
-      const onUp = () => {
+      const end = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        setDrag(null);
+      };
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        end();
+        if (!at) return;
+        if (!isOverRemoveSpot(at, viewportSize())) {
+          saveFabPosition(at, layout === "phone");
+          return;
+        }
+        choose(null);
+        saveFabPosition(null, layout === "phone");
+        setChatEnabled(false);
+        setRemoved(true);
+      };
+      const onCancel = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        end();
+        choose(before);
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
     },
-    [fabPos.x, fabPos.y],
+    [fabPos.x, fabPos.y, chosenFab, layout],
   );
+
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(false), REMOVED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [removed]);
 
   const startResize = useCallback(
     (e: React.PointerEvent) => {
@@ -211,130 +252,150 @@ function ChatBubbleFrame() {
 
   if (onChatTab) return null;
 
+  const spot = removeSpot(vp);
+  const spotCentre = { left: spot.x + FAB_SIZE / 2, top: spot.y + FAB_SIZE / 2 };
+
   return (
-    <ChatWorkspace
-      initialChatId={activeChatId}
-      routeContext
-      shown={chatEnabled && open}
-      covered={chatCovered}
-      sidebarShown={sidebarOpen}
-      sidebarPlace="bubble"
-      onChatShown={foldNarrowList}
-    >
-      {({
-        title,
-        permissions,
-        followedCount,
-        overrideWorkItemPermissions,
-        error,
-        sidebar,
-        content,
-      }) => {
-        if (!chatEnabled) {
-          return null;
-        }
+    <>
+      {drag && (
+        <div
+          className={`chat-remove-target${drag.removes ? " is-armed" : ""}`}
+          style={spotCentre}
+          data-testid="chat-remove-target"
+        >
+          <Icon name="close" />
+          {drag.removes ? "Release to remove" : "Remove"}
+        </div>
+      )}
+      {removed && !chatEnabled && (
+        <div className="chat-removed-notice" role="status">
+          Chat button removed. You can turn AI chat bubble on again in User settings.
+        </div>
+      )}
+      <ChatWorkspace
+        initialChatId={activeChatId}
+        routeContext
+        shown={chatEnabled && open}
+        covered={chatCovered}
+        sidebarShown={sidebarOpen}
+        sidebarPlace="bubble"
+        onChatShown={foldNarrowList}
+      >
+        {({
+          title,
+          permissions,
+          followedCount,
+          overrideWorkItemPermissions,
+          error,
+          sidebar,
+          content,
+        }) => {
+          if (!chatEnabled) {
+            return null;
+          }
 
-        if (!open) {
-          return (
-            <button
-              type="button"
-              className="chat-bubble-fab"
-              aria-label="Open chat"
-              style={{ left: fabPos.x, top: fabPos.y }}
-              onPointerDown={isMobile ? undefined : startDrag}
-              onClick={onFabClick}
-            >
-              <Icon name="chat" size={24} />
-              {unreadCount > 0 && <UnreadDot />}
-            </button>
-          );
-        }
-
-        const panelPos = panelPosition(panelOverride ?? fabPos, panelSize, vp);
-        // The button's name stays "Chat list"; the badge reaches screen readers as its description.
-        const showUnreadBadge = !sidebarOpen && unreadCount > 0;
-
-        return (
-          <div
-            // A phone shows the chat as a full-screen sheet that neither moves nor resizes.
-            className={`chat-panel${isMobile ? " chat-panel--sheet" : ""}`}
-            role="dialog"
-            aria-label="AI chat"
-            // A click on its plain text then puts the keyboard here, not on the page behind.
-            tabIndex={-1}
-            style={
-              isMobile
-                ? undefined
-                : {
-                    left: panelPos.x,
-                    top: panelPos.y,
-                    width: panelSize.width,
-                    height: panelSize.height,
-                  }
-            }
-          >
-            <div
-              className="chat-panel-header"
-              onPointerDown={isMobile ? undefined : startHeaderDrag}
-            >
+          if (!open) {
+            return (
               <button
                 type="button"
-                className="chat-link-btn chat-sidebar-toggle"
-                aria-label="Chat list"
-                aria-expanded={sidebarOpen}
-                aria-describedby={showUnreadBadge ? unreadBadgeId : undefined}
-                onClick={() => setSidebarOpen(!sidebarOpen)}
+                className="chat-bubble-fab"
+                aria-label="Open chat"
+                style={{ left: fabPos.x, top: fabPos.y }}
+                onPointerDown={startDrag}
+                onClick={onFabClick}
               >
-                <Icon name="menu" />
-                {showUnreadBadge && (
-                  <span id={unreadBadgeId} className="chat-sidebar-badge">
-                    {unreadCount}
-                  </span>
-                )}
+                <Icon name="chat" size={24} />
+                {unreadCount > 0 && <UnreadDot />}
               </button>
-              <div className="chat-panel-heading">
-                <span className="chat-panel-title">{title ?? "AI Chat"}</span>
-                <ChatStatusIcons
-                  permissions={permissions}
-                  followedCount={followedCount}
-                  overrideWorkItemPermissions={overrideWorkItemPermissions}
-                />
-              </div>
-              <div className="chat-panel-header-actions">
+            );
+          }
+
+          const panelPos = panelPosition(panelOverride ?? fabPos, panelSize, vp);
+          // The button's name stays "Chat list"; the badge reaches screen readers as its description.
+          const showUnreadBadge = !sidebarOpen && unreadCount > 0;
+
+          return (
+            <div
+              // A phone shows the chat as a full-screen sheet that neither moves nor resizes.
+              className={`chat-panel${isMobile ? " chat-panel--sheet" : ""}`}
+              role="dialog"
+              aria-label="AI chat"
+              // A click on its plain text then puts the keyboard here, not on the page behind.
+              tabIndex={-1}
+              style={
+                isMobile
+                  ? undefined
+                  : {
+                      left: panelPos.x,
+                      top: panelPos.y,
+                      width: panelSize.width,
+                      height: panelSize.height,
+                    }
+              }
+            >
+              <div
+                className="chat-panel-header"
+                onPointerDown={isMobile ? undefined : startHeaderDrag}
+              >
                 <button
                   type="button"
-                  className="chat-link-btn"
-                  aria-label="Close chat"
-                  onClick={() => setOpen(false)}
+                  className="chat-link-btn chat-sidebar-toggle"
+                  aria-label="Chat list"
+                  aria-expanded={sidebarOpen}
+                  aria-describedby={showUnreadBadge ? unreadBadgeId : undefined}
+                  onClick={() => setSidebarOpen(!sidebarOpen)}
                 >
-                  ✕
+                  <Icon name="menu" />
+                  {showUnreadBadge && (
+                    <span id={unreadBadgeId} className="chat-sidebar-badge">
+                      {unreadCount}
+                    </span>
+                  )}
                 </button>
+                <div className="chat-panel-heading">
+                  <span className="chat-panel-title">{title ?? "AI Chat"}</span>
+                  <ChatStatusIcons
+                    permissions={permissions}
+                    followedCount={followedCount}
+                    overrideWorkItemPermissions={overrideWorkItemPermissions}
+                  />
+                </div>
+                <div className="chat-panel-header-actions">
+                  <button
+                    type="button"
+                    className="chat-link-btn"
+                    aria-label="Close chat"
+                    onClick={() => setOpen(false)}
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
+
+              {error && <div className="chat-error">{error}</div>}
+
+              {!loaded ? (
+                <div className="chat-panel-body chat-muted">Loading…</div>
+              ) : (
+                <div className="chat-panel-main">
+                  {sidebar}
+                  {content}
+                </div>
+              )}
+
+              {!isMobile && (
+                <div
+                  className="chat-resize-handle"
+                  role="button"
+                  tabIndex={-1}
+                  aria-label="Resize chat"
+                  onPointerDown={startResize}
+                />
+              )}
             </div>
-
-            {error && <div className="chat-error">{error}</div>}
-
-            {!loaded ? (
-              <div className="chat-panel-body chat-muted">Loading…</div>
-            ) : (
-              <div className="chat-panel-main">
-                {sidebar}
-                {content}
-              </div>
-            )}
-
-            {!isMobile && (
-              <div
-                className="chat-resize-handle"
-                role="button"
-                tabIndex={-1}
-                aria-label="Resize chat"
-                onPointerDown={startResize}
-              />
-            )}
-          </div>
-        );
-      }}
-    </ChatWorkspace>
+          );
+        }}
+      </ChatWorkspace>
+    </>
   );
 }
