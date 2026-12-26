@@ -93,11 +93,10 @@ internal static class WorkItemMapper
     /// reading it as null would report "no permissions yet", the state in which ILD writes the repository defaults
     /// over whatever the item had. The column is only written from a validated block.
     /// </summary>
-    public static IldBlockDto? ReadIld(WorkItem w)
-    {
-        if (string.IsNullOrEmpty(w.IldJson)) return null;
-        return ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts));
-    }
+    public static IldBlockDto? ReadIld(string? ildJson)
+        => string.IsNullOrEmpty(ildJson) ? null : ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(ildJson, JsonOpts));
+
+    public static IldBlockDto? ReadIld(WorkItem w) => ReadIld(w.IldJson);
 
     /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
     public static IldBlockDto? ReadingDefaults(IldBlockDto? ild)
@@ -117,12 +116,13 @@ internal static class WorkItemMapper
         return ild;
     }
 
-    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults and the extra members, whatever their text.</summary>
+    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults, the repository address and the extra members, whatever their text.</summary>
     public static bool SameIld(IldBlockDto? a, IldBlockDto? b)
     {
         if (a == null || b == null) return a == null && b == null;
         return a.Version == b.Version
             && SamePermissions(a.Permissions, b.Permissions)
+            && a.RepositoryAddress == b.RepositoryAddress
             && SameMembers(a.Extra, b.Extra);
     }
 
@@ -148,8 +148,8 @@ internal static class WorkItemMapper
     public static void WriteIld(WorkItem w, IldBlockDto? ild) => w.IldJson = SerializeIld(ild);
 
     /// <summary>
-    /// Why a block cannot be stored, or null: its version is at least 1, and its permissions, when present, give
-    /// all five values (ADR-0049).
+    /// Why a block cannot be stored, or null: its version is at least 1, its permissions, when present, give
+    /// all five values (ADR-0049), and its repository address, when present, is not blank or too long.
     /// </summary>
     public static string? ValidateIld(IldBlockDto? ild)
     {
@@ -158,16 +158,36 @@ internal static class WorkItemMapper
         if (ild.Permissions is { } p
             && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.CreateWorkItems == null))
             return "Permissions must give all of openPr, merge, prComments, issueComments and createWorkItems as \"ask\" or \"allow\".";
+        if (ild.RepositoryAddress is { } address
+            && (string.IsNullOrWhiteSpace(address) || address.Length > IldBlockDto.RepositoryAddressMaxLength))
+            return $"The repository address must be 1 to {IldBlockDto.RepositoryAddressMaxLength} characters.";
         return null;
     }
 
-    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions the stored one has, and its version is not lower (ADR-0049).</summary>
+    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions and the repository address the stored one has, and its version is not lower (ADR-0049).</summary>
     public static string? ValidateIldReplacement(IldBlockDto? stored, IldBlockDto next)
     {
         if (stored == null) return null;
         if (next.Version < stored.Version) return $"The ILD block's version cannot go down from {stored.Version} to {next.Version}.";
         if (stored.Permissions != null && next.Permissions == null) return "The ILD block cannot drop its permissions.";
+        if (stored.RepositoryAddress != null && next.RepositoryAddress == null) return "The ILD block cannot drop its repository address.";
         return null;
+    }
+
+    /// <summary>
+    /// The column value of the stored block with the permissions and the address it lacks taken from
+    /// <paramref name="defaults"/>, or null when it lacks neither.
+    /// </summary>
+    public static string? FillIld(string? storedJson, IldBlockDto defaults)
+    {
+        if (ReadIld(storedJson) is not { } stored) return SerializeIld(defaults);
+        var lacksPermissions = stored.Permissions == null && defaults.Permissions != null;
+        var lacksAddress = stored.RepositoryAddress == null && defaults.RepositoryAddress != null;
+        if (!lacksPermissions && !lacksAddress) return null;
+        stored.Permissions ??= defaults.Permissions;
+        stored.RepositoryAddress ??= defaults.RepositoryAddress;
+        stored.Version = Math.Max(stored.Version, defaults.Version);
+        return SerializeIld(stored);
     }
 
     public static WorkItemDto ToDto(WorkItem w) => new()

@@ -59,6 +59,16 @@ public sealed class IldBlockDto
     /// <summary>Null when the block carries no permissions yet.</summary>
     public WorkItemPermissionsDto? Permissions { get; set; }
 
+    public const int RepositoryAddressMaxLength = 512;
+
+    /// <summary>
+    /// The repository the item belongs to, as an address such as <c>github.com/owner/repo</c>. The client normalises it;
+    /// the server keeps the text as it is given. Left out of the JSON when there is none, so a block from before
+    /// addresses keeps its stored form.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepositoryAddress { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -150,7 +160,10 @@ public sealed class UpdateWorkItemRequest
     /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>Replaces the item's whole Ild block. Null leaves it untouched; a block cannot be removed once set.</summary>
+    /// <summary>
+    /// Replaces the item's whole Ild block. Null leaves it untouched, apart from what a new <see cref="RepositoryId"/>
+    /// clears; a block cannot be removed once set.
+    /// </summary>
     public IldBlockDto? Ild { get; set; }
 
     /// <summary>
@@ -182,7 +195,9 @@ public sealed class UpdateWorkItemRequest
     /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it
     /// untouched. Only the item's next run sees the change: a run already
-    /// started keeps the repository it was created with.
+    /// started keeps the repository it was created with. A new value sent without
+    /// an address in <see cref="Ild"/> clears the stored address, which named
+    /// the old repository.
     /// </summary>
     public Guid? RepositoryId { get; set; }
 
@@ -313,8 +328,8 @@ public sealed class AddDependencyRequest
     public string DependencyId { get; set; } = string.Empty;
 }
 
-/// <summary>The little of an item a list of requests needs to name it and place it: its title and repository.</summary>
-public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId);
+/// <summary>The little of an item a list of requests needs to name it and place it: its title and repository, by id and by the address its Ild block holds.</summary>
+public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress);
 
 public sealed record WorkItemDependentDto(string Id, string Title);
 
@@ -367,7 +382,7 @@ public sealed class ExpectedWorkItemDto
     public IReadOnlyList<string>? Dependencies { get; set; }
 }
 
-/// <summary>The block to give one item that has none (see <c>POST /workitems/ild/defaults</c>).</summary>
+/// <summary>The block one item takes what it lacks from (see <c>POST /workitems/ild/defaults</c>).</summary>
 public sealed class IldDefaultDto
 {
     public string Id { get; set; } = "";
