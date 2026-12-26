@@ -134,7 +134,8 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         Assert.Equal(("Laptop", false, JsonValueKind.Null),
             (claim.GetProperty("holder").GetProperty("name").GetString(), claim.GetProperty("isMine").GetBoolean(), claim.GetProperty("lapsed").ValueKind));
         Assert.Equal("Which colour?", item.GetProperty("statusReason").GetString());
-        AssertNothingOfThisIld(item);
+        AssertNothingOfRunsHere(item);
+        Assert.Equal(0, item.GetProperty("pendingRequestCount").GetInt32());
         Assert.Equal(claim.GetRawText(), (await GetAsync($"agent/workitems/{id}")).GetProperty("claim").GetRawText());
         Assert.Equal(claim.GetRawText(), (await GetAsync("agent/workitems"))[0].GetProperty("claim").GetRawText());
         Assert.Equal(claim.GetRawText(), (await GetAsync("workitems/page?status=HumanFeedback&brief=true")).GetProperty("items")[0].GetProperty("claim").GetRawText());
@@ -151,15 +152,60 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         await LapseAsync(id);
         item = await GetAsync($"workitems/{id}");
         Assert.Equal(("Laptop", false), (item.GetProperty("claim").GetProperty("lapsed").GetProperty("name").GetString(), item.GetProperty("claim").GetProperty("lapsed").GetProperty("wasMine").GetBoolean()));
-        AssertNothingOfThisIld(item);
+        AssertNothingOfRunsHere(item);
         Assert.Equal(0, (await GetAsync("workitems/counts")).GetProperty("waitingElsewhere").GetInt32());
+        Assert.Equal((1, 1), (item.GetProperty("pendingRequestCount").GetInt32(), (await GetAsync("requests?state=pending&brief=true")).GetArrayLength()));
+        var approved = await person.PostAsJsonAsync($"/api/v1/requests/{request}/approve", new { }, Ct);
+        Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(WorkItemStatus.Ready, (await ClaimAsync(id)).Status);
     }
 
-    private static void AssertNothingOfThisIld(JsonElement item)
+    private static void AssertNothingOfRunsHere(JsonElement item)
     {
         foreach (var field in new[] { "currentLoopRunId", "latestLoopRunId", "worktreePath", "branchName", "humanFeedbackReason", "humanFeedbackActions", "prStatus", "prUrl", "startedAt" })
             Assert.True(item.GetProperty(field).ValueKind == JsonValueKind.Null, $"{field} is {item.GetProperty(field)}");
-        Assert.Equal(0, item.GetProperty("pendingRequestCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_run_that_lost_its_item_says_nothing_of_it_once_the_other_ild_finished_it()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        await LapseAsync(id);
+        await _gamingPc.SchedulerPassAsync();
+        await _laptop.SettleAsync();
+        var other = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        var done = await other.PostAsync($"/api/v1/workitems/{id}/cleanup-to-done", null, Ct);
+        Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync(Ct));
+        var dependent = await NewItemAsync(WorkItemStatus.Backlog, dependsOn: id);
+
+        var person = await _laptop.Factory.CreateAuthenticatedClientAsync();
+        var item = await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{id}", Ct);
+        var dependencies = await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{dependent}/dependencies", Ct);
+
+        Assert.Equal((null, 2L, WorkItemStatus.Done), await ClaimAsync(id));
+        AssertNothingOfRunsHere(item);
+        AssertNothingOfRunsHere(dependencies[0]);
+        Assert.Equal(LoopRunStatus.Cancelled, (await _laptop.RunOfAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task With_one_ild_a_finished_run_still_shows_on_an_item_a_person_moved_on()
+    {
+        await using var board = WorkItemServerFactory.ForParallelCalls("test-key");
+        await using var only = new Ild("Laptop", board);
+        await only.AddRepositoryAsync();
+        var id = await NewItemAsync(WorkItemStatus.Ready, board: board);
+        await only.SchedulerPassAsync();
+        await only.ParkAsync(id, "NodeFailed", release: true);
+        var person = await only.Factory.CreateAuthenticatedClientAsync();
+        var done = await person.PostAsync($"/api/v1/workitems/{id}/cleanup-to-done", null, Ct);
+        Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync(Ct));
+
+        var item = await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{id}", Ct);
+
+        Assert.Equal((null, 2L, WorkItemStatus.Done), await ClaimAsync(id, board));
+        Assert.Equal((await only.RunOfAsync(id))!.Id, item.GetProperty("currentLoopRunId").GetGuid());
     }
 
     [Fact]
@@ -176,6 +222,11 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, item.GetProperty("claim").GetProperty("holder").ValueKind);
         Assert.Equal(JsonValueKind.Null, item.GetProperty("currentLoopRunId").ValueKind);
         Assert.Equal("NodeFailed", item.GetProperty("statusReason").GetString());
+
+        var other = await _laptop.Factory.CreateAuthenticatedClientAsync();
+        var done = await other.PostAsync($"/api/v1/workitems/{id}/cleanup-to-done", null, Ct);
+        Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync(Ct));
+        AssertNothingOfRunsHere(await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{id}", Ct));
     }
 
     [Fact]
@@ -218,21 +269,22 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         Assert.Equal((null, 1L, WorkItemStatus.HumanFeedback), await ClaimAsync(id));
     }
 
-    private async Task<string> NewItemAsync(WorkItemStatus status, string? branch = null)
+    private async Task<string> NewItemAsync(
+        WorkItemStatus status, string? branch = null, string? dependsOn = null, WorkItemServerFactory? board = null)
     {
-        using var client = _board.AuthedClient();
+        using var client = (board ?? _board).AuthedClient();
         var created = await client.PostAsJsonAsync("/workitems", new CreateWorkItemRequest
         {
-            Title = "x", ForceStatus = status, BranchNameOverride = branch,
+            Title = "x", ForceStatus = status, BranchNameOverride = branch, Dependencies = dependsOn is null ? null : [dependsOn],
             Ild = new IldBlockDto { Version = 4, RepositoryAddress = Ild.RepositoryAddress, LoopName = EveryItemHasALoop.Loop.Name },
         }, Ct);
         created.EnsureSuccessStatusCode();
         return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
     }
 
-    private async Task<(string? Holder, long Number, WorkItemStatus Status)> ClaimAsync(string id)
+    private async Task<(string? Holder, long Number, WorkItemStatus Status)> ClaimAsync(string id, WorkItemServerFactory? board = null)
     {
-        await using var db = _board.NewDbContext();
+        await using var db = (board ?? _board).NewDbContext();
         var item = await db.WorkItems.SingleAsync(w => w.Id == id, Ct);
         return ((await db.Instances.SingleOrDefaultAsync(i => i.Id == item.ClaimInstanceId, Ct))?.Name, item.ClaimNumber, item.Status);
     }
@@ -285,11 +337,14 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 => ild.Unreachable(request.RequestUri!.AbsolutePath) ? throw new HttpRequestException("no route") : base.SendAsync(request, ct);
         }
 
+        /// <summary>A chat asks to queue the item.</summary>
         public Task<Guid> AddRequestAsync(string workItemId) => InDatabaseAsync(async db =>
         {
             var request = new Request
             {
-                Id = Guid.NewGuid(), Kind = RequestKinds.WorkItemEdit, WorkItemId = workItemId, TargetKey = "edit", Payload = "{}", Snapshot = "{}",
+                Id = Guid.NewGuid(), Kind = RequestKinds.ControlRun, WorkItemId = workItemId,
+                TargetKey = RequestTargets.ControlRun(workItemId, RequestPayloads.ControlRunActions.Queue),
+                Payload = new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(),
                 State = RequestStates.Pending, RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(), RequesterDetail = "a chat", CreatedAt = DateTime.UtcNow,
             };
             db.Add(request);

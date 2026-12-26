@@ -61,19 +61,19 @@ public class RequestsController : ControllerBase
         }
         var found = await _requests.ListAsync(new RequestQuery(workItemId, requesterKind, requesterId, state, kind, requesterIds), ct);
         if (state == RequestStates.Pending && requesterKind is null)
-            found = await WithoutThoseElsewhereAsync(found);
+            found = await WithoutThoseHeldElsewhereAsync(found);
         if (brief) return Ok(found.Select(r => new { r.Id, r.Kind, r.WorkItemId, r.CreatedAt }));
         return Ok(await _viewer.ViewAsync(found, User.Identity?.Name, includeDocument: false, ct));
     }
 
     /// <summary>A request on an item another ILD holds cannot be decided here, so it does not wait for anybody meanwhile.</summary>
-    private async Task<IReadOnlyList<Request>> WithoutThoseElsewhereAsync(IReadOnlyList<Request> requests)
+    private async Task<IReadOnlyList<Request>> WithoutThoseHeldElsewhereAsync(IReadOnlyList<Request> requests)
     {
         if (requests.All(r => r.WorkItemId is null)) return requests;
         try
         {
-            var elsewhere = await _workItems.ListElsewhereAsync();
-            return requests.Where(r => r.WorkItemId is not { } id || !elsewhere.Contains(id)).ToList();
+            var held = await _workItems.ListHeldElsewhereAsync();
+            return requests.Where(r => r.WorkItemId is not { } id || !held.Contains(id)).ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {

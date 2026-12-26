@@ -60,7 +60,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         => new WorkItemManagerBuilder(_db)
         {
             DefaultsWriter = writer,
-            CarryOverCutoff = TestPermissionCutoff.At(_db.Settings, cutoff),
+            CarryOverCutoff = TestPermissionCutoff.At(_db, cutoff),
         }.Build();
 
     public void Dispose() => _db.Dispose();
@@ -221,6 +221,17 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_ILD_installed_on_an_empty_database_gives_nothing_for_tags_on_items_from_before_it()
+    {
+        var id = await OldItemAsync("AutoMerge");
+        using var empty = new TestDb();
+        var cutoff = TestPermissionCutoff.At(empty, DateTime.UtcNow.AddDays(1));
+        var secondIld = new WorkItemManagerBuilder(_db) { CarryOverCutoff = cutoff }.Build();
+
+        AssertDefaults((await secondIld.GetWorkItemAsync(id))!.Permissions);
+    }
+
+    [Fact]
     public async Task An_old_item_tagged_HIL_gets_OpenPr_ask_and_keeps_its_tag()
     {
         var id = await OldItemAsync("HIL");
@@ -366,7 +377,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         {
             Server = server.Object,
             DefaultsWriter = writer,
-            CarryOverCutoff = TestPermissionCutoff.At(_db.Settings, DateTime.UtcNow.AddDays(1)),
+            CarryOverCutoff = TestPermissionCutoff.At(_db, DateTime.UtcNow.AddDays(1)),
         }.Build();
 
     private WorkItemManager ManagerOver(Mock<IWorkItemServerClient> server)

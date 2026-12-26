@@ -31,7 +31,7 @@ public sealed class WorkItemView
     /// <summary>The name of the agent the override targets, which is what says which one it is (ADR-0058): <see cref="AiProviderOverrideId"/> is null when this ILD lacks it.</summary>
     public string? AgentName { get; set; }
 
-    [JsonIgnore]
+    /// <summary>The override targets an agent this ILD lacks or, on an item from before names, cannot name.</summary>
     public bool AgentIsMissing { get; set; }
 
     [JsonIgnore]

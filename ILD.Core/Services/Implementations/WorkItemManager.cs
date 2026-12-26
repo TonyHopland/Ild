@@ -241,8 +241,8 @@ public class WorkItemManager : IWorkItemManager
     public Task<WorkItemCounts> CountAsync(WorkItemListQuery query)
         => _reader.CountAsync(query);
 
-    public Task<IReadOnlySet<string>> ListElsewhereAsync()
-        => _reader.ListElsewhereAsync();
+    public Task<IReadOnlySet<string>> ListHeldElsewhereAsync()
+        => _reader.ListHeldElsewhereAsync();
 
     public Task<IReadOnlyList<string>> ListTagsAsync()
         => _reader.ListTagsAsync();

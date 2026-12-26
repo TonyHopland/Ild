@@ -98,6 +98,7 @@ public sealed class WorkItemLoopByNameApiTests
         await AssertOkAsync(await host.PutAsync(item, new { aiProviderOverride = "OverrideDefault" }));
 
         var moded = await host.GetAsync(item);
+        Assert.True(moded.GetProperty("agentIsMissing").GetBoolean());
         Assert.Equal(("OverrideDefault", "Nobody"), (Text(moded, "aiProviderOverride"), Text(moded, "agentName")));
 
         await AssertOkAsync(await host.PutAsync(item, new { }));
@@ -114,6 +115,7 @@ public sealed class WorkItemLoopByNameApiTests
 
         var cleared = await host.GetAsync(item);
         Assert.Equal((null, null, "theirs"), (Text(cleared, "loopName"), Text(cleared, "agentName"), Text(cleared, "title")));
+        Assert.False(cleared.GetProperty("agentIsMissing").GetBoolean());
     }
 
     [Fact]
@@ -171,6 +173,21 @@ public sealed class WorkItemLoopByNameApiTests
         Assert.Equal(3, written.GetProperty("written").GetInt32());
         Assert.Equal(new[] { legacy, addressed }.Order(), (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id).Order());
         Assert.Equal("Reviewer", Text(await host.GetAsync(legacy), "agentName"));
+    }
+
+    [Fact]
+    public async Task Changing_only_the_mode_of_an_item_from_before_names_keeps_its_agent_for_the_fill()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        var id = await host.WrittenElsewhereAsync("legacy", host.OwnersId, SharedBoardHost.OwnersAddress, WorkItemStatus.Backlog, agentId: host.ReviewerId);
+
+        await AssertOkAsync(await host.PutAsync(id, new { aiProviderOverride = "OverrideDefault" }));
+
+        var changed = await host.GetAsync(id);
+        Assert.Equal(("OverrideDefault", null, true),
+            (Text(changed, "aiProviderOverride"), Text(changed, "agentName"), changed.GetProperty("agentIsMissing").GetBoolean()));
+        await AssertOkAsync(await host.Human.PostAsJsonAsync("/api/v1/repositories/address-fill", new { }, Ct));
+        Assert.Equal("Reviewer", Text(await host.GetAsync(id), "agentName"));
     }
 
     [Fact]

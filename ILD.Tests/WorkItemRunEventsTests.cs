@@ -472,6 +472,7 @@ public class WorkItemRunEventsTests
     {
         using var rig = new Rig();
         var id = await rig.WorkItemAsync();
+        await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Ready);
         var previous = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Failed, humanFeedbackReason: "Node Failed");
 
         var client = new Mock<IWorkItemServerClient>();
@@ -481,8 +482,7 @@ public class WorkItemRunEventsTests
                 ReadyItems = new[] { new RemoteWorkItem { Id = id, Title = "item", Status = RemoteWorkItemStatus.Ready, Tags = new[] { "build" } } },
             });
         client.Setup(c => c.TransitionAsync(Opts, id, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) =>
-                new RemoteTransitionResponse { Success = true, ActualStatus = r.TargetStatus });
+            .Returns(rig.Db.ServerClient.TransitionAsync);
         rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Matched template t has a broken graph"));
 
