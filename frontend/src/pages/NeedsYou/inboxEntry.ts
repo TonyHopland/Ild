@@ -1,4 +1,11 @@
 import type { LoopRun, WorkItem, WorkItemPrStatus } from "../../types";
+import {
+  claimedBy,
+  holderElsewhere,
+  lapseOf,
+  lapseReason,
+  stoppedAnswering,
+} from "../../utils/claim";
 import { compareCreatedAt } from "../../utils/createdAt";
 import type { NeedsYouEntry } from "../../utils/needsYou";
 import {
@@ -32,7 +39,7 @@ function requestKind({ request, item }: Extract<NeedsYouEntry, { type: "request"
 
 /** A parked item's reason when it is free text, too long for a pill. */
 export function freeReasonOf(entry: NeedsYouEntry): string | null {
-  if (entry.type !== "parked") return null;
+  if (entry.type !== "parked" || lapseOf(entry.item)) return null;
   const reason = reasonOf(entry.item);
   return reason && !isFeedbackReason(reason) ? reason : null;
 }
@@ -41,6 +48,9 @@ export function freeReasonOf(entry: NeedsYouEntry): string | null {
 export function kindOf(entry: NeedsYouEntry): { label: string; tone: Tone } {
   if (entry.type === "request")
     return { label: requestKind(entry), tone: isAgentRequest(entry) ? "accent" : "info" };
+  const holder = holderElsewhere(entry.item);
+  if (holder) return { label: claimedBy(holder.name), tone: "muted" };
+  if (lapseOf(entry.item)) return { label: "Stopped answering", tone: "attention" };
   const reason = reasonOf(entry.item);
   if (reason === FEEDBACK_REASON.HumanInputNeeded) return { label: "Question", tone: "attention" };
   if (reason === FEEDBACK_REASON.PrAwaitingMerge)
@@ -81,9 +91,11 @@ export function summaryOf(entry: NeedsYouEntry, prompt: string | null): string |
     const { request } = entry;
     return `${requestKindLabel(request.kind)}, asked by ${requesterOf(request).text}`;
   }
+  const { item } = entry;
+  const lapse = lapseOf(item);
+  if (lapse) return [stoppedAnswering(lapse), lapseReason(item, lapse)].filter(Boolean).join(". ");
   const free = freeReasonOf(entry);
   if (free) return free;
-  const { item } = entry;
   const reason = reasonOf(item);
   if (reason === FEEDBACK_REASON.PrAwaitingMerge && item.prStatus)
     return prStatusBadges(item.prStatus)

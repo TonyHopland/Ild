@@ -1,5 +1,6 @@
 import type { AiRequest, WorkItem } from "../types";
 import {
+  countNeedsYou,
   needsYouEntries,
   type NeedsYouEntry,
   type NeedsYouParked,
@@ -154,12 +155,15 @@ export class NeedsYouStore {
           : NOTHING
         : result.form === "full"
           ? this.fullSnapshot(result)
-          : { entries: null, count: needsYouEntries(result.requests, result.parked).length };
+          : {
+              entries: null,
+              count: countNeedsYou(needsYouEntries(result.requests, result.parked)),
+            };
     for (const listener of Array.from(this.listeners)) listener();
   }
 
   private fullSnapshot(result: Extract<NeedsYouRead, { form: "full" }>): NeedsYouSnapshot {
     const entries = needsYouEntries(result.requests, result.parked);
-    return { entries, count: entries.length };
+    return { entries, count: countNeedsYou(entries) };
   }
 }

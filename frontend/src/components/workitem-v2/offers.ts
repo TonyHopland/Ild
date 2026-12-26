@@ -5,6 +5,8 @@ import {
   WorkItemPermissionState,
   WorkItemStatus,
 } from "../../types";
+import { holderElsewhere } from "../../utils/claim";
+import { branchHoldOf, startBlockOf } from "../../utils/labels";
 
 // Whether the footer offers to start a Ready item early, and whether a pull
 // request asks to be merged by hand. Plain rules the modal and the action
@@ -30,16 +32,13 @@ export function waitsForAnswer(
     : !!workItem.humanFeedbackActions;
 }
 
-/** Why this ILD cannot start a Ready item, or null when it can. */
-export function startBlockOf(workItem: Pick<WorkItem, "status" | "startBlock">) {
-  return workItem.status === WorkItemStatus.Ready ? (workItem.startBlock ?? null) : null;
-}
-
 /** The repository limit holding a Ready item back, or null when it is not held or could not start anyway. */
 export function repositoryHoldOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
+  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock" | "branchHold">,
 ): WorkItem["repositoryParallelismHold"] {
-  return workItem.status === WorkItemStatus.Ready && !workItem.startBlock
+  return workItem.status === WorkItemStatus.Ready &&
+    !startBlockOf(workItem) &&
+    !branchHoldOf(workItem)
     ? (workItem.repositoryParallelismHold ?? null)
     : null;
 }
@@ -47,13 +46,16 @@ export function repositoryHoldOf(
 /**
  * The start the footer offers a Ready item: "anyway" past a repository limit
  * that holds it, "now" when only a paused scheduler does, otherwise none. An
- * item this ILD cannot start is offered none.
+ * item this ILD cannot start, or whose branch is in use, is offered none.
  */
 export function startOfferOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
+  workItem: Pick<
+    WorkItem,
+    "status" | "repositoryParallelismHold" | "startBlock" | "branchHold" | "claim"
+  >,
   schedulerPaused: boolean | undefined,
 ): "anyway" | "now" | null {
-  if (startBlockOf(workItem)) return null;
+  if (startBlockOf(workItem) || branchHoldOf(workItem) || holderElsewhere(workItem)) return null;
   if (repositoryHoldOf(workItem)) return "anyway";
   return workItem.status === WorkItemStatus.Ready && schedulerPaused === true ? "now" : null;
 }

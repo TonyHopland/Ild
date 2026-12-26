@@ -29,11 +29,18 @@ import type { BranchSyncAct } from "./useBranchSync";
 import type { PullRequestMergeAct } from "./usePullRequestMerge";
 import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
-import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../../utils/labels";
+import {
+  feedbackReasonLabel,
+  pillClass,
+  startBlockOf,
+  type Tone,
+  FEEDBACK_REASON,
+} from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
 import { errorMessage } from "../../utils/errorMessage";
+import { holderElsewhere } from "../../utils/claim";
 import { waitsForAnswer } from "./offers";
 import FailedNodeActions from "./FailedNodeActions";
 import { RestorePod } from "./RestorePodButton";
@@ -1394,8 +1401,11 @@ export function MetaPanel({
     : repository
       ? { name: repository.defaultBranch?.trim() || "main", isDefault: true }
       : null;
+  const readOnly = holderElsewhere(workItem) !== null;
   const tagList = parseTags(workItem);
-  const isLoopTag = makeLoopTagMatcher(detail.templates.map((t) => t.name));
+  const isLoopTag = makeLoopTagMatcher(
+    workItem.loopName ? [workItem.loopName] : detail.templates.map((t) => t.name),
+  );
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : "—");
 
   // Every PR ever opened against the item, newest first, and a superset of
@@ -1403,14 +1413,14 @@ export function MetaPanel({
   // moment the run finishes and could never show more than one (WI-203).
   const prHistory: WorkItemPullRequest[] = workItem.pullRequests ?? [];
 
-  // While the item is mid run, surface the pinned loop's name and the node the
-  // engine is currently on. Both come from the current run's detail.
+  // While the item is mid run, the loop is the one its run is pinned to, with the node the engine is on.
+  const isRunning = workItem.status === WorkItemStatus.Running;
   const { currentRun } = detail;
-  const loopName = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name ?? null;
+  const runLoop = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name;
+  const loopName = (isRunning ? runLoop : null) ?? workItem.loopName ?? null;
   const currentNodeLabel = workItem.preparingContainer
     ? "Preparing container"
     : (currentRun?.nodes.find((n) => n.nodeId === currentRun.currentNodeId)?.nodeLabel ?? null);
-  const isRunning = workItem.status === WorkItemStatus.Running;
 
   return (
     <div className="wiv2-meta">
@@ -1435,12 +1445,17 @@ export function MetaPanel({
           </span>
         </div>
       )}
-      {isRunning && loopName && (
+      {loopName && (
         <div className="wiv2-meta-row">
           <span className="detail-label">Loop</span>
           <span className="detail-value">
             {loopName}
-            {currentNodeLabel && <span className="wiv2-meta-node"> · {currentNodeLabel}</span>}
+            {isRunning && currentNodeLabel && (
+              <span className="wiv2-meta-node"> · {currentNodeLabel}</span>
+            )}
+            {startBlockOf(workItem)?.kind === "missingLoop" && (
+              <span className="wiv2-meta-node"> · not on this ILD</span>
+            )}
           </span>
         </div>
       )}
@@ -1478,6 +1493,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No PR linked</span>
         )}
+        {/* A form already open stays when another ILD takes the item, with what was typed in it. */}
         {showLinkPr ? (
           <div className="link-pr-form">
             <input
@@ -1523,14 +1539,16 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowLinkPr(true)}
-          >
-            <Icon name="plus" size={14} />
-            Link PR
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowLinkPr(true)}
+            >
+              <Icon name="plus" size={14} />
+              Link PR
+            </button>
+          )
         )}
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
@@ -1596,35 +1614,37 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <div className="link-pr-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost wiv2-meta-btn"
-              onClick={() => {
-                setIssueUrlInput(workItem.issueUrl ?? "");
-                setShowLinkIssue(true);
-              }}
-            >
-              <Icon name="plus" size={14} />
-              {workItem.issueUrl ? "Change" : "Link issue"}
-            </button>
-            {workItem.issueUrl && (
+          !readOnly && (
+            <div className="link-pr-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-ghost wiv2-meta-btn"
                 onClick={() => {
-                  setIssueError(null);
-                  detail.handleLinkIssue("").catch((error: unknown) => {
-                    setIssueError(
-                      (error as { message?: string })?.message ?? "Could not unlink the issue",
-                    );
-                  });
+                  setIssueUrlInput(workItem.issueUrl ?? "");
+                  setShowLinkIssue(true);
                 }}
               >
-                Unlink
+                <Icon name="plus" size={14} />
+                {workItem.issueUrl ? "Change" : "Link issue"}
               </button>
-            )}
-          </div>
+              {workItem.issueUrl && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost wiv2-meta-btn"
+                  onClick={() => {
+                    setIssueError(null);
+                    detail.handleLinkIssue("").catch((error: unknown) => {
+                      setIssueError(
+                        (error as { message?: string })?.message ?? "Could not unlink the issue",
+                      );
+                    });
+                  }}
+                >
+                  Unlink
+                </button>
+              )}
+            </div>
+          )
         )}
         {!showLinkIssue && issueError && (
           <span className="detail-value" role="alert">
@@ -1636,6 +1656,7 @@ export function MetaPanel({
         <span className="detail-label">Attachments</span>
         <AttachmentList
           workItem={workItem}
+          readOnly={readOnly}
           onRemoved={(attachmentId) => {
             detail.editAttachments.forgetUploaded(attachmentId);
             void detail.refetchWorkItem();
@@ -1653,22 +1674,24 @@ export function MetaPanel({
                 {shown.map((dep) => (
                   <li key={dep.id} className="wiv2-dep-row">
                     <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
-                    <div className="wiv2-attach-actions">
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-sm btn-secondary"
-                        onClick={() => {
-                          setDepError(null);
-                          detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
-                            setDepError(errorMessage(error, "Could not remove the dependency"));
-                          });
-                        }}
-                        aria-label={`Remove dependency ${dep.title}`}
-                        title="Remove"
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </div>
+                    {!readOnly && (
+                      <div className="wiv2-attach-actions">
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-sm btn-secondary"
+                          onClick={() => {
+                            setDepError(null);
+                            detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
+                              setDepError(errorMessage(error, "Could not remove the dependency"));
+                            });
+                          }}
+                          aria-label={`Remove dependency ${dep.title}`}
+                          title="Remove"
+                        >
+                          <Icon name="close" />
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1725,14 +1748,16 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowAddDep(true)}
-          >
-            <Icon name="plus" size={14} />
-            Add Dependency
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowAddDep(true)}
+            >
+              <Icon name="plus" size={14} />
+              Add Dependency
+            </button>
+          )
         )}
         {depError && (
           <span className="detail-value" role="alert">
@@ -1793,7 +1818,7 @@ export function MetaPanel({
               {detail.worktreeProblem}
             </span>
           )}
-          {workItem.worktreePath && (
+          {workItem.worktreePath && !readOnly && (
             <>
               <button
                 type="button"

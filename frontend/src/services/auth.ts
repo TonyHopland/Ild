@@ -29,7 +29,7 @@ import {
   RemoteProviderTypeOption,
   ConnectionTestResult,
   CliReview,
-  AddressFill,
+  MissingDetails,
   AiAgent,
   AiAgentInput,
   AiAgentPreview,
@@ -282,7 +282,10 @@ export const workItemService = {
     return api.get<WorkItemPage>(`/workitems/page?${params}`);
   },
 
-  /** How many items each status holds under the board filter, keyed by status. */
+  /**
+   * How many items each status holds under the board filter, keyed by status, with `cannotStart`, the queued
+   * ones this ILD cannot start, and `waitingElsewhere`, the ones another ILD holds that wait for a person.
+   */
   getCounts: async (filter: WorkItemListFilter): Promise<Record<string, number>> => {
     return api.get<Record<string, number>>(`/workitems/counts?${listFilterParams(filter)}`);
   },
@@ -910,11 +913,11 @@ export const repositoryService = {
     return api.delete<void>(`/repositories/${id}`);
   },
 
-  getAddressFill: async (): Promise<AddressFill> => {
-    return api.get<AddressFill>("/repositories/address-fill");
+  getMissingDetails: async (): Promise<MissingDetails> => {
+    return api.get<MissingDetails>("/repositories/address-fill");
   },
 
-  fillAddresses: async (): Promise<{ written: number }> => {
+  fillMissingDetails: async (): Promise<{ written: number }> => {
     return api.post<{ written: number }>("/repositories/address-fill", {});
   },
 
@@ -1379,6 +1382,9 @@ export const SchedulerSettingKeys = {
   ThrottleRetryDelayMinutes: "throttle.retryDelayMinutes",
   ThrottleMaxRetries: "throttle.maxRetries",
 } as const;
+
+/** Read with all settings and never written: why this ILD takes no new work from its WorkItem Server. */
+export const SCHEDULER_PROBLEM = "scheduler.problem";
 
 /** Smart chat session titles, and the agent tag they run on (resolved like an AI node's). */
 export const ChatTitleSettingKeys = {

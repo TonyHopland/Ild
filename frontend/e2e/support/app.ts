@@ -2,7 +2,7 @@ import { expect, test as base, type Page, type Route, type WebSocketRoute } from
 import { FIXED_NODE_OUTPUTS } from "../../src/test-fixtures/parkedNode";
 import {
   WorkItemStatus,
-  type AddressFill,
+  type MissingDetails,
   type AiAgent,
   type AiProvider,
   type AttachmentLimits,
@@ -11,6 +11,7 @@ import {
   type ChatSessionSummary,
   type AgentTerminalOptions,
   type ContainerStats,
+  type InstanceInfo,
   type LoopRun,
   type LoopTemplate,
   type NetworkLogEntry,
@@ -25,6 +26,7 @@ import {
   type WorktreePreview,
 } from "../../src/types";
 import { makeAgent } from "../../src/test-fixtures/aiAgents";
+import { missingDetails } from "../../src/test-fixtures/missingDetails";
 import { aiAgent, aiProvider, loops, repository } from "./data";
 
 type Connection = { hub: string; socket: WebSocketRoute; ping: ReturnType<typeof setInterval> };
@@ -36,6 +38,14 @@ const SEPARATOR = "\u001e";
 const PING_MS = 10_000;
 
 const modelIn = (settings?: string): string => JSON.parse(settings || "{}").model ?? "";
+
+/** An answer other than 200. */
+export class Refusal {
+  constructor(
+    readonly status: number,
+    readonly body: object,
+  ) {}
+}
 
 /**
  * The server the app talks to, mocked in the browser: every `/api/v1` request is answered from
@@ -54,12 +64,7 @@ export class FakeServer {
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
   defaultPermissions: WorkItemPermissions | undefined;
-  addressFill: AddressFill = {
-    total: 0,
-    repositories: [],
-    duplicates: [],
-    unmapped: { total: 0, items: [] },
-  };
+  missingDetails: MissingDetails = missingDetails();
   providers: AiProvider[] = [aiProvider];
   agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
@@ -105,6 +110,16 @@ export class FakeServer {
     this.put("/preferences/*", () => null);
     this.get("/setup", () => ({ canRun: true, showChecklist: this.setupChecklist }));
     this.get("/settings", () => []);
+    this.get(
+      "/instance",
+      () =>
+        ({
+          name: "Example ILD",
+          nameFromEnvironment: false,
+          url: null,
+          sameName: [],
+        }) satisfies InstanceInfo,
+    );
     this.get(
       "/settings/attachments",
       () =>
@@ -251,7 +266,7 @@ export class FakeServer {
     });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);
-    this.get("/repositories/address-fill", () => this.addressFill);
+    this.get("/repositories/address-fill", () => this.missingDetails);
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
     this.get("/aiproviders", ({ url }) => slice(this.providers, url));
@@ -411,11 +426,12 @@ export class FakeServer {
   }
 
   async install(page: Page): Promise<void> {
-    // A literal path such as /workitems/page must win over a pattern such as /workitems/*.
+    // A literal path such as /workitems/page must win over a pattern such as /workitems/*, and a
+    // test's own answer over the one here for the same path.
     const literalFirst = () =>
-      [...this.answers].sort(
-        (a, b) => a[1].source.split("([^/]+)").length - b[1].source.split("([^/]+)").length,
-      );
+      [...this.answers]
+        .reverse()
+        .sort((a, b) => a[1].source.split("([^/]+)").length - b[1].source.split("([^/]+)").length);
 
     await page.addInitScript(() => {
       localStorage.setItem("auth_token", "e2e-token");
@@ -435,6 +451,8 @@ export class FakeServer {
           if (!match) continue;
           const result = answer({ url, body, params: match.slice(1).map(decodeURIComponent) });
           if (result === undefined) break;
+          if (result instanceof Refusal)
+            return route.fulfill({ status: result.status, json: result.body });
           return route.fulfill(result === null ? { status: 204 } : { json: result });
         }
         this.unanswered.push(`${method} ${path}${url.search}`);

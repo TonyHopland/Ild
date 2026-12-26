@@ -16,14 +16,18 @@ import {
   useWorkItemDetail,
   type FeedbackOutputs,
 } from "../../components/workitem-v2/useWorkItemDetail";
+import { HeldNotice, LapseNotice } from "../../components/workitem-v2/ClaimNotice";
 import { useNow } from "../../hooks/useNow";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import { requestService } from "../../services/requests";
 import type { AiRequest, LoopRun, WorkItem } from "../../types";
+import { workItemService } from "../../services/auth";
+import { holderElsewhere, lapseOf } from "../../utils/claim";
 import { ROUTES } from "../../utils/constants";
 import { formatCost } from "../../utils/cost";
 import { formatDurationMs } from "../../utils/duration";
 import type { NeedsYouEntry } from "../../utils/needsYou";
+import { feedbackReasonLabel } from "../../utils/labels";
 import { requestKindLabel } from "../../utils/requests";
 import { kindOf, pathOf, titleOf } from "./inboxEntry";
 
@@ -66,6 +70,47 @@ interface ReadView {
   outputs: FeedbackOutputs;
   prompt: string | null;
   asOf: string;
+}
+
+/** An item without a run to answer on this ILD: another one holds it, or did when it stopped answering. */
+function ClaimDetail({
+  item,
+  repository,
+  refresh,
+}: {
+  item: WorkItem;
+  repository: string | null;
+  refresh: () => Promise<boolean>;
+}) {
+  const holder = holderElsewhere(item);
+  const lapse = lapseOf(item);
+  const waitsFor = item.statusReason && feedbackReasonLabel(item.statusReason);
+  return (
+    <>
+      <header className="needs-you-detail-head">
+        <h2>
+          <span className="needs-you-row-id">#{item.id}</span> {item.title}
+        </h2>
+        <p className="needs-you-detail-meta">
+          {repository && <span>{repository}</span>}
+          {item.branchName && <code>{item.branchName}</code>}
+          <Link to={itemPath(item.id)}>Open work item</Link>
+        </p>
+      </header>
+      {holder && <HeldNotice holder={holder} itemId={item.id} />}
+      {holder && waitsFor && <p className="needs-you-waits-for">It waits there: {waitsFor}</p>}
+      {lapse && (
+        <LapseNotice
+          item={item}
+          lapse={lapse}
+          onMove={async (status) => {
+            await workItemService.transition(item.id, status);
+            await refresh();
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 function ParkedDetail({
@@ -330,6 +375,8 @@ export default function InboxDetail({
           <NoLongerWaiting key={staleId} id={staleId} />
         ) : !entry ? (
           unselectedNote && <p className="needs-you-empty">{unselectedNote}</p>
+        ) : entry.type === "parked" && (holderElsewhere(entry.item) || lapseOf(entry.item)) ? (
+          <ClaimDetail key={entry.id} item={entry.item} repository={repository} refresh={refresh} />
         ) : entry.type === "parked" ? (
           <ParkedDetail
             key={`${entry.id}:${attempt}`}

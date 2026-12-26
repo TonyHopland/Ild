@@ -67,6 +67,8 @@ export interface WorkItem {
   repositoryId: string | null;
   /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
   repositoryAddress?: string | null;
+  /** The loop that runs the item, whether or not this ILD has it; null until it is chosen. */
+  loopName?: string | null;
   /** Why this ILD cannot start the item, whatever its repository's limit or the scheduler says; null when it can. */
   startBlock?: StartBlock | null;
   /**
@@ -82,6 +84,8 @@ export interface WorkItem {
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
+  /** The agent the override targets, by name. With it, a null {@link aiProviderOverrideId} says this ILD has none, or several, of that name. */
+  agentName?: string | null;
   /**
    * Custom branch name used verbatim by every run of this item, with no
    * `-run-<n>` suffix. Blank/null keeps the generated per-run name. Unlike
@@ -106,6 +110,8 @@ export interface WorkItem {
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;
+  /** Which ILD on this board works on the item; absent from a server without claims. */
+  claim?: WorkItemClaim | null;
   humanFeedbackActions: string | null;
   createdAt: string;
   /** When the WorkItem server last changed the item; moves with every change its history records. */
@@ -165,10 +171,56 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+  /** Set on a Ready item that waits because another claimed item uses its custom branch. */
+  branchHold?: { reason: string } | null;
+}
+
+/** An ILD that holds a work item, by the name and address it gave itself. */
+export interface ClaimHolder {
+  name: string;
+  url: string | null;
+  lastSeenAt: string;
+  /** When the item becomes free unless the holder is heard from. */
+  expiresAt: string;
+}
+
+/** The end of a claim whose holder stopped answering; kept until the item is claimed or moved. */
+export interface ClaimLapse {
+  name: string;
+  wasMine: boolean;
+  at: string;
+}
+
+export interface WorkItemClaim {
+  holder: ClaimHolder | null;
+  /** Whether the holder is this ILD. */
+  isMine: boolean;
+  lapsed: ClaimLapse | null;
+}
+
+/** How this ILD is known to the others on its board. */
+export interface InstanceInfo {
+  name: string;
+  /** The name comes from ILD_INSTANCE_NAME, so it cannot be changed here. */
+  nameFromEnvironment: boolean;
+  url: string | null;
+  /** The other ILDs that use the same name. */
+  sameName: { name: string; lastSeenAt: string }[];
 }
 
 export interface StartBlock {
-  kind: "missingRepository" | "noRepositoryAddress" | "severalRepositoriesMatch";
+  kind:
+    | "missingRepository"
+    | "noRepositoryAddress"
+    | "severalRepositoriesMatch"
+    | "noRepositorySet"
+    | "missingLoop"
+    | "noLoopSet"
+    | "severalLoopsMatch"
+    | "missingAgent"
+    | "severalAgentsMatch";
+  /** The address, loop or AI agent it is about. */
+  name?: string | null;
 }
 
 /** A repository's slot count and limit as of the scheduler pass that held an item back. */
@@ -1067,14 +1119,18 @@ export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
 
-/** Which work items without a repository address can be given one, and what stands in the way of the others. */
-export interface AddressFill {
-  /** How many work items filling in would change. */
+/** Which work items lack a repository address, loop name or agent name that can be filled in, and what stands in the way of the others. */
+export interface MissingDetails {
+  /** How many work items filling in would change; one that gets several details counts once. */
   total: number;
   repositories: { id: string; name: string; address: string; items: number }[];
   duplicates: { address: string; repositories: { id: string; name: string }[] }[];
+  loops: { name: string; items: number }[];
+  agents: { name: string; items: number }[];
   /** `items` holds at most the first 50 of `total`. */
   unmapped: { total: number; items: { id: string; title: string }[] };
+  /** Queued items whose tags do not name one loop of this ILD; `items` as above. */
+  withoutLoop: { total: number; items: { id: string; title: string }[] };
 }
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */
@@ -1539,6 +1595,8 @@ export interface ApiError {
   details?: unknown;
   /** The server's machine-readable reason, when it gave one (`run-pod-lost`). */
   code?: string;
+  /** The ILD that holds the work item, when that is why the change was refused. */
+  claimedBy?: string;
 }
 
 // SignalR payloads (mirror ILD.Data.DTOs.SignalRPayloads).
@@ -1682,6 +1740,8 @@ export interface DependentsChangedPayload {
 export interface SchedulerStateChangedPayload {
   isPaused: boolean;
   maxConcurrent: number;
+  /** Why this ILD takes no new work from its WorkItem Server; null when it does. */
+  serverProblem?: string | null;
 }
 
 // ---- Chat (ADR-0010) ----

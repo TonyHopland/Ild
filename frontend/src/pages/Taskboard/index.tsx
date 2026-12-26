@@ -15,6 +15,9 @@ import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import type { SignalRConnection } from "../../hooks/useSignalR";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
+import { useChangeRefused } from "../../hooks/useChangeRefused";
+import { useLatest } from "../../hooks/useLatest";
+import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { normalizeWorkItemStatus } from "../../utils/workItemStatus";
 import { errorMessage } from "../../utils/errorMessage";
 import { makeLoopTagMatcher } from "../../utils/workItemJson";
@@ -29,6 +32,7 @@ import {
   columnOf,
   findLoadedItem,
   TASKBOARD_COLUMNS,
+  waitingElsewhereIn,
   type ApplyOptions,
   type TaskboardColumnKey,
 } from "../../utils/taskboardColumns";
@@ -92,6 +96,7 @@ export default function Taskboard() {
   const readyToRead = useReadyToRead(connectionState);
   const {
     columns,
+    counted,
     isInitialLoading,
     reloadAll,
     loadMore,
@@ -101,7 +106,7 @@ export default function Taskboard() {
     requestCountsRefresh,
   } = useTaskboardColumns({ ...filter, search: appliedSearch }, setErrorText, readyToRead);
   // Only a pause the server has reported shows on the cards and in the dialog.
-  const { running: schedulerRunning } = useSchedulerState();
+  const { running: schedulerRunning, serverProblem } = useSchedulerState();
   const { status: setupStatus, refresh: refreshSetup } = useSetupStatus();
   const schedulerPaused = schedulerRunning === null ? undefined : !schedulerRunning;
   // Highest getById request ordinal issued per work item. A newly created item
@@ -288,6 +293,26 @@ export default function Taskboard() {
     if (openWorkItemId) syncWorkItem(openWorkItemId, { itemChanged: false });
     requestTagsRefresh();
   }, [connectionState, readyToRead]);
+
+  // The change that was refused left the item as it was; how it stands now is read again.
+  useChangeRefused(({ workItemId }) => {
+    for (const id of new Set([workItemId, openWorkItemId]))
+      if (id) syncWorkItem(id, { itemChanged: true });
+  });
+
+  // How long ago another ILD was heard from is not announced, so while the board shows one of its items it reads again.
+  const showsOtherIlds =
+    (editingItem !== null && holderElsewhere(editingItem) !== null) ||
+    TASKBOARD_COLUMNS.some(({ key }) => columns[key].items.some(holderElsewhere));
+  const rereadClaims = useLatest(() => {
+    reloadAll({ windowed: true });
+    if (openWorkItemId) syncWorkItem(openWorkItemId, { itemChanged: false });
+  });
+  useEffect(() => {
+    if (!showsOtherIlds) return;
+    const timer = setInterval(() => rereadClaims.current(), CLAIM_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [showsOtherIlds, rereadClaims]);
 
   // Keep the open detail item in sync with the id in the URL. Resolving from
   // the loaded board keeps the dialog's data fresh; a direct link to an item
@@ -505,6 +530,11 @@ export default function Taskboard() {
   return (
     <div className="page-container taskboard-page">
       <ErrorBanner message={errorText} onDismiss={() => setErrorText("")} />
+      {serverProblem && (
+        <p className="taskboard-problem" role="alert">
+          Nothing new starts here. {serverProblem}
+        </p>
+      )}
       <div className="taskboard-toolbar">
         <div className="taskboard-filter" role="search">
           <input
@@ -552,7 +582,8 @@ export default function Taskboard() {
       {isMobile && !setupStatus?.showChecklist && (
         <div className="taskboard-picker" role="tablist" aria-label="Columns" ref={pickerRef}>
           {TASKBOARD_COLUMNS.map(({ key, label }) => {
-            const total = columns[key].total;
+            const { items, total: all } = columns[key];
+            const total = all - waitingElsewhereIn(key, items, counted.waitingElsewhere);
             const picked = key === mobileColumn;
             return (
               <button
@@ -590,6 +621,7 @@ export default function Taskboard() {
                   label={label}
                   workItems={column.items}
                   total={column.total}
+                  {...counted}
                   onWorkItemUpdate={handleWorkItemUpdate}
                   onWorkItemPlaced={handleWorkItemPlaced}
                   onWorkItemClick={handleCardClick}

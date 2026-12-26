@@ -18,6 +18,8 @@ const FIELD_LABELS: Record<string, string> = {
   dependencies: "Dependencies",
   repository: "Repository",
   repositoryAddress: "Repository address",
+  loopName: "Loop",
+  agentName: "AI agent",
   aiProviderOverride: "AI agent override",
   aiProviderOverrideId: "AI agent",
   branchNameOverride: "Branch name",
@@ -153,29 +155,36 @@ function isUnset(entry: WorkItemHistoryEntry) {
   return entry.newValue === null || entry.newValue === "" || entry.newValue === "[]";
 }
 
-/** The Ild block of an `ild` entry, its address apart from the rest; null when the value is not a block. */
+const ILD_NAMES = ["repositoryAddress", "loopName", "agentName"] as const;
+type IldName = (typeof ILD_NAMES)[number];
+
+/** The Ild block of an `ild` entry, the names in it apart from the rest; null when the value is not a block. */
 function parseIldBlock(
   value: string | null,
-): { address: string | null; rest: string | null } | null {
-  if (!value) return { address: null, rest: null };
+): { names: Partial<Record<IldName, string>>; rest: string | null } | null {
+  if (!value) return { names: {}, rest: null };
   try {
     const block: unknown = JSON.parse(value);
     if (block === null || typeof block !== "object" || Array.isArray(block)) return null;
-    const { version: _version, repositoryAddress, ...rest } = block as Record<string, unknown>;
-    return {
-      address: typeof repositoryAddress === "string" ? repositoryAddress : null,
-      rest: Object.keys(rest).length > 0 ? JSON.stringify(rest) : null,
-    };
+    const { version: _version, ...fields } = block as Record<string, unknown>;
+    const names: Partial<Record<IldName, string>> = {};
+    for (const name of ILD_NAMES) {
+      const named = fields[name];
+      if (typeof named === "string") names[name] = named;
+      delete fields[name];
+    }
+    return { names, rest: Object.keys(fields).length > 0 ? JSON.stringify(fields) : null };
   } catch {
     return null;
   }
 }
 
 /**
- * The entries of a save with the repository address taken out of the Ild block. A save that also
- * records the repository says so once, by its name here or else by that address.
+ * The entries of a save with the names taken out of the Ild block. A save that also records the
+ * repository or the AI agent by id says so once: a repository by its name here or else by its
+ * address, an agent by its name.
  */
-function withRepositoryAddress(
+function withIldNames(
   entries: WorkItemHistoryEntry[],
   repositoryName?: (id: string) => string | null,
 ): WorkItemHistoryEntry[] {
@@ -184,22 +193,35 @@ function withRepositoryAddress(
   const after = ild && parseIldBlock(ild.newValue);
   if (!ild || !before || !after) return entries;
 
+  const named = (name: IldName) => ({
+    ...ild,
+    field: name,
+    oldValue: before.names[name] ?? null,
+    newValue: after.names[name] ?? null,
+  });
+  const changed = (name: IldName) => before.names[name] !== after.names[name];
+
   const nameless = (id: string | null) => !!id && repositoryName?.(id) === UNKNOWN_REPOSITORY;
   const repository = entries.find((e) => e.field === "repository");
   const byAddress =
     repository &&
     (nameless(repository.oldValue) || nameless(repository.newValue)) &&
-    (repository.kind !== "Changed" || before.address) &&
-    after.address;
-  const address = { ...ild, oldValue: before.address, newValue: after.address };
+    (repository.kind !== "Changed" || before.names.repositoryAddress) &&
+    after.names.repositoryAddress;
+  const agent = entries.find((e) => e.field === "aiProviderOverrideId");
+  const agentByName =
+    changed("agentName") &&
+    (!agent?.oldValue || agent.kind !== "Changed" || !!before.names.agentName) &&
+    (!agent?.newValue || !!after.names.agentName);
+
   const split = entries.flatMap((entry) => {
-    if (entry.field === "repository")
-      return byAddress ? [{ ...address, field: "repositoryAddress" }] : [entry];
-    if (entry.field !== "ild") return [entry];
+    if (entry === repository) return [byAddress ? named("repositoryAddress") : entry];
+    if (entry === agent) return [agentByName ? named("agentName") : entry];
+    if (entry !== ild) return [entry];
     return [
-      ...(before.address !== after.address && !repository
-        ? [{ ...address, field: "repositoryAddress" }]
-        : []),
+      ...(changed("repositoryAddress") && !repository ? [named("repositoryAddress")] : []),
+      ...(changed("loopName") ? [named("loopName")] : []),
+      ...(changed("agentName") && !agent ? [named("agentName")] : []),
       ...(before.rest !== after.rest
         ? [{ ...ild, oldValue: before.rest, newValue: after.rest }]
         : []),
@@ -245,7 +267,7 @@ function SaveEvent({
   repositoryName?: (id: string) => string | null;
 }) {
   const first = save.entries[0];
-  const entries = withRepositoryAddress(save.entries, repositoryName);
+  const entries = withIldNames(save.entries, repositoryName);
   const shown = first.kind === "Changed" ? entries : entries.filter((e) => !isUnset(e));
   const what =
     first.kind === "Baseline"

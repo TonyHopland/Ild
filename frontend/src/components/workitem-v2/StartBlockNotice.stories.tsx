@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect } from "storybook/test";
 import "./workitem-v2.css";
 import StartBlockNotice from "./StartBlockNotice";
 
@@ -17,10 +17,6 @@ const meta = {
   play: async ({ canvasElement }) => {
     const notice = canvasElement.querySelector(".wiv2-start-block")!;
     await expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth);
-    await expect(within(canvasElement).getByRole("link")).toHaveAttribute(
-      "href",
-      "/settings/repositories",
-    );
   },
 } satisfies Meta<typeof StartBlockNotice>;
 
@@ -35,4 +31,28 @@ export const NoRepositoryAddress: Story = {
 
 export const SeveralRepositoriesMatch: Story = {
   args: { block: { kind: "severalRepositoriesMatch" } },
+};
+
+export const NoRepositorySet: Story = {
+  args: { block: { kind: "noRepositorySet" }, address: null },
+};
+
+const LONG_NAME = "a-loop-that-somebody-gave-a-rather-long-name-without-spaces";
+
+export const MissingLoop: Story = {
+  args: { block: { kind: "missingLoop", name: LONG_NAME } },
+};
+
+export const NoLoopSet: Story = { args: { block: { kind: "noLoopSet" } } };
+
+export const SeveralLoopsMatchTheTags: Story = { args: { block: { kind: "severalLoopsMatch" } } };
+
+export const SeveralLoopsWithItsName: Story = {
+  args: { block: { kind: "severalLoopsMatch", name: "Fast" } },
+};
+
+export const MissingAgent: Story = { args: { block: { kind: "missingAgent", name: "Max" } } };
+
+export const SeveralAgentsMatch: Story = {
+  args: { block: { kind: "severalAgentsMatch", name: "Max" } },
 };

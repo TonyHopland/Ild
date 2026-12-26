@@ -23,6 +23,8 @@ import { MergeConfirm } from "../FeedbackActions";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { ClippedText } from "../ClippedText";
+import { holderElsewhere, lapseOf, runElsewhere } from "../../utils/claim";
+import { notDelivered } from "./answerDrafts";
 import { variablesSetByTurn } from "./turnVariables";
 import { useFollowBottom } from "../../hooks/useFollowBottom";
 import { useRunView } from "./useRunView";
@@ -299,7 +301,8 @@ interface ActionThreadProps {
  * link points at. Earlier runs are on the Runs tab.
  */
 export default function ActionThread(props: ActionThreadProps) {
-  const runId = props.workItem.latestLoopRunId ?? null;
+  // An older run of this ILD does not speak for an item another ILD works on, or did last.
+  const runId = runElsewhere(props.workItem) ? null : (props.workItem.latestLoopRunId ?? null);
   return <RunThread key={runId ?? ""} runId={runId} {...props} />;
 }
 
@@ -312,6 +315,7 @@ function RunThread({
   revealGlobalProposalId,
   onShowRuns,
 }: ActionThreadProps & { runId: string | null }) {
+  const elsewhere = runElsewhere(workItem);
   const isCurrent = !!runId && workItem.currentLoopRunId === runId;
   const view = useRunView(runId, detail.runLock.settledOf(runId), {
     isCurrent,
@@ -342,10 +346,11 @@ function RunThread({
     ...new Map(
       [...(concerning.requests ?? []), ...(asked.requests ?? [])].map((r) => [r.id, r]),
     ).values(),
-  ];
+  ].filter((request) => !holderElsewhere(workItem) || request.state !== "pending");
   const threadRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
-  const feedback = feedbackFor(workItem, runId, view.run);
+  // A lapse is told in the dialog's header, with the ways on.
+  const feedback = lapseOf(workItem) ? null : feedbackFor(workItem, runId, view.run);
   const awaitingHuman = feedback !== null;
   // Whether to open the pull request is asked as a request, whose card is in the thread.
   const asksToOpen = feedback?.kind === "answer" && feedback.reason === OPEN_PR_AWAITING_APPROVAL;
@@ -397,6 +402,7 @@ function RunThread({
     ));
 
   const isEmpty =
+    !elsewhere &&
     requests.length === 0 &&
     messages.length === 0 &&
     checkRequests.length === 0 &&
@@ -483,7 +489,7 @@ function RunThread({
       runId={runId}
       onOpen={revealFromTop}
     />,
-    ...(asksToOpen
+    ...(asksToOpen || !feedback
       ? []
       : [
           <Bubble key="feedback" side="human">
@@ -504,7 +510,7 @@ function RunThread({
       {entries}
       {detail.movedOn && (
         <div className="preview-message preview-error wiv2-moved-on" role="alert">
-          <p>The run moved on before your feedback was sent, so it was not delivered.</p>
+          <p>{notDelivered(detail.movedOn)}</p>
           {detail.movedOn.text && (
             <blockquote className="wiv2-moved-on-text">{detail.movedOn.text}</blockquote>
           )}
@@ -522,6 +528,7 @@ function RunThread({
           The conversation could not be loaded: {view.error}
         </div>
       )}
+      {elsewhere && <div className="wiv2-empty">{elsewhere}</div>}
       {isEmpty && <div className="wiv2-empty">No action required.</div>}
       {showJump && <JumpToBottomButton className="wiv2-jump-bottom" onClick={jumpToBottom} />}
     </div>

@@ -57,6 +57,8 @@ function Row({
 
 export interface InboxSection {
   title: string;
+  /** Nothing for the person to do here, so the list still counts as empty without the other sections. */
+  apart?: boolean;
   entries: NeedsYouEntry[];
 }
 
@@ -78,9 +80,8 @@ export default function InboxList({
   return (
     <nav className="needs-you-list" aria-label="Waiting for you">
       <div className="needs-you-scroll">
-        {sections.every((section) => section.entries.length === 0) && emptyNote && (
-          <p className="needs-you-empty">{emptyNote}</p>
-        )}
+        {sections.every((section) => section.apart || section.entries.length === 0) &&
+          emptyNote && <p className="needs-you-empty">{emptyNote}</p>}
         {sections
           .filter((section) => section.entries.length > 0)
           .map((section) => (

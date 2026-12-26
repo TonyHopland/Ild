@@ -9,6 +9,7 @@ import {
   Repository,
   type LoopTemplate,
 } from "../../types";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 import * as authServices from "../../services/auth";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
@@ -197,6 +198,98 @@ describe("EditPanel with a repository this ILD does not have", () => {
       fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } }),
     );
     expect(sent).toMatchObject({ repositoryId: "repo-b" });
+  });
+});
+
+describe("EditPanel sends only what was changed", () => {
+  const full = makeWorkItem({
+    title: "Before",
+    description: "Text",
+    tags: ["frontend"],
+    aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+    aiProviderOverrideId: "agent-1",
+    branchNameOverride: "feature/a",
+    baseBranchOverride: "develop",
+    issueUrl: "https://github.example.test/o/r/issues/7",
+  });
+  const sentAfter = async (item: WorkItem, edit: (rerender: (item: WorkItem) => void) => void) => {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockReturnValue(
+      new Promise(() => {}),
+    );
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
+    const detail = { ...makeDetail(), aiAgents: [makeAgent({ id: "agent-1", name: "Max" })] };
+    const panel = (of: WorkItem) => (
+      <EditPanel workItem={of} detail={detail} onSave={vi.fn()} onDone={vi.fn()} />
+    );
+    const { rerender } = render(panel(item));
+    edit((changed) => rerender(panel(changed)));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+    return update.mock.calls[0][1];
+  };
+  const fill = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  test("a new title leaves every field alone that was changed elsewhere while the form was open", async () => {
+    const sent = await sentAfter(full, (rerender) => {
+      rerender(
+        makeWorkItem({
+          title: "Elsewhere",
+          description: "Elsewhere",
+          tags: ["elsewhere"],
+          loopName: "Elsewhere",
+          branchNameOverride: "elsewhere",
+        }),
+      );
+      fill("Title", "Renamed");
+    });
+    expect(sent).toEqual({ title: "Renamed" });
+  });
+
+  test("a cleared field is sent empty", async () => {
+    const sent = await sentAfter(full, () => {
+      fill("Description", "");
+      fill("Tags", "");
+      fill("AI agent override", AiProviderOverrideMode.None);
+      fill("Branch name (optional)", "");
+      fill("Base branch (optional)", "");
+      fill("Linked issue (optional)", "");
+    });
+    expect(sent).toEqual({
+      description: "",
+      tags: [],
+      aiProviderOverride: AiProviderOverrideMode.None,
+      aiProviderOverrideId: "",
+      branchNameOverride: "",
+      baseBranchOverride: "",
+      issueUrl: "",
+    });
+  });
+
+  describe("with an AI agent this ILD does not have", () => {
+    const theirs = makeWorkItem({
+      aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+      aiProviderOverrideId: null,
+      agentName: "Fast",
+    });
+    const agent = () => screen.getByLabelText("Agent") as HTMLSelectElement;
+
+    test("a change of what it overrides leaves the agent out", async () => {
+      const sent = await sentAfter(theirs, () => {
+        expect(agent().selectedOptions[0].textContent).toBe("Fast (not on this ILD)");
+        fill("AI agent override", AiProviderOverrideMode.OverrideDefault);
+      });
+      expect(sent).toEqual({ aiProviderOverride: AiProviderOverrideMode.OverrideDefault });
+    });
+
+    test("another one can be picked", async () => {
+      const sent = await sentAfter(theirs, () => fill("Agent", "agent-1"));
+      expect(sent).toEqual({
+        aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+        aiProviderOverrideId: "agent-1",
+      });
+    });
   });
 });
 
@@ -821,9 +914,6 @@ describe("EditPanel loop and tags", () => {
     const moveTo = vi.spyOn(authServices.workItemService, "moveTo");
     const onDone = setup(null, detailWithLoops(developer, reviewer));
     fillRequired();
-    expect(screen.getByRole("radiogroup", { name: /^Loop/ }).getAttribute("aria-required")).toBe(
-      "false",
-    );
     expect(screen.getByText("(needed to queue)")).toBeTruthy();
 
     await press("Create and queue");
@@ -857,25 +947,97 @@ describe("EditPanel loop and tags", () => {
     await press("Update");
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(update.mock.calls[0][1]).toMatchObject({ title: "Renamed", tags: [] });
+    expect(update.mock.calls[0][1]).toEqual({ title: "Renamed" });
   });
 
-  test.each([WorkItemStatus.WorkQueue, WorkItemStatus.Ready])(
-    "an item in %s cannot be saved without a loop",
-    async (status) => {
-      const update = vi.spyOn(authServices.workItemService, "update");
-      setup(makeWorkItem({ status }), detailWithLoops(developer, reviewer));
-      expect(screen.getByRole("radiogroup").getAttribute("aria-required")).toBe("true");
-      expect(screen.queryByText("(needed to queue)")).toBeNull();
+  test("a queued item without a loop has none chosen, even when a tag names one, until it is picked", async () => {
+    const item = makeWorkItem({
+      status: WorkItemStatus.Ready,
+      tags: ["Developer"],
+      loopName: null,
+    });
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
+    setup(item, detailWithLoops(developer, reviewer));
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
 
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+    await press("Update");
+    fireEvent.click(loopCard("Developer"));
+    await press("Update");
+
+    expect(update.mock.calls.map(([, sent]) => sent)).toEqual([
+      { title: "Renamed" },
+      { tags: ["Developer"] },
+    ]);
+  });
+
+  test("picking the loop a backlog item's tags already name sends them", async () => {
+    const item = makeWorkItem({ tags: ["Developer", "frontend"], loopName: null });
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
+    setup(item, detailWithLoops(developer, reviewer));
+    fireEvent.click(loopCard("Reviewer"));
+    fireEvent.click(loopCard("Developer"));
+    await press("Update");
+
+    expect(update.mock.calls[0][1]).toEqual({ tags: ["Developer", "frontend"] });
+  });
+
+  describe("a loop this ILD does not have", () => {
+    const theirs = makeWorkItem({
+      status: WorkItemStatus.Ready,
+      tags: ["Fast", "frontend"],
+      loopName: "Fast",
+    });
+    const sentAfter = async (edit: () => void) => {
+      const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(theirs);
+      setup(theirs, detailWithLoops(developer, reviewer));
+      expect((loopCard("Fast \\(not on this ILD\\)") as HTMLInputElement).checked).toBe(true);
+      expect(tagsField().value).toBe("frontend");
+      edit();
       await press("Update");
+      return update.mock.calls[0][1];
+    };
 
-      expect(missingLoop()).toBeTruthy();
-      expect(update).not.toHaveBeenCalled();
-      fireEvent.click(loopCard("Developer"));
-      expect(missingLoop()).toBeNull();
-    },
-  );
+    test("stays when the other tags change", async () => {
+      const sent = await sentAfter(() =>
+        fireEvent.change(tagsField(), { target: { value: "frontend, urgent" } }),
+      );
+      expect(sent).toEqual({ tags: ["Fast", "frontend", "urgent"] });
+    });
+
+    test("leaves with its tag when another is picked", async () => {
+      const sent = await sentAfter(() => fireEvent.click(loopCard("Developer")));
+      expect(sent).toEqual({ tags: ["Developer", "frontend"] });
+    });
+
+    test("can be picked again, which sends nothing", async () => {
+      const sent = await sentAfter(() => {
+        fireEvent.click(loopCard("Developer"));
+        fireEvent.click(loopCard("Fast"));
+      });
+      expect(sent).toEqual({});
+    });
+
+    test("is said to be replaced by a tag that names a loop here", async () => {
+      await sentAfter(() => {
+        fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+        expect(screen.getByRole("alert").textContent).toMatch(/would replace “Fast”/);
+      });
+    });
+  });
+
+  test("a loop renamed since the item was queued is not added to its tags", async () => {
+    const item = makeWorkItem({ tags: ["Old name"], loopName: "Developer" });
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
+    setup(item, detailWithLoops(developer, reviewer));
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.change(tagsField(), { target: { value: "Old name, urgent" } });
+    await press("Update");
+
+    expect(update.mock.calls[0][1]).toEqual({ tags: ["Old name", "urgent"] });
+  });
 
   test("picking a loop removes its name from Tags", () => {
     setup(null, detailWithLoops(developer, reviewer));
@@ -1009,17 +1171,6 @@ describe("EditPanel loop and tags", () => {
     },
   );
 
-  test("a queued item can still be saved while the loops have not loaded", async () => {
-    const workItem = makeWorkItem({ status: WorkItemStatus.Ready, tags: ["Developer"] });
-    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(workItem);
-    const onDone = setup(workItem, { ...makeDetail(), templatesLoaded: false });
-
-    await press("Update");
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(update.mock.calls[0][1]).toMatchObject({ tags: ["Developer"] });
-  });
-
   test.each<[string, Partial<WorkItem>]>([
     ["AI agent override", { aiProviderOverride: AiProviderOverrideMode.OverrideAll }],
     ["base branch", { baseBranchOverride: "release/1.0" }],
@@ -1071,7 +1222,11 @@ describe("EditPanel loop and tags", () => {
     const tags = ["Plan, build", "frontend", "red, blue"];
 
     function editItem() {
-      const workItem = makeWorkItem({ status: WorkItemStatus.WorkQueue, tags });
+      const workItem = makeWorkItem({
+        status: WorkItemStatus.WorkQueue,
+        tags,
+        loopName: "Plan, build",
+      });
       const update = vi
         .spyOn(authServices.workItemService, "update")
         .mockResolvedValue(makeWorkItem());
@@ -1084,7 +1239,7 @@ describe("EditPanel loop and tags", () => {
       return savedTags;
     }
 
-    test("changing only the title saves the same tags", async () => {
+    test("changing only the title sends no tags", async () => {
       const savedTags = editItem();
       expect((loopCard("Plan, build") as HTMLInputElement).checked).toBe(true);
 
@@ -1092,7 +1247,7 @@ describe("EditPanel loop and tags", () => {
       fireEvent.blur(tagsField());
       fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
 
-      expect(await savedTags()).toEqual(tags);
+      expect(await savedTags()).toBeUndefined();
     });
 
     test("picking another loop keeps the other tags whole", async () => {

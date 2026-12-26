@@ -76,6 +76,22 @@ export const RepositoryNotOnThisIld: Story = {
   },
 };
 
+export const LoopNotOnThisIld: Story = {
+  args: {
+    workItem: {
+      ...workItem,
+      status: WorkItemStatus.Ready,
+      tags: ["Fast"],
+      loopName: "Fast",
+      startBlock: { kind: "missingLoop", name: "Fast" },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByText("Loop").parentElement;
+    await expect(row).toHaveTextContent("Fast · not on this ILD");
+  },
+};
+
 export const FormOpen: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
