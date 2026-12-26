@@ -28,6 +28,7 @@ internal sealed class WorkItemMerges
     private readonly WorkItemReader _reader;
     private readonly WorkItemAnswers _answers;
     private readonly BootstrapCredentials _instance;
+    private readonly IWorkItemClaims? _claims;
 
     public WorkItemMerges(
         IWorkItemServerClient server,
@@ -41,8 +42,10 @@ internal sealed class WorkItemMerges
         ILogger logger,
         WorkItemReader reader,
         WorkItemAnswers answers,
-        BootstrapCredentials instance)
+        BootstrapCredentials instance,
+        IWorkItemClaims? claims)
     {
+        _claims = claims;
         _instance = instance;
         _server = server;
         _options = options;
@@ -160,6 +163,7 @@ internal sealed class WorkItemMerges
         }
         var expectedHeadSha = current!.HeadSha;
 
+        if (_claims is not null) await _claims.RequireAsync(wi.Id, runId);
         bool merged;
         string? providerRefusal = null;
         try { merged = await _remoteProvider.MergePullRequestAsync(repo.CloneUrl, prNumber, expectedHeadSha); }
@@ -213,11 +217,16 @@ internal sealed class WorkItemMerges
         if (deleteBranch)
         {
             var branch = wi.BranchName ?? RunWorktreeNaming.BranchFor(wi.Id, runId);
-            branchWarning = await MergedBranch.TryDeleteAsync(_remoteProvider, _eventLog, _logger, runId, repo.CloneUrl, branch);
+            branchWarning = await MergedBranch.TryDeleteAsync(_remoteProvider, _claims, _eventLog, _logger, wi.Id, runId, repo.CloneUrl, branch);
             branchDeleted = branchWarning is null;
         }
 
-        await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy);
+        try { await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy); }
+        // The pull request is merged all the same, which is what the caller asked for.
+        catch (Exception ex) when (ex is WorkItemClaimedException or WorkItemServerNoAnswerException)
+        {
+            _logger.LogWarning(ex, "{PrUrl} is merged, but run {RunId} could not go on from it", wi.PrUrl, runId);
+        }
 
         return new MergePullRequestResult(true, null, branchDeleted, branchWarning);
     }

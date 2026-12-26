@@ -50,6 +50,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly ProviderAutoMergeCancels _cancels;
     private readonly IProviderStore? _providers;
     private readonly IRepositoryManager? _repositories;
+    private readonly IWorkItemClaims? _claims;
 
     private readonly AgentTerminalHolds _holds;
 
@@ -67,8 +68,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IRequestEvents? requestEvents = null,
         ProviderAutoMergeCancels? cancels = null,
         IProviderStore? providers = null,
-        IRepositoryManager? repositories = null)
+        IRepositoryManager? repositories = null,
+        IWorkItemClaims? claims = null)
     {
+        _claims = claims;
         _providers = providers;
         _repositories = repositories;
         _holds = holds;
@@ -381,6 +384,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 MergeRefusal: passed ? PrMergeGate.Refusal(snapshot) : null));
     }
 
+    /// <summary>Asked directly before each write to the pull request. When it is false this pass leaves the write out.</summary>
+    private async Task<bool> MayActAsync(LoopRun run)
+        => _claims is null || await _claims.ConfirmAsync(run.WorkItemId, run.Id) is ClaimCheck.Held;
+
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>
     private enum AutoMergeOutcome { NotMerged, Merged, HeadMoved }
 
@@ -451,7 +458,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         bool allowed;
         try
         {
-            allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId);
+            allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId) && await MayActAsync(run);
         }
         // The WorkItem server failing or timing out; anything else is a fault in ILD and surfaces, with the claim given back.
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -511,7 +518,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         await _notifier.PrSnapshotChangedAsync(run.Id);
 
         var branch = run.BranchName ?? workItem.BranchName ?? RunWorktreeNaming.BranchFor(workItem.Id, run.Id);
-        await MergedBranch.TryDeleteAsync(_remote, _eventLog, _log, run.Id, repoUrl, branch);
+        await MergedBranch.TryDeleteAsync(_remote, _claims, _eventLog, _log, run.WorkItemId, run.Id, repoUrl, branch);
         return AutoMergeOutcome.Merged;
     }
 
@@ -577,8 +584,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (status == RemotePrStatus.Merged && !run.IsPrMerged)
             await RecordMergeAsync(run);
         var cancelled = repoUrl is null || prNumber is null
-            || status is RemotePrStatus.Merged or RemotePrStatus.Closed
-            || await _remote.DisablePullRequestAutoMergeAsync(repoUrl, prNumber);
+            || status is RemotePrStatus.Merged or RemotePrStatus.Closed;
+        if (!cancelled)
+        {
+            if (!await MayActAsync(run)) return;
+            cancelled = await _remote.DisablePullRequestAutoMergeAsync(repoUrl!, prNumber!);
+        }
         if (cancelled)
         {
             _cancels.Forget(run.Id);

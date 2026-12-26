@@ -92,9 +92,9 @@ public class WorkItemManager : IWorkItemManager
         _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions, branchHolds);
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, _naming, log, _reader, _dependencies, claims);
-        _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
+        _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader, claims);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
-        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance);
+        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance, claims);
         _edits = new WorkItemEdits(server, options, notifier, issueLinks, _reader, _dependencies, _naming);
     }
 

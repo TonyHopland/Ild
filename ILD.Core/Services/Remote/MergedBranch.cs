@@ -17,8 +17,18 @@ public static class MergedBranch
     /// show; null when the branch is gone.
     /// </summary>
     public static async Task<string?> TryDeleteAsync(
-        IRemoteProvider remote, IEventLogService? events, ILogger logger, Guid runId, string repoUrl, string branch)
+        IRemoteProvider remote, IWorkItemClaims? claims, IEventLogService? events, ILogger logger,
+        string workItemId, Guid runId, string repoUrl, string branch)
     {
+        var why = claims is null ? null : await claims.ConfirmAsync(workItemId, runId) switch
+        {
+            ClaimCheck.Refused refused => refused.Reason,
+            ClaimCheck.NoAnswer => "the WorkItem Server did not answer",
+            _ => null,
+        };
+        if (why is not null)
+            return await WarnAsync($"PR merged, but the branch '{branch}' was not deleted: {why}.");
+
         bool deleted;
         try
         {
@@ -32,8 +42,12 @@ public static class MergedBranch
         if (deleted)
             return null;
 
-        var warning = $"PR merged, but the branch '{branch}' could not be deleted.";
-        await events.TryAppendAsync(runId, EventType.BranchDeleteFailed, warning, logger);
-        return warning;
+        return await WarnAsync($"PR merged, but the branch '{branch}' could not be deleted.");
+
+        async Task<string> WarnAsync(string warning)
+        {
+            await events.TryAppendAsync(runId, EventType.BranchDeleteFailed, warning, logger);
+            return warning;
+        }
     }
 }

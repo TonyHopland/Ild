@@ -19,6 +19,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
     private readonly ILoopEngine _engine;
     private readonly IRunLifecycle _host;
     private readonly ILogger<RunBranchRenameService>? _log;
+    private readonly IWorkItemClaims? _claims;
 
     public RunBranchRenameService(
         ILoopRunStore runs,
@@ -28,8 +29,10 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
         IEventLogService events,
         ILoopEngine engine,
         IRunLifecycle host,
-        ILogger<RunBranchRenameService>? log = null)
+        ILogger<RunBranchRenameService>? log = null,
+        IWorkItemClaims? claims = null)
     {
+        _claims = claims;
         _runs = runs;
         _providers = providers;
         _git = git;
@@ -52,6 +55,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
             return new(BranchRenameOutcome.NotFound, "Run not found.");
         if (await LockOfAsync(run, ct) is { } locked)
             return new(BranchRenameOutcome.NotEligible, locked.Message);
+        if (_claims is not null) await _claims.RequireAsync(run.WorkItemId, run.Id, ct);
 
         // Blank is a deliberate "go back to the generated name".
         var target = BranchNameRules.Normalize(branchName) ?? RunWorktreeNaming.BranchFor(run.WorkItemId, run.Id);
@@ -82,6 +86,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
                 await _runs.ReloadAsync(after);
             return string.Equals(after?.BranchName, target, StringComparison.Ordinal)
                 ? new(BranchRenameOutcome.Applied, after!.BranchRenameNote, target)
+                : string.Equals(after?.PendingBranchName, target, StringComparison.Ordinal) ? new(BranchRenameOutcome.Pending, null, target)
                 : new(BranchRenameOutcome.Dropped, after?.BranchRenameNote ?? "The rename was not applied.", target);
         }
         return new(BranchRenameOutcome.Pending, null, target);
@@ -123,6 +128,8 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
             return;
         }
 
+        // Not dropped: the run asks again at its next step, or is ended.
+        if (_claims is not null && await _claims.ConfirmAsync(run.WorkItemId, run.Id, ct) is not ClaimCheck.Held) return;
         // From the git rename on, a pause or a cancel of the drive does not cut the steps off: stopped halfway, the run would keep the
         // old name for a branch git no longer has. They finish, or fail and rename back. A stop asked for before this point is honoured.
         ct.ThrowIfCancellationRequested();
