@@ -49,6 +49,14 @@ describe("answer drafts", () => {
     expect(drafts.movedOn()).toEqual(reported);
   });
 
+  test("text is reported with the ILD that took its item", () => {
+    const { drafts } = typed();
+
+    drafts.keepWaiting([], new Map([["wi", "Gaming PC"]]));
+
+    expect(drafts.movedOn()).toEqual([{ ...reported[0], claimedBy: "Gaming PC" }]);
+  });
+
   test("text on its way is reported only if its wait ends with it unsent", () => {
     const { drafts, question } = typed();
     drafts.update(question, { loading: true });

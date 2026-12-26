@@ -228,6 +228,7 @@ export default function WorkItemModalV2({
   const hasUnsavedChanges =
     ((editMode || isCreate) && editDirty) ||
     detail.replyFor(workItem?.latestLoopRunId ?? null).input.trim().length > 0 ||
+    (!!detail.movedOn?.claimedBy && detail.movedOn.text.trim().length > 0) ||
     detail.editAttachments.staged.length > 0;
 
   const requestClose = useCallback(() => {

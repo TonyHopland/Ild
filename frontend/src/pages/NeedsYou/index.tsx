@@ -10,7 +10,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { useNeedsYou, useNeedsYouRefresh, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
-import { CLAIM_REFRESH_MS } from "../../utils/claim";
+import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { isShortcutEvent } from "../../utils/keyboard";
 import { countNeedsYou, waitsElsewhere } from "../../utils/needsYou";
 import { parksItem, requestKindLabel } from "../../utils/requests";
@@ -63,8 +63,15 @@ export default function NeedsYou() {
 
   // Typed text whose run no longer waits is shown as not delivered. A request stands for the run it parks.
   useEffect(() => {
-    if (Array.isArray(entries))
-      drafts.keepWaiting(entries.flatMap((e) => e.item?.currentLoopRunId ?? []));
+    if (!Array.isArray(entries)) return;
+    const taken = entries.flatMap(({ item }): [string, string][] => {
+      const holder = item && holderElsewhere(item);
+      return holder ? [[item.id, holder.name]] : [];
+    });
+    drafts.keepWaiting(
+      entries.flatMap((e) => e.item?.currentLoopRunId ?? []),
+      new Map(taken),
+    );
   }, [drafts, entries]);
 
   const someElsewhere = Array.isArray(entries) && entries.some(waitsElsewhere);
@@ -260,7 +267,8 @@ export default function NeedsYou() {
       {undelivered.map((answer, i) => (
         <div key={i} className="needs-you-error" role="alert">
           <p>
-            #{answer.workItemId}:{" "}
+            #{answer.workItemId}
+            {answer.claimedBy ? " " : ": "}
             {notDelivered(answer).replace(/^./, (first) => first.toLowerCase())}
           </p>
           {answer.text && <blockquote className="needs-you-undelivered">{answer.text}</blockquote>}
