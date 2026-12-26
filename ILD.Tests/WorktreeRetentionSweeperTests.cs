@@ -6,6 +6,7 @@ using ILD.Data;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -258,6 +259,7 @@ public class WorktreeRetentionSweeperTests
         services.AddSingleton(reclaimer.Object);
         services.AddSingleton(settings.Object);
         services.AddSingleton(TestActors.Instance);
+        services.AddSingleton<IWorkItemClaims>(new FakeClaims());
         services.AddRealFinishedRunCleaner();
 
         await NewSweeper(services.BuildServiceProvider()).SweepOnceAsync(CancellationToken.None);
@@ -309,7 +311,8 @@ public class WorktreeRetentionSweeperTests
     [InlineData(LoopRunStatus.Cancelled, Item.HumanFeedback, true)]
     [InlineData(LoopRunStatus.Cancelled, Item.Gone, true)]
     [InlineData(LoopRunStatus.Failed, Item.Done, true)]
-    [InlineData(LoopRunStatus.Failed, Item.Gone, true)]
+    // A missing item may be back once the server is; the work stays as long as finished runs do.
+    [InlineData(LoopRunStatus.Failed, Item.Gone, false)]
     // A Failed run of an item still in play may be reopened; it keeps everything.
     [InlineData(LoopRunStatus.Failed, Item.HumanFeedback, false)]
     [InlineData(LoopRunStatus.Failed, Item.Running, false)]
@@ -385,7 +388,7 @@ public class WorktreeRetentionSweeperTests
         var reclaimer = ReclaimerReturning(true);
 
         await BuildSweeper(db, WorkItemsReturning(workItemId, RemoteWorkItemStatus.Done).Object,
-            reclaimer.Object, retentionDays: 14, run.Id)
+            reclaimer.Object, retentionDays: 14, [run.Id])
             .SweepOnceAsync(CancellationToken.None);
 
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
@@ -424,6 +427,19 @@ public class WorktreeRetentionSweeperTests
         Assert.NotNull(after);
         Assert.Null(after!.WorktreePath);
         Assert.Equal(0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
+    }
+
+    [Fact]
+    public async Task A_failed_run_of_another_server_is_not_judged_by_the_item_with_the_same_number_here()
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Failed, DateTime.UtcNow.AddDays(-1), "/tmp/wt/theirs", "ild/wi-x-run-theirs");
+
+        await BuildSweeper(db, WorkItemsReturning("WI-1", RemoteWorkItemStatus.Done).Object, ReclaimerReturning(true).Object,
+            retentionDays: 14, claims: new FakeClaims { OfAnotherServer = true }).SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal("/tmp/wt/theirs", (await ReadAsync(db, run.Id))!.WorktreePath);
     }
 
     [Theory]
@@ -520,12 +536,13 @@ public class WorktreeRetentionSweeperTests
     }
 
     private static WorktreeRetentionSweeper BuildSweeper(
-        TestDb db, IWorkItemManager workItems, IRunReclaimer reclaimer, int retentionDays, params Guid[] engineOwned)
+        TestDb db, IWorkItemManager workItems, IRunReclaimer reclaimer, int retentionDays, Guid[]? engineOwned = null,
+        FakeClaims? claims = null)
     {
         var settings = new Mock<ISchedulerSettingsService>();
         settings.Setup(s => s.GetRunRetentionDaysAsync(It.IsAny<CancellationToken>())).ReturnsAsync(retentionDays);
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(engineOwned);
+        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(engineOwned ?? []);
         Mock.Get(workItems).Setup(x => x.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(db.LoopRuns.DeleteAsync);
 
         var services = new ServiceCollection();
@@ -535,6 +552,7 @@ public class WorktreeRetentionSweeperTests
         services.AddSingleton(reclaimer);
         services.AddSingleton(settings.Object);
         services.AddSingleton(engine.Object);
+        services.AddSingleton<IWorkItemClaims>(claims ?? new FakeClaims());
         services.AddSingleton(TestActors.Instance);
         services.AddRealFinishedRunCleaner();
         return NewSweeper(services.BuildServiceProvider());

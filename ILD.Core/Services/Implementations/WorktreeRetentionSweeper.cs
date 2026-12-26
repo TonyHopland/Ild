@@ -23,7 +23,8 @@ namespace ILD.Core.Services.Implementations;
 /// left by a finished run (a crash, a failed removal, a run that ended before
 /// end-of-run removal existed) through the same cleaner, keeping the row. A
 /// Failed run is only cleaned once its work item is Done or gone, since one of
-/// an item still in play may be reopened. A run that lost its work item
+/// an item still in play may be reopened; while the server has no such item, or
+/// the run is of another server, it is cleaned only after the retention time. A run that lost its work item
 /// (<c>LoopRun.WorkKept</c>) is only cleaned after the retention time, and then
 /// whatever became of the item: it may be another ILD's for good.</item>
 /// </list>
@@ -153,7 +154,12 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
             return await _cleaner.RemoveLocalStateAsync(run.Id);
 
         using var scope = _scopes.CreateScope();
-        if (await IsInPlayAsync(scope.ServiceProvider.GetRequiredService<IWorkItemManager>(), run.WorkItemId, itemInPlay))
+        var sp = scope.ServiceProvider;
+        var workItems = sp.GetRequiredService<IWorkItemManager>();
+        var elsewhere = await sp.GetRequiredService<IWorkItemClaims>().IsOfAnotherServerAsync(run);
+        if (!elsewhere && await IsInPlayAsync(workItems, run.WorkItemId, itemInPlay))
+            return false;
+        if (run.CompletedAt >= cutoff && (elsewhere || await workItems.GetWorkItemAsync(run.WorkItemId) is null))
             return false;
         return await _cleaner.RemoveLocalStateAsync(run.Id, includeKept: true);
     }
@@ -192,7 +198,9 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
 
         // Keep every run of a work item that is still in play, superseded or
         // not; only reclaim once the work item is Done.
-        if (await IsInPlayAsync(workItems, run.WorkItemId, itemInPlay)) return false;
+        // Another server's item has the same number as one here; that one says nothing about this run.
+        if (!await sp.GetRequiredService<IWorkItemClaims>().IsOfAnotherServerAsync(run, ct)
+            && await IsInPlayAsync(workItems, run.WorkItemId, itemInPlay)) return false;
         if (await RunCleanup.IsDrivenByEngineAsync(sp, run.Id)) return false;
 
         // Only drop the run row once its local git state is verified gone;

@@ -46,7 +46,9 @@ internal sealed class FakeClaims : IWorkItemClaims, IRemoteRetryDelay
 
     public Task<ClaimCheck> TakeBackAsync(LoopRun endedRun, RemoteWorkItemStatus status, CancellationToken ct = default) => Task.FromResult(Answer);
 
-    public Task<bool> IsOfAnotherServerAsync(LoopRun run, CancellationToken ct = default) => Task.FromResult(false);
+    public bool OfAnotherServer { get; set; }
+
+    public Task<bool> IsOfAnotherServerAsync(LoopRun run, CancellationToken ct = default) => Task.FromResult(OfAnotherServer);
 
     public string? ServerProblem => null;
 }
