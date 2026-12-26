@@ -54,6 +54,12 @@ export class FakeServer {
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
   defaultPermissions: WorkItemPermissions | undefined;
+  addressFill: AddressFill = {
+    total: 0,
+    repositories: [],
+    duplicates: [],
+    unmapped: { total: 0, items: [] },
+  };
   providers: AiProvider[] = [aiProvider];
   agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
@@ -245,16 +251,7 @@ export class FakeServer {
     });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);
-    this.get(
-      "/repositories/address-fill",
-      () =>
-        ({
-          total: 0,
-          repositories: [],
-          duplicates: [],
-          unmapped: { total: 0, items: [] },
-        }) satisfies AddressFill,
-    );
+    this.get("/repositories/address-fill", () => this.addressFill);
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
     this.get("/aiproviders", ({ url }) => slice(this.providers, url));

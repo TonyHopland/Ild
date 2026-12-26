@@ -777,7 +777,7 @@ export default function Repositories() {
                 </span>
               </div>
             </div>
-            <div className="modal-footer repo-form-footer">
+            <div className="modal-footer modal-footer--sticky">
               {saveError && (
                 <p role="alert" className="form-hint is-problem">
                   {saveError}
@@ -808,19 +808,6 @@ export default function Repositories() {
           justify-content: space-between;
           align-items: center;
           margin-bottom: 1.5rem;
-        }
-
-        .repo-form-footer {
-          position: sticky;
-          bottom: 0;
-          flex-wrap: wrap;
-          background-color: #1e1e30;
-        }
-
-        .repo-form-footer .form-hint {
-          flex: 1 1 100%;
-          margin: 0;
-          overflow-wrap: anywhere;
         }
 
         .delete-confirm {

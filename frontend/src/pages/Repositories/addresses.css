@@ -35,15 +35,6 @@
   color: var(--attention-text);
 }
 
-.address-dialog-footer {
-  flex-wrap: wrap;
-}
-
-.address-dialog-footer .form-hint {
-  flex: 1 1 100%;
-  margin: 0;
-}
-
 .address-fill-offer {
   display: flex;
   flex-wrap: wrap;

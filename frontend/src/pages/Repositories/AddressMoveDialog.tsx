@@ -40,7 +40,7 @@ export default function AddressMoveDialog({ oldAddress, onAnswer, onCancel }: Pr
             is another one, they no longer start here.
           </p>
         </div>
-        <div className="modal-footer address-dialog-footer">
+        <div className="modal-footer modal-footer--sticky">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             Cancel
           </button>

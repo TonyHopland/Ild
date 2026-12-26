@@ -114,7 +114,7 @@ export default function AddressFillDialog({ preview, onFill, onClose }: Props) {
             </section>
           )}
         </div>
-        <div className="modal-footer address-dialog-footer">
+        <div className="modal-footer modal-footer--sticky">
           {error && (
             <p role="alert" className="form-hint is-problem">
               {error}
