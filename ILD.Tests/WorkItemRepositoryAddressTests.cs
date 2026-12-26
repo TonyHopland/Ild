@@ -92,7 +92,7 @@ public sealed class WorkItemRepositoryAddressTests : IDisposable
 
         var stored = await StoredAsync(id);
         Assert.Equal(2, _updates.Count);
-        Assert.Equal(("moved", _second.Id, "example.com/owner/second"), (stored.Title, stored.StoredRepositoryId, stored.Ild!.RepositoryAddress));
+        Assert.Equal(("moved", _second.Id, "example.com/owner/second"), (stored.Title, stored.RepositoryId, stored.Ild!.RepositoryAddress));
         Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.Ild.Permissions!.Merge);
     }
 

@@ -42,6 +42,9 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     private static T? Convert<T>(object? block) where T : class
         => block == null ? null : System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(block, IldJson), IldJson);
 
+    /// <summary>The stored id is one of the ILD that wrote the item, so code that looks a repository up by it finds none here.</summary>
+    private static readonly Guid AnotherIldsRepositoryId = Guid.NewGuid();
+
     private static RemoteWorkItem ToRemote(WorkItemDto dto) => new()
     {
         Id = dto.Id,
@@ -65,7 +68,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         CreatedByChatSessionId = dto.CreatedByChatSessionId,
         CreatedByExternalGrantId = dto.CreatedByExternalGrantId,
         RepositoryId = dto.RepositoryId,
-        StoredRepositoryId = dto.RepositoryId,
+        StoredRepositoryId = dto.RepositoryId is null ? null : AnotherIldsRepositoryId,
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         LinkedIssueUrl = dto.LinkedIssueUrl,

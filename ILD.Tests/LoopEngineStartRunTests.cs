@@ -41,6 +41,20 @@ public class LoopEngineStartRunTests
         workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again."), Times.Once);
     }
 
+    [Fact]
+    public async Task StartRun_parks_an_item_whose_repository_this_ILD_can_no_longer_tell()
+    {
+        using var db = new TestDb();
+        var block = new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository);
+        var (engine, workItems) = BuildEngine(db, "WI-1", RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
+            workItemView: new WorkItemView { Id = "WI-1", Tags = ["tag"], StartBlock = block });
+
+        await engine.StartRunAsync("WI-1", TestContext.Current.CancellationToken);
+
+        Assert.Empty(db.Fresh().LoopRuns);
+        workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), "WI-1", block.Reason), Times.Once);
+    }
+
     [Theory]
     [InlineData(LoopRunStatus.Running)]
     [InlineData(LoopRunStatus.WaitingHuman)]
