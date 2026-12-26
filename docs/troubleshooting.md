@@ -8,17 +8,45 @@
 
 Confirm the WorkItem Server is configured (under Settings → WorkItem Server) with a URL, a valid WorkItem API key, and poll settings. The poller remains effectively disabled until that configuration exists.
 
-**A work item stays Ready and its card names a repository problem**
+If the log says "The WorkItem Server is older than this ILD. Update it first.", ILD takes no new work until the server is updated. If it says "This ILD is too old for this WorkItem Server. Update it.", a newer ILD already uses the server, and this one has to be updated too.
 
-ILD finds an item's repository by address and does not guess. What the card says decides what to do:
+**A work item stays in the Work queue and its card says why it cannot start here**
 
-- **No repository address**: the item is from before items had one, or an older ILD made or moved it. Fill in the addresses under Settings → Repositories, on the ILD the item was made on; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
+ILD finds an item's repository by address, and its loop and AI agent by name, and does not guess. Another ILD on the board that has them can still start the item. What the card says decides what to do:
+
 - **Missing repository**: no repository of this ILD has the item's address. Add the repository, or, if it was renamed or moved, add the old address to its other addresses.
+- **No repository address**: the item is from before items had one, or an older ILD made or moved it. Press **Fill in missing details** under Settings → Repositories, on the ILD the item was made on; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
 - **Several repositories match**: more than one repository of this ILD has the address. Leave it on one of them.
+- **No repository set**: every loop needs a repository. Edit the item and choose one.
+- **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or restore it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too.
+- **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Press **Fill in missing details**, or pick the loop on the item.
+- **Several loops match**: the item's tags name more than one loop, or two loops here have the same name. Leave one loop on the item, or rename one of the two.
+- **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item.
+- **Several AI agents match**: two AI agents here have the name the item is pinned to. Rename one.
+
+**A work item says "Claimed by" another ILD, and nothing can be changed**
+
+That ILD is working on the item, or has a question about it waiting. Only it can change or answer the item. Open that ILD, by the link when it has `ILD_PUBLIC_URL` set. If it is switched off, wait: its claim ends 15 minutes after it was last heard from, and the item shows when. Nobody can end a claim sooner.
+
+**A work item in Needs you says that an ILD stopped answering**
+
+The ILD that had the item was not heard from for 15 minutes, so its claim ended. Start that ILD again to go on where it was; it takes the item back as long as nobody moved it. To go on without it, look at the pull request if the item has one, then send the item to the Work queue, the Backlog or Done. A new run starts from scratch, and the old one ends when its ILD returns.
+
+**A run ended with "Claimed by" or "The work item was moved while this ILD was away"**
+
+This ILD was off, asleep or cut off from the WorkItem Server for more than 15 minutes, and meanwhile another ILD claimed the item or somebody moved it. That decision stands, so the old run ends. Its history stays.
+
+**"The WorkItem Server did not answer. Nothing was changed."**
+
+ILD asks the server whether it still has the item before it acts on it. Check that the WorkItem Server runs and that its URL and key under Settings → WorkItem Server are right, then try again.
+
+**ILD does not start: it cannot read or store its instance id**
+
+ILD keeps the id it has on the board in `instance-id` in its data folder. Make sure the folder (`ILD_DATA_PATH`, `/data` in the image) is writable and on a volume. Do not delete the file to get past an error: ILD would be a new ILD, and its unfinished runs would end.
 
 **A work item is stuck in `Running` remotely**
 
-The WorkItem Server returns a running item to Ready when heartbeats stop arriving for 15 minutes. An ILD that still has a live run for the item claims it back when it starts, or when it reaches the server again, also while the scheduler is paused. Check that ILD is still tracking the item and that the poller is reaching the remote server.
+A claim ends when its ILD is not heard from for 15 minutes, so an item stays `Running` only while the ILD that claimed it answers. The card names it. An ILD that still has a live run for an item whose claim ended takes it back when it starts, or when it reaches the server again, also while the scheduler is paused. Check on that ILD whether the run is still going, and stop it there if not.
 
 **Webhook updates are not reaching ILD**
 

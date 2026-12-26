@@ -75,19 +75,34 @@ ILD does not start otherwise. After that upgrade:
 - On Kubernetes, apply the RBAC and create the tools claim from
   [Kubernetes run host](#kubernetes-run-host) before starting the new version.
 
-The release in which work items name their repository by address
-([ADR-0057](adr/0057-a-work-item-names-its-repository-by-address.md)) leaves existing items
-without one, and an item that has a repository but no address does not start. Update ILD and
-the WorkItem Server together. Then, once, under **Settings → Repositories**, fill in the
-addresses:
+The release in which several ILDs can work one board changes what a work item stores: the
+address of its repository ([ADR-0057](adr/0057-a-work-item-names-its-repository-by-address.md)),
+the name of its loop ([ADR-0058](adr/0058-a-work-item-stores-the-name-of-its-loop.md)) and the
+ILD that has claimed it ([ADR-0059](adr/0059-a-claim-on-a-work-item-belongs-to-one-ild.md)).
+Upgrade in this order:
 
-- Do it only on the ILD the items were made on. It reads the repository ids on the items as
-  its own, so another ILD on the same WorkItem Server could write wrong addresses.
+1. Back up both databases ([Backup and restore](#backup-and-restore)). An older ILD cannot read
+   a newer backup or database, so going back means restoring these.
+2. Update the WorkItem Server first, then ILD. The old ILD keeps working in between, and the new
+   one takes over the runs it finds. A new ILD takes no work from an older server. Once a new ILD
+   has connected, the server refuses an older one, so update every ILD that uses it.
+3. Once, under **Settings → Repositories**, press **Fill in missing details**. Existing items
+   have no address and no loop name, and do not start without them.
+
+About that button:
+
+- Press it only on the ILD the items were made on. It reads the ids on the items as its own, so
+  another ILD on the same WorkItem Server could write wrong addresses and names.
 - Look at the preview first. It lists repositories that share an address, whose items cannot
-  start until only one of them has it, and items it cannot give an address; choose the
-  repository of those again on the item.
-- Do it again after restoring work items from a backup made before, or after running an older
-  ILD on the same board. It never overwrites an address.
+  start until only one of them has it, items it cannot give an address, and queued items whose
+  tags do not name one loop; choose the repository or the loop of those again on the item.
+- Press it again after restoring work items from a backup made before, or after running an older
+  ILD on the same board. It never overwrites an address or a name.
+
+Other ILDs on the board show this one by name. Set `ILD_INSTANCE_NAME`, or change the name in
+Settings. ILD keeps the id behind the name in the file `instance-id` in its data folder
+(`/data`), and does not start when it cannot write it there. Keep that folder on a volume: an
+ILD that loses the file is a new ILD to the server and cannot take its old items back.
 
 The release that stores saved AI sessions in compressed chunks converts the existing
 ones in the background after startup, one at a time; the app is usable meanwhile, and a
@@ -379,7 +394,7 @@ On a Podman machine, compose talks to whichever of the two engines the machine f
 | Volume          | Purpose                                                                                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres-data` | PostgreSQL data for both ILD and the WorkItem Server. The role passwords are baked in when it is first created — see [Upgrading an existing stack](#upgrading-an-existing-stack) |
-| `ild-data`      | ILD runtime files under `/data`                                                                                                                                                  |
+| `ild-data`      | ILD runtime files under `/data`, with the file that says which ILD this is on a shared board (`instance-id`)                                                                     |
 | `ild-worktrees` | Per-run git worktrees                                                                                                                                                            |
 | `ild-config`    | The provider logins, ILD's alone                                                                                                                                                 |
 | `workitem-data` | Additional WorkItem Server runtime files under `/data`                                                                                                                           |
@@ -402,7 +417,7 @@ volumes:
 - **ILD data** (`IldCore`): templates, runs, chats, providers, settings, users.
 - **Work item data** (`IldWorkitems`): the built-in WorkItem Server's work items, history and attachments. With an external tracker this reads "This tracker does not support backup" and has no controls.
 
-A backup is one encrypted file. Its passphrase (at least 12 characters) is never stored: without it the file cannot be read, and ILD cannot recover it. Files on disk that are not in a database (run worktrees, repository clones, preview data) are not included.
+A backup is one encrypted file. Its passphrase (at least 12 characters) is never stored: without it the file cannot be read, and ILD cannot recover it. Files on disk that are not in a database (run worktrees, repository clones, preview data, the ILD's `instance-id`) are not included.
 
 **Keep `.env` safe, separately.** A backup never contains `ILD_SECRET_KEY`, `ILD_SESSION_TOKEN_PEPPER` or the database passwords. A restore of ILD data needs the same `ILD_SECRET_KEY` the backup was made with, or the credentials it holds could not be read: a restore with a different key (or a key onto an instance without one) is refused before anything changes. A backup made without a key stores those credentials in plain text inside the encrypted file, and the UI asks you to acknowledge that before it creates one. A different `ILD_SESSION_TOKEN_PEPPER` only signs everyone out. ILD's saved WorkItem Server connection, API key included, comes back with the ILD data, so `WORKITEM_API_KEYS` in the new `.env` has to hold that key. The database passwords are those of the new cluster, set by its init script from `.env`.
 
@@ -413,9 +428,11 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 1. Restore the **work items** first.
 2. Restore the **ILD data**, within 15 minutes.
 
-The order is not a convention: when ILD starts it cancels every run whose work item is gone or Done, so the work items must be there first. The WorkItem Server hands a claimed item back to Ready after 15 minutes without a heartbeat. Its import sets the heartbeat of every claimed item to the import time, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD claims the items back, but another ILD on the same WorkItem Server may have taken them, which is why the second step has 15 minutes.
+The order is not a convention: when ILD starts it cancels every run whose work item is gone or Done, so the work items must be there first. The WorkItem Server ends a claim after 15 minutes without a heartbeat. Its import gives every claim a fresh 15 minutes, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD takes its items back, unless another ILD on the same WorkItem Server claimed them or a person moved them, which is why the second step has 15 minutes.
 
-Work items from a backup made before they named their repository by address do not start until you fill in the addresses again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
+ILD knows its claims by the file `instance-id` in its data folder. When you restore on a new machine and want the unfinished runs to go on, copy that file into the new data folder before ILD's first start, and never start the old ILD again. Without it this is a new ILD: the restored runs end, and their items are free after the 15 minutes.
+
+Work items from a backup made before they stored their repository's address and their loop's name do not start until you fill these in again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
 
 A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering or an agent terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 
@@ -558,9 +575,11 @@ mid-park and you are back to the hard kill draining exists to replace.
   already clears the 25s host timeout. No manifest change is needed unless you
   raise `ILD_SHUTDOWN_DRAIN_SECONDS`; if you do, raise this to match.
 
-A run also survives a long stop. After about 15 minutes without a heartbeat the
-work-item server returns the item to Ready, and ILD claims it back when it starts
-again. The run is cancelled only if another ILD took the item meanwhile.
+A run also survives a long stop. After 15 minutes without a heartbeat the WorkItem
+Server ends ILD's claim: a running item returns to Ready, one with a pull request
+goes to Needs you, and one that waits for you stays there. ILD takes the item back
+when it starts again and goes on with the run. The run ends only if another ILD
+claimed the item meanwhile, or somebody moved or deleted it.
 
 ### What happens to the containers and pods ILD made
 
