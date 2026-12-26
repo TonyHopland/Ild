@@ -972,6 +972,17 @@ describe("EditPanel loop and tags", () => {
     ]);
   });
 
+  test("picking the loop a backlog item's tags already name sends them", async () => {
+    const item = makeWorkItem({ tags: ["Developer", "frontend"], loopName: null });
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
+    setup(item, detailWithLoops(developer, reviewer));
+    fireEvent.click(loopCard("Reviewer"));
+    fireEvent.click(loopCard("Developer"));
+    await press("Update");
+
+    expect(update.mock.calls[0][1]).toEqual({ tags: ["Developer", "frontend"] });
+  });
+
   describe("a loop this ILD does not have", () => {
     const theirs = makeWorkItem({
       status: WorkItemStatus.Ready,

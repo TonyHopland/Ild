@@ -174,8 +174,11 @@ export default function EditPanel({
   const chosenLoop = loopName || soleTypedLoop;
   const loopChanged = !sameTag(chosenLoop, baseLoop);
   const plainTags = otherTagList.filter((t) => !sameTag(t, chosenLoop));
+  // The server takes the loop from the tags when they are sent, so a pick is sent even when they already name it.
+  const loopPicked = workItem !== null && loopTouched && !storedLoop;
   const tagsChanged =
     loopChanged ||
+    loopPicked ||
     !sameList(
       plainTags,
       base.tags.filter((t) => !sameTag(t, baseLoop)),
@@ -425,6 +428,7 @@ export default function EditPanel({
         if (workItem) {
           saved = await workItemService.update(workItem.id, changes);
           setBase({ ...sent, loopName: tagsChanged ? (saved.loopName ?? null) : base.loopName });
+          setLoopTouched(false);
           // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
           // leaves the form open, saying so — the save itself stands.
           if (renameRunBranch && runBranch?.eligible && currentRunId) {
