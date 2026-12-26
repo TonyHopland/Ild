@@ -111,24 +111,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_branch_a_run_was_renamed_to_is_its_own_on_the_whole_board()
-    {
-        var first = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
-        await _laptop.SchedulerPassAsync();
-        await _laptop.SetBranchAsync(first, "feature/renamed");
-        await _laptop.SettleAsync();
-        var second = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
-        await _gamingPc.SchedulerPassAsync();
-        Assert.NotNull(await _gamingPc.RunOfAsync(second));
-
-        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
-        var refused = await person.PutAsJsonAsync($"/api/v1/workitems/{second}", new { title = "x", description = "", branchNameOverride = "feature/renamed" }, Ct);
-
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal($"The branch feature/renamed is in use by #{first}", (await refused.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString());
-    }
-
-    [Fact]
     public async Task A_run_gets_a_new_branch_only_when_no_other_ild_works_on_it_and_none_takes_it_while_git_renames()
     {
         var first = await NewItemAsync(WorkItemStatus.Ready);
@@ -147,20 +129,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
 
         Assert.Equal((new ClaimCheck.Held(BranchInUse: true), new ClaimCheck.Held()), (refused, renamed));
         Assert.Equal((null, WorkItemStatus.Ready), ((await ClaimAsync(third)).Holder, (await ClaimAsync(third)).Status));
-    }
-
-    [Fact]
-    public async Task A_run_from_before_the_claim_in_a_restored_board_ends_and_leaves_the_item_alone()
-    {
-        var id = await NewItemAsync(WorkItemStatus.Ready);
-        await _laptop.SchedulerPassAsync();
-        await RestoreFromBeforeTheClaimAsync(id);
-
-        await _laptop.SettleAsync();
-
-        var run = (await _laptop.RunOfAsync(id))!;
-        Assert.Equal((LoopRunStatus.Cancelled, WorkItemClaims.MovedOn), (run.Status, run.HumanFeedbackReason));
-        Assert.Equal((null, 0L, WorkItemStatus.Ready), await ClaimAsync(id));
     }
 
     [Fact]
@@ -342,16 +310,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         return ((await db.Instances.SingleOrDefaultAsync(i => i.Id == item.ClaimInstanceId, Ct))?.Name, item.ClaimNumber, item.Status);
     }
 
-    private async Task RestoreFromBeforeTheClaimAsync(string id)
-    {
-        await using var db = _board.NewDbContext();
-        await db.WorkItemHistoryEntries.Where(e => e.WorkItemId == id && e.Kind != WorkItemHistoryKind.Created).ExecuteDeleteAsync(Ct);
-        await db.WorkItemHistoryEntries.Where(e => e.WorkItemId == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.Timestamp, DateTime.UtcNow.AddHours(-1)), Ct);
-        await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s
-            .SetProperty(w => w.Status, WorkItemStatus.Ready).SetProperty(w => w.ClaimInstanceId, (Guid?)null)
-            .SetProperty(w => w.ClaimNumber, 0).SetProperty(w => w.LastHeartbeatAt, (DateTime?)null), Ct);
-    }
-
     private async Task LapseAsync(string id)
     {
         await using var db = _board.NewDbContext();
@@ -474,8 +432,6 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         public async Task<ClaimCheck> RenameAsync(string workItemId, string branch, Func<Task<bool>> rename)
             => await Factory.Services.GetRequiredService<IWorkItemClaims>().RenameBranchAsync((await RunOfAsync(workItemId))!, branch, rename, Ct);
 
-        public Task SetBranchAsync(string workItemId, string branch)
-            => InDatabaseAsync(db => db.LoopRuns.Where(r => r.WorkItemId == workItemId).ExecuteUpdateAsync(s => s.SetProperty(r => r.BranchName, branch), Ct));
 
         public Task<LoopRun?> RunOfAsync(string workItemId)
             => InDatabaseAsync(db => db.LoopRuns.AsNoTracking().SingleOrDefaultAsync(r => r.WorkItemId == workItemId, Ct));

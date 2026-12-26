@@ -285,7 +285,11 @@ describe("EditPanel sends only what was changed", () => {
 
     test("no agent can be picked in place of one without a name", async () => {
       const unnamed = makeWorkItem({ ...theirs, agentName: null, agentIsMissing: true });
-      expect(await sentAfter(unnamed, () => fill("Agent", ""))).toEqual({
+      const sent = await sentAfter(unnamed, () => {
+        expect(agent().selectedOptions[0].textContent).toBe("An agent this ILD does not have");
+        fill("Agent", "");
+      });
+      expect(sent).toEqual({
         aiProviderOverride: AiProviderOverrideMode.OverrideAll,
         aiProviderOverrideId: "",
       });

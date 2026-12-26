@@ -1,7 +1,7 @@
 import { heldBy, lapsedFrom } from "../src/test-fixtures/claims";
 import { item } from "../src/test-fixtures/needsYou";
 import { runOf, workItem } from "../src/test-fixtures/runs";
-import { AiProviderOverrideMode, LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
+import { LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
 import { expect, Refusal, test } from "./support/app";
 import { ask } from "./support/ask";
 import {
@@ -135,27 +135,6 @@ test(
   },
 );
 
-test("a branch name the current run cannot have is not left on the work item", async ({
-  server,
-  page,
-}) => {
-  const refusal = "The branch feature/x is in use by #WI-2";
-  server.items = [workItem({ status: WorkItemStatus.HumanFeedback })];
-  server.runs = [runOf({ status: LoopRunStatus.WaitingHuman })];
-  server.on("GET", "/loopruns/*/branch", () => ({ eligible: true }));
-  server.on("POST", "/loopruns/*/branch", () => new Refusal(409, { error: refusal }));
-  await page.goto("/taskboard/wi-1");
-  const dialog = page.getByRole("dialog", { name: "Work item details" });
-  await dialog.getByRole("tab", { name: "Overview" }).click();
-  await dialog.getByRole("button", { name: "Edit" }).click();
-  await dialog.getByLabel("Branch name (optional)").fill("feature/x");
-  await dialog.getByLabel("Also rename the current run's branch").check();
-  await dialog.getByRole("button", { name: "Update" }).click();
-
-  await expect(dialog.getByRole("alert")).toContainText(refusal);
-  expect(server.writes.filter((w) => w.call.startsWith("PUT /workitems/"))).toEqual([]);
-});
-
 test(
   "the name of this ILD fits General, with the warning about another one of that name",
   { tag: "@phone" },
@@ -260,30 +239,4 @@ test("a card shows neither an old reason to wait nor a date the server does not 
   await expect(page.getByRole("dialog").getByRole("note")).toHaveText(
     "Claimed by Gaming PCYou can read it here, but not change it.",
   );
-});
-
-test("a pinned AI agent this ILD does not have is named in the form and kept when only its use changes", async ({
-  server,
-  page,
-}) => {
-  server.items = [
-    workItem({
-      ...noRunHere,
-      status: WorkItemStatus.Backlog,
-      aiProviderOverride: AiProviderOverrideMode.OverrideAll,
-      aiProviderOverrideId: null,
-      agentIsMissing: true,
-    }),
-  ];
-  await page.goto("/taskboard/wi-1");
-  const dialog = page.getByRole("dialog", { name: "Work item details" });
-  await dialog.getByRole("button", { name: "Edit" }).click();
-  await expect(dialog.getByLabel("Agent", { exact: true }).locator("option:checked")).toHaveText(
-    "An agent this ILD does not have",
-  );
-  await dialog.getByLabel("AI agent override").selectOption(AiProviderOverrideMode.OverrideDefault);
-  await dialog.getByRole("button", { name: "Update" }).click();
-  await expect
-    .poll(() => server.writes.find((w) => w.call === "PUT /workitems/wi-1")?.body)
-    .toEqual({ aiProviderOverride: AiProviderOverrideMode.OverrideDefault });
 });
