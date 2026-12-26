@@ -240,6 +240,12 @@ public sealed class TransitionRequest
 
     /// <summary>With HumanFeedback, ends the holder's claim: no live run is behind the item any more. No other move needs it.</summary>
     public bool Release { get; set; }
+
+    /// <summary>
+    /// Given when the run that has this claim makes the move. It is refused once the item was moved or claimed since; after a
+    /// timeout nobody followed up on, the caller takes the claim back with the move. Not for a new claim.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
 }
 
 public sealed class TransitionResponse
@@ -270,10 +276,11 @@ public sealed class ReorderWorkItemRequest
     public string? BelowId { get; set; }
     public WorkItemStatus? TargetStatus { get; set; }
 
-    /// <summary>As on a transition: the feedback actions, why the item moves, and that no run is behind it any more.</summary>
+    /// <summary>As on a transition: the feedback actions, why the item moves, that no run is behind it any more, and the claim of the run that moves it.</summary>
     public string? Actions { get; set; }
     public string? Reason { get; set; }
     public bool Release { get; set; }
+    public long? ClaimNumber { get; set; }
 }
 
 public enum ReorderWorkItemOutcome

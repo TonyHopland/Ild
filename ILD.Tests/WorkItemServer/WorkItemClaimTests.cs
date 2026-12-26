@@ -79,8 +79,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         return id;
     }
 
-    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null)
-        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason }, Ct);
+    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null, long? claim = null)
+        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason, ClaimNumber = claim }, Ct);
 
     private static async Task<TransitionResponse> OkAsync(Task<TransitionResponse> asked)
     {
@@ -243,9 +243,43 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         if (claimed) await OkAsync(MoveAsync(_cluster, id, WorkItemStatus.Running));
 
         Assert.Equal((state, claimedBy), await BeatAsync(_gaming, id, 1));
-        var refused = await ResumeAsync(_gaming, id, 1);
 
-        Assert.Equal((false, refusal, claimedBy), (refused.Success, refused.Reason, refused.ClaimedBy));
+        foreach (var refused in new[] { await ResumeAsync(_gaming, id, 1), await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 1) })
+            Assert.Equal((false, refusal, claimedBy), (refused.Success, refused.Reason, refused.ClaimedBy));
+    }
+
+    [Theory]
+    [InlineData(WorkItemStatus.HumanFeedback, 1L, "held")]
+    [InlineData(WorkItemStatus.Running, 1L, "held")]
+    [InlineData(WorkItemStatus.Done, null, "moved")]
+    public async Task A_run_whose_claim_just_lapsed_moves_its_item_as_the_holder_under_its_old_number(WorkItemStatus target, long? claim, string state)
+    {
+        var id = await HeldByGamingAsync();
+        await SilentFor20MinutesAsync();
+
+        var moved = await OkAsync(MoveAsync(_gaming, id, target, claim: 1));
+
+        Assert.Equal((target, claim), (moved.ActualStatus, moved.ClaimNumber));
+        var after = (await _gaming.GetAsync(id, Ct))!.Claim;
+        Assert.Equal((1L, null), (after.Number, after.Lapsed));
+        Assert.Equal(state, (await BeatAsync(_gaming, id, 1)).State);
+    }
+
+    [Fact]
+    public async Task An_earlier_run_of_the_holder_does_not_move_the_item_it_claimed_anew()
+    {
+        var id = await HeldByGamingAsync();
+        var above = await ItemAsync();
+        await OkAsync(MoveAsync(_gaming, id, WorkItemStatus.Ready));
+        await OkAsync(MoveAsync(_gaming, id, WorkItemStatus.Running));
+        Task<ReorderWorkItemResponse> DropAsync(long claim, WorkItemStatus? target) => _gaming.ReorderAsync(
+            id, new ReorderWorkItemRequest { AboveId = above, TargetStatus = target, ClaimNumber = claim }, Ct);
+
+        Assert.Equal(Moved, (await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 1)).Reason);
+        var drop = await DropAsync(1, null);
+        Assert.Equal((ReorderWorkItemOutcome.TransitionRefused, Moved), (drop.Outcome, drop.Reason));
+
+        Assert.Equal(WorkItemStatus.HumanFeedback, (await DropAsync(2, WorkItemStatus.HumanFeedback)).Item!.Status);
     }
 
     [Fact]
@@ -308,6 +342,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         await OkAsync(MoveAsync(_gaming, first, WorkItemStatus.HumanFeedback, release: true));
         await OkAsync(MoveAsync(_cluster, second, WorkItemStatus.Running));
         Assert.Equal($"The branch release is in use by #{second}", (await ResumeAsync(_gaming, first, 1)).Reason);
+        Assert.Equal($"The branch release is in use by #{second}", (await MoveAsync(_gaming, first, WorkItemStatus.WaitingForIld, claim: 1)).Reason);
+        await OkAsync(MoveAsync(_gaming, first, WorkItemStatus.Done, claim: 1));
     }
 
     [Fact]

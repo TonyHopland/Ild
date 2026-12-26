@@ -84,12 +84,16 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
             : null;
     }
 
+    /// <summary>Whether a run of the holder is still behind the item after the move, so that it stays claimed.</summary>
+    public static bool KeepsClaim(WorkItemStatus target, bool release)
+        => target is WorkItemStatus.Running or WorkItemStatus.WaitingForIld || (target == WorkItemStatus.HumanFeedback && !release);
+
     /// <summary>What the locked item's move to <paramref name="target"/> does to its claim. Called before the status is set.</summary>
     public void ApplyMove(WorkItem w, WorkItemStatus target, bool release)
     {
         if (IsHeldByCaller(w))
         {
-            if (target is WorkItemStatus.Running or WorkItemStatus.WaitingForIld || (target == WorkItemStatus.HumanFeedback && !release))
+            if (KeepsClaim(target, release))
                 w.LastHeartbeatAt = Now;
             else
                 End(w, lapsedAt: null);
