@@ -167,6 +167,25 @@ export const LoopAndAgentNotOnThisIld: Story = {
   },
 };
 
+/** The item targets an agent that no ILD has named yet. */
+export const AgentWithoutAName: Story = {
+  ...New,
+  args: {
+    workItem: {
+      ...workItem,
+      description: "",
+      aiProviderOverride: AiProviderOverrideMode.OverrideAll,
+      aiProviderOverrideId: null,
+      agentIsMissing: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByLabelText("Agent")).toHaveDisplayValue(
+      "An agent this ILD does not have",
+    );
+  },
+};
+
 /** An existing branch is warned about under Branch name, and both folds open inside the column. */
 export const ExistingBranchWithFoldsOpen: Story = {
   ...New,
