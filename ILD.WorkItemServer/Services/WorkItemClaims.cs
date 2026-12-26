@@ -49,9 +49,25 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
 
     public bool IsHeldByCaller(WorkItem w) => w.ClaimInstanceId != null && w.ClaimInstanceId == Caller;
 
-    /// <summary>Whether the caller may take the unclaimed item back where its claim left it, given that it knows the item's number.</summary>
+    /// <summary>
+    /// Whether the caller may take the unclaimed item back where its claim left it, given that it knows the item's number:
+    /// for a run it lost the item under, or to try an ended run again on an item that still waits for a person. One its
+    /// user queued again or put away stays there.
+    /// </summary>
     private bool CanResume(WorkItem w)
+        => IsLastOfCaller(w) && (WaitsForItsRun(w)
+            || w.Status is WorkItemStatus.Running or WorkItemStatus.HumanFeedback or WorkItemStatus.WaitingForIld);
+
+    private bool IsLastOfCaller(WorkItem w)
         => w.ClaimInstanceId == null && Caller != null && (w.LastInstanceId == Caller || IsFromBeforeClaims(w));
+
+    /// <summary>
+    /// Whether a run may still be behind the unclaimed item. A claim the holder ended itself is over for the run too. Of an
+    /// item from before claims only its status tells.
+    /// </summary>
+    private static bool WaitsForItsRun(WorkItem w)
+        => w.LapsedAt != null
+            || (IsFromBeforeClaims(w) && w.Status is not (WorkItemStatus.Backlog or WorkItemStatus.WorkQueue or WorkItemStatus.Done));
 
     /// <summary>Not claimed or moved by any ILD with an identity, so the run behind it, if any, is of an ILD that had none then.</summary>
     private static bool IsFromBeforeClaims(WorkItem w) => w is { ClaimInstanceId: null, ClaimNumber: 0, LastInstanceId: null };
@@ -137,6 +153,10 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// </summary>
     public bool MayResume(WorkItem w, long number) => w.ClaimNumber == number && (IsHeldByCaller(w) || CanResume(w));
 
+    /// <summary>Whether a live run of the caller with this claim may move the item.</summary>
+    public bool MayMoveAsRun(WorkItem w, long number)
+        => w.ClaimNumber == number && (IsHeldByCaller(w) || (IsLastOfCaller(w) && WaitsForItsRun(w)));
+
     public async Task<HeartbeatResponse> HeartbeatAsync(IReadOnlyList<HeldItemDto> held, CancellationToken ct)
     {
         var now = Now;
@@ -170,12 +190,8 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     {
         if (w == null) return HeartbeatItemDto.Gone;
         if (heldByOther) return HeartbeatItemDto.Lost;
-        if (w.ClaimNumber != number) return HeartbeatItemDto.Moved;
-        if (IsHeldByCaller(w)) return HeartbeatItemDto.Held;
-        // A claim the holder ended itself is over for the run too. Of an item from before claims only its status tells.
-        var waitsForItsRun = w.LapsedAt != null
-            || (IsFromBeforeClaims(w) && w.Status is not (WorkItemStatus.Backlog or WorkItemStatus.WorkQueue or WorkItemStatus.Done));
-        return CanResume(w) && waitsForItsRun ? HeartbeatItemDto.Lapsed : HeartbeatItemDto.Moved;
+        if (!MayMoveAsRun(w, number)) return HeartbeatItemDto.Moved;
+        return IsHeldByCaller(w) ? HeartbeatItemDto.Held : HeartbeatItemDto.Lapsed;
     }
 
     /// <summary>The heartbeat of a poll: the caller's own items, or for an ILD without an identity the unclaimed ones.</summary>

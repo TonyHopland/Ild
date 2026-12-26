@@ -20,7 +20,8 @@ public sealed record LapsedClaimDto(string Name, string? Url, bool WasYou, DateT
 
 /// <summary>
 /// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. Also how a
-/// failed run is tried again.
+/// failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
+/// timed out: its user moved it there.
 /// </summary>
 public sealed class ResumeClaimRequest
 {
