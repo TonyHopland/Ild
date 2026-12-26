@@ -19,6 +19,7 @@ internal sealed class WorkItemReader
     private readonly ILoopTemplateStore _templates;
     private readonly BootstrapCredentials _instance;
     private readonly RepositoryParallelismHolds _repositoryHolds;
+    private readonly BranchHolds? _branchHolds;
     private readonly RunPreparations _runPreparations;
     private readonly WorkItemPermissionDefaults _permissions;
 
@@ -33,7 +34,8 @@ internal sealed class WorkItemReader
         BootstrapCredentials instance,
         RepositoryParallelismHolds repositoryHolds,
         RunPreparations runPreparations,
-        WorkItemPermissionDefaults permissions)
+        WorkItemPermissionDefaults permissions,
+        BranchHolds? branchHolds)
     {
         _server = server;
         _options = options;
@@ -46,6 +48,7 @@ internal sealed class WorkItemReader
         _repositoryHolds = repositoryHolds;
         _runPreparations = runPreparations;
         _permissions = permissions;
+        _branchHolds = branchHolds;
     }
 
     public async Task<WorkItemView?> GetWorkItemAsync(string workItemId)
@@ -409,6 +412,7 @@ internal sealed class WorkItemReader
             Attachments = remote.Attachments,
             // The latest pass's hold is only meaningful while the item is still Ready.
             RepositoryParallelismHold = remote.Status == RemoteWorkItemStatus.Ready ? _repositoryHolds.Get(remote.Id) : null,
+            BranchHold = remote.Status == RemoteWorkItemStatus.Ready ? _branchHolds?.Get(remote.Id) : null,
             // Only a running item can be waiting on its container.
             PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id),
         };

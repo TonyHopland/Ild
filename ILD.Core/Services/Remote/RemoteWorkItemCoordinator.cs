@@ -57,6 +57,8 @@ public enum HandStartResult
     SeveralRepositoriesMatch,
     /// <summary>The WorkItem Server does not know claims, so nothing new is started from it.</summary>
     ServerTooOld,
+    /// <summary>Another claimed item works on the item's branch; <see cref="BranchHolds"/> has the reason.</summary>
+    BranchInUse,
 }
 
 public sealed class PollCycleResult
@@ -107,6 +109,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     private readonly ReadyClaimGate _claimGate;
     private readonly IShutdownState _shutdown;
     private readonly IWorkItemClaims? _claims;
+    private readonly BranchHolds _branchHolds;
     private readonly IRecoveryManager? _recovery;
 
     public RemoteWorkItemCoordinator(
@@ -123,7 +126,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         ReadyClaimGate? claimGate = null,
         IShutdownState? shutdown = null,
         IWorkItemClaims? claims = null,
-        IRecoveryManager? recovery = null)
+        IRecoveryManager? recovery = null,
+        BranchHolds? branchHolds = null)
     {
         _client = client;
         _resolver = resolver;
@@ -139,6 +143,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         _shutdown = shutdown ?? ShutdownState.NeverStopping;
         _claims = claims;
         _recovery = recovery;
+        _branchHolds = branchHolds ?? new BranchHolds();
     }
 
     public async Task<PollCycleResult> RunPollCycleAsync(WorkItemServerOptions opts, int maxConcurrent, bool claimReadyItems = true, CancellationToken ct = default)
@@ -184,7 +189,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             if (!await HasProviderCapacityForResumeAsync(w, run, ct)) continue;
 
             var resp = await _client.TransitionAsync(opts, w.Id,
-                new RemoteTransitionRequest { TargetStatus = RemoteWorkItemStatus.Running, Reason = "AI provider capacity is free again" },
+                new RemoteTransitionRequest { TargetStatus = RemoteWorkItemStatus.Running, Reason = "AI provider capacity is free again", ClaimNumber = run.ClaimNumber ?? 0 },
                 _scheduler, ct);
             if (!resp.Success) continue;
             resumed.Add(w);
@@ -241,6 +246,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
                     "Failed to close the local run for work item {WorkItemId} after it went Done", w.Id);
             }
         }
+
+        _branchHolds.KeepOnly(poll.ReadyItems.Select(w => w.Id).ToHashSet(StringComparer.Ordinal));
 
         // A Ready item with a live run is never claimed as new work.
         var ready = poll.ReadyItems.Where(w => !activeIds.Contains(w.Id)).ToList();
@@ -370,7 +377,9 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
         var outcome = await ClaimAndStartAsync(opts, item, actor,
             "Started by hand, ignoring the repository parallelism limit", CancellationToken.None);
-        return outcome.Claimed || outcome.Escalated ? HandStartResult.Started : HandStartResult.NotReady;
+        return outcome.Claimed || outcome.Escalated ? HandStartResult.Started
+            : _branchHolds.Get(workItemId) is not null ? HandStartResult.BranchInUse
+            : HandStartResult.NotReady;
     }
 
     /// <summary>What <see cref="ClaimAndStartAsync"/> did with one Ready item.</summary>
@@ -422,8 +431,11 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             TargetStatus = RemoteWorkItemStatus.Running,
             Reason = claimReason,
         }, actor, ct);
+        var branchHoldChanged = _branchHolds.Set(ready.Id, claim.Success ? null : BranchHolds.From(claim.Reason));
         if (!claim.Success)
         {
+            if (branchHoldChanged && claim.ActualStatus == RemoteWorkItemStatus.Ready)
+                await _workItemNotifier.WorkItemStateChangedAsync(ready.Id, RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Ready);
             // Lost-claim race: another instance got there first, so the
             // item is in progress all the same and holds its repository
             // slot. The next poll will simply not see it again.
@@ -469,6 +481,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
                     TargetStatus = RemoteWorkItemStatus.HumanFeedback,
                     Reason = startFailure,
                     Release = await _loopRunStore.GetActiveByWorkItemAsync(ready.Id) is null,
+                    ClaimNumber = claim.ClaimNumber,
                 }, actor, ct);
                 if (!transition.Success)
                 {

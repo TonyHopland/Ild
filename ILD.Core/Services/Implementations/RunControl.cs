@@ -19,6 +19,7 @@ public sealed class RunControl(
     ISchedulerSettingsService schedulerSettings,
     IWorkItemServerOptionsResolver serverOptions,
     IWorkItemScheduler scheduler,
+    BranchHolds branchHolds,
     ILogger<RunControl> logger) : IRunControl
 {
     public async Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
@@ -41,6 +42,8 @@ public sealed class RunControl(
                 return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch).Reason);
             case HandStartResult.ServerTooOld:
                 return RunControlOutcome.Refused(WorkItemClaims.ServerTooOld);
+            case HandStartResult.BranchInUse:
+                return RunControlOutcome.Refused(branchHolds.Get(workItemId)?.Reason ?? "The branch of this item is in use by another item.");
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
             case HandStartResult.ShuttingDown:

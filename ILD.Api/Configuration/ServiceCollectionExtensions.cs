@@ -383,6 +383,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWorkItemClaims, WorkItemClaims>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();
+        services.AddSingleton<BranchHolds>();
         services.AddSingleton<ReadyClaimGate>();
         services.AddSingleton<IConfigureOptions<WorkItemSchedulerOptions>, WorkItemSchedulerOptionsConfigurator>();
         services.AddSingleton(TimeProvider.System);

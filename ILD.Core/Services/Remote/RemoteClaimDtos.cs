@@ -16,7 +16,7 @@ public sealed class RemoteWorkItemClaim
     public bool CanResume { get; set; }
 }
 
-public sealed record RemoteClaimHolder(string Name, string? Url, bool IsYou, DateTime LastSeenAt, DateTime ExpiresAt);
+public sealed record RemoteClaimHolder(string Name, string? Url, bool IsYou, DateTime? LastSeenAt, DateTime? ExpiresAt);
 
 public sealed record RemoteClaimLapse(string Name, string? Url, bool WasYou, DateTime At);
 

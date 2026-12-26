@@ -347,6 +347,12 @@ public sealed class RemoteTransitionRequest
 
     /// <summary>With HumanFeedback: no live run is behind the item, so this ILD gives its claim up.</summary>
     public bool Release { get; set; }
+
+    /// <summary>
+    /// The move is made by the run started under this claim. The server takes the claim back with the move when it timed
+    /// out, and refuses the move when the item was claimed or moved on since.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
 }
 
 public sealed class RemoteTransitionResponse
@@ -373,6 +379,9 @@ public sealed class RemoteReorderWorkItemRequest
 
     /// <summary>As <see cref="RemoteTransitionRequest.Release"/>, for the move made with the drop.</summary>
     public bool Release { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.ClaimNumber"/>.</summary>
+    public long? ClaimNumber { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemOutcome.</summary>

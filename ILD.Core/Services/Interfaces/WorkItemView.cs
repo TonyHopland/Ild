@@ -175,6 +175,9 @@ public sealed class WorkItemView
     /// </summary>
     public RepositoryParallelismHold? RepositoryParallelismHold { get; set; }
 
+    /// <summary>Set on a Ready item that could not be claimed because another claimed item works on its branch; null for every other item.</summary>
+    public BranchHold? BranchHold { get; set; }
+
     /// <summary>
     /// True while the run host is making the run's container or pod, before the
     /// first command can run in it. A display state derived on this instance; it

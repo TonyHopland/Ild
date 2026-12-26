@@ -152,8 +152,13 @@ public sealed class WorkItemClaims(
         var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0)).ToList();
         var answer = await WithinAsync(t => sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, t), ct);
         var problem = answer is null ? ServerTooOld : null;
-        if (problem is not null && _serverProblem is null) logger?.LogWarning("{Problem} Until then this ILD takes no new work", problem);
-        _serverProblem = problem;
+        if (problem != _serverProblem)
+        {
+            _serverProblem = problem;
+            if (problem is not null) logger?.LogWarning("{Problem} Until then this ILD takes no new work", problem);
+            if (sp.GetService<ISchedulerSettingsService>() is { } settings)
+                await sp.GetRequiredService<IWorkItemNotifier>().SchedulerStateChangedAsync(await settings.GetIsPausedAsync(ct), await settings.GetMaxConcurrentAsync(ct));
+        }
         return answer?.Items.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
     }
 

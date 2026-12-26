@@ -384,11 +384,14 @@ internal sealed class WorkItemTransitions
         string? actions = null,
         Guid? currentLoopRunId = null,
         string? humanFeedbackReason = null)
-        => TransitionAsync(actor, workItemId, targetStatus, spot: null, reason, actions, currentLoopRunId, humanFeedbackReason);
+        => TransitionAsync(actor, workItemId, targetStatus, spot: null, reason, actions, currentLoopRunId, humanFeedbackReason, byRun: true);
 
     /// <summary>
     /// Every status change goes through here. With a <paramref name="spot"/> the
     /// server write also places the item there, in the same server transaction.
+    /// <paramref name="byRun"/> says that the run makes the move, not a person: the
+    /// server then refuses it when the run no longer has the item, and a live run
+    /// that lost it is ended.
     /// </summary>
     private async Task<bool> TransitionAsync(
         WorkItemActor actor,
@@ -398,20 +401,20 @@ internal sealed class WorkItemTransitions
         string? reason = null,
         string? actions = null,
         Guid? currentLoopRunId = null,
-        string? humanFeedbackReason = null)
+        string? humanFeedbackReason = null,
+        bool byRun = false)
     {
-        var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        // A run whose claim timed out has to take it back first: to the server its move would be one of an item nobody
-        // holds, which is the end of that run.
-        if (_claims is not null && live is not null && (live.Id == currentLoopRunId || targetStatus == RemoteWorkItemStatus.WaitingForIld)
-            && await _claims.ConfirmAsync(workItemId, live.Id) is ClaimCheck.Refused)
-            return false;
-
         var prevWi = await _reader.GetWorkItemAsync(workItemId);
         if (prevWi == null) return false;
 
         var prev = prevWi.Status;
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
+        var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
+        // Only a run waits for ILD, though that move names none.
+        var mover = !byRun ? null
+            : currentLoopRunId is { } moverId && moverId != Guid.Empty ? await _loopRunStore.GetByIdAsync(moverId)
+            : targetStatus == RemoteWorkItemStatus.WaitingForIld ? live : null;
+        var claimNumber = mover is null ? (long?)null : mover.ClaimNumber ?? 0;
         // Needs you keeps the claim only for a run that waits there; without one the item is anybody's again.
         var release = targetStatus == RemoteWorkItemStatus.HumanFeedback && live is null;
         RemoteWorkItemStatus actual;
@@ -423,8 +426,15 @@ internal sealed class WorkItemTransitions
                 Actions = actions,
                 Reason = reason,
                 Release = release,
+                ClaimNumber = claimNumber,
             }, actor);
-            if (!resp.Success) return false;
+            if (!resp.Success)
+            {
+                // Confirming ends a run that lost its item. A refusal of a move to where the item already is says nothing of that.
+                if (_claims is not null && mover is not null && mover.Id == live?.Id && resp.ActualStatus != targetStatus)
+                    await _claims.ConfirmAsync(workItemId, mover.Id);
+                return false;
+            }
             actual = resp.ActualStatus;
         }
         else
@@ -437,6 +447,7 @@ internal sealed class WorkItemTransitions
                 Actions = actions,
                 Reason = reason,
                 Release = release,
+                ClaimNumber = claimNumber,
             }, actor);
             if (spot.Placed.Item is not { } placed) return false;
             actual = placed.Status;
@@ -521,7 +532,7 @@ internal sealed class WorkItemTransitions
         // preview — a finished item can no longer be stopped from the UI.
         try
         {
-            await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty);
+            await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, spot: null, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty);
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 

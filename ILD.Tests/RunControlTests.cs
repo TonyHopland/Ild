@@ -36,7 +36,7 @@ public class RunControlTests
             var options = new Mock<IWorkItemServerOptionsResolver>();
             options.Setup(o => o.ResolveForWorkItemAsync(ItemId, It.IsAny<CancellationToken>())).ReturnsAsync(new WorkItemServerOptions());
             Control = new RunControl(WorkItems.Object, Runs.Object, Engine.Object, Events.Object, Holders.Object, Coordinator.Object,
-                settings.Object, options.Object, Scheduler.Object, NullLogger<RunControl>.Instance);
+                settings.Object, options.Object, Scheduler.Object, new BranchHolds(), NullLogger<RunControl>.Instance);
         }
 
         public void StartAnswers(HandStartResult result)

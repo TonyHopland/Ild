@@ -71,7 +71,8 @@ public class WorkItemManager : IWorkItemManager
         IRepositoryAddressBook addresses,
         // Optional: diagnostics only, no rule depends on it.
         ILogger<WorkItemManager>? logger = null,
-        IWorkItemClaims? claims = null)
+        IWorkItemClaims? claims = null,
+        BranchHolds? branchHolds = null)
     {
         _addresses = addresses;
         _issueLinks = issueLinks;
@@ -88,7 +89,7 @@ public class WorkItemManager : IWorkItemManager
         _runReclaimer = runReclaimer;
         var log = logger ?? NullLogger<WorkItemManager>.Instance;
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
-        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
+        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions, branchHolds);
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies, claims);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);

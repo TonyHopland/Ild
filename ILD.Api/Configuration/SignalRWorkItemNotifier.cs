@@ -11,10 +11,12 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
 {
     private const string WorkItemGroup = "work-items";
     private readonly IHubContext<WorkItemHub> _hub;
+    private readonly IWorkItemClaims? _claims;
 
-    public SignalRWorkItemNotifier(IHubContext<WorkItemHub> hub)
+    public SignalRWorkItemNotifier(IHubContext<WorkItemHub> hub, IWorkItemClaims? claims = null)
     {
         _hub = hub;
+        _claims = claims;
     }
 
     public Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus)
@@ -59,5 +61,5 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
 
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("SchedulerStateChanged", new SchedulerStateChangedPayload(isPaused, maxConcurrent));
+            .SendAsync("SchedulerStateChanged", new SchedulerStateChangedPayload(isPaused, maxConcurrent, _claims?.ServerProblem));
 }

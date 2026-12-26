@@ -41,7 +41,8 @@ public record PrSnapshotChangedPayload(Guid RunId);
 
 public record PrQueueChangedPayload(Guid RunId);
 
-public record SchedulerStateChangedPayload(bool IsPaused, int MaxConcurrent);
+/// <param name="ServerProblem">Why this ILD takes no new work from its WorkItem Server, or null when it does.</param>
+public record SchedulerStateChangedPayload(bool IsPaused, int MaxConcurrent, string? ServerProblem);
 
 /// <summary>
 /// <paramref name="TurnId"/> is the turn that produced the message, so a reply
