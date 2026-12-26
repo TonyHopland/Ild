@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ILD.Api.Controllers;
 
-/// <summary>Filling in the repository address of work items made before they had one (ADR-0057). A person's decision, so no agent route does it.</summary>
+/// <summary>Filling in the repository address, loop name and agent name of work items made before they had them (ADR-0057, ADR-0058). A person's decision, so no agent route does it.</summary>
 [ApiController]
 [Route("api/v1/repositories/address-fill")]
 public sealed class RepositoryAddressFillController(RepositoryAddressFill fill, ILogger<RepositoryAddressFillController> logger) : ControllerBase

@@ -145,6 +145,35 @@ public sealed class WorkItemLoopByNameApiTests
     }
 
     [Fact]
+    public async Task Items_queued_before_names_wait_until_a_person_fills_them_in()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        Task<string> Item(string title, WorkItemStatus status, string? address, Guid? agent, params string[] tags)
+            => host.WrittenElsewhereAsync(title, host.OwnersId, address, status, loopName: null, tags: tags, agentId: agent);
+        var legacy = await Item("legacy", WorkItemStatus.Ready, null, host.ReviewerId, "build");
+        var addressed = await Item("addressed", WorkItemStatus.Ready, SharedBoardHost.OwnersAddress, null, "Build");
+        var running = await Item("running", WorkItemStatus.Running, SharedBoardHost.OwnersAddress, host.ReviewerId, "Docs");
+        var unclear = await Item("unclear", WorkItemStatus.WorkQueue, SharedBoardHost.OwnersAddress, null, "Build", "Docs");
+        await Item("not queued", WorkItemStatus.Backlog, SharedBoardHost.OwnersAddress, null, "Build");
+
+        Assert.Equal("noLoopSet", SharedBoardHost.Block(await host.GetAsync(addressed)).Kind);
+        // The run in progress goes on with the agent it was started with.
+        Assert.Equal(host.ReviewerId, (await host.GetAsync(running)).GetProperty("aiProviderOverrideId").GetGuid());
+
+        var preview = await SharedBoardHost.ReadAsync(await host.Human.GetAsync("/api/v1/repositories/address-fill", Ct));
+        Assert.Equal(3, preview.GetProperty("total").GetInt32());
+        Assert.Equal("""[{"name":"Build","items":2},{"name":"Docs","items":1}]""", preview.GetProperty("loops").GetRawText());
+        Assert.Equal("""[{"name":"Reviewer","items":2}]""", preview.GetProperty("agents").GetRawText());
+        Assert.Equal($$"""{"total":1,"items":[{"id":"{{unclear}}","title":"unclear"}]}""", preview.GetProperty("withoutLoop").GetRawText());
+
+        var written = await SharedBoardHost.ReadAsync(await host.Human.PostAsJsonAsync("/api/v1/repositories/address-fill", new { }, Ct));
+
+        Assert.Equal(3, written.GetProperty("written").GetInt32());
+        Assert.Equal(new[] { legacy, addressed }.Order(), (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id).Order());
+        Assert.Equal("Reviewer", Text(await host.GetAsync(legacy), "agentName"));
+    }
+
+    [Fact]
     public async Task An_agent_nobody_can_tell_from_another_cannot_be_chosen()
     {
         await using var host = await new SharedBoardHost().StartAsync();
