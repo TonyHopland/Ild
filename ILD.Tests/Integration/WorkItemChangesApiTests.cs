@@ -62,7 +62,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
             {
                 SqliteDatabaseFile.Use(services, database);
                 services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>();
-                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
             });
         }
 

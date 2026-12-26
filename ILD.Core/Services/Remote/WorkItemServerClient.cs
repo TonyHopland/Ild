@@ -91,8 +91,10 @@ public interface IWorkItemServerClient
 }
 
 /// <remarks>
-/// Every item and brief it returns names its repository by this ILD's own id, found by the item's address (ADR-0057).
-/// The repositories are read in a scope of the client's own: singletons hold a client, and callers use one in parallel.
+/// Every item and brief it returns names its repository by this ILD's own id, found by the item's address (ADR-0057). An item
+/// also says which AI agent it is pinned to and what stops this ILD from starting it, by the names it stores (ADR-0058).
+/// Repositories and names are read once per answer, only when an item needs them, and in a scope of the client's own:
+/// singletons hold a client, and callers use one in parallel.
 /// </remarks>
 public sealed class WorkItemServerClient : IWorkItemServerClient
 {
@@ -114,8 +116,9 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var all = items.ToList();
         var addresses = await AddressesAsync(all.Select(w => w.Ild?.RepositoryAddress), ct);
+        var names = await NamesAsync(all, ct);
         foreach (var item in all)
-            (item.RepositoryId, item.StartBlock) = Locate(addresses, item.Ild?.RepositoryAddress, item.StoredRepositoryId);
+            WorkItemMatch.Apply(item, addresses, names);
         return answer;
     }
 
@@ -128,16 +131,11 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         return await scope.ServiceProvider.GetRequiredService<IRepositoryAddressBook>().ReadAsync(ct);
     }
 
-    private static (Guid? RepositoryId, WorkItemStartBlock? StartBlock) Locate(RepositoryAddresses addresses, string? address, Guid? storedId)
+    private async Task<LocalNames> NamesAsync(IEnumerable<RemoteWorkItem> items, CancellationToken ct)
     {
-        if (address is null)
-            return (null, storedId is null ? null : new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress));
-        return addresses.Matches(address) switch
-        {
-            [var only] => (only, null),
-            [] => (null, new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository)),
-            _ => (null, new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch)),
-        };
+        if (!items.Any(WorkItemMatch.ReadsNames)) return new LocalNames([], []);
+        await using var scope = _scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ILocalNameBook>().ReadAsync(ct);
     }
 
     private HttpRequestMessage Build(WorkItemServerOptions opts, HttpMethod method, string relative)
@@ -208,7 +206,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         EnsureSuccess(resp, msg);
         var briefs = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
         var addresses = await AddressesAsync(briefs.Select(b => b.RepositoryAddress), ct);
-        return briefs.Select(b => b with { RepositoryId = Locate(addresses, b.RepositoryAddress, b.RepositoryId).RepositoryId }).ToList();
+        return briefs.Select(b => b with { RepositoryId = WorkItemMatch.Repository(addresses, b.RepositoryAddress, b.RepositoryId).RepositoryId }).ToList();
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)

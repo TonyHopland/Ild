@@ -28,6 +28,18 @@ public sealed class WorkItemView
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
 
+    /// <summary>The name of the agent the override targets, which is what says which one it is (ADR-0058): <see cref="AiProviderOverrideId"/> is null when this ILD lacks it.</summary>
+    public string? AgentName { get; set; }
+
+    [JsonIgnore]
+    public bool AgentIsMissing { get; set; }
+
+    [JsonIgnore]
+    public AiAgentOverride AgentOverride => new(AiProviderOverride, AiProviderOverrideId, AgentIsMissing);
+
+    /// <summary>The name of the loop the item runs (ADR-0058); null until the item is queued or its tags change.</summary>
+    public string? LoopName { get; set; }
+
     /// <summary>
     /// The branch every run of this item checks out, used verbatim with no
     /// per-run suffix. Null/blank means the generated <c>ild/wi-&lt;id&gt;-run-&lt;n&gt;</c>
@@ -63,7 +75,7 @@ public sealed class WorkItemView
     /// <summary>The address of the item's repository, which is what says which one it is (ADR-0057); null when it has none.</summary>
     public string? RepositoryAddress { get; set; }
 
-    /// <summary>Why this ILD cannot start the item: <see cref="RepositoryId"/> is null then. Null when nothing about its repository stops it.</summary>
+    /// <summary>Why this ILD cannot start the item, or null: it cannot tell the item's repository, which leaves <see cref="RepositoryId"/> null, or lacks its loop or AI agent.</summary>
     public WorkItemStartBlock? StartBlock { get; set; }
 
     // Engine-only fields (from LoopRun)

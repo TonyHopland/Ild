@@ -64,7 +64,7 @@ public sealed class ProvidersToAgentsTests : IDisposable
         // A chat stores the id it was started on, and a work item its override: both still resolve.
         var store = new ILD.Data.Stores.ProviderStore(db);
         Assert.Equal("Plain", (await store.GetAiAgentByIdAsync(plain))!.Name);
-        var (overridden, _) = await AiNodeProviderResolver.ResolveAsync(store, "qa", RemoteAiProviderOverrideMode.OverrideAll, plain);
+        var (overridden, _) = await AiNodeProviderResolver.ResolveAsync(store, "qa", new AiAgentOverride(RemoteAiProviderOverrideMode.OverrideAll, plain));
         Assert.Equal("Plain", overridden!.Name);
     }
 

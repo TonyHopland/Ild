@@ -24,23 +24,17 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
 
     public sealed class Host : IAsyncLifetime
     {
-        public Mock<ILoopEngine> Engine { get; } = new();
         public ApiFactory Factory { get; }
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; } = Guid.NewGuid();
         public Guid QueueingRepositoryId { get; } = Guid.NewGuid();
 
-        public Host() : this(resolver: null)
-        {
-        }
-
-        internal Host(ILoopTemplateResolver? resolver)
+        public Host()
         {
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
-                services.ReplaceSingleton(Engine.Object);
-                if (resolver is not null) services.ReplaceSingleton(resolver);
+                services.ReplaceSingleton(new Mock<ILoopEngine>().Object);
             });
         }
 
@@ -124,22 +118,6 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
     }
 
     [Fact]
-    public async Task A_loop_lost_after_the_item_was_queued_does_not_refuse_the_move()
-    {
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.SetupSequence(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()))
-            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>()));
-        await using var own = new Host(resolver.Object);
-        await own.InitializeAsync();
-        var id = await own.CreateAsync("Build");
-
-        Assert.Equal(HttpStatusCode.OK, (await own.MoveAsync(id, "WorkQueue")).StatusCode);
-
-        Assert.Equal("Ready", await own.StatusOfAsync(id));
-    }
-
-    [Fact]
     public async Task An_agent_queueing_an_item_without_a_loop_is_told_to_pick_one()
     {
         var id = await host.CreateAsync();
@@ -182,20 +160,5 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
         var id = await host.CreateInAsync(host.QueueingRepositoryId, startInBacklog: null, tag);
 
         Assert.Equal(status, await host.StatusOfAsync(id));
-    }
-
-    [Fact]
-    public async Task A_ready_item_that_lost_its_loop_can_be_edited_but_not_started()
-    {
-        host.Engine.Invocations.Clear();
-        var id = await host.CreateAsync("Build");
-        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "Ready")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,
-            (await host.Human.PutAsJsonAsync($"/api/v1/workitems/{id}", new { title = "item", tags = Array.Empty<string>() }, Ct)).StatusCode);
-
-        await AssertNeedsLoopAsync(await host.Human.PostAsJsonAsync($"/api/v1/workitems/{id}/start", new { }, Ct), HttpStatusCode.Conflict);
-
-        Assert.Equal("Ready", await host.StatusOfAsync(id));
-        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

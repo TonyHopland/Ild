@@ -31,15 +31,12 @@ public class WorkItemStartAnywayApiTests
 
         public Host()
         {
-            var resolver = new Mock<ILoopTemplateResolver>();
-            resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                    .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
                 services.ReplaceSingleton(new Mock<IChatNotifier>().Object);
                 services.ReplaceSingleton(Engine.Object);
-                services.ReplaceSingleton(resolver.Object);
+                services.ReplaceSingleton<ILocalNameBook>(new EveryItemHasALoop());
             });
         }
 
@@ -201,6 +198,6 @@ public class WorkItemStartAnywayApiTests
 
         release.SetResult();
         Assert.Contains(claimedByPass, (await pass).Claimed.Select(w => w.Id));
-        Assert.Equal(HandStartResult.Started, await start);
+        Assert.Equal(HandStartResult.Started, (await start).Result);
     }
 }

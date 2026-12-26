@@ -72,7 +72,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             DefaultsWriter ?? Mock.Of<IWorkItemDefaultsWriter>(),
             // Nothing was made before the epoch, so no item carries its tags over.
             CarryOverCutoff ?? TestPermissionCutoff.At(db.Settings, DateTime.UnixEpoch),
-            new EveryItemHasALoop(),
+            new EveryItemHasALoop(db),
             db.LoopTemplates,
             TerminalHolds ?? new AgentTerminalHolds(),
             Addresses ?? new AddressPerRepository(db));

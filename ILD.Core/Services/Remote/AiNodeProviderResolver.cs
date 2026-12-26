@@ -22,16 +22,16 @@ public static class AiNodeProviderResolver
     /// carries its provider.
     /// </summary>
     public static async Task<(AiAgent? Agent, string? Error)> ResolveAsync(
-        IProviderStore store, string? tag, RemoteAiProviderOverrideMode overrideMode, Guid? overrideId)
+        IProviderStore store, string? tag, AiAgentOverride chosen)
     {
         var trimmedTag = tag?.Trim();
         var tagged = string.IsNullOrEmpty(trimmedTag) ? null : await store.GetAiAgentByTagAsync(trimmedTag);
 
-        if (AiProviderOverrideRule.Applies(overrideMode, overrideId, nodePinsProvider: tagged is not null))
+        if (AiProviderOverrideRule.Applies(chosen, nodePinsProvider: tagged is not null))
         {
-            var overrideAgent = await store.GetAiAgentByIdAsync(overrideId!.Value);
+            var overrideAgent = chosen.AgentId is { } id ? await store.GetAiAgentByIdAsync(id) : null;
             return overrideAgent is null
-                ? (null, "The work item's agent override names a deleted agent. Pick another agent on the work item, or remove the override.")
+                ? (null, "The work item's agent override names a deleted agent, or one this ILD does not have. Pick another agent on the work item, or remove the override.")
                 : (overrideAgent, null);
         }
 
@@ -48,6 +48,6 @@ public static class AiNodeProviderResolver
 
     /// <summary>As <see cref="ResolveAsync"/>, for an AI node by its stored config.</summary>
     public static async Task<AiAgent?> AgentOfNodeAsync(
-        IProviderStore store, string? nodeConfig, RemoteAiProviderOverrideMode overrideMode, Guid? overrideId)
-        => (await ResolveAsync(store, NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag, overrideMode, overrideId)).Agent;
+        IProviderStore store, string? nodeConfig, AiAgentOverride chosen)
+        => (await ResolveAsync(store, NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag, chosen)).Agent;
 }

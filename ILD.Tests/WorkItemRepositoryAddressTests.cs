@@ -9,7 +9,7 @@ using Moq;
 
 namespace ILD.Tests;
 
-/// <summary>What this ILD writes about a work item's repository (ADR-0057): always its address, and never at the cost of what the block holds.</summary>
+/// <summary>What this ILD writes about a work item's repository and loop (ADR-0057, ADR-0058): their address and name, and never at the cost of what the block holds.</summary>
 public sealed class WorkItemRepositoryAddressTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -75,25 +75,47 @@ public sealed class WorkItemRepositoryAddressTests : IDisposable
     public async Task Moving_an_item_keeps_permissions_a_person_sets_at_the_same_moment()
     {
         var id = await CreateAsync(_first.Id);
+        await SetPermissionsRightAfterTheNextReadAsync(id);
+
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "moved", "", tags: ["any"], repositoryId: _second.Id));
+
+        var stored = await StoredAsync(id);
+        // One refused and one that holds: the repository and the tags are one write, not one each.
+        Assert.Equal(2, _updates.Count);
+        Assert.Equal(("moved", _second.Id, "example.com/owner/second"), (stored.Title, stored.RepositoryId, stored.Ild!.RepositoryAddress));
+        Assert.Equal((EveryItemHasALoop.Loop.Name, RemoteWorkItemPermissionState.Allow), (stored.Ild.LoopName, stored.Ild.Permissions!.Merge));
+    }
+
+    [Fact]
+    public async Task An_approved_edit_of_the_tags_chooses_the_loop_and_is_no_conflict_with_permissions_set_meanwhile()
+    {
+        var id = await CreateAsync(_first.Id);
+        await SetPermissionsRightAfterTheNextReadAsync(id);
+
+        var result = await _manager.ApplyEditAsync(TestActors.Human, id,
+            new RequestPayloads.WorkItemEdit(null, null, ["any"], null, null, null, null, null, null),
+            new RequestPayloads.WorkItemEditSnapshot("item", "", [], null, null, null, null), ct: Ct);
+
+        Assert.Equal(WorkItemEditOutcome.Applied, result.Outcome);
+        var stored = (await StoredAsync(id)).Ild!;
+        Assert.Equal((EveryItemHasALoop.Loop.Name, RemoteWorkItemPermissionState.Allow), (stored.LoopName, stored.Permissions!.Merge));
+    }
+
+    private async Task SetPermissionsRightAfterTheNextReadAsync(string id)
+    {
         var opts = await _db.ServerOptions.ResolveForWorkItemAsync(id, Ct);
-        _server.SetupSequence(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<CancellationToken>()))
+        var pending = true;
+        _server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 var read = await StoredAsync(id);
+                if (!pending) return read;
+                pending = false;
                 var theirs = RemoteIldBlock.ToReplace(read.Ild);
                 theirs.Permissions = All(RemoteWorkItemPermissionState.Allow);
                 await _db.ServerClient.UpdateAsync(opts, id, new RemoteUpdateWorkItemRequest { Ild = theirs }, TestActors.Human, Ct);
                 return read;
-            })
-            .Returns(() => StoredAsync(id)!)
-            .Returns(() => StoredAsync(id)!);
-
-        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "moved", "", repositoryId: _second.Id));
-
-        var stored = await StoredAsync(id);
-        Assert.Equal(2, _updates.Count);
-        Assert.Equal(("moved", _second.Id, "example.com/owner/second"), (stored.Title, stored.RepositoryId, stored.Ild!.RepositoryAddress));
-        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.Ild.Permissions!.Merge);
+            });
     }
 
     [Fact]

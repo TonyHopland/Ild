@@ -75,9 +75,9 @@ public sealed class RemoteIldBlock
 {
     /// <summary>
     /// The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051), 3 added the
-    /// repository's address (ADR-0057).
+    /// repository's address (ADR-0057), 4 the names of the loop and the AI agent (ADR-0058).
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     public int Version { get; set; }
 
@@ -87,6 +87,14 @@ public sealed class RemoteIldBlock
     /// <summary>The address of the repository the item is about, such as <c>github.com/owner/repo</c>; null when it has none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RepositoryAddress { get; set; }
+
+    /// <summary>The name of the loop the item runs, which alone says which one that is; null when it has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoopName { get; set; }
+
+    /// <summary>The name of the AI agent the item's override targets; null when it targets none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentName { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -209,11 +217,23 @@ public sealed class RemoteWorkItem
     [JsonPropertyName("repositoryId")]
     public Guid? StoredRepositoryId { get; set; }
 
-    /// <summary>Why this ILD cannot tell which of its repositories the item is about, so must not start it. Null when it can, or when the item is about none.</summary>
+    /// <summary>Why this ILD must not start the item; null when nothing it stores stops that. A loop or an agent stops only an item in Work queue or Ready.</summary>
     [JsonIgnore]
     public WorkItemStartBlock? StartBlock { get; set; }
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
+
+    /// <summary>The AI agent of this ILD that has the item's agent name, or null. Set by <see cref="WorkItemServerClient"/>, as <see cref="RepositoryId"/> is (ADR-0058).</summary>
+    [JsonIgnore]
     public Guid? AiProviderOverrideId { get; set; }
+
+    /// <summary>The agent id the server holds, which is an id in the ILD that wrote it.</summary>
+    [JsonPropertyName("aiProviderOverrideId")]
+    public Guid? StoredAiProviderOverrideId { get; set; }
+
+    /// <summary>The override as this ILD applies it to the item's AI nodes.</summary>
+    [JsonIgnore]
+    public AiAgentOverride AgentOverride => new(AiProviderOverride, AiProviderOverrideId,
+        IsMissing: AiProviderOverrideId is null && (Ild?.AgentName is not null || StoredAiProviderOverrideId is not null));
 
     /// <summary>
     /// The branch every run of this work item checks out, used verbatim with no
@@ -329,6 +349,13 @@ public sealed class RemoteUpdateWorkItemRequest
     /// </summary>
     public RemoteAiProviderOverrideMode? AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
+
+    [JsonIgnore]
+    public bool ChangesNothing => this is
+    {
+        Title: null, Description: null, Tags: null, Priority: null, BranchNameOverride: null, BaseBranchOverride: null, LinkedIssueUrl: null,
+        Ild: null, AddDependencies: null, RemoveDependencies: null, RepositoryId: null, AiProviderOverride: null,
+    };
 }
 
 public sealed class RemoteTransitionRequest
@@ -482,7 +509,10 @@ public sealed class WorkItemIldConflictException(string workItemId)
 
 /// <summary>The block one item takes what it lacks from, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
 /// <param name="ExpectedRepositoryId">When given, the address is filled in only while the server still holds this repository id for the item.</param>
-public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null);
+/// <param name="ExpectedTags">When given, the loop's name is filled in only while the item still has these tags.</param>
+/// <param name="ExpectedAiProviderOverrideId">When given, the agent's name is filled in only while the server still holds this agent id for the item.</param>
+public sealed record RemoteIldDefault(
+    string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null, IReadOnlyList<string>? ExpectedTags = null, Guid? ExpectedAiProviderOverrideId = null);
 
 public sealed class RemoteIldDefaultsResponse
 {

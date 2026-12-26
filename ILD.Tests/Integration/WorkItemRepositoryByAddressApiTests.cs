@@ -16,106 +16,25 @@ using Moq;
 namespace ILD.Tests.Integration;
 
 /// <summary>
-/// An ILD on a real WorkItem server beside another ILD (ADR-0057). Both have a repository with the id
-/// <see cref="Host.SharedId"/>, but not the same one: only an item's address may say which repository it is about.
+/// Two ILDs on one board (ADR-0057) have a repository with the id <see cref="SharedBoardHost.SharedId"/>, but not the same one:
+/// only an item's address may say which repository it is about.
 /// </summary>
 // A host per test: the address fill and a scheduler pass act on every item of the board.
 public sealed class WorkItemRepositoryByAddressApiTests
 {
-    private const string OwnersAddress = "example.com/owner/repo";
+    private const string OwnersAddress = SharedBoardHost.OwnersAddress;
     private const string AddressFill = "/api/v1/repositories/address-fill";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed class Host : IAsyncDisposable
-    {
-        private readonly WorkItemServerFactory _board = new("test-key");
+    private static Task<JsonElement> ReadAsync(HttpResponseMessage response) => SharedBoardHost.ReadAsync(response);
 
-        public Mock<ILoopEngine> Engine { get; } = new();
-        public Mock<IWorkItemNotifier> Notifier { get; } = new();
-        public Mock<IWorkItemScheduler> Scheduler { get; } = new();
-        public ApiFactory Ild { get; }
-        public HttpClient Human { get; private set; } = null!;
-
-        /// <summary>The id the other ILD's <see cref="OwnersAddress"/> has, and here another repository.</summary>
-        public Guid SharedId { get; } = Guid.NewGuid();
-
-        /// <summary>This ILD's own repository at <see cref="OwnersAddress"/>.</summary>
-        public Guid OwnersId { get; } = Guid.NewGuid();
-
-        public Host()
-        {
-            var resolver = new Mock<ILoopTemplateResolver>();
-            resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), []));
-            Ild = new ApiFactory(configureServices: services =>
-            {
-                services.ReplaceSingleton(Notifier.Object);
-                services.ReplaceSingleton(Scheduler.Object);
-                services.ReplaceSingleton(Engine.Object);
-                services.ReplaceSingleton(resolver.Object);
-                services.RemoveAll<IWorkItemServerClient>();
-                services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>()
-                    .ConfigurePrimaryHttpMessageHandler(() => _board.Server.CreateHandler());
-            });
-        }
-
-        public async Task<Host> StartAsync()
-        {
-            Human = await Ild.CreateAuthenticatedClientAsync();
-            using var scope = Ild.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "p", Type = "forgejo", Url = "https://example.com", CreatedAt = DateTime.UtcNow };
-            db.RemoteProviders.Add(provider);
-            db.Repositories.AddRange(
-                new Repository { Id = SharedId, Name = "unrelated", CloneUrl = "https://example.com/other/unrelated.git", RemoteProviderId = provider.Id },
-                new Repository { Id = OwnersId, Name = "owners", CloneUrl = "git@example.com:Owner/Repo.git", RemoteProviderId = provider.Id });
-            await db.SaveChangesAsync(Ct);
-            return this;
-        }
-
-        /// <summary>An item as another ILD leaves it on the board.</summary>
-        public async Task<string> WrittenElsewhereAsync(string title, Guid? repositoryId, string? address, WorkItemStatus status = WorkItemStatus.Ready)
-        {
-            using var client = _board.AuthedClient();
-            var created = await client.PostAsJsonAsync("/workitems", new CreateWorkItemRequest
-            {
-                Title = title, ForceStatus = status, RepositoryId = repositoryId,
-                Ild = address is null ? null : new IldBlockDto { Version = 3, RepositoryAddress = address },
-            }, Ct);
-            Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync(Ct));
-            return (await ReadAsync(created)).GetProperty("id").GetString()!;
-        }
-
-        public async Task<JsonElement> GetAsync(string id) => await ReadAsync(await Human.GetAsync($"/api/v1/workitems/{id}", Ct));
-
-        public Task<HttpResponseMessage> StartItemAsync(string id) => Human.PostAsJsonAsync($"/api/v1/workitems/{id}/start", new { }, Ct);
-
-        public async Task<PollCycleResult> SchedulerPassAsync()
-        {
-            using var scope = Ild.Services.CreateScope();
-            var opts = await scope.ServiceProvider.GetRequiredService<IWorkItemServerOptionsResolver>().ResolveForRepositoryAsync(null, Ct);
-            return await scope.ServiceProvider.GetRequiredService<IRemoteWorkItemCoordinator>()
-                .RunPollCycleAsync(opts, maxConcurrent: 10, claimReadyItems: true, Ct);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await Ild.DisposeAsync();
-            await _board.DisposeAsync();
-        }
-    }
-
-    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
-        => (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).Clone();
-
-    private static string? BlockKind(JsonElement item)
-        => item.GetProperty("startBlock") is { ValueKind: JsonValueKind.Object } block ? block.GetProperty("kind").GetString() : null;
+    private static string? BlockKind(JsonElement item) => SharedBoardHost.Block(item).Kind;
 
     [Fact]
     public async Task An_item_belongs_to_the_repository_with_its_address_and_never_to_the_one_with_its_id()
     {
-        await using var host = await new Host().StartAsync();
+        await using var host = await new SharedBoardHost().StartAsync();
         var item = await host.WrittenElsewhereAsync("theirs", host.SharedId, OwnersAddress);
 
         var read = await host.GetAsync(item);
@@ -127,13 +46,14 @@ public sealed class WorkItemRepositoryByAddressApiTests
     [Fact]
     public async Task An_item_whose_address_is_not_here_stays_ready_untouched_and_holds_nothing_back()
     {
-        await using var host = await new Host().StartAsync();
+        await using var host = await new SharedBoardHost().StartAsync();
         var startable = await host.WrittenElsewhereAsync("startable", host.SharedId, OwnersAddress);
         var missing = await host.WrittenElsewhereAsync("missing", host.SharedId, "example.com/not/here");
         var aboutNone = await host.WrittenElsewhereAsync("about no repository", repositoryId: null, address: null);
+        Assert.Equal("noRepositorySet", BlockKind(await host.GetAsync(aboutNone)));
         var before = await host.GetAsync(missing);
 
-        Assert.Equal([startable, aboutNone], (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id).Order());
+        Assert.Equal([startable], (await host.SchedulerPassAsync()).Claimed.Select(w => w.Id));
         var refused = await host.StartItemAsync(missing);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
@@ -143,8 +63,8 @@ public sealed class WorkItemRepositoryByAddressApiTests
         Assert.Equal(("Ready", "missingRepository"), (after.GetProperty("status").GetString(), BlockKind(after)));
         Assert.Equal(JsonValueKind.Null, after.GetProperty("repositoryId").ValueKind);
         var page = await ReadAsync(await host.Human.GetAsync("/api/v1/workitems/page?status=Ready", Ct));
-        var card = Assert.Single(page.GetProperty("items").EnumerateArray());
-        Assert.Equal("missingRepository", BlockKind(card));
+        var card = Assert.Single(page.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetString() == missing);
+        Assert.Equal(("missingRepository", "example.com/not/here"), SharedBoardHost.Block(card));
         Assert.Equal(JsonValueKind.Null, card.GetProperty("repositoryId").ValueKind);
         host.Engine.Verify(e => e.StartRunAsync(missing, It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -152,7 +72,7 @@ public sealed class WorkItemRepositoryByAddressApiTests
     [Fact]
     public async Task An_item_from_before_addresses_starts_only_once_a_person_has_filled_them_in()
     {
-        await using var host = await new Host().StartAsync();
+        await using var host = await new SharedBoardHost().StartAsync();
         var legacy = await host.WrittenElsewhereAsync("legacy", host.OwnersId, address: null);
         await host.WrittenElsewhereAsync("finished", host.OwnersId, address: null, status: WorkItemStatus.Done);
         var lost = await host.WrittenElsewhereAsync("lost", Guid.NewGuid(), address: null, status: WorkItemStatus.Backlog);
@@ -193,7 +113,7 @@ public sealed class WorkItemRepositoryByAddressApiTests
     [Fact]
     public async Task Only_a_signed_in_person_sees_or_fills_in_addresses()
     {
-        await using var host = await new Host().StartAsync();
+        await using var host = await new SharedBoardHost().StartAsync();
 
         foreach (var (client, refusal) in new[]
                  {

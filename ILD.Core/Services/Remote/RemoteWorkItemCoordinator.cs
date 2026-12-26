@@ -40,23 +40,25 @@ public interface IRemoteWorkItemCoordinator
     /// does not. Once in, the start finishes even if <paramref name="ct"/> is
     /// cancelled, so a claim is never left half done.
     /// </summary>
-    Task<HandStartResult> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default);
+    Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default);
 }
 
 public enum HandStartResult
 {
-    /// <summary>The item left Ready: it is Running, or in HumanFeedback because several loops matched or its run failed to start.</summary>
+    /// <summary>The item left Ready: it is Running, or in HumanFeedback because its run failed to start.</summary>
     Started,
     NotFound,
     NotReady,
     AtConcurrencyLimit,
     ShuttingDown,
-    /// <summary>No tag of the item names a loop; it stays Ready.</summary>
-    NoLoop,
-    /// <summary>The item stays Ready, as for the two below, for the reason the <see cref="WorkItemStartBlockKind"/> of the same name has.</summary>
-    MissingRepository,
-    NoRepositoryAddress,
-    SeveralRepositoriesMatch,
+    /// <summary>This ILD cannot start the item, for the reason of its <see cref="HandStart.StartBlock"/>; it stays Ready.</summary>
+    Blocked,
+}
+
+/// <param name="StartBlock">Set only when the result is <see cref="HandStartResult.Blocked"/>.</param>
+public readonly record struct HandStart(HandStartResult Result, WorkItemStartBlock? StartBlock = null)
+{
+    public static implicit operator HandStart(HandStartResult result) => new(result);
 }
 
 public sealed class PollCycleResult
@@ -95,7 +97,6 @@ public sealed class PollCycleResult
 public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 {
     private readonly IWorkItemServerClient _client;
-    private readonly ILoopTemplateResolver _resolver;
     private readonly ILoopEngine _engine;
     private readonly ILoopRunStore _loopRunStore;
     private readonly WorkItemActor _scheduler;
@@ -111,7 +112,6 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
     public RemoteWorkItemCoordinator(
         IWorkItemServerClient client,
-        ILoopTemplateResolver resolver,
         ILoopEngine engine,
         ILoopRunStore loopRunStore,
         BootstrapCredentials instance,
@@ -126,7 +126,6 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         IRecoveryManager? recovery = null)
     {
         _client = client;
-        _resolver = resolver;
         _engine = engine;
         _loopRunStore = loopRunStore;
         _scheduler = WorkItemActor.System(instance.Username, "scheduler");
@@ -253,7 +252,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
         // A Ready item with a live run is never claimed as new work.
         var ready = poll.ReadyItems.Where(w => !activeIds.Contains(w.Id)).ToList();
-        // One whose repository this ILD cannot tell is left untouched, and takes no part in the cap or a repository limit.
+        // One this ILD cannot start is left untouched for an ILD that can, and takes no part in the cap or a repository limit.
         var readyItems = ready.Where(w => w.StartBlock is null).ToList();
 
         // 4. Claim Ready items, room permitting.
@@ -273,7 +272,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // still start a Ready item by hand (StartIgnoringRepositoryLimitAsync).
         foreach (var candidate in claimReadyItems ? readyItems : Enumerable.Empty<RemoteWorkItem>())
         {
-            // Before the global cap and template resolution, so an item its
+            // Before the global cap, so an item its
             // repository holds back is left exactly as it is: still Ready, with
             // no transition and no status reason. It is reported after the loop.
             if (SlotsOf(candidate) is { Full: true }) continue;
@@ -355,7 +354,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             && await _loopRunStore.GetRunningNodeIdAsync(run.Id) is null
             && await ParkedNode.UnfinishedWaitAsync(_loopRunStore, run) is null;
 
-    public async Task<HandStartResult> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
+    public async Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
     {
         using var claimTurn = await _claimGate.EnterAsync(ct);
         // Checked once in, because the wait for a pass can outlast the moment
@@ -365,14 +364,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         var item = await _client.GetAsync(opts, workItemId, CancellationToken.None);
         if (item is null) return HandStartResult.NotFound;
         if (item.Status != RemoteWorkItemStatus.Ready) return HandStartResult.NotReady;
-        if (item.StartBlock is { } block)
-            return block.Kind switch
-            {
-                WorkItemStartBlockKind.MissingRepository => HandStartResult.MissingRepository,
-                WorkItemStartBlockKind.NoRepositoryAddress => HandStartResult.NoRepositoryAddress,
-                _ => HandStartResult.SeveralRepositoriesMatch,
-            };
-        if (_resolver.Resolve(item.Tags).Kind == LoopTemplateResolutionKind.None) return HandStartResult.NoLoop;
+        if (item.StartBlock is { } block) return new HandStart(HandStartResult.Blocked, block);
         // The same measure of the cap as a pass's slot ledger starts from.
         if ((await _loopRunStore.GetActiveWorkItemIdsAsync()).Count >= maxConcurrent)
             return HandStartResult.AtConcurrencyLimit;
@@ -385,47 +377,17 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     /// <summary>What <see cref="ClaimAndStartAsync"/> did with one Ready item.</summary>
     /// <param name="Claimed">Moved to Running by this claimer, whether or not its run then started.</param>
     /// <param name="Running">Claimed and its run started, so it holds a concurrency slot.</param>
-    /// <param name="Escalated">Moved to HumanFeedback, either straight from Ready or after its run failed to start.</param>
+    /// <param name="Escalated">Moved to HumanFeedback after its run failed to start.</param>
     /// <param name="HoldsRepositorySlot">In progress now, by this claimer or another one.</param>
     private readonly record struct ClaimOutcome(bool Claimed, bool Running, bool Escalated, bool HoldsRepositorySlot);
 
     /// <summary>
-    /// Claim one Ready item and start its run: tag → template resolution first,
-    /// so no-match / ambiguous cases never enter the Running state on the
-    /// server, then the claim, then the run. Checks no limit; that is the
+    /// Claim one Ready item without a start block and start its run. Checks no limit; that is the
     /// caller's job.
     /// </summary>
     private async Task<ClaimOutcome> ClaimAndStartAsync(
         WorkItemServerOptions opts, RemoteWorkItem ready, WorkItemActor actor, string claimReason, CancellationToken ct)
     {
-        var resolution = _resolver.Resolve(ready.Tags);
-        if (resolution.Kind != LoopTemplateResolutionKind.Single)
-        {
-            var reason = resolution.Kind switch
-            {
-                LoopTemplateResolutionKind.None => "No loop found for existing tags. Edit the work item and pick one loop.",
-                LoopTemplateResolutionKind.Ambiguous =>
-                    $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}. Edit the work item and pick one loop.",
-                _ => "Unable to resolve template",
-            };
-            var transition = await _client.TransitionAsync(opts, ready.Id, new RemoteTransitionRequest
-            {
-                TargetStatus = RemoteWorkItemStatus.HumanFeedback,
-                Reason = reason,
-            }, actor, ct);
-            if (!transition.Success)
-            {
-                _logger?.LogWarning("Could not move work item {WorkItemId} to HumanFeedback: {Reason}",
-                    ready.Id, transition.Reason);
-                return default;
-            }
-            await _loopRunStore.SetWorkItemStatusReasonAsync(ready.Id, reason);
-            await _workItemNotifier.WorkItemStateChangedAsync(
-                ready.Id, RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.HumanFeedback);
-            // Needs you holds a repository slot, so this item takes one.
-            return new ClaimOutcome(Claimed: false, Running: false, Escalated: true, HoldsRepositorySlot: true);
-        }
-
         var claim = await _client.TransitionAsync(opts, ready.Id, new RemoteTransitionRequest
         {
             TargetStatus = RemoteWorkItemStatus.Running,
@@ -449,8 +411,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             ready.Id, RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Running);
 
         // Per PRD §3.2 step 4: a successful claim must "create a local
-        // LoopRun, kick off LoopEngine". The engine resolves the
-        // template from the work item's tags and creates the run; if
+        // LoopRun, kick off LoopEngine". The engine finds the loop by the
+        // name the work item stores and creates the run; if
         // that fails it transitions the item back to HumanFeedback so
         // the server reflects reality. Failures here are logged, and
         // the item is handed back for review rather than thrown.
@@ -577,7 +539,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
             var tag = NodeConfig.Parse<NodeConfig.Ai>(node.Config).AiProviderTag;
             var (agent, _) = await AiNodeProviderResolver.ResolveAsync(
-                _providerStore, tag, item.AiProviderOverride, item.AiProviderOverrideId);
+                _providerStore, tag, item.AgentOverride);
             if (agent == null) return true; // let the executor report the missing agent
 
             return _aiTracker.HasCapacity(AiSlot.For(agent));

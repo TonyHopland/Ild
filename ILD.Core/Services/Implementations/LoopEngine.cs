@@ -111,21 +111,19 @@ public sealed partial class LoopEngine : ILoopEngine
             await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, block.Reason);
             return;
         }
-        var resolver = sp.GetRequiredService<Remote.ILoopTemplateResolver>();
-        var resolution = resolver.Resolve(wi.Tags);
-        if (resolution.Kind != Remote.LoopTemplateResolutionKind.Single || resolution.TemplateId is null)
+        // By its stored name alone: a tag that happens to name another loop here never picks that one (ADR-0058).
+        var names = await sp.GetRequiredService<ILocalNameBook>().ReadAsync(cancellationToken);
+        var (loop, loopBlock) = WorkItemMatch.Loop(names, wi.LoopName, wi.Tags);
+        if (loop is null)
         {
-            var reason = resolution.Kind == Remote.LoopTemplateResolutionKind.None
-                ? "No loop found for existing tags. Edit the work item and pick one loop."
-                : $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}. Edit the work item and pick one loop.";
-            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, reason);
+            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, loopBlock!.Reason);
             return;
         }
         // Park instead of throwing for a broken template: an exception here
         // leaves the work item claimed as Running on the server with no run
         // driving it — stuck and holding a concurrency slot forever.
-        var template = await templateStore.GetByIdAsync(resolution.TemplateId.Value);
-        var version = await templateStore.GetLatestVersionAsync(resolution.TemplateId.Value);
+        var template = await templateStore.GetByIdAsync(loop.Id);
+        var version = await templateStore.GetLatestVersionAsync(loop.Id);
         if (version is null)
         {
             await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again.");

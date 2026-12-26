@@ -147,7 +147,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         var result = await (await GrantAsync(ActorPermissionState.Allow)).WorkItems.UpdateWorkItem(Item, Rename(), _editRequests, Ct);
 
         Assert.IsType<OkObjectResult>(result);
-        _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), Item, "Renamed", "body", It.IsAny<IEnumerable<string>?>(),
+        _manager.Verify(m => m.UpdateAsync(It.IsAny<WorkItemActor>(), Item, "Renamed", null, null,
             It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
         await AssertNothingStoredAsync();
     }
