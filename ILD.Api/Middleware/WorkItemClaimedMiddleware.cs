@@ -3,8 +3,8 @@ using ILD.Core.Services.Remote;
 namespace ILD.Api.Middleware;
 
 /// <summary>
-/// Answers a request that tried to change a work item another ILD holds with 409 and who holds it, and one the WorkItem
-/// server could not be asked about with 503. Nothing was changed in either case.
+/// Answers a request that tried to change a work item another ILD holds with 409 and who holds it, one that named a branch
+/// another claimed item works on with 409, and one the WorkItem server could not be asked about with 503. Nothing was changed in either case.
 /// </summary>
 public sealed class WorkItemClaimedMiddleware(RequestDelegate next)
 {
@@ -17,6 +17,10 @@ public sealed class WorkItemClaimedMiddleware(RequestDelegate next)
         catch (WorkItemClaimedException claimed) when (!context.Response.HasStarted)
         {
             await AnswerAsync(context, StatusCodes.Status409Conflict, new { error = claimed.Message, claimedBy = claimed.ClaimedBy });
+        }
+        catch (WorkItemBranchInUseException inUse) when (!context.Response.HasStarted)
+        {
+            await AnswerAsync(context, StatusCodes.Status409Conflict, new { error = inUse.Message, refusal = RemoteTransitionResponse.BranchInUse });
         }
         catch (WorkItemServerNoAnswerException noAnswer) when (!context.Response.HasStarted)
         {

@@ -957,6 +957,23 @@ public class WorkItemManagerTests
     }
 
     [Theory]
+    [InlineData(HandEnd.CleanupToDone)]
+    [InlineData(HandEnd.CleanupToBacklog)]
+    public async Task What_a_run_that_lost_its_item_left_goes_when_a_person_cleans_up(HandEnd route)
+    {
+        var (mgr, db, repoId, _, _, _) = SetupWithCleaner();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        var runId = await SeedRunWithLocalStateAsync(db, id, LoopRunStatus.Cancelled);
+        (await db.Context.LoopRuns.FindAsync([runId], TestContext.Current.CancellationToken))!.WorkKept = true;
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await EndByHandAsync(mgr, route, id);
+
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).WorktreePath);
+    }
+
+    [Theory]
     [InlineData(HandEnd.DragToDone)]
     [InlineData(HandEnd.CleanupToDone)]
     [InlineData(HandEnd.CleanupToBacklog)]
@@ -1746,6 +1763,25 @@ public class WorkItemManagerTests
 
         Assert.Equal(RequestStates.Stale, (await store.GetAsync(comment.Id, ct))!.State);
         Assert.Equal(RequestStates.Stale, (await store.GetAsync(merge.Id, ct))!.State);
+    }
+
+    [Fact]
+    public async Task A_delete_the_server_fails_is_reported_and_leaves_the_items_runs()
+    {
+        var (_, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await new WorkItemManagerBuilder(db).Build().CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        var runId = await SeedRunWithLocalStateAsync(db, id, LoopRunStatus.WaitingHuman);
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<CancellationToken>()))
+            .Returns((WorkItemServerOptions o, string i, CancellationToken ct) => db.ServerClient.GetAsync(o, i, ct));
+        client.Setup(c => c.DeleteAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("500"));
+        var mgr = new WorkItemManagerBuilder(db) { Server = client.Object }.Build();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => mgr.DeleteAsync(TestActors.Human, id));
+
+        Assert.Equal("/tmp/worktrees/hand-ended", db.Fresh().LoopRuns.Single(r => r.Id == runId).WorktreePath);
     }
 
     [Fact]

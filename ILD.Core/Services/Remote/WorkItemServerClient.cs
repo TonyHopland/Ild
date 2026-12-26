@@ -24,7 +24,8 @@ public interface IWorkItemServerClient
 
     Task<IReadOnlyList<RemoteWorkItem>> ListAsync(WorkItemServerOptions opts, RemoteWorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default);
-    Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default);
+    /// <summary>Deletes the item. One that is gone already is no failure; anything else but success throws.</summary>
+    Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default);
 
     /// <summary>
     /// Gives each item what its Ild block lacks of the one given, in one call: it overwrites nothing, and leaves
@@ -257,6 +258,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         using var resp = await _http.SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         await ThrowIfClaimedAsync(resp, ct);
+        if (resp.StatusCode == HttpStatusCode.Conflict && await ReadStringAsync(resp, "refusal", ct) == RemoteTransitionResponse.BranchInUse)
+            throw new WorkItemBranchInUseException(await ReadErrorAsync(resp, "The branch is in use by another work item.", ct));
         if (resp.StatusCode == HttpStatusCode.Conflict)
             throw req.Expected is not null ? new WorkItemEditConflictException(id) : new WorkItemIldConflictException(id);
         EnsureSuccess(resp, msg);
@@ -273,12 +276,12 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
             ?? throw new InvalidOperationException("The WorkItem Server answered the default permissions with nothing.");
     }
 
-    public async Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
+    public async Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Delete, $"/workitems/{id}", actor);
         using var resp = await _http.SendAsync(msg, ct);
         await ThrowIfClaimedAsync(resp, ct);
-        return resp.IsSuccessStatusCode;
+        if (resp.StatusCode != HttpStatusCode.NotFound) EnsureSuccess(resp, msg);
     }
 
     public async Task<RemoteTransitionResponse> TransitionAsync(WorkItemServerOptions opts, string id, RemoteTransitionRequest req, WorkItemActor actor, CancellationToken ct = default)
@@ -520,13 +523,16 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
             throw new WorkItemClaimedException(claimedBy);
     }
 
-    private static async Task<string?> ReadClaimedByAsync(HttpResponseMessage resp, CancellationToken ct)
+    private static Task<string?> ReadClaimedByAsync(HttpResponseMessage resp, CancellationToken ct)
+        => ReadStringAsync(resp, "claimedBy", ct);
+
+    private static async Task<string?> ReadStringAsync(HttpResponseMessage resp, string property, CancellationToken ct)
     {
         try
         {
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("claimedBy", out var name)
-                ? name.GetString()
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(property, out var value)
+                ? value.GetString()
                 : null;
         }
         catch (JsonException)

@@ -351,7 +351,7 @@ public sealed class RemoteWorkItemCoordinatorTests
 
         Assert.Single(result.Resumed);
         Assert.Empty(result.Claimed);
-        engine.Verify(e => e.StopRunAsync(doneRun.Id, It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
+        engine.Verify(e => e.EndLostRunAsync(doneRun.Id, It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
         Assert.DoesNotContain(done.Id, result.SlotHolders);
         // The heartbeat is the derived set and nothing else — the two live runs
         // going in, never the Ready item the pause left alone.
@@ -641,7 +641,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         Assert.Contains(fresh.Id, result.Claimed.Select(c => c.Id));
         // And the run behind it is closed, so it is gone from the next pass's
         // set too rather than coming back as an immortal WaitingHuman row.
-        engine.Verify(e => e.StopRunAsync(parkedRun.Id, It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
+        engine.Verify(e => e.EndLostRunAsync(parkedRun.Id, It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
         // It was still heartbeated on the way in — the pass reacts to what the
         // poll told it, it cannot know in advance.
         Assert.Equal(new[] { finished }, heartbeats[0]);
@@ -667,7 +667,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var runStore = RunStoreWithActive(new List<string> { finished });
         runStore.Setup(s => s.GetActiveByWorkItemAsync(finished)).ReturnsAsync(liveRun);
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.StopRunAsync(liveRun.Id, It.IsAny<string>(), It.IsAny<Guid?>()))
+        engine.Setup(e => e.EndLostRunAsync(liveRun.Id, It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()))
               .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
         var result = await Coordinator(client, runStore, engine).RunPollCycleAsync(Opts, maxConcurrent: 1, ct: TestContext.Current.CancellationToken);

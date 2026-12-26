@@ -46,7 +46,21 @@ public sealed partial class LoopEngine
         await _notifier.PausedAsync(runId);
     }
 
-    public async Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
+    public Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
+        => EndRunAsync(runId, reason, actorChatSessionId, lostItem: false);
+
+    public async Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus)
+    {
+        if (itemStatus == RemoteWorkItemStatus.Done)
+        {
+            // The run's own move to Done, whose answer it still waits for.
+            if (_completing.ContainsKey(runId)) return;
+            if (await TryCompleteAtItsEndAsync(runId)) return;
+        }
+        await EndRunAsync(runId, reason, actorChatSessionId: null, lostItem: true);
+    }
+
+    private async Task<string?> EndRunAsync(Guid runId, string reason, Guid? actorChatSessionId, bool lostItem)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -60,9 +74,11 @@ public sealed partial class LoopEngine
         // happened. The work item id still comes back: its slot is free either
         // way, which is all the caller asked.
         var old = run.Status;
-        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !_completing.ContainsKey(runId), r =>
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !IsMovingToDone(runId), r =>
             {
                 old = r.Status;
+                r.WorkKept = lostItem && !string.IsNullOrEmpty(r.WorktreePath);
+                if (r.WorkKept) reason = Truncate(KeptWork.Reason(reason, r), MaxHumanFeedbackReasonLength);
                 r.Status = LoopRunStatus.Cancelled;
                 r.CompletedAt ??= DateTime.UtcNow;
                 r.HumanFeedbackReason = reason;
@@ -182,9 +198,7 @@ public sealed partial class LoopEngine
         }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.WaitingHuman);
         await _notifier.HaltedAsync(runId);
-        await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId, node.Label), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: HumanFeedbackReasons.RunHalted, humanFeedbackReason: HumanFeedbackReasons.RunHalted,
-            currentLoopRunId: run.Id);
+        await MoveToNeedsYouAsync(workItems, run, node.Label, HumanFeedbackReasons.RunHalted, HumanFeedbackReasons.RunHalted);
     }
 
     public async Task DrainForShutdownAsync(TimeSpan timeout)

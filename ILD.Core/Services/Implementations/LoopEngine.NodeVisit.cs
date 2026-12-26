@@ -368,9 +368,7 @@ public sealed partial class LoopEngine
         // The item waits on a person before the run will take an
         // answer, so an answer's move back to Running always lands
         // after this one.
-        await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: wa.Reason, actions: ParkedNode.Actions(offered),
-            humanFeedbackReason: wa.Reason, currentLoopRunId: visit.Run.Id);
+        await MoveToNeedsYouAsync(visit.WorkItems, visit.Run, visit.Node.Label, wa.Reason, wa.Reason, ParkedNode.Actions(offered), visit.Token);
         var oldStatus = visit.Run.Status;
         if (!await ParkAtQuestionAsync(visit.Run, visit.EntryStatus, wa, visit.Node.Id, visit.RunNodeId, visit.Store, visit.EventLog))
             return ParkResult.Stop;
@@ -384,16 +382,24 @@ public sealed partial class LoopEngine
     private async Task<ParkResult?> OnWaitingIldAsync(NodeVisit visit, NodeOutcome.WaitingIld wi)
     {
         // Engine has not created a LoopRunNode yet (capacity gate fires before NodeStarting).
-        var transitioned = await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.WaitingForIld,
-            reason: wi.Reason, humanFeedbackReason: HumanFeedbackReasons.AiProviderThrottled);
+        var transitioned = false;
+        try
+        {
+            transitioned = await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.WaitingForIld,
+                reason: wi.Reason, humanFeedbackReason: HumanFeedbackReasons.AiProviderThrottled);
+        }
+        catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
+        {
+            _logger.LogWarning(ex, "The WorkItem server did not answer the move of {WorkItemId}", visit.Run.WorkItemId);
+        }
         if (transitioned && visit.EventLog is not null)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.RunParked, wi.Reason, visit.Node.Id));
         else if (!transitioned)
             // The scheduler only auto-resumes items the server reports as
             // WaitingForIld; with the transition lost this run stays parked
-            // until the next restart's reconciliation.
+            // until the stuck-run watchdog finds that nobody drives it.
             _logger.LogWarning(
-                "Failed to mark work item {WorkItemId} WaitingForIld for run {RunId}; run stays parked until restart",
+                "Failed to mark work item {WorkItemId} WaitingForIld for run {RunId}; run stays parked until the watchdog resumes it",
                 visit.Run.WorkItemId, visit.Run.Id);
         return ParkResult.Stop;
     }

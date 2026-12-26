@@ -83,11 +83,11 @@ internal sealed class WorkItemTransitions
             run.CompletedAt ?? DateTime.UtcNow, run.HumanFeedbackReason);
         if (endedHere)
             await _eventLog.TryAppendAsync(run.Id, EventType.LoopRunCancelled, reason, _logger);
-        await RemoveLocalStateAsync(run.Id);
+        await RemoveLocalStateAsync(run);
     }
 
-    private Task RemoveLocalStateAsync(Guid runId)
-        => _finishedRunCleaner.RemoveLocalStateAsync(runId);
+    private Task RemoveLocalStateAsync(LoopRun run)
+        => _finishedRunCleaner.RemoveLocalStateAsync(run.Id, includeKept: run.WorkKept);
 
     private static bool IsAlive(LoopRunStatus status)
         => status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman;
@@ -609,7 +609,7 @@ internal sealed class WorkItemTransitions
                 currentRun.CompletedAt ?? DateTime.UtcNow, humanFeedbackReason: null);
             if (endedHere)
                 await _eventLog.TryAppendAsync(currentRun.Id, EventType.LoopRunCompleted, reason, _logger);
-            await RemoveLocalStateAsync(currentRun.Id);
+            await RemoveLocalStateAsync(currentRun);
         }
 
         return moved;

@@ -76,7 +76,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         Assert.Equal([live.Id], sweep.TakenBack);
         Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Status, sent.Actions));
         _notifier.Verify(n => n.HumanFeedbackRequiredAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
 
     [Theory]
@@ -91,7 +91,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         var check = await _claims.ConfirmAsync(live.WorkItemId, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(reason, Assert.IsType<ClaimCheck.Refused>(check).Reason);
-        _engine.Verify(e => e.StopRunAsync(live.Id, reason, It.IsAny<Guid?>()), Times.Once);
+        _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
         _client.Verify(c => c.HeartbeatAsync(Opts, It.Is<IReadOnlyList<RemoteHeldItem>>(h => h.Single() == new RemoteHeldItem(live.WorkItemId, 0)),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
         _client.VerifyNoOtherCalls();
@@ -113,7 +113,7 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.Empty(sweep.TakenBack);
         Assert.Equal([live.Id], sweep.Ended);
-        _engine.Verify(e => e.StopRunAsync(live.Id, reason, It.IsAny<Guid?>()), Times.Once);
+        _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class WorkItemClaimsTests : IDisposable
             .ThrowsAsync(new HttpRequestException("down"));
 
         Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
 
     [Theory]
@@ -141,6 +141,45 @@ public sealed class WorkItemClaimsTests : IDisposable
         var check = await _claims.ConfirmAsync("WI-1", null, TestContext.Current.CancellationToken);
 
         Assert.Equal(held ? new ClaimCheck.Refused("Claimed by Gaming PC", "Gaming PC") : new ClaimCheck.Held(), check);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_question_that_never_reached_the_board_is_put_there_once_two_passes_have_found_it_missing(bool drivenOn, int moves)
+    {
+        var live = Seed(claimNumber: 4);
+        AskAtHumanNode(live, "approve");
+        _db.Context.SaveChanges();
+        if (drivenOn) _engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([live.Id]);
+        Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
+        RemoteTransitionRequest? sent = null;
+        _client.Setup(c => c.TransitionAsync(Opts, live.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) =>
+            {
+                sent = r;
+                Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.HumanFeedback);
+            })
+            .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
+
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        Assert.Null(sent);
+        for (var pass = 0; pass < 2; pass++)
+            await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        if (!drivenOn)
+            Assert.Equal((RemoteWorkItemStatus.HumanFeedback, "approve", 4L), (sent!.TargetStatus, sent.Actions, sent.ClaimNumber));
+        _notifier.Verify(n => n.WorkItemStateChangedAsync(live.WorkItemId, RemoteWorkItemStatus.Running, RemoteWorkItemStatus.HumanFeedback), Times.Exactly(moves));
+    }
+
+    [Fact]
+    public async Task An_answer_that_leaves_the_item_out_is_no_answer()
+    {
+        var live = Seed(claimNumber: 4);
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteHeartbeatResponse());
+
+        Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
     }
 
     private LoopRun Seed(long? claimNumber)

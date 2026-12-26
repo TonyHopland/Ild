@@ -123,8 +123,7 @@ public sealed partial class LoopEngine
         await _notifier.RunStateChangedAsync(run.Id, old, LoopRunStatus.WaitingHuman);
         if (haltReason is not null)
             await _notifier.HaltedAsync(run.Id);
-        await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId, nodeLabel), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: reason, humanFeedbackReason: feedbackReason, currentLoopRunId: run.Id);
+        await MoveToNeedsYouAsync(workItems, run, nodeLabel, reason, feedbackReason);
         var node = nodeId is { } id ? (await store.GetNodesForVersionAsync(run.LoopTemplateVersionId)).FirstOrDefault(n => n.Id == id) : null;
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id,
             haltReason is null ? WorkItemChangeKind.Failed : WorkItemChangeKind.Parked, reason,
@@ -150,36 +149,55 @@ public sealed partial class LoopEngine
         }
 
         var claim = new RunClaim(visit.Services, run, visit.Token);
-        for (var again = false; ; again = true)
+        try
         {
-            _completing[run.Id] = true;
-            try
+            for (var again = false; ; again = true)
             {
-                if (await MoveToDoneAsync(visit, again))
+                _completing[run.Id] = true;
+                try
                 {
+                    if (!await MoveToDoneAsync(visit, again)) break;
                     await EndCompletedRunAsync(visit);
                     return;
                 }
+                catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
+                {
+                    _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
+                        run.Id, run.WorkItemId);
+                    _completing[run.Id] = false;
+                    await claim.WaitAsync();
+                }
             }
-            catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
-            {
-                _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
-                    run.Id, run.WorkItemId);
-                _completing.TryRemove(run.Id, out _);
-                await claim.WaitAsync();
-                continue;
-            }
-            finally
-            {
-                _completing.TryRemove(run.Id, out _);
-            }
-
-            // Refused. The run is ended here when it lost the item; when it did not, it is finished whatever the item says.
-            await claim.WaitUntilHeldAsync();
-            _logger.LogWarning("The WorkItem server did not move {WorkItemId} to Done for run {RunId}, which is finished", run.WorkItemId, run.Id);
-            await EndCompletedRunAsync(visit);
-            return;
         }
+        finally
+        {
+            _completing.TryRemove(run.Id, out _);
+        }
+
+        // Refused. The run is ended here when it lost the item; when it did not, it is finished whatever the item says.
+        await claim.WaitUntilHeldAsync();
+        _logger.LogWarning("The WorkItem server did not move {WorkItemId} to Done for run {RunId}, which is finished", run.WorkItemId, run.Id);
+        await EndCompletedRunAsync(visit);
+    }
+
+    /// <summary>
+    /// Completes a run at its Cleanup node whose item is Done already: the answer to its own move was lost, in this process
+    /// or before a restart. False for any other run.
+    /// </summary>
+    private async Task<bool> TryCompleteAtItsEndAsync(Guid runId)
+    {
+        using var scope = _sp.CreateScope();
+        var sp = scope.ServiceProvider;
+        var store = sp.GetRequiredService<ILoopRunStore>();
+        if (await store.GetByIdAsync(runId) is not { } run) return false;
+        var ends = (await store.GetNodesForVersionAsync(run.LoopTemplateVersionId)).Where(n => n.NodeType == NodeType.Cleanup).Select(n => n.Id).ToHashSet();
+        if (!await TryEndCompletedAsync(sp, store, run, r => IsAlive(r.Status) && r.CurrentNodeId is { } at && ends.Contains(at))) return false;
+        if (_runCts.TryGetValue(runId, out var cts))
+        {
+            try { cts.Cancel(); } catch { }
+        }
+        await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
+        return true;
     }
 
     /// <param name="again">The answer to an earlier try was lost, so the server may have made the move.</param>
@@ -199,21 +217,45 @@ public sealed partial class LoopEngine
         }
     }
 
-    private async Task EndCompletedRunAsync(NodeVisit visit)
+    private Task EndCompletedRunAsync(NodeVisit visit)
+        => TryEndCompletedAsync(visit.Services, visit.Store, visit.Run, r => r.Status == visit.EntryStatus);
+
+    private async Task<bool> TryEndCompletedAsync(IServiceProvider sp, ILoopRunStore store, LoopRun run, Func<LoopRun, bool> stillValid)
     {
-        var run = visit.Run;
-        if (!await visit.Store.TryChangeRunAsync(run, r => r.Status == visit.EntryStatus, r =>
+        var old = run.Status;
+        if (!await store.TryChangeRunAsync(run, stillValid, r =>
             {
+                old = r.Status;
                 r.Status = LoopRunStatus.Completed;
                 r.CompletedAt = DateTime.UtcNow;
             }))
-            return;
+            return false;
         _progressBuffer.Clear(run.Id);
-        if (IsAlive(visit.EntryStatus) && visit.EventLog is { } eventLog)
+        if (IsAlive(old) && sp.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunCompleted, "Run completed"));
-        await _notifier.RunStateChangedAsync(run.Id, visit.EntryStatus, LoopRunStatus.Completed);
+        await _notifier.RunStateChangedAsync(run.Id, old, LoopRunStatus.Completed);
         // The move to Done woke the scheduler while the run still held its slot.
-        visit.Services.GetService<IWorkItemScheduler>()?.Pulse();
+        sp.GetService<IWorkItemScheduler>()?.Pulse();
+        return true;
+    }
+
+    /// <summary>
+    /// Moves the item of a run that waits for a person to Needs you. When the WorkItem server does not answer, the run waits
+    /// all the same, with its question: settling the claims moves the item once the server is back.
+    /// </summary>
+    private async Task MoveToNeedsYouAsync(
+        IWorkItemManager workItems, LoopRun run, string? nodeLabel, string reason, string feedbackReason, string? actions = null, CancellationToken ct = default)
+    {
+        try
+        {
+            await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId, nodeLabel), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
+                reason: reason, actions: actions, humanFeedbackReason: feedbackReason, currentLoopRunId: run.Id);
+        }
+        catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, ct))
+        {
+            _logger.LogWarning(ex, "Run {RunId} waits for a person, but the WorkItem server did not answer the move of {WorkItemId}; it is moved when the server is back",
+                run.Id, run.WorkItemId);
+        }
     }
 
     /// <summary>

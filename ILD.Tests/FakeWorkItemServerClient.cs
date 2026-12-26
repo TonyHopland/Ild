@@ -191,7 +191,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         return written;
     }
 
-    public Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
+    public Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
         return _svc.DeleteAsync(id, ct);

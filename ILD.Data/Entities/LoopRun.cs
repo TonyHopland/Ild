@@ -132,6 +132,12 @@ public class LoopRun : IHasUpdatedAt
     /// </summary>
     public bool Retain { get; set; }
 
+    /// <summary>
+    /// True when the run was ended because it lost its work item. Nobody decided about its work, which may exist nowhere
+    /// else, so its worktree, branch and sessions stay for as long as finished runs are kept, or until a person cleans up.
+    /// </summary>
+    public bool WorkKept { get; set; }
+
     public int NodeExecutionCount { get; set; }
 
     /// <summary>

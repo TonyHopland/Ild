@@ -150,8 +150,10 @@ public sealed class LoopEngineClaimTests : IDisposable
         {
             whileAway = _h.ReloadRun().Status;
             away = false;
-            if (onlyTheAnswerWasLost)
-                _h.WorkItemsMock.Setup(m => m.GetWorkItemAsync(_h.WorkItemId)).ReturnsAsync(new WorkItemView { Id = _h.WorkItemId, Status = RemoteWorkItemStatus.Done });
+            if (!onlyTheAnswerWasLost) return;
+            _h.WorkItemsMock.Setup(m => m.GetWorkItemAsync(_h.WorkItemId)).ReturnsAsync(new WorkItemView { Id = _h.WorkItemId, Status = RemoteWorkItemStatus.Done });
+            // What a claims pass makes of the item meanwhile.
+            _h.Engine.EndLostRunAsync(_h.RunId, WorkItemClaims.MovedOn, RemoteWorkItemStatus.Done).GetAwaiter().GetResult();
         };
 
         await _h.RunAsync();
@@ -174,6 +176,38 @@ public sealed class LoopEngineClaimTests : IDisposable
         await _h.RunAsync();
 
         Assert.Equal(LoopRunStatus.Completed, _h.ReloadRun().Status);
+    }
+
+    [Theory]
+    [InlineData("cleanup", RemoteWorkItemStatus.Done, LoopRunStatus.Completed)]
+    [InlineData("cleanup", RemoteWorkItemStatus.Backlog, LoopRunStatus.Cancelled)]
+    [InlineData("ai", RemoteWorkItemStatus.Done, LoopRunStatus.Cancelled)]
+    public async Task A_run_found_at_a_start_has_completed_when_it_was_at_its_end_and_its_item_is_Done(string at, RemoteWorkItemStatus item, LoopRunStatus end)
+    {
+        _h.AddNode("ai", NodeType.AI);
+        _h.AddNode("cleanup", NodeType.Cleanup);
+        _h.SeedRun(at);
+
+        await _h.Engine.EndLostRunAsync(_h.RunId, "Work item already Done on server", item);
+
+        Assert.Equal(end, _h.ReloadRun().Status);
+        Assert.Single(_h.ReloadEvents(), e => e.EventType == (end == LoopRunStatus.Completed ? EventType.LoopRunCompleted : EventType.LoopRunCancelled));
+    }
+
+    [Fact]
+    public async Task A_question_asked_while_the_server_is_away_is_kept()
+    {
+        _h.AddNode("ask", NodeType.Human);
+        _h.Registry.Register(new HumanNodeExecutor());
+        _h.SeedRun("ask");
+        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).ThrowsAsync(new HttpRequestException("away"));
+
+        await _h.LaunchAsync();
+        await _h.WaitUntilIdleAsync();
+
+        var run = _h.ReloadRun();
+        Assert.Equal((LoopRunStatus.WaitingHuman, HumanFeedbackReasons.HumanInputNeeded), (run.Status, run.HumanFeedbackReason));
+        Assert.Equal(LoopRunNodeStatus.WaitingHuman, Assert.Single(_h.ReloadRunNodes()).Status);
     }
 
     private void SeedAtCleanup()

@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -74,6 +75,34 @@ public class LoopEngineFinishedRunCleanupTests
         Assert.Contains(h.ReloadEvents(), e => e.EventType == EventType.LoopRunCancelled);
     }
 
+    /// <summary>The answer may be wrong: a server on an empty or restored database knows none of the items this ILD works on.</summary>
+    [Theory]
+    [InlineData(RemoteClaimStates.Gone)]
+    [InlineData(RemoteClaimStates.Moved)]
+    public async Task A_run_that_lost_its_item_keeps_its_work_and_says_where_it_is(string state)
+    {
+        var opts = new WorkItemServerOptions { BaseUrl = "http://server.test", ApiKey = "key" };
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.HeartbeatAsync(opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> held, WorkItemActor _, CancellationToken _) =>
+                new RemoteHeartbeatResponse { Items = [.. held.Select(i => new RemoteHeldItemState(i.Id, state))] });
+        var reclaimer = ReclaimerRemovingNothing();
+        using var h = NewHarness(reclaimer, out _, client.Object);
+        h.AddNode("a", NodeType.AI);
+        var run = h.SeedRun("a", LoopRunStatus.WaitingHuman);
+        await GiveLocalStateAsync(h, run);
+
+        await new WorkItemClaims(h.Services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance)
+            .SettleAllAsync(opts, TestContext.Current.CancellationToken);
+
+        reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
+        var after = h.ReloadRun();
+        Assert.Equal((LoopRunStatus.Cancelled, true), (after.Status, after.WorkKept));
+        Assert.Contains("/tmp/wt/engine-run", after.HumanFeedbackReason);
+        Assert.Contains(h.ReloadEvents(), e => e.EventType == EventType.LoopRunCancelled && e.Data == after.HumanFeedbackReason);
+        Assert.Equal(1, FinishedRunCleanerWiring.SnapshotCount(h.Db, run.Id));
+    }
+
     [Fact]
     public async Task A_run_parked_at_a_dead_end_keeps_its_local_state_until_it_is_cancelled()
     {
@@ -133,13 +162,14 @@ public class LoopEngineFinishedRunCleanupTests
         return m;
     }
 
-    private static LoopEngineHarness NewHarness(Mock<IRunReclaimer> reclaimer, out SignallingCleaner cleaner)
+    private static LoopEngineHarness NewHarness(Mock<IRunReclaimer> reclaimer, out SignallingCleaner cleaner, IWorkItemServerClient? server = null)
     {
         var signalling = new SignallingCleaner();
         cleaner = signalling;
         return new LoopEngineHarness(configure: services =>
         {
             services.AddSingleton(reclaimer.Object);
+            if (server is not null) services.AddSingleton(server);
             services.AddSingleton<IAdapterSessionSnapshotStore>(sp => new AdapterSessionSnapshotStore(sp.GetRequiredService<AppDbContext>()));
             services.AddRealFinishedRunCleaner();
             var real = services.Last(d => d.ServiceType == typeof(IFinishedRunCleaner));
@@ -169,9 +199,9 @@ public class LoopEngineFinishedRunCleanupTests
 
         public Task Removed(Guid runId) => Signal(runId).Task;
 
-        public async Task<bool> RemoveLocalStateAsync(Guid runId, bool allowFailed = false)
+        public async Task<bool> RemoveLocalStateAsync(Guid runId, bool includeKept = false)
         {
-            var removed = await Inner.RemoveLocalStateAsync(runId, allowFailed);
+            var removed = await Inner.RemoveLocalStateAsync(runId, includeKept);
             if (removed) Signal(runId).TrySetResult();
             return removed;
         }

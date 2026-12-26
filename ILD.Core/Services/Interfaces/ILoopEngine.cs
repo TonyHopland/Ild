@@ -82,6 +82,13 @@ public interface ILoopEngine
     Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null);
 
     /// <summary>
+    /// Ends a run whose work item is not this ILD's any more: another ILD holds it, a person moved it on, or it is gone.
+    /// As <see cref="StopRunAsync"/>, except that the run's work is kept (<c>LoopRun.WorkKept</c>), and that a run at its
+    /// Cleanup node whose item is Done, by <paramref name="itemStatus"/>, has completed.
+    /// </summary>
+    Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus);
+
+    /// <summary>
     /// <see cref="StopRunAsync"/>, then park the work item in HumanFeedback for
     /// a human to pick up — what the UI's cancel button means.
     /// </summary>

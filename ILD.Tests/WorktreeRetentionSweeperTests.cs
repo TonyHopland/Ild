@@ -426,6 +426,27 @@ public class WorktreeRetentionSweeperTests
         Assert.Equal(0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(40, false)]
+    public async Task What_a_run_that_lost_its_item_left_stays_for_the_retention_time_and_then_goes_though_the_item_goes_on(int daysAgo, bool kept)
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Cancelled, DateTime.UtcNow.AddDays(-daysAgo), "/tmp/wt/kept", "ild/wi-x-run-kept");
+        run.WorkKept = true;
+        db.Context.SaveChanges();
+        await FinishedRunCleanerWiring.SeedSnapshotAsync(db, run.Id);
+        var workItems = WorkItemsReturning("WI-1", RemoteWorkItemStatus.Running);
+
+        // A sweeper of its own for the second pass, as after a restart.
+        for (var pass = 0; pass < 2; pass++)
+            await BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal(kept ? "/tmp/wt/kept" : null, (await ReadAsync(db, run.Id))!.WorktreePath);
+        Assert.Equal(kept ? 1 : 0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
+    }
+
     private static (LoopTemplateVersion version, LoopTemplate template) SeedTemplate(TestDb db)
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t", RecoveryPolicy = RecoveryPolicy.AutoResume };

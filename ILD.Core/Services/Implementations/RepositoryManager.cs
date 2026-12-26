@@ -132,13 +132,21 @@ public class RepositoryManager : IRepositoryManager
             await RunAsync(repoPath, "worktree", "prune");
         }
 
-        if (await _host.DirectoryExistsAsync(worktreePath))
+        // A worktree stays where it was made when its branch is renamed, so the path may be that of a run which gave the name up.
+        var named = worktreePath;
+        for (var n = 2; await _host.DirectoryExistsAsync(worktreePath); n++)
         {
             if (await ValidateWorktreeHealthAsync(worktreePath))
-                return worktreePath;
+            {
+                var (_, head, _) = await RunAsync(worktreePath, "symbolic-ref", "--quiet", "--short", "HEAD");
+                if (head.Trim() == branchName) return worktreePath;
+                worktreePath = $"{named}-{n}";
+                continue;
+            }
 
             await DestroyWorktreeAsync(worktreePath);
             await RunAsync(repoPath, "worktree", "prune");
+            break;
         }
 
         // Try add as new branch first; if branch already exists, attach to it.

@@ -501,7 +501,8 @@ public class WorkItemManager : IWorkItemManager
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
-        // Neighbours whose dependency lists change, read before the item is gone.
+        // Neighbours whose dependency lists change, read before the item is gone. A delete the server fails or refuses throws,
+        // and the item's runs stay with it.
         IReadOnlyList<string> affectedIds = Array.Empty<string>();
         try
         {

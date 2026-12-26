@@ -454,7 +454,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(a));
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(b));
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(c));
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
 
         // One finishing still leaves the count at the new limit.
         await MoveAsync(a, RemoteWorkItemStatus.Done);

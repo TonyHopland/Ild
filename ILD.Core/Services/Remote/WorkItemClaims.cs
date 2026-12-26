@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -26,6 +28,8 @@ public sealed class WorkItemClaims(
     private readonly WorkItemActor _actor = WorkItemActor.System(instance.Username, "recovery");
     private readonly SemaphoreSlim _turn = new(1, 1);
     private volatile string? _serverProblem;
+    private readonly ConcurrentDictionary<string, byte> _sharedBranches = new(StringComparer.Ordinal);
+    private volatile IReadOnlySet<Guid> _elsewhere = new HashSet<Guid>();
 
     public string? ServerProblem => _serverProblem;
 
@@ -35,6 +39,7 @@ public sealed class WorkItemClaims(
         var sp = scope.ServiceProvider;
         var runs = await sp.GetRequiredService<ILoopRunStore>().GetActiveRunsAsync();
         if (await SettleAsync(sp, opts, runs, ct) is not { } outcomes) return new ClaimSweep(false, [], []);
+        await MoveToWhereTheyBelongAsync(sp, opts, outcomes, ct);
         return new ClaimSweep(true,
             outcomes.Where(o => o.TakenBack).Select(o => o.Run.Id).ToList(),
             outcomes.Where(o => o.Check is ClaimCheck.Refused).Select(o => o.Run.Id).ToList());
@@ -50,7 +55,12 @@ public sealed class WorkItemClaims(
         return await AnsweredAsync(async () =>
         {
             if (run is not null && IsAlive(run))
-                return await SettleAsync(sp, opts, [run], ct) is [var outcome] ? outcome.Check : new ClaimCheck.Held();
+                return await SettleAsync(sp, opts, [run], ct) switch
+                {
+                    null => new ClaimCheck.Held(),
+                    [var outcome] => outcome.Check,
+                    _ => new ClaimCheck.NoAnswer(),
+                };
             return await CheckHolderAsync(sp, opts, workItemId, ct);
         }, ct);
     }
@@ -152,8 +162,10 @@ public sealed class WorkItemClaims(
     private async Task<Dictionary<string, RemoteHeldItemState>?> AskAsync(
         IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
     {
-        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0)).ToList();
+        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, RunWorktreeNaming.CustomBranchOf(r))).ToList();
         var answer = await WithinAsync(t => sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, t), ct);
+        foreach (var item in answer?.Items ?? [])
+            WarnOfSharedBranch(item, held);
         var problem = answer is null ? ServerTooOld : null;
         if (problem != _serverProblem)
         {
@@ -164,6 +176,64 @@ public sealed class WorkItemClaims(
         }
         return answer?.Items.DistinctBy(s => s.Id).ToDictionary(s => s.Id, StringComparer.Ordinal);
     }
+
+    private void WarnOfSharedBranch(RemoteHeldItemState item, IReadOnlyList<RemoteHeldItem> held)
+    {
+        if (!item.BranchInUse) _sharedBranches.TryRemove(item.Id, out _);
+        else if (_sharedBranches.TryAdd(item.Id, 0))
+            logger?.LogWarning("The run of work item {WorkItemId} works on branch {Branch}, and so does the run of another claimed item",
+                item.Id, held.FirstOrDefault(h => h.Id == item.Id)?.Branch);
+    }
+
+    /// <summary>
+    /// Moves the items of runs that wait for a person to Needs you when they are not there, because the server did not answer
+    /// when the run asked. Only one found so by two passes in a row, as the run's own move may be on its way.
+    /// </summary>
+    private async Task MoveToWhereTheyBelongAsync(IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<Outcome> outcomes, CancellationToken ct)
+    {
+        var elsewhere = outcomes
+            .Where(o => o.State is { State: RemoteClaimStates.Held, Status: { } status } && status != RemoteWorkItemStatus.HumanFeedback && WaitsForAPerson(o.Run))
+            .ToList();
+        var before = _elsewhere;
+        _elsewhere = elsewhere.Select(o => o.Run.Id).ToHashSet();
+        foreach (var outcome in elsewhere.Where(o => before.Contains(o.Run.Id)))
+        {
+            try
+            {
+                await MoveToNeedsYouAsync(sp, opts, outcome, ct);
+            }
+            catch (Exception ex) when (IsNoAnswer(ex, ct))
+            {
+                logger?.LogWarning(ex, "Run {RunId} waits for a person, but work item {WorkItemId} could not be moved to Needs you", outcome.Run.Id, outcome.Run.WorkItemId);
+            }
+        }
+    }
+
+    private async Task MoveToNeedsYouAsync(IServiceProvider sp, WorkItemServerOptions opts, Outcome outcome, CancellationToken ct)
+    {
+        var run = outcome.Run;
+        if ((await sp.GetRequiredService<ILoopEngine>().GetActiveRunIdsAsync()).Contains(run.Id)) return;
+        var runs = sp.GetRequiredService<ILoopRunStore>();
+        var moved = false;
+        // Under the run's lock, which an answer takes too: an answer given meanwhile moves the item to Running after this, never before.
+        await runs.UnderRunLockAsync(run.Id, async () =>
+        {
+            await runs.ReloadAsync(run);
+            if (!WaitsForAPerson(run)) return;
+            var place = await PlaceOfAsync(sp, runs, run);
+            moved = (await WithinAsync(t => sp.GetRequiredService<IWorkItemServerClient>().TransitionAsync(opts, run.WorkItemId, new RemoteTransitionRequest
+            {
+                TargetStatus = place.Status,
+                Actions = place.Actions,
+                Reason = place.Reason,
+                ClaimNumber = run.ClaimNumber ?? 0,
+            }, _actor, t), ct)).Success;
+        });
+        if (moved)
+            await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, outcome.State.Status!.Value, RemoteWorkItemStatus.HumanFeedback);
+    }
+
+    private static bool WaitsForAPerson(LoopRun run) => run.Status == LoopRunStatus.WaitingHuman && !run.IsShutdownHalted;
 
     private static ClaimCheck CheckOf(RemoteHeldItemState state) => state.State switch
     {
@@ -208,7 +278,7 @@ public sealed class WorkItemClaims(
     /// <summary>Where the item of a live run belongs, whatever the timeout made of it.</summary>
     private static async Task<(RemoteWorkItemStatus Status, string? Reason, string? Actions)> PlaceOfAsync(IServiceProvider sp, ILoopRunStore runs, LoopRun run)
     {
-        if (run.Status == LoopRunStatus.WaitingHuman && !run.IsShutdownHalted)
+        if (WaitsForAPerson(run))
         {
             var reason = run.HumanFeedbackReason ?? "The run waits for a person";
             var actions = ParkedNode.WaitingVisitOf(run, await runs.GetRunNodesAsync(run.Id)) is { } visit
@@ -236,7 +306,7 @@ public sealed class WorkItemClaims(
     private async Task EndAsync(IServiceProvider sp, Outcome lost, string reason)
     {
         logger?.LogInformation("Run {RunId} lost work item {WorkItemId} and is ended: {Reason}", lost.Run.Id, lost.Run.WorkItemId, reason);
-        await sp.GetRequiredService<ILoopEngine>().StopRunAsync(lost.Run.Id, reason);
+        await sp.GetRequiredService<ILoopEngine>().EndLostRunAsync(lost.Run.Id, reason, lost.State.Status);
         var notifier = sp.GetRequiredService<IWorkItemNotifier>();
         if (lost.State.State == RemoteClaimStates.Gone)
             await notifier.WorkItemDeletedAsync(lost.Run.WorkItemId, []);

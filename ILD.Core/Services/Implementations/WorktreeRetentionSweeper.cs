@@ -1,5 +1,6 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +23,9 @@ namespace ILD.Core.Services.Implementations;
 /// left by a finished run (a crash, a failed removal, a run that ended before
 /// end-of-run removal existed) through the same cleaner, keeping the row. A
 /// Failed run is only cleaned once its work item is Done or gone, since one of
-/// an item still in play may be reopened.</item>
+/// an item still in play may be reopened. A run that lost its work item
+/// (<c>LoopRun.WorkKept</c>) is only cleaned after the retention time, and then
+/// whatever became of the item: it may be another ILD's for good.</item>
 /// </list>
 ///
 /// Safety rails:
@@ -130,7 +133,7 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
             foreach (var candidate in page)
             {
                 if (ct.IsCancellationRequested) return;
-                if (await TryRemoveLeftoversAsync(candidate.Id, candidate.Status, candidate.WorkItemId, itemInPlay))
+                if (await TryRemoveLeftoversAsync(candidate, cutoff, itemInPlay))
                     cleaned++;
                 else
                     left++;
@@ -142,16 +145,17 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
             _log.LogInformation("Worktree retention removed what {Count} finished runs left behind", cleaned);
     }
 
-    private async Task<bool> TryRemoveLeftoversAsync(
-        Guid runId, LoopRunStatus status, string workItemId, Dictionary<string, bool> itemInPlay)
+    private async Task<bool> TryRemoveLeftoversAsync(LoopRun run, DateTime cutoff, Dictionary<string, bool> itemInPlay)
     {
-        if (status != LoopRunStatus.Failed)
-            return await _cleaner.RemoveLocalStateAsync(runId);
+        if (run.WorkKept)
+            return await _cleaner.RemoveLocalStateAsync(run.Id, includeKept: run.CompletedAt < cutoff);
+        if (run.Status != LoopRunStatus.Failed)
+            return await _cleaner.RemoveLocalStateAsync(run.Id);
 
         using var scope = _scopes.CreateScope();
-        if (await IsInPlayAsync(scope.ServiceProvider.GetRequiredService<IWorkItemManager>(), workItemId, itemInPlay))
+        if (await IsInPlayAsync(scope.ServiceProvider.GetRequiredService<IWorkItemManager>(), run.WorkItemId, itemInPlay))
             return false;
-        return await _cleaner.RemoveLocalStateAsync(runId, allowFailed: true);
+        return await _cleaner.RemoveLocalStateAsync(run.Id, includeKept: true);
     }
 
     internal static async Task<bool> IsInPlayAsync(IWorkItemManager workItems, string workItemId, Dictionary<string, bool> itemInPlay)

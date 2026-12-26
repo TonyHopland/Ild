@@ -1362,6 +1362,9 @@ namespace ILD.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("WorkKept")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("WorktreePath")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");

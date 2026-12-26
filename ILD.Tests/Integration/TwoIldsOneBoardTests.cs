@@ -259,13 +259,12 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
             engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([]);
             engine.Setup(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                 .Returns((string id, long? number, CancellationToken _) => AddRunAsync(id, number));
-            engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()))
-                .Returns(async (Guid runId, string reason, Guid? _) => await InDatabaseAsync(async db =>
+            engine.Setup(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()))
+                .Returns(async (Guid runId, string reason, RemoteWorkItemStatus? _) => await InDatabaseAsync(async db =>
                 {
                     var run = await db.LoopRuns.SingleAsync(r => r.Id == runId, Ct);
                     (run.Status, run.HumanFeedbackReason) = (LoopRunStatus.Cancelled, reason);
-                    await db.SaveChangesAsync(Ct);
-                    return (string?)run.WorkItemId;
+                    return await db.SaveChangesAsync(Ct);
                 }));
             Factory = new ApiFactory(
                 new Dictionary<string, string?> { [InstanceIdentity.NameVariable] = name },
