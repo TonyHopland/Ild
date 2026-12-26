@@ -33,7 +33,8 @@ public sealed record RemoteClaimLapse(string Name, string? Url, bool WasYou, Dat
 public sealed record RemoteInstance(string Name, string? Url, DateTime LastSeenAt, bool IsYou);
 
 /// <param name="Branch">The custom branch the item's run works on, or null when it has a generated one.</param>
-public sealed record RemoteHeldItem(string Id, long Number, string? Branch = null);
+/// <param name="Since">When the run began. The server needs it to give an item back after its board was restored from before the claim.</param>
+public sealed record RemoteHeldItem(string Id, long Number, string? Branch = null, DateTime? Since = null);
 
 public sealed class RemoteHeartbeatResponse
 {
@@ -60,6 +61,9 @@ public static class RemoteClaimStates
 public sealed class RemoteResumeClaimRequest
 {
     public long Number { get; set; }
+
+    /// <summary>As <see cref="RemoteHeldItem.Since"/>.</summary>
+    public DateTime? Since { get; set; }
     public RemoteWorkItemStatus Status { get; set; }
     public string? Actions { get; set; }
     public string? Reason { get; set; }

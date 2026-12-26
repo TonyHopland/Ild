@@ -21,6 +21,9 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// <summary>Longer than this between two sweeps means the server was away, and nobody could heartbeat meanwhile.</summary>
     private static readonly TimeSpan LongestSweepGap = TimeSpan.FromMinutes(2);
 
+    /// <summary>How far the clocks of an ILD and this server may be apart.</summary>
+    private static readonly TimeSpan ClockDifference = TimeSpan.FromMinutes(5);
+
     private Guid? Caller => db.CallerInstanceId;
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -73,11 +76,21 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     private static bool IsPutAway(WorkItem w) => w.Status is WorkItemStatus.Backlog or WorkItemStatus.WorkQueue or WorkItemStatus.Done;
 
     /// <summary>
-    /// Whether the item was restored from before the claim with this number, which nothing else explains: numbers only go up.
-    /// The server then knows of nobody who touched the item since.
+    /// Whether the item was restored from before the claim with this number and is as it was then. All of a restored item is
+    /// older than a run it does not know of, so anything younger was done after the restore, or to a new item that got the
+    /// same id, and that stands. A recorded pull request is no decision about the item, and every ILD reports those it knows
+    /// by itself. A place on the board leaves no history and does not count either.
     /// </summary>
-    private bool IsRestoredFromBefore(WorkItem w, long number)
-        => number > w.ClaimNumber && w.ClaimInstanceId == null && Caller != null && !IsPutAway(w);
+    private async Task<bool> IsRestoredFromBeforeAsync(WorkItem w, long number, DateTime? since, CancellationToken ct)
+    {
+        if (number <= w.ClaimNumber || since is not { } began || !(IsHeldByCaller(w) || (w.ClaimInstanceId == null && Caller != null && !IsPutAway(w))))
+            return false;
+        began = began.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(began, DateTimeKind.Utc) : began.ToUniversalTime();
+        var from = began - DateTime.UnixEpoch > ClockDifference ? began - ClockDifference : DateTime.UnixEpoch;
+        return !await db.WorkItemHistoryEntries.AnyAsync(e => e.WorkItemId == w.Id && e.Timestamp >= from
+            && e.Kind != WorkItemHistoryKind.Baseline
+            && e.Field != WorkItemHistoryFields.PullRequestLinked && e.Field != WorkItemHistoryFields.PullRequestMerged, ct);
+    }
 
     /// <summary>Not claimed or moved by any ILD with an identity, so the run behind it, if any, is of an ILD that had none then.</summary>
     private static bool IsFromBeforeClaims(WorkItem w) => w is { ClaimInstanceId: null, ClaimNumber: 0, LastInstanceId: null };
@@ -144,7 +157,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         if (target is WorkItemStatus.Done or WorkItemStatus.Ready) w.LastHeartbeatAt = null;
     }
 
-    /// <summary>Makes the caller the holder of the locked item under a number that <see cref="MayResume"/> or <see cref="MayMoveAsRun"/> allowed.</summary>
+    /// <summary>Makes the caller the holder of the locked item under a number that <see cref="MayResumeAsync"/> or <see cref="MayMoveAsRunAsync"/> allowed.</summary>
     public void TakeBack(WorkItem w, long number)
     {
         w.ClaimNumber = number;
@@ -173,13 +186,15 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// Whether the caller may have the item under this number. One it holds already counts, as the answer that gave it
     /// back may have been lost.
     /// </summary>
-    public bool MayResume(WorkItem w, long number)
-        => IsHeldByCaller(w) ? number >= w.ClaimNumber : (w.ClaimNumber == number && CanResume(w)) || IsRestoredFromBefore(w, number);
+    /// <param name="since">When the run that has the number began. Only for a number higher than the item's own does it matter.</param>
+    public async Task<bool> MayResumeAsync(WorkItem w, long number, DateTime? since, CancellationToken ct)
+        => (w.ClaimNumber == number && (IsHeldByCaller(w) || CanResume(w))) || await IsRestoredFromBeforeAsync(w, number, since, ct);
 
     /// <summary>Whether a live run of the caller with this claim may move the item.</summary>
-    public bool MayMoveAsRun(WorkItem w, long number)
-        => IsHeldByCaller(w) ? number >= w.ClaimNumber
-            : (w.ClaimNumber == number && IsLastOfCaller(w) && WaitsForItsRun(w)) || IsRestoredFromBefore(w, number);
+    /// <param name="since">As for <see cref="MayResumeAsync"/>.</param>
+    public async Task<bool> MayMoveAsRunAsync(WorkItem w, long number, DateTime? since, CancellationToken ct)
+        => (w.ClaimNumber == number && (IsHeldByCaller(w) || (IsLastOfCaller(w) && WaitsForItsRun(w))))
+            || await IsRestoredFromBeforeAsync(w, number, since, ct);
 
     public async Task<HeartbeatResponse> HeartbeatAsync(IReadOnlyList<HeldItemDto> held, CancellationToken ct)
     {
@@ -187,11 +202,11 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         foreach (var claim in held)
         {
             var beaten = await db.WorkItems
-                // A lower number of the item is from a restore of the board.
-                .Where(w => w.Id == claim.Id && w.ClaimInstanceId == Caller && w.ClaimNumber <= claim.Number)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(w => w.LastHeartbeatAt, now)
-                    .SetProperty(w => w.ClaimNumber, claim.Number), ct);
+                .Where(w => w.Id == claim.Id && w.ClaimInstanceId == Caller && w.ClaimNumber == claim.Number)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
+            if (beaten == 0 && claim.Since != null
+                && await db.WorkItems.AnyAsync(w => w.Id == claim.Id && w.ClaimInstanceId == Caller && w.ClaimNumber < claim.Number, ct))
+                await GoOnFromRestoredAsync(claim, ct);
             if (beaten == 0 && claim.Number == 0)
                 await db.WorkItems
                     .Where(w => w.Id == claim.Id && w.ClaimInstanceId == null && w.ClaimNumber == 0 && w.LastInstanceId == null
@@ -209,7 +224,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         {
             var w = items.GetValueOrDefault(claim.Id);
             var other = await OtherHolderAsync(w?.ClaimInstanceId, ct);
-            var state = StateOf(w, claim.Number, other != null);
+            var state = await StateOfAsync(w, claim, other != null, ct);
             var branch = WorkItemMapper.NormalizeBranchRef(claim.Branch);
             var branchInUse = state == HeartbeatItemDto.Held && claim.IsBranchGiven && branch != w!.ClaimedBranch
                 && !await ChangeBranchAsync(w, branch, ct);
@@ -230,11 +245,22 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         return true;
     }
 
-    private string StateOf(WorkItem? w, long number, bool heldByOther)
+    /// <summary>Gives an item the restored board still names the caller the holder of the number its run has.</summary>
+    private async Task GoOnFromRestoredAsync(HeldItemDto claim, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await LockAsync(claim.Id, ct) is not { } w || !IsHeldByCaller(w) || !await IsRestoredFromBeforeAsync(w, claim.Number, claim.Since, ct)) return;
+        w.ClaimNumber = claim.Number;
+        w.LastHeartbeatAt = Now;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task<string> StateOfAsync(WorkItem? w, HeldItemDto claim, bool heldByOther, CancellationToken ct)
     {
         if (w == null) return HeartbeatItemDto.Gone;
         if (heldByOther) return HeartbeatItemDto.Lost;
-        if (!MayMoveAsRun(w, number)) return HeartbeatItemDto.Moved;
+        if (!await MayMoveAsRunAsync(w, claim.Number, claim.Since, ct)) return HeartbeatItemDto.Moved;
         return IsHeldByCaller(w) ? HeartbeatItemDto.Held : HeartbeatItemDto.Lapsed;
     }
 

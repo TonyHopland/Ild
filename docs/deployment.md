@@ -432,6 +432,8 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 
 The order is not a convention: when ILD starts it ends every run whose work item is gone or Done, so the work items must be there first. The worktree and branch of a run ended that way stay for the retention time, and the run's reason says where. The WorkItem Server ends a claim after 15 minutes without a heartbeat. Its import gives every claim a fresh 15 minutes, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD takes its items back, unless another ILD on the same WorkItem Server claimed them or a person moved them, which is why the second step has 15 minutes.
 
+When you restore only the work items, from a backup that is older than a run that is still going, ILD takes that run's item back as long as nobody did anything to it after the restore: no claim, move or edit, and no claim of it that timed out. Otherwise the run ends and its worktree and branch stay for the retention time. The run also ends when the item was last changed less than 5 minutes before the run began, or when the backup has it in the Backlog, the Work queue or Done.
+
 ILD knows its claims by the file `instance-id` in its data folder. When you restore on a new machine and want the unfinished runs to go on, copy that file into the new data folder before ILD's first start, and never start the old ILD again. Without it this is a new ILD: the restored runs end, and their items are free after the 15 minutes.
 
 Work items from a backup made before they stored their repository's address and their loop's name do not start until you fill these in again; see [Upgrading an existing stack](#upgrading-an-existing-stack).

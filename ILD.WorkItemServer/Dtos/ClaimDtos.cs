@@ -20,13 +20,16 @@ public sealed record LapsedClaimDto(string Name, string? Url, bool WasYou, DateT
 
 /// <summary>
 /// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. A number
-/// higher than the item's own is from before a restore of the board, and the item goes on from it. Also how a
-/// failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
+/// higher than the item's own is from before a restore of the board, and the item goes on from it if nothing was done to
+/// it after the restore. Also how a failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
 /// timed out: its user moved it there.
 /// </summary>
 public sealed class ResumeClaimRequest
 {
     public long Number { get; set; }
+
+    /// <summary>As <see cref="HeldItemDto.Since"/>.</summary>
+    public DateTime? Since { get; set; }
 
     /// <summary>The status of the run: Running, HumanFeedback or WaitingForIld.</summary>
     public WorkItemStatus Status { get; set; }
@@ -58,6 +61,12 @@ public sealed record HeldItemDto(string Id, long Number)
         }
     }
 
+    /// <summary>
+    /// When the run began, in UTC. Without it a number higher than the item's own does not count, as nothing then tells an
+    /// item as it was restored from one that was changed or created after the restore.
+    /// </summary>
+    public DateTime? Since { get; init; }
+
     internal bool IsBranchGiven { get; private init; }
 }
 
@@ -74,7 +83,7 @@ public sealed record HeartbeatItemDto(string Id, string State, WorkItemStatus? S
 
     /// <summary>
     /// Nobody holds the item and the caller may take it back: its claim timed out and nobody touched the item since, or the
-    /// number is higher than the item's own, which means the board was restored from before the claim.
+    /// number is higher than the item's own, the board was restored from before the claim, and nothing was done to the item since.
     /// </summary>
     public const string Lapsed = "lapsed";
 

@@ -78,7 +78,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         var sweep = await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
         Assert.Equal([live.Id], sweep.TakenBack);
-        Assert.Equal((4L, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Status, sent.Actions));
+        Assert.Equal((4L, live.StartedAt, place, run == "waiting for a person" ? "approve" : null), (sent!.Number, sent.Since, sent.Status, sent.Actions));
         _notifier.Verify(n => n.HumanFeedbackRequiredAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
     }
@@ -96,7 +96,7 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.Equal(reason, Assert.IsType<ClaimCheck.Refused>(check).Reason);
         _engine.Verify(e => e.EndLostRunAsync(live.Id, reason, It.IsAny<RemoteWorkItemStatus?>()), Times.Once);
-        _client.Verify(c => c.HeartbeatAsync(Opts, It.Is<IReadOnlyList<RemoteHeldItem>>(h => h.Single() == new RemoteHeldItem(live.WorkItemId, 0)),
+        _client.Verify(c => c.HeartbeatAsync(Opts, It.Is<IReadOnlyList<RemoteHeldItem>>(h => h.Single() == new RemoteHeldItem(live.WorkItemId, 0, null, live.StartedAt)),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
         _client.VerifyNoOtherCalls();
     }
@@ -224,7 +224,7 @@ public sealed class WorkItemClaimsTests : IDisposable
         await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
         await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
-        Assert.Equal([new RemoteHeldItem(live.WorkItemId, 4, "feature/x")], sent);
+        Assert.Equal([new RemoteHeldItem(live.WorkItemId, 4, "feature/x", live.StartedAt)], sent);
         Assert.Contains("feature/x", Assert.Single(_log.Warnings));
     }
 

@@ -207,6 +207,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             Reason = req.Reason,
             Release = req.Release,
             ClaimNumber = req.ClaimNumber,
+            Since = req.Since,
         }, ct);
         return ToRemote(resp);
     }
@@ -233,6 +234,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             Reason = req.Reason,
             Release = req.Release,
             ClaimNumber = req.ClaimNumber,
+            Since = req.Since,
         }, ct);
         return new RemoteReorderWorkItemResponse
         {
@@ -372,7 +374,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteHeartbeatResponse?> HeartbeatAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteHeldItem> held, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var resp = await _svc.HeartbeatAsync(new HeartbeatRequest { Held = held.Select(h => new HeldItemDto(h.Id, h.Number) { Branch = h.Branch }).ToList() }, ct);
+        var resp = await _svc.HeartbeatAsync(new HeartbeatRequest { Held = held.Select(h => new HeldItemDto(h.Id, h.Number) { Branch = h.Branch, Since = h.Since }).ToList() }, ct);
         return new RemoteHeartbeatResponse
         {
             Items = resp.Items.Select(i => new RemoteHeldItemState(i.Id, i.State, i.Status is { } status ? MapBack(status) : null, i.ClaimedBy, i.BranchInUse)).ToList(),
@@ -382,7 +384,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteTransitionResponse> ResumeClaimAsync(WorkItemServerOptions opts, string id, RemoteResumeClaimRequest req, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var resp = await _svc.ResumeClaimAsync(id, new ResumeClaimRequest { Number = req.Number, Status = Map(req.Status), Actions = req.Actions, Reason = req.Reason }, ct);
+        var resp = await _svc.ResumeClaimAsync(id, new ResumeClaimRequest { Number = req.Number, Since = req.Since, Status = Map(req.Status), Actions = req.Actions, Reason = req.Reason }, ct);
         return resp is null ? new RemoteTransitionResponse { Reason = "Not found" } : ToRemote(resp);
     }
 

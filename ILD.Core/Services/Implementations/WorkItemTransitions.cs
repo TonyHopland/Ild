@@ -452,6 +452,7 @@ internal sealed class WorkItemTransitions
                 Reason = reason,
                 Release = release,
                 ClaimNumber = claimNumber,
+                Since = mover?.BeganAt,
             }, actor);
             if (!resp.Success)
             {
@@ -474,6 +475,7 @@ internal sealed class WorkItemTransitions
                 Reason = reason,
                 Release = release,
                 ClaimNumber = claimNumber,
+                Since = mover?.BeganAt,
             }, actor);
             ThrowIfClaimed(spot.Placed.ClaimedBy);
             if (spot.Placed.Item is not { } placed) return false;

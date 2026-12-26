@@ -133,15 +133,42 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     {
         var id = await NewItemAsync(WorkItemStatus.Ready);
         await _laptop.SchedulerPassAsync();
-        await using (var db = _board.NewDbContext())
-            await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s
-                .SetProperty(w => w.Status, WorkItemStatus.Ready).SetProperty(w => w.ClaimInstanceId, (Guid?)null)
-                .SetProperty(w => w.ClaimNumber, 0).SetProperty(w => w.LastHeartbeatAt, (DateTime?)null), Ct);
+        await RestoreFromBeforeTheClaimAsync(id);
 
         await _laptop.SettleAsync();
 
         Assert.Equal(("Laptop", 1L, WorkItemStatus.Running), await ClaimAsync(id));
         Assert.Equal(LoopRunStatus.Running, (await _laptop.RunOfAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task An_item_another_ild_had_after_the_restore_is_not_taken_back()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await using (var db = _board.NewDbContext())
+            await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s.SetProperty(w => w.ClaimNumber, 2), Ct);
+        await _laptop.SchedulerPassAsync();
+        await RestoreFromBeforeTheClaimAsync(id);
+        await _gamingPc.SchedulerPassAsync();
+        await _gamingPc.ParkAsync(id, "The build failed", release: true);
+
+        await _laptop.SettleAsync();
+
+        var run = (await _laptop.RunOfAsync(id))!;
+        Assert.Equal((3L, LoopRunStatus.Cancelled, WorkItemClaims.MovedOn), (run.ClaimNumber, run.Status, run.HumanFeedbackReason));
+        Assert.Equal((null, 1L, WorkItemStatus.HumanFeedback), await ClaimAsync(id));
+    }
+
+    [Fact]
+    public async Task A_run_that_finishes_right_after_a_restore_gets_its_item_done()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        await RestoreFromBeforeTheClaimAsync(id);
+
+        Assert.True(await _laptop.FinishAsync(id, "https://example.com/owner/repo/pull/12"));
+
+        Assert.Equal((null, 1L, WorkItemStatus.Done), await ClaimAsync(id));
     }
 
     [Fact]
@@ -323,6 +350,16 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         return ((await db.Instances.SingleOrDefaultAsync(i => i.Id == item.ClaimInstanceId, Ct))?.Name, item.ClaimNumber, item.Status);
     }
 
+    private async Task RestoreFromBeforeTheClaimAsync(string id)
+    {
+        await using var db = _board.NewDbContext();
+        await db.WorkItemHistoryEntries.Where(e => e.WorkItemId == id && e.Kind != WorkItemHistoryKind.Created).ExecuteDeleteAsync(Ct);
+        await db.WorkItemHistoryEntries.Where(e => e.WorkItemId == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.Timestamp, DateTime.UtcNow.AddHours(-1)), Ct);
+        await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(w => w.Status, WorkItemStatus.Ready).SetProperty(w => w.ClaimInstanceId, (Guid?)null)
+            .SetProperty(w => w.ClaimNumber, 0).SetProperty(w => w.LastHeartbeatAt, (DateTime?)null), Ct);
+    }
+
     private async Task LapseAsync(string id)
     {
         await using var db = _board.NewDbContext();
@@ -394,6 +431,17 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
             Assert.True(moved.Success, moved.Reason);
             await InDatabaseAsync(db => db.LoopRuns.Where(r => r.WorkItemId == workItemId).ExecuteUpdateAsync(
                 s => s.SetProperty(r => r.Status, release ? LoopRunStatus.Failed : LoopRunStatus.WaitingHuman), Ct));
+        }
+
+        /// <summary>The item's run here merges its pull request and moves the item to Done.</summary>
+        public async Task<bool> FinishAsync(string workItemId, string pullRequest)
+        {
+            var run = (await RunOfAsync(workItemId))!;
+            using var scope = Factory.Services.CreateScope();
+            var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
+            var actor = ILD.Core.Services.Remote.WorkItemActor.System("test", "test");
+            await workItems.RecordPullRequestAsync(actor, workItemId, pullRequest, run.Id, merged: true);
+            return await workItems.TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, currentLoopRunId: run.Id);
         }
 
         public Task AddRepositoryAsync() => InDatabaseAsync(async db =>

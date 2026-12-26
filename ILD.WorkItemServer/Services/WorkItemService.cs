@@ -484,7 +484,7 @@ public sealed class WorkItemService : IWorkItemService
         if (_db.CallerInstanceId == null) return Refused(w, WorkItemClaims.TooOld);
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
 
-        if (!_claims.MayResume(w, req.Number)) return Refused(w, MovedSinceClaimed);
+        if (!await _claims.MayResumeAsync(w, req.Number, req.Since, ct)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
         if (!wasHeld && await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
@@ -520,7 +520,7 @@ public sealed class WorkItemService : IWorkItemService
     {
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
         if (await _claims.IsTooOldAsync(ct)) return Refused(w, WorkItemClaims.TooOld);
-        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number)) return Refused(w, MovedSinceClaimed);
+        if (req.ClaimNumber is { } number && !await _claims.MayMoveAsRunAsync(w, number, req.Since, ct)) return Refused(w, MovedSinceClaimed);
 
         var wasHeld = _claims.IsHeldByCaller(w);
         var takesBack = req.ClaimNumber != null && !wasHeld;
@@ -665,7 +665,7 @@ public sealed class WorkItemService : IWorkItemService
                 Reason = WorkItemClaimedException.MessageFor(other),
                 ClaimedBy = other,
             };
-        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number))
+        if (req.ClaimNumber is { } number && !await _claims.MayMoveAsRunAsync(w, number, req.Since, ct))
             return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = MovedSinceClaimed };
 
         var above = req.AboveId is null ? null : await BoardKeyOfAsync(req.AboveId, ct);
@@ -686,6 +686,7 @@ public sealed class WorkItemService : IWorkItemService
                 Reason = req.Reason,
                 Release = req.Release,
                 ClaimNumber = req.ClaimNumber,
+                Since = req.Since,
             }, ct);
             if (!moved.Success)
                 return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = moved.Reason };
