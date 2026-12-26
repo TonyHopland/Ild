@@ -50,3 +50,22 @@ public interface IWorkItemClaims
     /// <summary>Why this ILD takes no new work from the server it uses, or null when it does.</summary>
     string? ServerProblem { get; }
 }
+
+public static class WorkItemClaimsExtensions
+{
+    /// <summary>
+    /// <see cref="IWorkItemClaims.ConfirmAsync"/> for what a person, a chat or an agent asked for: throws
+    /// <see cref="WorkItemClaimedException"/> or <see cref="WorkItemServerNoAnswerException"/> unless it may go on.
+    /// </summary>
+    public static async Task RequireAsync(this IWorkItemClaims claims, string workItemId, Guid? runId = null, CancellationToken ct = default)
+        => (await claims.ConfirmAsync(workItemId, runId, ct)).Require();
+
+    public static void Require(this ClaimCheck check)
+    {
+        switch (check)
+        {
+            case ClaimCheck.Refused refused: throw new WorkItemClaimedException(refused.Reason, refused.ClaimedBy);
+            case ClaimCheck.NoAnswer: throw new WorkItemServerNoAnswerException();
+        }
+    }
+}

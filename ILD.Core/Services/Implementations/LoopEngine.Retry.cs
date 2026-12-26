@@ -199,13 +199,7 @@ public sealed partial class LoopEngine
             || (await workItems.GetWorkItemAsync(run.WorkItemId))?.Status != RemoteWorkItemStatus.HumanFeedback)
             throw new InvalidOperationException(RetryOfEndedRunRefused);
         if (claims is not null)
-            switch (await claims.TakeBackAsync(run, RemoteWorkItemStatus.Running))
-            {
-                case ClaimCheck.Refused refused:
-                    throw new InvalidOperationException(refused.Reason);
-                case ClaimCheck.NoAnswer:
-                    throw new InvalidOperationException("The WorkItem Server did not answer. Nothing was changed.");
-            }
+            (await claims.TakeBackAsync(run, RemoteWorkItemStatus.Running)).Require();
 
         await eventLog.AppendAlongsideAsync(run.Id, EventType.RunReopened,
             $"Reopened to retry {target.NodeLabel ?? "a step"}", target.LoopNodeId, target.Id, edgeName: null,

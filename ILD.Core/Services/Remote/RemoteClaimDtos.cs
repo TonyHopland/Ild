@@ -62,8 +62,21 @@ public sealed class RemoteWorkItemChanges
     public IReadOnlyList<string> Ids { get; set; } = [];
 }
 
-/// <summary>The WorkItem server refused a change to an item that another ILD holds (HTTP 409); nothing was written.</summary>
-public sealed class WorkItemClaimedException(string claimedBy) : Exception($"Claimed by {claimedBy}")
+/// <summary>
+/// This ILD may not change a work item (HTTP 409); nothing was changed. The message says why, such as "Claimed by Gaming PC".
+/// <see cref="ClaimedBy"/> is null when no ILD holds the item but it was moved on or deleted.
+/// </summary>
+public sealed class WorkItemClaimedException(string reason, string? claimedBy) : Exception(reason)
 {
-    public string ClaimedBy { get; } = claimedBy;
+    public WorkItemClaimedException(string claimedBy) : this($"Claimed by {claimedBy}", claimedBy)
+    {
+    }
+
+    public string? ClaimedBy { get; } = claimedBy;
+}
+
+/// <summary>The WorkItem server did not say whether this ILD may act on a work item (HTTP 503); nothing was changed.</summary>
+public sealed class WorkItemServerNoAnswerException() : Exception(Text)
+{
+    public const string Text = "The WorkItem Server did not answer. Nothing was changed.";
 }

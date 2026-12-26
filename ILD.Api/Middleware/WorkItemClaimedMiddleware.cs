@@ -3,8 +3,8 @@ using ILD.Core.Services.Remote;
 namespace ILD.Api.Middleware;
 
 /// <summary>
-/// Answers a request that tried to change a work item another ILD holds with 409 and who holds it. The WorkItem server
-/// refuses each such write itself, so nothing was changed there.
+/// Answers a request that tried to change a work item another ILD holds with 409 and who holds it, and one the WorkItem
+/// server could not be asked about with 503. Nothing was changed in either case.
 /// </summary>
 public sealed class WorkItemClaimedMiddleware(RequestDelegate next)
 {
@@ -16,9 +16,18 @@ public sealed class WorkItemClaimedMiddleware(RequestDelegate next)
         }
         catch (WorkItemClaimedException claimed) when (!context.Response.HasStarted)
         {
-            context.Response.Clear();
-            context.Response.StatusCode = StatusCodes.Status409Conflict;
-            await context.Response.WriteAsJsonAsync(new { error = claimed.Message, claimedBy = claimed.ClaimedBy });
+            await AnswerAsync(context, StatusCodes.Status409Conflict, new { error = claimed.Message, claimedBy = claimed.ClaimedBy });
         }
+        catch (WorkItemServerNoAnswerException noAnswer) when (!context.Response.HasStarted)
+        {
+            await AnswerAsync(context, StatusCodes.Status503ServiceUnavailable, new { error = noAnswer.Message });
+        }
+    }
+
+    private static Task AnswerAsync<T>(HttpContext context, int status, T body)
+    {
+        context.Response.Clear();
+        context.Response.StatusCode = status;
+        return context.Response.WriteAsJsonAsync(body);
     }
 }
