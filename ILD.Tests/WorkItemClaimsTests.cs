@@ -191,10 +191,12 @@ public sealed class WorkItemClaimsTests : IDisposable
     {
         var (theirs, here) = (Seed(claimNumber: 4), Guid.NewGuid());
         theirs.ServerId = Guid.NewGuid();
+        (theirs.Status, theirs.PrUrl, theirs.HumanFeedbackReason) = (LoopRunStatus.WaitingHuman, "https://git.test/pulls/1", HumanFeedbackReasons.PrAwaitingMerge);
         _db.Context.AppSettings.Add(new AppSetting { Key = LoopRun.ServerIdSetting, Value = here.ToString() });
         _db.Context.SaveChanges();
 
         Assert.Null(await _db.LoopRuns.GetActiveByWorkItemAsync(theirs.WorkItemId));
+        Assert.Empty(await _db.LoopRuns.GetPrAwaitingMergeRunsAsync());
         Assert.True(await _claims.IsOfAnotherServerAsync(theirs, TestContext.Current.CancellationToken));
     }
 

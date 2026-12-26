@@ -115,7 +115,12 @@ public sealed partial class LoopEngine
                     _logger.LogWarning(ex, "Run {RunId}: node {NodeId} could not start; trying again", run.Id, node.Id);
                     var claim = new RunClaim(sp, run, ct);
                     heldWhenItFailed = await claim.IsHeldAsync();
-                    if (!heldWhenItFailed) await claim.WaitAsync();
+                    if (!heldWhenItFailed)
+                    {
+                        await claim.WaitAsync();
+                        // Also takes back what the run says it waits for: the node may now run for hours.
+                        await claim.WaitUntilHeldAsync();
+                    }
                     await enumerator.DisposeAsync();
                     enumerator = executor.ExecuteAsync(ctx).GetAsyncEnumerator(ct);
                     continue;

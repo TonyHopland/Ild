@@ -38,7 +38,7 @@ public sealed partial class LoopEngine
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
         // Stopping work on this ILD disturbs no other, so it asks nobody.
-        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => r.IsPaused = true)) return;
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => (r.IsPaused, r.ServerWait) = (true, null))) return;
         if (_runCts.TryGetValue(runId, out var cts))
         {
             try { cts.Cancel(); } catch { }
@@ -188,6 +188,7 @@ public sealed partial class LoopEngine
             {
                 r.Status = LoopRunStatus.WaitingHuman;
                 r.IsHalted = true;
+                r.ServerWait = null;
                 r.HumanFeedbackReason = HumanFeedbackReasons.RunHalted;
             }))
             return;

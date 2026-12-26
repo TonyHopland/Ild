@@ -112,6 +112,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     private readonly IWorkItemClaims? _claims;
     private readonly BranchHolds _branchHolds;
     private readonly IRecoveryManager? _recovery;
+    private readonly IWorkItemServerOptionsResolver? _serverOptions;
 
     public RemoteWorkItemCoordinator(
         IWorkItemServerClient client,
@@ -127,8 +128,10 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         IShutdownState? shutdown = null,
         IWorkItemClaims? claims = null,
         IRecoveryManager? recovery = null,
-        BranchHolds? branchHolds = null)
+        BranchHolds? branchHolds = null,
+        IWorkItemServerOptionsResolver? serverOptions = null)
     {
+        _serverOptions = serverOptions;
         _client = client;
         _engine = engine;
         _loopRunStore = loopRunStore;
@@ -145,9 +148,14 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         _branchHolds = branchHolds ?? new BranchHolds();
     }
 
+    // A save of the address holds the claim gate, so what a caller read before it got its turn may be the old one.
+    private async Task<WorkItemServerOptions> CurrentAsync(WorkItemServerOptions read, CancellationToken ct)
+        => _serverOptions is null ? read : await _serverOptions.ResolveForRepositoryAsync(null, ct);
+
     public async Task<PollCycleResult> RunPollCycleAsync(WorkItemServerOptions opts, int maxConcurrent, bool claimReadyItems = true, CancellationToken ct = default)
     {
         using var claimTurn = await _claimGate.EnterAsync(ct);
+        opts = await CurrentAsync(opts, ct);
 
         // Before anything else, so a run that lost its item is ended rather than
         // driven on, and neither holds a slot nor keeps the item from being
@@ -359,6 +367,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     public async Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
     {
         using var claimTurn = await _claimGate.EnterAsync(ct);
+        opts = await CurrentAsync(opts, ct);
         // Checked once in, because the wait for a pass can outlast the moment
         // shutdown began; the pass itself stops claiming then.
         if (_shutdown.IsStopping) return HandStartResult.ShuttingDown;

@@ -37,15 +37,7 @@ public class LoopRunStore : ILoopRunStore
     /// Only the runs whose item is on the server in use: a run of another server has its item's number by chance. All
     /// of them while no server has said which it is.
     /// </summary>
-    private async Task<IQueryable<LoopRun>> OfThisServerAsync(IQueryable<LoopRun> runs)
-        => await ServerIdAsync() is { } server ? runs.Where(r => r.ServerId == null || r.ServerId == server) : runs;
-
-    private async Task<Guid?> ServerIdAsync()
-    {
-        var value = await _db.AppSettings.AsNoTracking()
-            .Where(s => s.Key == LoopRun.ServerIdSetting).Select(s => s.Value).FirstOrDefaultAsync();
-        return Guid.TryParse(value, out var id) ? id : null;
-    }
+    private Task<IQueryable<LoopRun>> OfThisServerAsync(IQueryable<LoopRun> runs) => runs.OfThisServerAsync(_db);
 
     public async Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null)
     {
@@ -300,7 +292,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetPrAwaitingMergeRunsAsync()
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.Status == LoopRunStatus.WaitingHuman
                 && r.PrUrl != null
                 && r.HumanFeedbackReason == HumanFeedbackReasons.PrAwaitingMerge)
@@ -591,7 +583,7 @@ public class LoopRunStore : ILoopRunStore
 
     public async Task CreateRunAsync(LoopRun run)
     {
-        run.ServerId ??= await ServerIdAsync();
+        run.ServerId ??= await _db.WorkItemServerIdAsync();
         _db.LoopRuns.Add(run);
         try
         {

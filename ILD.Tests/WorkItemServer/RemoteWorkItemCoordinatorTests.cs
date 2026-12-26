@@ -287,6 +287,34 @@ public sealed class RemoteWorkItemCoordinatorTests
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_address_saved_while_a_claim_waits_for_its_turn_is_the_one_it_uses(bool byHand)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var saved = new WorkItemServerOptions { BaseUrl = "http://new.test", ApiKey = "key" };
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.PollAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemotePollResponse());
+        var resolver = new Mock<IWorkItemServerOptionsResolver>();
+        resolver.Setup(r => r.ResolveForRepositoryAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(saved);
+        var gate = new ReadyClaimGate();
+        var sut = new RemoteWorkItemCoordinator(client.Object, new Mock<ILoopEngine>().Object, NoLiveRuns(), TestActors.Instance,
+            claimGate: gate, serverOptions: resolver.Object);
+
+        // The save holds the gate, and Opts is what was read before it.
+        var save = await gate.EnterAsync(ct);
+        Task waiting = byHand
+            ? sut.StartIgnoringRepositoryLimitAsync(Opts, "WI-1", 1, TestActors.Human, ct)
+            : sut.RunPollCycleAsync(Opts, maxConcurrent: 1, ct: ct);
+        save.Dispose();
+        await waiting;
+
+        var asked = Assert.Single(client.Invocations, i => i.Method.Name is nameof(IWorkItemServerClient.PollAsync) or nameof(IWorkItemServerClient.GetAsync));
+        Assert.Same(saved, asked.Arguments[0]);
+    }
+
     private static IWorkItemClaims Claims(ClaimSweep sweep, params Guid[] takenBack)
     {
         var claims = new Mock<IWorkItemClaims>();

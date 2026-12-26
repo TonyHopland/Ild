@@ -3,6 +3,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -102,7 +103,7 @@ public class AgentLoopRunsController : AgentControllerBase
 
         var query = _db.LoopRuns.AsNoTracking();
         if (!string.IsNullOrEmpty(workItemId))
-            query = query.Where(r => r.WorkItemId == workItemId);
+            query = (await query.OfThisServerAsync(_db)).Where(r => r.WorkItemId == workItemId);
         if (templateGuid is Guid template)
             query = query.Where(r => r.LoopTemplateVersion.LoopTemplateId == template);
         if (fromDate is DateOnly fromDay)

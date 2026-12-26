@@ -4,6 +4,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Microsoft.EntityFrameworkCore;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -111,6 +112,8 @@ public sealed class LoopEngineClaimTests : IDisposable
         _h.AddNode("ai", NodeType.AI);
         var runId = _h.SeedRun("ai", LoopRunStatus.Running).Id;
         SeedVisit(LoopRunNodeStatus.Running);
+        using (var waiting = _h.Db.Fresh())
+            waiting.LoopRuns.Where(r => r.Id == runId).ExecuteUpdate(s => s.SetProperty(r => r.ServerWait, "The WorkItem Server does not answer."));
         _claims.Answer = FakeClaims.NoAnswer;
         OnMoveTo(RemoteWorkItemStatus.HumanFeedback).Returns(() => throw new HttpRequestException("away"));
 
@@ -123,6 +126,7 @@ public sealed class LoopEngineClaimTests : IDisposable
 
         var run = _h.ReloadRun();
         Assert.Equal((action == "pause", action == "halt", action == "cancel"), (run.IsPaused, run.IsHalted, run.ItemToMove));
+        Assert.Null(run.ServerWait);
     }
 
     [Fact]
@@ -194,21 +198,29 @@ public sealed class LoopEngineClaimTests : IDisposable
         Assert.Single(_h.ReloadEvents(), e => e.EventType == (end == LoopRunStatus.Completed ? EventType.LoopRunCompleted : EventType.LoopRunCancelled));
     }
 
-    [Fact]
-    public async Task A_node_that_cannot_read_its_item_waits_for_the_server_instead_of_failing()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_node_that_cannot_read_its_item_waits_for_the_server_instead_of_failing(int failures)
     {
         _h.AddNode("ask", NodeType.Human);
         _h.Registry.Register(new HumanNodeExecutor());
         _h.SeedRun("ask");
-        _h.WorkItemsMock.SetupSequence(m => m.GetWorkItemAsync(_h.WorkItemId))
-            .ThrowsAsync(new HttpRequestException("away")).ThrowsAsync(new HttpRequestException("away again"))
-            .ReturnsAsync(new WorkItemView { Id = _h.WorkItemId });
+        var saidWhileItWentOn = "never read";
+        var reads = 0;
+        _h.WorkItemsMock.Setup(m => m.GetWorkItemAsync(_h.WorkItemId)).Returns(() =>
+        {
+            if (++reads <= failures) throw new HttpRequestException("away");
+            if (reads == failures + 1) saidWhileItWentOn = _h.ReloadRun().ServerWait;
+            return Task.FromResult<WorkItemView?>(new WorkItemView { Id = _h.WorkItemId });
+        });
         _claims.Answer = FakeClaims.NoAnswer;
 
         await _h.LaunchAsync();
         await _h.WaitUntilIdleAsync();
 
         Assert.Equal((1, HumanFeedbackReasons.HumanInputNeeded), (_claims.Waits, _h.ReloadRun().HumanFeedbackReason));
+        Assert.Null(saidWhileItWentOn);
     }
 
     [Fact]
