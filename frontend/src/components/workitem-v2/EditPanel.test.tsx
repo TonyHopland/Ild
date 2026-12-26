@@ -116,6 +116,57 @@ describe("EditPanel repository", () => {
   });
 });
 
+describe("EditPanel leaving a matched repository alone", () => {
+  const update = () => vi.spyOn(authServices.workItemService, "update");
+  const panel = (workItem: WorkItem, detail = makeDetail()) => (
+    <EditPanel workItem={workItem} detail={detail} onSave={vi.fn()} onDone={vi.fn()} />
+  );
+  const choose = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value } });
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+  test("a new title sends no repository, also when the item was moved while the form was open", async () => {
+    const sent = update().mockResolvedValue(makeWorkItem());
+    const { rerender } = render(panel(makeWorkItem()));
+    rerender(panel(makeWorkItem({ repositoryId: "repo-b" })));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+    await save();
+    expect(sent.mock.calls[0][1]).toMatchObject({ title: "Renamed" });
+    expect(sent.mock.calls[0][1]).not.toHaveProperty("repositoryId");
+  });
+
+  test("choosing another repository and then the first again sends none", async () => {
+    const sent = update().mockResolvedValue(makeWorkItem());
+    render(panel(makeWorkItem()));
+    choose("repo-b");
+    choose("repo-a");
+    await save();
+    expect(sent.mock.calls[0][1]).not.toHaveProperty("repositoryId");
+  });
+
+  test("going back to the first after a save that kept the form open sends it", async () => {
+    const sent = update().mockResolvedValue(makeWorkItem({ repositoryId: "repo-b" }));
+    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem());
+    const detail = makeDetail();
+    detail.editAttachments.hasPending = () => true;
+    detail.editAttachments.uploadAll = async () => ({
+      ok: false,
+      abandoned: false,
+      errors: ["Too large."],
+      storedNames: [],
+    });
+    render(panel(makeWorkItem(), detail));
+    choose("repo-b");
+    await save();
+    choose("repo-a");
+    await save();
+    expect(sent.mock.calls.map(([, data]) => data.repositoryId)).toEqual(["repo-b", "repo-a"]);
+  });
+});
+
 describe("EditPanel with a repository this ILD does not have", () => {
   const theirs = makeWorkItem({
     repositoryId: null,
