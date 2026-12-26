@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 - **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
+- **Work items name their repository by its address, and a card says when this ILD does not have it.**
+- **A repository can list other addresses, so its work items still find it after a rename or move.**
 
 ### Changed
 
@@ -47,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opening a work item shows its run's checks faster.**
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
+- **A repository's URL must name a host and a path, and no two repositories can have the same address.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
 
 ### Removed
@@ -95,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and update ILD and the WorkItem Server together.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
+- **Existing work items do not start until you fill in their addresses once, in Settings → Repositories.** Do it only on the ILD they were made on.
 - **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
 
 ## [0.32.0] - 2026-12-19

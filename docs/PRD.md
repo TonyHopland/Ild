@@ -31,6 +31,7 @@ The product should let a developer:
 
 - The WorkItem Server is authoritative for work-item state. Its API must stay implementable over an external tracker such as GitHub Issues or Azure DevOps Boards, so Ild-specific state about a work item lives on the ILD instance ([ADR-0025](./adr/0025-workitem-server-contract-is-tracker-mappable.md)).
 - Work items carry title, description, status, priority, tags, dependencies, linked pull requests, and repository ID. Repository ID and the existing optional creating loop-run ID and human-feedback actions do not fit that contract and are left for the audit ADR-0025 calls for.
+- A work item names its repository by address, so that every ILD on a board finds its own copy of it. Only the address decides: an ILD that has no single repository with that address does not start the item ([ADR-0057](./adr/0057-a-work-item-names-its-repository-by-address.md)). The repository ID is local to the ILD that wrote it.
 - `Transition(Running)` must remain the only validated claim operation on the shared server.
 - Heartbeats must refresh active items so stale work can be reclaimed back to `Ready`.
 - Human responses go only to the item's active run while it waits on a person, and move the item from `HumanFeedback` to `Running` as that run resumes; `WaitingForIld` is only for ILD-internal waits.

@@ -75,6 +75,20 @@ ILD does not start otherwise. After that upgrade:
 - On Kubernetes, apply the RBAC and create the tools claim from
   [Kubernetes run host](#kubernetes-run-host) before starting the new version.
 
+The release in which work items name their repository by address
+([ADR-0057](adr/0057-a-work-item-names-its-repository-by-address.md)) leaves existing items
+without one, and an item that has a repository but no address does not start. Update ILD and
+the WorkItem Server together. Then, once, under **Settings → Repositories**, fill in the
+addresses:
+
+- Do it only on the ILD the items were made on. It reads the repository ids on the items as
+  its own, so another ILD on the same WorkItem Server could write wrong addresses.
+- Look at the preview first. It lists repositories that share an address, whose items cannot
+  start until only one of them has it, and items it cannot give an address; choose the
+  repository of those again on the item.
+- Do it again after restoring work items from a backup made before, or after running an older
+  ILD on the same board. It never overwrites an address.
+
 The release that stores saved AI sessions in compressed chunks converts the existing
 ones in the background after startup, one at a time; the app is usable meanwhile, and a
 session previewed before its turn says it is still being converted. When
@@ -400,6 +414,8 @@ A backup is one encrypted file. Its passphrase (at least 12 characters) is never
 2. Restore the **ILD data**, within 15 minutes.
 
 The order is not a convention: when ILD starts it cancels every run whose work item is gone or Done, so the work items must be there first. The WorkItem Server hands a claimed item back to Ready after 15 minutes without a heartbeat. Its import sets the heartbeat of every claimed item to the import time, and ILD takes the heartbeats over once the ILD data is restored and ILD has restarted. After those 15 minutes ILD claims the items back, but another ILD on the same WorkItem Server may have taken them, which is why the second step has 15 minutes.
+
+Work items from a backup made before they named their repository by address do not start until you fill in the addresses again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
 
 A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering or an agent terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 

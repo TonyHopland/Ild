@@ -8,6 +8,14 @@
 
 Confirm the WorkItem Server is configured (under Settings → WorkItem Server) with a URL, a valid WorkItem API key, and poll settings. The poller remains effectively disabled until that configuration exists.
 
+**A work item stays Ready and its card names a repository problem**
+
+ILD finds an item's repository by address and does not guess. What the card says decides what to do:
+
+- **No repository address**: the item is from before items had one, or an older ILD made or moved it. Fill in the addresses under Settings → Repositories, on the ILD the item was made on; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
+- **Missing repository**: no repository of this ILD has the item's address. Add the repository, or, if it was renamed or moved, add the old address to its other addresses.
+- **Several repositories match**: more than one repository of this ILD has the address. Leave it on one of them.
+
 **A work item is stuck in `Running` remotely**
 
 The WorkItem Server returns a running item to Ready when heartbeats stop arriving for 15 minutes. An ILD that still has a live run for the item claims it back when it starts, or when it reaches the server again, also while the scheduler is paused. Check that ILD is still tracking the item and that the poller is reaching the remote server.
