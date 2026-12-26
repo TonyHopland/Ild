@@ -37,7 +37,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(WorkItemDependentDto)] = "Id Title",
         [typeof(PollResponse)] = "ActiveItems ReadyItems",
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
-        [typeof(IldDefaultDto)] = "Id Ild ExpectedRepositoryId",
+        [typeof(IldDefaultDto)] = "Id Ild ExpectedRepositoryId ExpectedTags ExpectedAiProviderOverrideId",
         [typeof(IldDefaultsResponse)] = "Written",
     };
 
@@ -46,6 +46,7 @@ public sealed class WorkItemServerContractRuleTests
     {
         [2] = ("Version Permissions", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
         [3] = ("Version Permissions RepositoryAddress", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
+        [4] = ("Version Permissions RepositoryAddress LoopName AgentName", "OpenPr Merge PrComments IssueComments CreateWorkItems"),
     };
 
     private static string[] Fields(Type type) => type.IsEnum

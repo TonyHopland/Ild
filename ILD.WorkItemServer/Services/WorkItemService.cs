@@ -29,8 +29,8 @@ public interface IWorkItemService
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives each item what its Ild block lacks of the one given: the whole block, the permissions or the repository
-    /// address. Nothing an item has is overwritten, and an item whose block cannot be read is skipped. Each item is
+    /// Gives each item what its Ild block lacks of the one given: the whole block, the permissions, the repository address or a
+    /// name. Nothing an item has is overwritten, and an item whose block cannot be read is skipped. Each item is
     /// written on its own, atomically. Nothing changes the item's <c>UpdatedAt</c> and no history row is written: this is
     /// housekeeping, not an edit. Returns how many it wrote.
     /// </summary>
@@ -250,7 +250,7 @@ public sealed class WorkItemService : IWorkItemService
     {
         var ids = defaults.Select(d => d.Id).Distinct().ToList();
         var stored = await _db.WorkItems.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => new StoredFacts(x.IldJson, x.RepositoryId), ct);
+            .ToDictionaryAsync(x => x.Id, x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId), ct);
         var written = 0;
         foreach (var item in defaults)
             if (item.Ild != null && stored.TryGetValue(item.Id, out var seen) && await FillIldAsync(seen, item, item.Ild, ct))
@@ -258,11 +258,12 @@ public sealed class WorkItemService : IWorkItemService
         return written;
     }
 
-    private sealed record StoredFacts(string? IldJson, Guid? RepositoryId);
+    /// <summary>The block and what its address and names were worked out from.</summary>
+    private sealed record StoredFacts(string? IldJson, Guid? RepositoryId, string TagsJson, Guid? AiProviderOverrideId);
 
     /// <summary>
-    /// Whether the item lacked something and got it. The write is conditional on the block and the repository it was worked
-    /// out from, and worked out again when another writer was first.
+    /// Whether the item lacked something and got it. The write is conditional on the facts it was worked out from, and
+    /// worked out again when another writer was first.
     /// </summary>
     private async Task<bool> FillIldAsync(StoredFacts seen, IldDefaultDto item, IldBlockDto defaults, CancellationToken ct)
     {
@@ -271,23 +272,38 @@ public sealed class WorkItemService : IWorkItemService
             string? json;
             try
             {
-                json = WorkItemMapper.FillIld(seen.IldJson, defaults,
-                    withAddress: item.ExpectedRepositoryId == null || item.ExpectedRepositoryId == seen.RepositoryId);
+                json = WorkItemMapper.FillIld(seen.IldJson, StillTrueOf(seen, item, defaults));
             }
             catch (JsonException)
             {
                 return false;
             }
             if (json == null) return false;
-            var (seenJson, seenRepositoryId) = seen;
-            var rows = await _db.WorkItems.Where(x => x.Id == item.Id && x.IldJson == seenJson && x.RepositoryId == seenRepositoryId)
+            var (seenJson, seenRepositoryId, seenTags, seenOverrideId) = seen;
+            var rows = await _db.WorkItems
+                .Where(x => x.Id == item.Id && x.IldJson == seenJson && x.RepositoryId == seenRepositoryId
+                    && x.TagsJson == seenTags && x.AiProviderOverrideId == seenOverrideId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
             if (rows > 0) return true;
             if (await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
-                    .Select(x => new StoredFacts(x.IldJson, x.RepositoryId)).FirstOrDefaultAsync(ct) is not { } now) return false;
+                    .Select(x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId))
+                    .FirstOrDefaultAsync(ct) is not { } now) return false;
             seen = now;
         }
     }
+
+    /// <summary>The defaults without the parts whose expectation the item no longer meets.</summary>
+    private static IldBlockDto StillTrueOf(StoredFacts seen, IldDefaultDto item, IldBlockDto defaults) => new()
+    {
+        Version = defaults.Version,
+        Permissions = defaults.Permissions,
+        RepositoryAddress = item.ExpectedRepositoryId is { } repository && repository != seen.RepositoryId ? null : defaults.RepositoryAddress,
+        LoopName = item.ExpectedTags is { } tags && !SameTags(tags, WorkItemMapper.DeserializeTags(seen.TagsJson)) ? null : defaults.LoopName,
+        AgentName = item.ExpectedAiProviderOverrideId is { } agent && agent != seen.AiProviderOverrideId ? null : defaults.AgentName,
+        Extra = defaults.Extra,
+    };
+
+    private static bool SameTags(IReadOnlyList<string> a, IReadOnlyList<string> b) => a.ToHashSet().SetEquals(b);
 
     public async Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default)
     {
@@ -295,10 +311,11 @@ public sealed class WorkItemService : IWorkItemService
         // block being the expected one, so the write lock is held from the check until the commit and nothing
         // can change the block between them. Nothing else is written, nor any history, when it does not match.
         // The same holds for the editable fields the request expects: they are compared in memory under that lock.
-        // A new block or repository is checked against the stored block too, so it takes the lock as well: a defaults
-        // write in between would otherwise lose its address, or leave the old repository's on the item.
+        // A new block, repository, AI agent or list of tags is checked against the stored block too, so it takes the lock as
+        // well: a defaults write in between would otherwise lose its address or a name, or leave the old one on the item.
         var conditional = req.ExpectedIld != null || req.ExpectNoIld;
         await using var transaction = conditional || req.Expected != null || req.Ild != null || req.RepositoryId != null
+                || req.Tags != null || req.AiProviderOverride != null
             ? await _db.Database.BeginTransactionAsync(ct)
             : null;
         if (transaction != null)
@@ -322,10 +339,18 @@ public sealed class WorkItemService : IWorkItemService
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
         var changesRepository = req.RepositoryId != null && req.RepositoryId != w.RepositoryId;
-        var storedIld = req.Ild != null || changesRepository ? WorkItemMapper.ReadIld(w) : null;
+        // An ILD from before the names sends no block, and the loop its new tags choose or its new agent is another one.
+        var changesLoop = req.Ild == null && req.Tags != null && !SameTags(req.Tags, WorkItemMapper.ReadTags(w));
+        var changesAgent = req.Ild == null && req.AiProviderOverride is { } mode
+            && (mode != w.AiProviderOverride || req.AiProviderOverrideId != w.AiProviderOverrideId);
+        var storedIld = req.Ild != null || changesRepository || changesLoop || changesAgent ? WorkItemMapper.ReadIld(w) : null;
         // The stored address names the repository the item leaves, and an ILD from before addresses does not send the new one.
         var clearsAddress = changesRepository && storedIld?.RepositoryAddress != null;
+        var clearsLoop = changesLoop && storedIld?.LoopName != null;
+        var clearsAgent = changesAgent && storedIld?.AgentName != null;
         if (clearsAddress) storedIld!.RepositoryAddress = null;
+        if (clearsLoop) storedIld!.LoopName = null;
+        if (clearsAgent) storedIld!.AgentName = null;
         if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(storedIld, req.Ild) is { } replaceError)
             throw new InvalidIldBlockException(replaceError);
         if (req.Expected != null && !Holds(w, req.Expected))
@@ -358,7 +383,7 @@ public sealed class WorkItemService : IWorkItemService
             w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
         if (req.Ild != null)
             WorkItemMapper.WriteIld(w, req.Ild);
-        else if (clearsAddress)
+        else if (clearsAddress || clearsLoop || clearsAgent)
             WorkItemMapper.WriteIld(w, storedIld);
         // Not retroactive either: a run pins the repository it was created on.
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;

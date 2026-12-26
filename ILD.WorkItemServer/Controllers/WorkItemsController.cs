@@ -87,7 +87,7 @@ public sealed class WorkItemsController : ControllerBase
         }
     }
 
-    /// <summary>Gives a batch of items the block, permissions or repository address they lack and overwrites nothing, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
+    /// <summary>Gives a batch of items the block, permissions, repository address or names they lack and overwrites nothing, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
     [HttpPost("ild/defaults")]
     public async Task<ActionResult<IldDefaultsResponse>> WriteIldDefaults([FromBody] List<IldDefaultDto> defaults, CancellationToken ct)
     {

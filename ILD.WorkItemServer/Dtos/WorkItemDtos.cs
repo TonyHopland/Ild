@@ -69,6 +69,16 @@ public sealed class IldBlockDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RepositoryAddress { get; set; }
 
+    public const int NameMaxLength = 256;
+
+    /// <summary>The name of the loop the item runs. Trimmed by the client and stored as given; null when none is chosen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoopName { get; set; }
+
+    /// <summary>The name of the AI agent <c>AiProviderOverrideId</c> stands for, whose id means something only to the ILD that set it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentName { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -162,7 +172,8 @@ public sealed class UpdateWorkItemRequest
 
     /// <summary>
     /// Replaces the item's whole Ild block. Null leaves it untouched, apart from what a new <see cref="RepositoryId"/>
-    /// clears; a block cannot be removed once set.
+    /// clears, new <see cref="Tags"/> (the loop name) and a new AI provider override (the agent name): an ILD that knows
+    /// those names sends the block with them. A block cannot be removed once set.
     /// </summary>
     public IldBlockDto? Ild { get; set; }
 
@@ -390,6 +401,12 @@ public sealed class IldDefaultDto
 
     /// <summary>When given, the address of <see cref="Ild"/> is filled in only while this is the item's <c>RepositoryId</c>.</summary>
     public Guid? ExpectedRepositoryId { get; set; }
+
+    /// <summary>When given, the loop name of <see cref="Ild"/> is filled in only while these are the item's tags.</summary>
+    public IReadOnlyList<string>? ExpectedTags { get; set; }
+
+    /// <summary>When given, the agent name of <see cref="Ild"/> is filled in only while this is the item's <c>AiProviderOverrideId</c>.</summary>
+    public Guid? ExpectedAiProviderOverrideId { get; set; }
 }
 
 public sealed class IldDefaultsResponse
