@@ -32,9 +32,9 @@ public sealed class BranchHolds
 
     public void Clear() => _holds = Empty;
 
-    /// <summary>The server refuses a claim with a sentence only; this is the one it has for a branch.</summary>
-    public static BranchHold? From(string? refusal)
-        => refusal is not null && refusal.StartsWith("The branch ", StringComparison.Ordinal) && refusal.Contains(" is in use by #", StringComparison.Ordinal)
-            ? new BranchHold(refusal)
+    /// <summary>The hold a claim's answer tells of, or null.</summary>
+    public static BranchHold? From(RemoteTransitionResponse claim)
+        => !claim.Success && claim.Refusal == RemoteTransitionResponse.BranchInUse
+            ? new BranchHold(claim.Reason ?? "The branch is in use by another work item")
             : null;
 }

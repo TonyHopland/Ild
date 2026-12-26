@@ -116,7 +116,7 @@ The standalone server owns work-item state and claim semantics (see [ADR-0001](.
 
 **Taking and keeping an item.**
 
-- A transition of a Ready item that nobody holds to Running claims it: the number goes up, the caller becomes the holder, and the answer carries `claimNumber`. Any other item refuses it. An item with a `branchNameOverride` is refused while another claimed item of the same repository address has that branch.
+- A transition of a Ready item that nobody holds to Running claims it: the number goes up, the caller becomes the holder, and the answer carries `claimNumber`. Any other item refuses it. An item with a `branchNameOverride` is refused while another claimed item of the same repository address has that branch; the answer then says `refusal: "branchInUse"`, which is null for any other refusal, next to the `reason` for people.
 - `POST /workitems/heartbeat` `{ held: [{ id, number }] }` keeps the caller's claims and answers `{ items: [{ id, state, status, claimedBy }] }`. `state` is `held`, `lapsed` (it timed out and the caller can take it back), `lost` (`claimedBy` has it), `moved` (someone moved it on) or `gone`. `GET /workitems/poll` heartbeats the ids it is given too, but only those the caller holds.
 - `POST /workitems/{id}/claim/resume` `{ number, status, actions?, reason? }` takes an item back in place as `Running`, `HumanFeedback` or `WaitingForIld`, keeping its number. It is refused unless the caller was the last holder, nobody holds the item now and the number is still the same.
 

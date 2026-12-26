@@ -259,6 +259,12 @@ public sealed class TransitionResponse
 
     /// <summary>The name of the other ILD that holds the item, when that is why the move was refused.</summary>
     public string? ClaimedBy { get; set; }
+
+    /// <summary>The kind of refusal, for those a caller tells from the rest; else null. <see cref="Reason"/> is for people.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Another claimed item works on the item's branch.</summary>
+    public const string BranchInUse = "branchInUse";
 }
 
 /// <summary>

@@ -393,7 +393,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             TargetStatus = RemoteWorkItemStatus.Running,
             Reason = claimReason,
         }, actor, ct);
-        var branchHoldChanged = _branchHolds.Set(ready.Id, claim.Success ? null : BranchHolds.From(claim.Reason));
+        var branchHoldChanged = _branchHolds.Set(ready.Id, BranchHolds.From(claim));
         if (!claim.Success)
         {
             if (branchHoldChanged && claim.ActualStatus == RemoteWorkItemStatus.Ready)

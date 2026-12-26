@@ -393,6 +393,12 @@ public sealed class RemoteTransitionResponse
 
     /// <summary>The ILD that holds the item, when that is why the move was refused.</summary>
     public string? ClaimedBy { get; set; }
+
+    /// <summary>The kind of refusal, such as <see cref="BranchInUse"/>, or null when the server names none.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Another claimed item works on the item's branch.</summary>
+    public const string BranchInUse = "branchInUse";
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemRequest: a drop spot, and the status to move to with it.</summary>

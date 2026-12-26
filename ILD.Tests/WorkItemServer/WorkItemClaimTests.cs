@@ -342,7 +342,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
 
         var answer = await MoveAsync(_cluster, second, WorkItemStatus.Running);
 
-        Assert.Equal((allowed, allowed ? null : $"The branch release is in use by #{first}"), (answer.Success, answer.Reason));
+        Assert.Equal(allowed ? (true, null, null) : (false, $"The branch release is in use by #{first}", "branchInUse"),
+            (answer.Success, answer.Reason, answer.Refusal));
         if (allowed) return;
         await SilentFor20MinutesAsync();
         await OkAsync(MoveAsync(_cluster, second, WorkItemStatus.Running));

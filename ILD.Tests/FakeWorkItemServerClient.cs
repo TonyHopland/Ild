@@ -218,6 +218,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         Reason = resp.Reason,
         ClaimNumber = resp.ClaimNumber,
         ClaimedBy = resp.ClaimedBy,
+        Refusal = resp.Refusal,
     };
 
     public async Task<RemoteReorderWorkItemResponse> ReorderAsync(WorkItemServerOptions opts, string id, RemoteReorderWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
