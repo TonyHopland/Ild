@@ -4,6 +4,7 @@ import type { WorkItem, WorkItemActorKind, WorkItemHistoryEntry } from "../../ty
 import { workItemService } from "../../services/auth";
 import { ROUTES } from "../../utils/constants";
 import { formatRelativeTime } from "../../utils/relativeTime";
+import { UNKNOWN_REPOSITORY } from "../../utils/repositoryName";
 import { useChatInbox } from "../ChatInbox";
 import { DescriptionDiff, TagsChange } from "../FieldChanges";
 import "./HistoryPanel.css";
@@ -16,6 +17,7 @@ const FIELD_LABELS: Record<string, string> = {
   tags: "Tags",
   dependencies: "Dependencies",
   repository: "Repository",
+  repositoryAddress: "Repository address",
   aiProviderOverride: "AI agent override",
   aiProviderOverrideId: "AI agent",
   branchNameOverride: "Branch name",
@@ -151,6 +153,61 @@ function isUnset(entry: WorkItemHistoryEntry) {
   return entry.newValue === null || entry.newValue === "" || entry.newValue === "[]";
 }
 
+/** The Ild block of an `ild` entry, its address apart from the rest; null when the value is not a block. */
+function parseIldBlock(
+  value: string | null,
+): { address: string | null; rest: string | null } | null {
+  if (!value) return { address: null, rest: null };
+  try {
+    const block: unknown = JSON.parse(value);
+    if (block === null || typeof block !== "object" || Array.isArray(block)) return null;
+    const { version: _version, repositoryAddress, ...rest } = block as Record<string, unknown>;
+    return {
+      address: typeof repositoryAddress === "string" ? repositoryAddress : null,
+      rest: Object.keys(rest).length > 0 ? JSON.stringify(rest) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The entries of a save with the repository address taken out of the Ild block. A save that also
+ * records the repository says so once, by its name here or else by that address.
+ */
+function withRepositoryAddress(
+  entries: WorkItemHistoryEntry[],
+  repositoryName?: (id: string) => string | null,
+): WorkItemHistoryEntry[] {
+  const ild = entries.find((e) => e.field === "ild");
+  const before = ild && parseIldBlock(ild.oldValue);
+  const after = ild && parseIldBlock(ild.newValue);
+  if (!ild || !before || !after) return entries;
+
+  const nameless = (id: string | null) => !!id && repositoryName?.(id) === UNKNOWN_REPOSITORY;
+  const repository = entries.find((e) => e.field === "repository");
+  const byAddress =
+    repository &&
+    (nameless(repository.oldValue) || nameless(repository.newValue)) &&
+    (repository.kind !== "Changed" || before.address) &&
+    after.address;
+  const address = { ...ild, oldValue: before.address, newValue: after.address };
+  const split = entries.flatMap((entry) => {
+    if (entry.field === "repository")
+      return byAddress ? [{ ...address, field: "repositoryAddress" }] : [entry];
+    if (entry.field !== "ild") return [entry];
+    return [
+      ...(before.address !== after.address && !repository
+        ? [{ ...address, field: "repositoryAddress" }]
+        : []),
+      ...(before.rest !== after.rest
+        ? [{ ...ild, oldValue: before.rest, newValue: after.rest }]
+        : []),
+    ];
+  });
+  return split.length > 0 ? split : entries;
+}
+
 interface Save {
   saveId: string;
   entries: WorkItemHistoryEntry[];
@@ -188,7 +245,8 @@ function SaveEvent({
   repositoryName?: (id: string) => string | null;
 }) {
   const first = save.entries[0];
-  const shown = first.kind === "Changed" ? save.entries : save.entries.filter((e) => !isUnset(e));
+  const entries = withRepositoryAddress(save.entries, repositoryName);
+  const shown = first.kind === "Changed" ? entries : entries.filter((e) => !isUnset(e));
   const what =
     first.kind === "Baseline"
       ? first.username
