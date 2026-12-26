@@ -145,6 +145,7 @@ public class WorkItemManagerTests
             });
         }
         db.Context.SaveChanges();
+        db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running).GetAwaiter().GetResult();
         mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.PrAwaitingMerge).GetAwaiter().GetResult();
         return (id, runId, runNodeId);
     }
@@ -158,6 +159,7 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
         await mgr.TransitionToReadyAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Ready);
 
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
@@ -736,9 +738,8 @@ public class WorkItemManagerTests
         using var _ = db;
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToReadyAsync(TestActors.Human, id);
-        await mgr.TransitionToRunningAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
 
         var ok = await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "PR Awaiting Merge");
 
