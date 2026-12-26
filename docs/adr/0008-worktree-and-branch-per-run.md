@@ -79,3 +79,4 @@ A work item could opt in to continuing a branch that already exists on `origin`;
 - **The base and default branch are refused**, on save and again at run start, since a run would push straight to them.
 - **No guessing.** If `origin` cannot be asked, no run is made and the item is parked.
 - **Still refused:** a branch another run holds, a local branch `origin` does not have, and renaming a live run's branch to a taken name.
+- **Across ILDs** the WorkItem Server allows one claim per custom branch of a repository ([ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md)), since no ILD sees another's worktrees.

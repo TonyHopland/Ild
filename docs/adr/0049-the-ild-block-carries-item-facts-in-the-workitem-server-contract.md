@@ -2,6 +2,8 @@
 
 > **Amended by [ADR-0057](0057-a-work-item-names-its-repository-by-address.md).** Block version 3 adds `repositoryAddress`. A default write now fills in only what an item's block lacks, the permissions or the address, where it used to skip every item that had a block; it still never overwrites. An ILD writes no default permissions for an item whose repository it does not have.
 
+> **Amended by [ADR-0058](0058-a-work-item-stores-the-name-of-its-loop.md).** Block version 4 adds `loopName` and `agentName`. A default write fills them in too where they are absent. Unlike the address, a block that replaces another may leave them out.
+
 Supersedes the rule of [ADR-0025](0025-workitem-server-contract-is-tracker-mappable.md) that all Ild-specific data lives on the Ild instance; generalises [ADR-0046](0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md)'s `linkedIssueUrl`. Model: [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md).
 
 Work item permissions are facts about the item: they have to be read with it, change with it and show in its history. Keeping them on Ild keyed by id (ADR-0025) would mean a second store for every item read, an approval spanning two stores (the reason ADR-0046 moved the issue link onto the server) and no history.
