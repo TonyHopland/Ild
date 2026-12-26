@@ -329,6 +329,7 @@ public sealed class WorkItemService : IWorkItemService
         // compared under the row lock, which is held until the commit, so nothing can change in between. Nothing is
         // written, nor any history, when it does not match.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (req.BranchNameOverride != null) await _claims.TakeTurnAsync(ct);
         if (await _claims.LockAsync(id, ct) is not { } w) return null;
         await _claims.EnsureWritableAsync(w.ClaimInstanceId, ct);
         if (req.ExpectedIld != null || req.ExpectNoIld)
@@ -355,6 +356,11 @@ public sealed class WorkItemService : IWorkItemService
             throw new InvalidIldBlockException(replaceError);
         if (req.Expected != null && !Holds(w, req.Expected))
             throw new WorkItemFieldsConflictException(id);
+        if (w.ClaimInstanceId != null && WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride) is { } newBranch && newBranch != w.BranchNameOverride)
+        {
+            var address = req.Ild != null ? req.Ild.RepositoryAddress : clearsAddress ? null : WorkItemMapper.ReadRepositoryAddress(w.IldJson);
+            if (await _claims.BranchInUseAsync(w, newBranch, address, ct) is { } inUse) throw new BranchInUseException(inUse);
+        }
 
         if (req.Title != null) w.Title = req.Title;
         if (req.Description != null) w.Description = req.Description;
@@ -457,7 +463,8 @@ public sealed class WorkItemService : IWorkItemService
         TransitionResponse moved;
         await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
         {
-            if (MayClaim(req.TargetStatus, req.ClaimNumber)) await _claims.LockClaimingAsync(ct);
+            // Running, or a run's number, may end with the caller holding an item it did not hold.
+            if (req.TargetStatus == WorkItemStatus.Running || req.ClaimNumber != null) await _claims.TakeTurnAsync(ct);
             if (await _claims.LockAsync(id, ct) is not { } w)
                 return new TransitionResponse { Success = false, ActualStatus = WorkItemStatus.Backlog, Reason = "Not found" };
             moved = await ApplyTransitionAsync(w, req, ct);
@@ -472,7 +479,7 @@ public sealed class WorkItemService : IWorkItemService
     public async Task<TransitionResponse?> ResumeClaimAsync(string id, ResumeClaimRequest req, CancellationToken ct = default)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await _claims.LockClaimingAsync(ct);
+        await _claims.TakeTurnAsync(ct);
         if (await _claims.LockAsync(id, ct) is not { } w) return null;
         if (_db.CallerInstanceId == null) return Refused(w, WorkItemClaims.TooOld);
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
@@ -481,9 +488,9 @@ public sealed class WorkItemService : IWorkItemService
 
         var wasHeld = _claims.IsHeldByCaller(w);
         if (!wasHeld && await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
-        if (req.Status == WorkItemStatus.Running && !await DependenciesDoneAsync(w, ct)) return Refused(w, DependenciesNotSatisfied);
 
-        _claims.Hold(w);
+        // The dependencies are not looked at: the run had started already.
+        _claims.TakeBack(w, req.Number);
         await WriteStatusAsync(w, req.Status, req.Actions, req.Reason, claimChanged: !wasHeld, ct);
         await transaction.CommitAsync(ct);
         return Moved(w);
@@ -492,9 +499,6 @@ public sealed class WorkItemService : IWorkItemService
     private const string DependenciesNotSatisfied = "Dependencies not satisfied";
 
     private const string MovedSinceClaimed = "The work item was moved since this ILD claimed it";
-
-    /// <summary>Whether the move can end with the caller holding an item it did not hold, for which claims take turns.</summary>
-    private static bool MayClaim(WorkItemStatus? target, long? claimNumber) => target == WorkItemStatus.Running || claimNumber != null;
 
     private static TransitionResponse Refused(WorkItem w, string reason) => new() { Success = false, ActualStatus = w.Status, Reason = reason };
 
@@ -521,26 +525,24 @@ public sealed class WorkItemService : IWorkItemService
         var wasHeld = _claims.IsHeldByCaller(w);
         var takesBack = req.ClaimNumber != null && !wasHeld;
         // Running is the only validated target: it needs the dependencies done, and from an unclaimed item it is a claim.
-        if (req.TargetStatus == WorkItemStatus.Running && await WhyNotToRunningAsync(w, takesBack, ct) is { } refused) return refused;
+        // A run that takes its item back had started already.
+        if (req.TargetStatus == WorkItemStatus.Running && !takesBack && await WhyNotToRunningAsync(w, ct) is { } refused) return refused;
         if (takesBack && WorkItemClaims.KeepsClaim(req.TargetStatus, req.Release) && await _claims.BranchInUseAsync(w, ct) is { } inUse)
             return RefusedForBranch(w, inUse);
 
-        if (takesBack) _claims.Hold(w);
+        if (req.ClaimNumber is { } claim) _claims.TakeBack(w, claim);
         _claims.ApplyMove(w, req.TargetStatus, req.Release);
         await WriteStatusAsync(w, req.TargetStatus, req.Actions, req.Reason, claimChanged: takesBack || wasHeld != _claims.IsHeldByCaller(w), ct);
         return Moved(w);
     }
 
-    private async Task<TransitionResponse?> WhyNotToRunningAsync(WorkItem w, bool takesBack, CancellationToken ct)
+    private async Task<TransitionResponse?> WhyNotToRunningAsync(WorkItem w, CancellationToken ct)
     {
-        if (!takesBack)
+        if (w.Status == WorkItemStatus.Running) return Refused(w, "Already claimed");
+        if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
         {
-            if (w.Status == WorkItemStatus.Running) return Refused(w, "Already claimed");
-            if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
-            {
-                if (w.Status != WorkItemStatus.Ready) return Refused(w, "Only a Ready item can be claimed");
-                if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
-            }
+            if (w.Status != WorkItemStatus.Ready) return Refused(w, "Only a Ready item can be claimed");
+            if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
         }
         return await DependenciesDoneAsync(w, ct) ? null : Refused(w, DependenciesNotSatisfied);
     }
@@ -654,7 +656,7 @@ public sealed class WorkItemService : IWorkItemService
     public async Task<ReorderWorkItemResponse> ReorderAsync(string id, ReorderWorkItemRequest req, CancellationToken ct = default)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        if (MayClaim(req.TargetStatus, req.ClaimNumber)) await _claims.LockClaimingAsync(ct);
+        await _claims.TakeTurnAsync(ct);
         if (await _claims.LockAsync(id, ct) is not { } w) return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.NotFound };
         if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other)
             return new ReorderWorkItemResponse

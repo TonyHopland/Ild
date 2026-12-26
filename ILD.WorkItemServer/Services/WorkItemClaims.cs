@@ -40,11 +40,12 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     }
 
     /// <summary>
-    /// Makes claims take turns until the transaction ends, so two of them cannot both find a branch free. Taken before
-    /// any item's lock, by every claim: a claim that held an item while it waited here could deadlock with one that
-    /// goes on to renumber the board.
+    /// Makes the writers that look at more than their own item take turns until the transaction ends: claims, so two of them
+    /// cannot both find a branch free, and reorders, which may renumber every item and would deadlock with each other. Taken
+    /// before any item's lock, because a renumbering waits for all of them. For the same reason no other writer locks more
+    /// than one item in a transaction.
     /// </summary>
-    public Task LockClaimingAsync(CancellationToken ct)
+    public Task TakeTurnAsync(CancellationToken ct)
         => db.SweepState.ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSweepAt, x => x.LastSweepAt), ct);
 
     public bool IsHeldByCaller(WorkItem w) => w.ClaimInstanceId != null && w.ClaimInstanceId == Caller;
@@ -67,7 +68,16 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// </summary>
     private static bool WaitsForItsRun(WorkItem w)
         => w.LapsedAt != null
-            || (IsFromBeforeClaims(w) && w.Status is not (WorkItemStatus.Backlog or WorkItemStatus.WorkQueue or WorkItemStatus.Done));
+            || (IsFromBeforeClaims(w) && !IsPutAway(w));
+
+    private static bool IsPutAway(WorkItem w) => w.Status is WorkItemStatus.Backlog or WorkItemStatus.WorkQueue or WorkItemStatus.Done;
+
+    /// <summary>
+    /// Whether the item was restored from before the claim with this number, which nothing else explains: numbers only go up.
+    /// The server then knows of nobody who touched the item since.
+    /// </summary>
+    private bool IsRestoredFromBefore(WorkItem w, long number)
+        => number > w.ClaimNumber && w.ClaimInstanceId == null && Caller != null && !IsPutAway(w);
 
     /// <summary>Not claimed or moved by any ILD with an identity, so the run behind it, if any, is of an ILD that had none then.</summary>
     private static bool IsFromBeforeClaims(WorkItem w) => w is { ClaimInstanceId: null, ClaimNumber: 0, LastInstanceId: null };
@@ -89,11 +99,15 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     public async Task<bool> IsTooOldAsync(CancellationToken ct) => Caller == null && await db.Instances.AnyAsync(ct);
 
     /// <summary>Why the item's branch is not free for a claim, or null.</summary>
-    public async Task<string?> BranchInUseAsync(WorkItem w, CancellationToken ct)
+    public Task<string?> BranchInUseAsync(WorkItem w, CancellationToken ct)
+        => BranchInUseAsync(w, w.BranchNameOverride, WorkItemMapper.ReadRepositoryAddress(w.IldJson), ct);
+
+    /// <summary>Why the branch of the repository at <paramref name="address"/> is not free for this item, or null. The caller has taken its turn.</summary>
+    public async Task<string?> BranchInUseAsync(WorkItem w, string? branch, string? address, CancellationToken ct)
     {
-        if (w.BranchNameOverride is not { } branch || WorkItemMapper.ReadRepositoryAddress(w.IldJson) is not { } address) return null;
+        if (branch == null || address == null) return null;
         var others = await db.WorkItems.AsNoTracking()
-            .Where(x => x.InternalId != w.InternalId && x.ClaimInstanceId != null && x.BranchNameOverride == branch)
+            .Where(x => x.InternalId != w.InternalId && x.ClaimInstanceId != null && x.ClaimedBranch == branch)
             .Select(x => new { x.Id, x.IldJson }).ToListAsync(ct);
         return others.FirstOrDefault(x => WorkItemMapper.ReadRepositoryAddress(x.IldJson) == address) is { } other
             ? $"The branch {branch} is in use by #{other.Id}"
@@ -130,9 +144,16 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         if (target is WorkItemStatus.Done or WorkItemStatus.Ready) w.LastHeartbeatAt = null;
     }
 
-    /// <summary>Makes the caller the holder of the locked item, from now.</summary>
-    public void Hold(WorkItem w)
+    /// <summary>Makes the caller the holder of the locked item under a number that <see cref="MayResume"/> or <see cref="MayMoveAsRun"/> allowed.</summary>
+    public void TakeBack(WorkItem w, long number)
     {
+        w.ClaimNumber = number;
+        Hold(w);
+    }
+
+    private void Hold(WorkItem w)
+    {
+        if (!IsHeldByCaller(w)) w.ClaimedBranch = Caller == null ? null : w.BranchNameOverride;
         w.ClaimInstanceId = Caller;
         w.LastInstanceId = null;
         w.LapsedAt = null;
@@ -143,6 +164,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     {
         w.LastInstanceId = w.ClaimInstanceId;
         w.ClaimInstanceId = null;
+        w.ClaimedBranch = null;
         w.LapsedAt = lapsedAt;
         w.LastHeartbeatAt = null;
     }
@@ -151,11 +173,13 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// Whether the caller may have the item under this number. One it holds already counts, as the answer that gave it
     /// back may have been lost.
     /// </summary>
-    public bool MayResume(WorkItem w, long number) => w.ClaimNumber == number && (IsHeldByCaller(w) || CanResume(w));
+    public bool MayResume(WorkItem w, long number)
+        => IsHeldByCaller(w) ? number >= w.ClaimNumber : (w.ClaimNumber == number && CanResume(w)) || IsRestoredFromBefore(w, number);
 
     /// <summary>Whether a live run of the caller with this claim may move the item.</summary>
     public bool MayMoveAsRun(WorkItem w, long number)
-        => w.ClaimNumber == number && (IsHeldByCaller(w) || (IsLastOfCaller(w) && WaitsForItsRun(w)));
+        => IsHeldByCaller(w) ? number >= w.ClaimNumber
+            : (w.ClaimNumber == number && IsLastOfCaller(w) && WaitsForItsRun(w)) || IsRestoredFromBefore(w, number);
 
     public async Task<HeartbeatResponse> HeartbeatAsync(IReadOnlyList<HeldItemDto> held, CancellationToken ct)
     {
@@ -163,14 +187,18 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         foreach (var claim in held)
         {
             var beaten = await db.WorkItems
-                .Where(w => w.Id == claim.Id && w.ClaimInstanceId == Caller && w.ClaimNumber == claim.Number)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
+                // A lower number of the item is from a restore of the board.
+                .Where(w => w.Id == claim.Id && w.ClaimInstanceId == Caller && w.ClaimNumber <= claim.Number)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(w => w.LastHeartbeatAt, now)
+                    .SetProperty(w => w.ClaimNumber, claim.Number), ct);
             if (beaten == 0 && claim.Number == 0)
                 await db.WorkItems
                     .Where(w => w.Id == claim.Id && w.ClaimInstanceId == null && w.ClaimNumber == 0 && w.LastInstanceId == null
                         && (w.Status == WorkItemStatus.Running || w.Status == WorkItemStatus.HumanFeedback || w.Status == WorkItemStatus.WaitingForIld))
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(w => w.ClaimInstanceId, Caller)
+                        .SetProperty(w => w.ClaimedBranch, w => w.BranchNameOverride)
                         .SetProperty(w => w.LastHeartbeatAt, now), ct);
         }
 
@@ -181,9 +209,25 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         {
             var w = items.GetValueOrDefault(claim.Id);
             var other = await OtherHolderAsync(w?.ClaimInstanceId, ct);
-            answers.Add(new HeartbeatItemDto(claim.Id, StateOf(w, claim.Number, other != null), w?.Status, other));
+            var state = StateOf(w, claim.Number, other != null);
+            var branch = WorkItemMapper.NormalizeBranchRef(claim.Branch);
+            var branchInUse = state == HeartbeatItemDto.Held && claim.IsBranchGiven && branch != w!.ClaimedBranch
+                && !await ChangeBranchAsync(w, branch, ct);
+            answers.Add(new HeartbeatItemDto(claim.Id, state, w?.Status, other, branchInUse));
         }
         return new HeartbeatResponse(answers);
+    }
+
+    /// <summary>Whether the branch is now that of the caller's claim; false when another claimed item has it, and the old one stays.</summary>
+    private async Task<bool> ChangeBranchAsync(WorkItem w, string? branch, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await TakeTurnAsync(ct);
+        if (await BranchInUseAsync(w, branch, WorkItemMapper.ReadRepositoryAddress(w.IldJson), ct) != null) return false;
+        await db.WorkItems.Where(x => x.InternalId == w.InternalId && x.ClaimInstanceId == Caller && x.ClaimNumber == w.ClaimNumber)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ClaimedBranch, branch), ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     private string StateOf(WorkItem? w, long number, bool heldByOther)
@@ -195,11 +239,12 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     }
 
     /// <summary>The heartbeat of a poll: the caller's own items, or for an ILD without an identity the unclaimed ones.</summary>
-    public Task<int> BeatPolledAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    public async Task BeatPolledAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
         var now = Now;
-        return db.WorkItems.Where(w => ids.Contains(w.Id) && w.ClaimInstanceId == Caller)
-            .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
+        foreach (var id in ids)
+            await db.WorkItems.Where(w => w.Id == id && w.ClaimInstanceId == Caller)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
     }
 
     /// <summary>
@@ -212,9 +257,12 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
         var last = await db.SweepState.Select(s => s.LastSweepAt).FirstOrDefaultAsync(ct);
         var wasAway = last == null || (now - last.Value).Duration() > LongestSweepGap;
         if (wasAway)
-            await db.WorkItems.Where(w => w.ClaimInstanceId != null || (w.LastHeartbeatAt != null
-                    && (w.Status == WorkItemStatus.Running || w.Status == WorkItemStatus.WaitingForIld)))
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
+        {
+            var timed = db.WorkItems.Where(w => w.ClaimInstanceId != null || (w.LastHeartbeatAt != null
+                && (w.Status == WorkItemStatus.Running || w.Status == WorkItemStatus.WaitingForIld)));
+            foreach (var key in await timed.Select(w => w.InternalId).ToListAsync(ct))
+                await timed.Where(w => w.InternalId == key).ExecuteUpdateAsync(s => s.SetProperty(w => w.LastHeartbeatAt, now), ct);
+        }
         await db.SweepState.ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSweepAt, now), ct);
         if (wasAway) return 0;
 
@@ -252,6 +300,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
                 && x.Status == w.Status && x.LastHeartbeatAt == w.LastHeartbeatAt && x.PullRequestsJson == w.PullRequestsJson)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.ClaimInstanceId, (Guid?)null)
+                .SetProperty(x => x.ClaimedBranch, (string?)null)
                 .SetProperty(x => x.LastInstanceId, holder)
                 .SetProperty(x => x.LapsedAt, holder == null ? null : now)
                 .SetProperty(x => x.LastHeartbeatAt, (DateTime?)null)
@@ -287,6 +336,9 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
             CanResume(w));
     }
 }
+
+/// <summary>Another claimed item of the repository works on the branch the item was to get, so nothing was written.</summary>
+public sealed class BranchInUseException(string message) : Exception(message);
 
 /// <summary>Another ILD holds the item, so nothing was written.</summary>
 public sealed class WorkItemClaimedException(string claimedBy) : Exception(MessageFor(claimedBy))

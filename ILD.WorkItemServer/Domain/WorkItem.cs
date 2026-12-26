@@ -64,6 +64,12 @@ public class WorkItem
     /// <summary>When the last claim timed out. Null when it ended in any other way.</summary>
     public DateTime? LapsedAt { get; set; }
 
+    /// <summary>
+    /// The custom branch the holder's run works on, null when it has none or the item is unclaimed. Not
+    /// <see cref="BranchNameOverride"/>, which may be edited for the next run while this one goes on.
+    /// </summary>
+    public string? ClaimedBranch { get; set; }
+
     /// <summary>Why the item waits for a person: the reason of its last move to HumanFeedback. Null in every other status.</summary>
     [MaxLength(WorkItemHistoryFields.MaxReasonLength)]
     public string? StatusReason { get; set; }

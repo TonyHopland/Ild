@@ -16,17 +16,17 @@ public class WorkItemServerBypassWriteGuardTests
     // and the PR record in WorkItemService, the end of a silent claim in WorkItemClaims)
     // write their history explicitly; the board renumber writes only the priority, the
     // batch of default Ild blocks writes a block that is no edit and so no history, and
-    // the heartbeats (four in WorkItemClaims, with the adoption of an item from before
-    // claims, and one after a backup import) write nothing history tracks; WorkItemRows
-    // locks a row and changes nothing; the rest touch other tables (the sweep's row and
-    // the ILDs that called among them).
+    // the heartbeats (five in WorkItemClaims, with the adoption of an item from before
+    // claims and the branch its run works on, and one after a backup import) write nothing
+    // history tracks; WorkItemRows locks a row and changes nothing; the rest touch other
+    // tables (the sweep's row and the ILDs that called among them).
     private static readonly Dictionary<string, int> Pinned = new(StringComparer.Ordinal)
     {
         ["Auth/InstanceMiddleware.cs"] = 1,
         ["Controllers/EditRequestHandoverController.cs"] = 1,
         ["Controllers/MaintenanceBackupController.cs"] = 1,
         ["Services/WorkItemAttachmentService.cs"] = 1,
-        ["Services/WorkItemClaims.cs"] = 7,
+        ["Services/WorkItemClaims.cs"] = 8,
         ["Services/WorkItemRows.cs"] = 1,
         ["Services/WorkItemService.cs"] = 4,
     };

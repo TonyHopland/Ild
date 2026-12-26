@@ -19,7 +19,8 @@ public sealed record ClaimHolderDto(string Name, string? Url, bool IsYou, DateTi
 public sealed record LapsedClaimDto(string Name, string? Url, bool WasYou, DateTime At);
 
 /// <summary>
-/// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. Also how a
+/// Takes back an item this ILD held, in place and under its old number, when nobody claimed or moved it since. A number
+/// higher than the item's own is from before a restore of the board, and the item goes on from it. Also how a
 /// failed run is tried again. An item in Backlog, WorkQueue or Done is not given back, nor one in Ready unless the claim
 /// timed out: its user moved it there.
 /// </summary>
@@ -41,19 +42,40 @@ public sealed class HeartbeatRequest
 }
 
 /// <summary>An item a live run of the caller is behind, with the number of the claim the run was started under.</summary>
-public sealed record HeldItemDto(string Id, long Number);
+public sealed record HeldItemDto(string Id, long Number)
+{
+    /// <summary>
+    /// The custom branch the run works on, or null when it has none. It replaces the branch the item was claimed with. Left
+    /// out, that one stays, which is not the same as null.
+    /// </summary>
+    public string? Branch
+    {
+        get;
+        init
+        {
+            field = value;
+            IsBranchGiven = true;
+        }
+    }
+
+    internal bool IsBranchGiven { get; private init; }
+}
 
 public sealed record HeartbeatResponse(IReadOnlyList<HeartbeatItemDto> Items);
 
 /// <param name="State">One of the constants below.</param>
 /// <param name="Status">The item's status; null when it is gone.</param>
 /// <param name="ClaimedBy">The name of the other ILD that holds the item, when the state is <see cref="Lost"/>.</param>
-public sealed record HeartbeatItemDto(string Id, string State, WorkItemStatus? Status, string? ClaimedBy)
+/// <param name="BranchInUse">Whether the branch given is not the claim's, because another claimed item of the repository has it.</param>
+public sealed record HeartbeatItemDto(string Id, string State, WorkItemStatus? Status, string? ClaimedBy, bool BranchInUse)
 {
     /// <summary>The caller holds the item, and was heard.</summary>
     public const string Held = "held";
 
-    /// <summary>The claim timed out and nobody touched the item since: the caller may take it back.</summary>
+    /// <summary>
+    /// Nobody holds the item and the caller may take it back: its claim timed out and nobody touched the item since, or the
+    /// number is higher than the item's own, which means the board was restored from before the claim.
+    /// </summary>
     public const string Lapsed = "lapsed";
 
     /// <summary>Another ILD holds the item.</summary>

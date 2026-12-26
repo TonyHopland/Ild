@@ -146,6 +146,9 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<long>("ClaimNumber")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ClaimedBranch")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
