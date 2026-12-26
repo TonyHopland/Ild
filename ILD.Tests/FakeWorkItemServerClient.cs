@@ -65,6 +65,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         CreatedByChatSessionId = dto.CreatedByChatSessionId,
         CreatedByExternalGrantId = dto.CreatedByExternalGrantId,
         RepositoryId = dto.RepositoryId,
+        StoredRepositoryId = dto.RepositoryId,
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         LinkedIssueUrl = dto.LinkedIssueUrl,
@@ -169,7 +170,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto { Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild) }).ToList(), ct);
+        var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto { Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild), ExpectedRepositoryId = d.ExpectedRepositoryId }).ToList(), ct);
         // The batch writes around the tracker, as the server does; its next request reads with a context of its own.
         _db.ChangeTracker.Clear();
         return written;

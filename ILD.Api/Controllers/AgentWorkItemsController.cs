@@ -96,7 +96,9 @@ public class AgentWorkItemsController : AgentControllerBase
                 blockedByCount = w.BlockedBy.Count,
                 blocksCount = w.BlocksCount,
                 actionable = w.IsActionable,
-                repositoryId = w.RepositoryId == Guid.Empty ? null : w.RepositoryId,
+                repositoryId = w.RepositoryId,
+                repositoryAddress = w.RepositoryAddress,
+                startBlock = w.StartBlock,
                 issueUrl = w.IssueUrl,
                 createdByLoopRunId = w.CreatedByLoopRunId,
                 createdByChatSessionId = w.CreatedByChatSessionId,
@@ -237,7 +239,10 @@ public class AgentWorkItemsController : AgentControllerBase
             status = wi.Status.ToString(),
             priority = wi.Priority,
             tags = wi.Tags,
-            repositoryId = wi.RepositoryId == Guid.Empty ? null : (Guid?)wi.RepositoryId,
+            repositoryId = wi.RepositoryId,
+            repositoryAddress = wi.RepositoryAddress,
+            // Why this ILD cannot start the item, or null: it cannot tell which of its repositories the item is about.
+            startBlock = wi.StartBlock,
             // The repository the current run's worktree and branch belong to,
             // which re-pointing the item for its next run does not move.
             runRepositoryId = wi.RunRepositoryId == Guid.Empty ? null : wi.RunRepositoryId,

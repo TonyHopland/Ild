@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 using ILD.WorkItemServer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,7 +36,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
     {
         _factory = server;
         _http = server.KeyedClient();
-        _client = new WorkItemServerClient(server.CreateClient());
+        _client = WorkItemServerClients.Over(server.CreateClient());
     }
 
     private static string Encode(object actor) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(actor));

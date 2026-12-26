@@ -1,5 +1,6 @@
 using System.Net;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 
 namespace ILD.Tests.WorkItemServer;
 
@@ -17,7 +18,10 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     private readonly WorkItemServerClient _client;
     private readonly WorkItemServerOptions _opts = new() { BaseUrl = "http://localhost", ApiKey = ApiKey };
 
-    public WorkItemServerClientTests(Server server) => _client = new WorkItemServerClient(server.CreateClient());
+    private static readonly Guid KnownRepository = Guid.NewGuid();
+
+    public WorkItemServerClientTests(Server server)
+        => _client = WorkItemServerClients.Over(server.CreateClient(), (KnownRepository, "https://example.com/owner/known.git"));
 
     [Fact]
     public async Task Create_then_get_round_trips_via_client()
@@ -40,13 +44,16 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     public async Task The_briefs_of_many_items_come_in_one_call_and_leave_out_an_id_with_no_item()
     {
         var ct = TestContext.Current.CancellationToken;
-        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief one", RepositoryId = Guid.NewGuid() }, TestActors.Human, ct);
+        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest
+        {
+            Title = "brief one", RepositoryId = Guid.NewGuid(), Ild = new RemoteIldBlock { Version = 3, RepositoryAddress = "example.com/owner/known" },
+        }, TestActors.Human, ct);
         var second = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief two" }, TestActors.Human, ct);
 
         var briefs = await _client.GetBriefsAsync(_opts, [first.Id, second.Id, "WI-none"], ct);
 
         Assert.Equal(["brief one", "brief two"], briefs.OrderBy(b => b.Title).Select(b => b.Title));
-        Assert.Equal(first.RepositoryId, briefs.Single(b => b.Id == first.Id).RepositoryId);
+        Assert.Equal(KnownRepository, briefs.Single(b => b.Id == first.Id).RepositoryId);
         Assert.Empty(await _client.GetBriefsAsync(_opts, [], ct));
     }
 
@@ -153,7 +160,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     {
         // Own host: it orders and renumbers the whole board by priority.
         await using var ownHost = new Server();
-        var own = new WorkItemServerClient(ownHost.CreateClient());
+        var own = WorkItemServerClients.Over(ownHost.CreateClient());
         var ct = TestContext.Current.CancellationToken;
         var a = await CreateAtAsync(own, "a", 0);
         var b = await CreateAtAsync(own, "b", 1);
@@ -174,7 +181,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     {
         // Own host: it orders and renumbers the whole board by priority.
         await using var ownHost = new Server();
-        var own = new WorkItemServerClient(ownHost.CreateClient());
+        var own = WorkItemServerClients.Over(ownHost.CreateClient());
         var ct = TestContext.Current.CancellationToken;
         var a = await CreateAtAsync(own, "a", 0, RemoteWorkItemStatus.Ready);
         var x = await CreateAtAsync(own, "x", 5);
@@ -198,7 +205,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     {
         // Own host: it orders and renumbers the whole board by priority.
         await using var ownHost = new Server();
-        var own = new WorkItemServerClient(ownHost.CreateClient());
+        var own = WorkItemServerClients.Over(ownHost.CreateClient());
         var ct = TestContext.Current.CancellationToken;
         var a = await CreateAtAsync(own, "a", 1);
         var b = await CreateAtAsync(own, "b", 1);
@@ -217,7 +224,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     {
         // Own host: it orders and renumbers the whole board by priority.
         await using var ownHost = new Server();
-        var own = new WorkItemServerClient(ownHost.CreateClient());
+        var own = WorkItemServerClients.Over(ownHost.CreateClient());
         var ct = TestContext.Current.CancellationToken;
         var dependency = await CreateAtAsync(own, "dependency", 0);
         var a = await CreateAtAsync(own, "a", 1);

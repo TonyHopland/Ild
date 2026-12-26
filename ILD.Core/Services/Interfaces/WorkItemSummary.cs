@@ -26,7 +26,9 @@ public sealed record WorkItemSummary(
     Guid? CreatedByLoopRunId,
     Guid? CreatedByChatSessionId,
     Guid? CreatedByExternalGrantId = null,
-    string? IssueUrl = null);
+    string? IssueUrl = null,
+    string? RepositoryAddress = null,
+    WorkItemStartBlock? StartBlock = null);
 
 /// <summary>
 /// Field a <see cref="IWorkItemManager.ListSummariesAsync"/> result is ordered

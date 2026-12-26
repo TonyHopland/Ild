@@ -14,6 +14,8 @@ namespace ILD.Tests;
 public class RepositoryAddressSaveTests : IDisposable
 {
     private readonly TestDb _db = new();
+    private readonly Mock<IWorkItemNotifier> _notifier = new();
+    private readonly Mock<IWorkItemScheduler> _scheduler = new();
     private readonly RemoteProvider _provider = new() { Id = Guid.NewGuid(), Name = "forge", Type = "Forgejo", Url = "https://forge.example" };
 
     public RepositoryAddressSaveTests()
@@ -38,7 +40,8 @@ public class RepositoryAddressSaveTests : IDisposable
     {
         await using var db = _db.Fresh();
         var controller = new RepositoriesController(
-            Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db));
+            Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db),
+            _notifier.Object, _scheduler.Object);
         var request = new RepositorySaveRequest { Name = name, CloneUrl = cloneUrl, OtherAddresses = others, RemoteProviderId = _provider.Id.ToString() };
         var result = Assert.IsAssignableFrom<ObjectResult>(
             existing is null ? await controller.Create(request) : await controller.Update(existing.Id.ToString(), request));
@@ -61,6 +64,20 @@ public class RepositoryAddressSaveTests : IDisposable
         var stored = db.Repositories.Single();
         Assert.Equal(["old.example/o/repo"], Others((await SaveAsync(stored, stored.CloneUrl)).Body));
         Assert.Empty(Others((await SaveAsync(stored, "https://old.example/o/repo")).Body));
+    }
+
+    [Fact]
+    public async Task Boards_and_the_scheduler_hear_of_changed_addresses_and_of_no_other_save()
+    {
+        var repository = await StoredAsync("repo", "https://forge.example/o/repo");
+
+        await SaveAsync(repository, repository.CloneUrl, name: "renamed");
+        _notifier.VerifyNoOtherCalls();
+        _scheduler.VerifyNoOtherCalls();
+        await SaveAsync(repository, repository.CloneUrl, ["old.example/o/repo"]);
+
+        _notifier.Verify(n => n.WorkItemBoardReorderedAsync(null), Times.Once);
+        _scheduler.Verify(s => s.Pulse(), Times.Once);
     }
 
     [Fact]

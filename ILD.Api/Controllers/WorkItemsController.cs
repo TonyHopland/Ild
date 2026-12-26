@@ -1,5 +1,6 @@
 using ILD.Api.Contracts;
 using ILD.Api.Filters;
+using ILD.Core.Services;
 using ILD.Core.Services.Attachments;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -234,11 +235,10 @@ public class WorkItemsController : ControllerBase
         if (SignedInUser is not { } user)
             return Unauthorized();
 
-        // RepositoryId is a required FK on the WorkItem entity. Surface a
-        // clean 400 instead of letting EF translate this into an opaque
-        // "FOREIGN KEY constraint failed" database error.
         if (!Guid.TryParse(request.RepositoryId, out var rGuid))
             return BadRequest(new { error = "repositoryId is required." });
+        if (await _providerStore.GetRepositoryByIdAsync(rGuid) is null)
+            return BadRequest(new { error = "repositoryId does not name a known repository." });
         var repositoryId = (Guid?)rGuid;
 
         // A custom branch name is used verbatim as a branch and a worktree
@@ -275,7 +275,7 @@ public class WorkItemsController : ControllerBase
                 issueUrl: request.IssueUrl,
                 permissions: permissions);
         }
-        catch (IssueLinkRefusedException ex)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException)
         {
             return BadRequest(new { error = ex.Message });
         }
@@ -341,9 +341,13 @@ public class WorkItemsController : ControllerBase
                 user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
                 request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl);
         }
-        catch (IssueLinkRefusedException ex)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException)
         {
             return BadRequest(new { error = ex.Message });
+        }
+        catch (WorkItemIldConflictException)
+        {
+            return Conflict(new { error = "The work item changed meanwhile. Try again." });
         }
         if (!ok) return NotFound();
         var wi = await _workItemManager.GetWorkItemAsync(id);

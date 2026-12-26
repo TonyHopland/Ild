@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 using ILD.WorkItemServer.Dtos;
 
 namespace ILD.Tests.WorkItemServer;
@@ -24,7 +25,7 @@ public sealed class WorkItemAttachmentClientTests
     private static (WorkItemServerClient Client, WorkItemServerOptions Options, HttpClient Http) Connect(AttachmentServerFactory factory)
     {
         var http = factory.AuthedClient();
-        return (new WorkItemServerClient(http), new WorkItemServerOptions
+        return (WorkItemServerClients.Over(http), new WorkItemServerOptions
         {
             BaseUrl = "http://localhost",
             ApiKey = AttachmentServerFactory.ApiKey,

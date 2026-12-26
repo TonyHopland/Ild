@@ -106,6 +106,11 @@ public sealed partial class LoopEngine : ILoopEngine
         // A start that cannot make a run parks the item with a reason of its own:
         // there is no run to carry it, and an earlier run of the item is not
         // what the reason is about.
+        if (wi.StartBlock is { } block)
+        {
+            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, block.Reason);
+            return;
+        }
         var resolver = sp.GetRequiredService<Remote.ILoopTemplateResolver>();
         var resolution = resolver.Resolve(wi.Tags);
         if (resolution.Kind != Remote.LoopTemplateResolutionKind.Single || resolution.TemplateId is null)

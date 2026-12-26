@@ -38,7 +38,7 @@ public class WorkItemAttachmentRefusalTests(SharedApiFactory factory) : IClassFi
             {
                 Id = Guid.NewGuid(),
                 Name = "refusal-repo",
-                CloneUrl = "https://example.invalid/repo.git",
+                CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
                 RemoteProviderId = provider.Id,
                 CreatedAt = DateTime.UtcNow,
             };

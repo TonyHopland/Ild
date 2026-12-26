@@ -287,7 +287,7 @@ public sealed class RequestService : IRequestService
         if (workItem.IssueUrl != payload.IssueUrl)
             return new(LinkChanged);
 
-        var posted = await _tracker.CommentAsync(workItem.RepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
+        var posted = await _tracker.CommentAsync(workItem.RepositoryId ?? workItem.RunRepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
         return posted.Ok ? new(null, posted.Url) : new(posted.Message ?? "The provider refused the comment.");
     }
 
@@ -543,6 +543,10 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (ex is IssueProviderUnreachableException or WorkItemCreateNotSentException)
         {
             return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
+        }
+        catch (RepositoryAddressException ex)
+        {
+            return new(ex.Message, KeepPending: true);
         }
         catch (InvalidOperationException ex)
         {

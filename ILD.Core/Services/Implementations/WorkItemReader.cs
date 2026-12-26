@@ -242,7 +242,9 @@ internal sealed class WorkItemReader
                 w.CreatedByLoopRunId,
                 w.CreatedByChatSessionId,
                 w.CreatedByExternalGrantId,
-                w.LinkedIssueUrl))
+                w.LinkedIssueUrl,
+                w.Ild?.RepositoryAddress,
+                w.StartBlock))
             .ToList();
     }
 
@@ -378,6 +380,8 @@ internal sealed class WorkItemReader
             IssueUrl = remote.LinkedIssueUrl,
             Permissions = remote.Ild?.Permissions,
             RepositoryId = remote.RepositoryId,
+            RepositoryAddress = remote.Ild?.RepositoryAddress,
+            StartBlock = remote.StartBlock,
             RunRepositoryId = run?.RepositoryId,
             CreatedByLoopRunId = run?.CreatedByLoopRunId ?? remote.CreatedByLoopRunId,
             CreatedByChatSessionId = remote.CreatedByChatSessionId,

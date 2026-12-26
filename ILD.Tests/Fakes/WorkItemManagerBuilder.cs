@@ -35,6 +35,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
     public IRequestEvents? RequestEvents { get; set; }
     public IWorkItemDefaultsWriter? DefaultsWriter { get; set; }
     public WorkItemPermissionCutoff? CarryOverCutoff { get; set; }
+    public IRepositoryAddressBook? Addresses { get; set; }
 
     public WorkItemManager Build()
     {
@@ -73,6 +74,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             CarryOverCutoff ?? TestPermissionCutoff.At(db.Settings, DateTime.UnixEpoch),
             new EveryItemHasALoop(),
             db.LoopTemplates,
-            TerminalHolds ?? new AgentTerminalHolds());
+            TerminalHolds ?? new AgentTerminalHolds(),
+            Addresses ?? new AddressPerRepository(db));
     }
 }

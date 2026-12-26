@@ -53,6 +53,10 @@ public enum HandStartResult
     ShuttingDown,
     /// <summary>No tag of the item names a loop; it stays Ready.</summary>
     NoLoop,
+    /// <summary>The item stays Ready, as for the two below, for the reason the <see cref="WorkItemStartBlockKind"/> of the same name has.</summary>
+    MissingRepository,
+    NoRepositoryAddress,
+    SeveralRepositoriesMatch,
 }
 
 public sealed class PollCycleResult
@@ -248,7 +252,9 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         }
 
         // A Ready item with a live run is never claimed as new work.
-        var readyItems = poll.ReadyItems.Where(w => !activeIds.Contains(w.Id)).ToList();
+        var ready = poll.ReadyItems.Where(w => !activeIds.Contains(w.Id)).ToList();
+        // One whose repository this ILD cannot tell is left untouched, and takes no part in the cap or a repository limit.
+        var readyItems = ready.Where(w => w.StartBlock is null).ToList();
 
         // 4. Claim Ready items, room permitting.
         var hasActiveHumanFeedback = poll.ActiveItems.Any(w => w.Status == RemoteWorkItemStatus.HumanFeedback);
@@ -265,12 +271,12 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // While paused, leave Ready items untouched: the whole claim loop is the
         // auto-promotion path, so skipping it is what "pause" means. A human can
         // still start a Ready item by hand (StartIgnoringRepositoryLimitAsync).
-        foreach (var ready in claimReadyItems ? readyItems : Enumerable.Empty<RemoteWorkItem>())
+        foreach (var candidate in claimReadyItems ? readyItems : Enumerable.Empty<RemoteWorkItem>())
         {
             // Before the global cap and template resolution, so an item its
             // repository holds back is left exactly as it is: still Ready, with
             // no transition and no status reason. It is reported after the loop.
-            if (SlotsOf(ready) is { Full: true }) continue;
+            if (SlotsOf(candidate) is { Full: true }) continue;
             if (slotHolders.Count >= maxConcurrent)
             {
                 // There is Ready work and no room for it. This pass is the only
@@ -282,16 +288,16 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
                 break;
             }
             if (ct.IsCancellationRequested) break;
-            attempted.Add(ready.Id);
+            attempted.Add(candidate.Id);
 
-            var outcome = await ClaimAndStartAsync(opts, ready, _scheduler, "Claimed to run", ct);
-            if (outcome.Running) slotHolders.Add(ready.Id);
-            if (outcome.Claimed) claimed.Add(ready);
-            if (outcome.Escalated) escalated.Add(ready);
+            var outcome = await ClaimAndStartAsync(opts, candidate, _scheduler, "Claimed to run", ct);
+            if (outcome.Running) slotHolders.Add(candidate.Id);
+            if (outcome.Claimed) claimed.Add(candidate);
+            if (outcome.Escalated) escalated.Add(candidate);
             // Unlike the global slot, never handed back in this pass: a run
             // that fails to start leaves the item in Running or HumanFeedback,
             // and both hold the repository slot.
-            if (outcome.HoldsRepositorySlot) SlotsOf(ready)?.Take();
+            if (outcome.HoldsRepositorySlot) SlotsOf(candidate)?.Take();
         }
 
         // Counts only grow within a pass, so an item skipped above is still
@@ -305,7 +311,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         // Only items still Ready: claimed and escalated ones have had their own
         // event this pass, and one that left Ready since the last pass must not
         // be announced as Ready.
-        var stillReady = readyItems.Select(w => w.Id)
+        var stillReady = ready.Select(w => w.Id)
             .Except(claimed.Concat(escalated).Select(w => w.Id), StringComparer.Ordinal)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var id in changed.Where(stillReady.Contains))
@@ -359,6 +365,13 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         var item = await _client.GetAsync(opts, workItemId, CancellationToken.None);
         if (item is null) return HandStartResult.NotFound;
         if (item.Status != RemoteWorkItemStatus.Ready) return HandStartResult.NotReady;
+        if (item.StartBlock is { } block)
+            return block.Kind switch
+            {
+                WorkItemStartBlockKind.MissingRepository => HandStartResult.MissingRepository,
+                WorkItemStartBlockKind.NoRepositoryAddress => HandStartResult.NoRepositoryAddress,
+                _ => HandStartResult.SeveralRepositoriesMatch,
+            };
         if (_resolver.Resolve(item.Tags).Kind == LoopTemplateResolutionKind.None) return HandStartResult.NoLoop;
         // The same measure of the cap as a pass's slot ledger starts from.
         if ((await _loopRunStore.GetActiveWorkItemIdsAsync()).Count >= maxConcurrent)

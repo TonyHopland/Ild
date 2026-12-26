@@ -59,6 +59,12 @@ public sealed class WorkItemView
     /// </summary>
     public Guid? RepositoryId { get; set; }
 
+    /// <summary>The address of the item's repository, which is what says which one it is (ADR-0057); null when it has none.</summary>
+    public string? RepositoryAddress { get; set; }
+
+    /// <summary>Why this ILD cannot start the item: <see cref="RepositoryId"/> is null then. Null when nothing about its repository stops it.</summary>
+    public WorkItemStartBlock? StartBlock { get; set; }
+
     // Engine-only fields (from LoopRun)
 
     /// <summary>

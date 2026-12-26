@@ -34,7 +34,7 @@ public class WorkItemAttachmentsIntegrationTests(SharedApiFactory factory) : ICl
         {
             Id = Guid.NewGuid(),
             Name = "attachments-repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             CreatedAt = DateTime.UtcNow,
         };

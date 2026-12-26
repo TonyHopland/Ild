@@ -43,7 +43,7 @@ public class AgentIssuesController : AgentControllerBase
             if (await CallerMayReadAsync(workItemId) is { } unreachable) return unreachable;
             if (workItem.IssueUrl is not { } linked)
                 return Conflict(new { error = $"Work item {workItemId} has no linked issue. Pass an issueUrl and a repositoryId to read an issue that is not linked." });
-            (repository, url) = (workItem.RepositoryId, linked);
+            (repository, url) = (workItem.RepositoryId ?? workItem.RunRepositoryId, linked);
         }
         else
         {
@@ -158,7 +158,7 @@ public class AgentIssuesController : AgentControllerBase
         var post = decision.Kind == ActorDecisionKind.NotAnActor ? workItem.Permissions?.IssueComments == RemoteWorkItemPermissionState.Allow : decision.Kind == ActorDecisionKind.Act;
         if (post)
         {
-            var posted = await tracker.CommentAsync(workItem.RepositoryId, issueUrl, body, cancellationToken);
+            var posted = await tracker.CommentAsync(workItem.RepositoryId ?? workItem.RunRepositoryId, issueUrl, body, cancellationToken);
             return posted.Ok
                 ? Ok(new { posted = true, workItemId = id, issueUrl, url = posted.Url })
                 : UnprocessableEntity(new { error = posted.Message ?? "The provider refused the comment." });

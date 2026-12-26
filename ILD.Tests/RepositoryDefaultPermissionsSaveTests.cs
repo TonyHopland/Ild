@@ -29,7 +29,8 @@ public sealed class RepositoryDefaultPermissionsSaveTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private RepositoriesController Repositories() => TestActors.SignedIn(
-        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object, new RepositoryAddressBook(_db.Context)));
+        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object, new RepositoryAddressBook(_db.Context),
+            new NoopWorkItemNotifier(), Mock.Of<IWorkItemScheduler>()));
 
     private RepositorySaveRequest Save(string? permissionsJson, string name = "repo")
     {

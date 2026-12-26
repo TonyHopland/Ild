@@ -33,6 +33,12 @@ public sealed class RunControl(
                 return RunControlOutcome.Refused("Only a Ready item can be started.");
             case HandStartResult.NoLoop:
                 return RunControlOutcome.Refused(LoopRequiredException.Text);
+            case HandStartResult.MissingRepository:
+                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository).Reason);
+            case HandStartResult.NoRepositoryAddress:
+                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress).Reason);
+            case HandStartResult.SeveralRepositoriesMatch:
+                return RunControlOutcome.Refused(new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch).Reason);
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
             case HandStartResult.ShuttingDown:

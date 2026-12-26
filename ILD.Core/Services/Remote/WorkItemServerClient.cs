@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Core.Services.Remote;
 
@@ -24,7 +26,7 @@ public interface IWorkItemServerClient
     Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives each item that has no Ild block the one given, in one call: it skips an item that has one, and leaves
+    /// Gives each item what its Ild block lacks of the one given, in one call: it overwrites nothing, and leaves
     /// <c>UpdatedAt</c> and the history alone, since defaults are not an edit a person made. Returns how many it wrote.
     /// </summary>
     Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default);
@@ -88,16 +90,55 @@ public interface IWorkItemServerClient
     Task AcknowledgeEditRequestHandoverAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> ids, WorkItemActor actor, CancellationToken ct = default);
 }
 
+/// <remarks>
+/// Every item and brief it returns names its repository by this ILD's own id, found by the item's address (ADR-0057).
+/// The repositories are read in a scope of the client's own: singletons hold a client, and callers use one in parallel.
+/// </remarks>
 public sealed class WorkItemServerClient : IWorkItemServerClient
 {
     private readonly HttpClient _http;
+    private readonly IServiceScopeFactory _scopes;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
     };
 
-    public WorkItemServerClient(HttpClient http) => _http = http;
+    public WorkItemServerClient(HttpClient http, IServiceScopeFactory scopes)
+    {
+        _http = http;
+        _scopes = scopes;
+    }
+
+    private async Task<T> LocatedAsync<T>(T answer, IEnumerable<RemoteWorkItem> items, CancellationToken ct)
+    {
+        var all = items.ToList();
+        var addresses = await AddressesAsync(all.Select(w => w.Ild?.RepositoryAddress), ct);
+        foreach (var item in all)
+            (item.RepositoryId, item.StartBlock) = Locate(addresses, item.Ild?.RepositoryAddress, item.StoredRepositoryId);
+        return answer;
+    }
+
+    private Task<RemoteWorkItem> LocatedAsync(RemoteWorkItem item, CancellationToken ct) => LocatedAsync(item, [item], ct);
+
+    private async Task<RepositoryAddresses> AddressesAsync(IEnumerable<string?> named, CancellationToken ct)
+    {
+        if (named.All(address => address is null)) return new RepositoryAddresses([]);
+        await using var scope = _scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IRepositoryAddressBook>().ReadAsync(ct);
+    }
+
+    private static (Guid? RepositoryId, WorkItemStartBlock? StartBlock) Locate(RepositoryAddresses addresses, string? address, Guid? storedId)
+    {
+        if (address is null)
+            return (null, storedId is null ? null : new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress));
+        return addresses.Matches(address) switch
+        {
+            [var only] => (only, null),
+            [] => (null, new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository)),
+            _ => (null, new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch)),
+        };
+    }
 
     private HttpRequestMessage Build(WorkItemServerOptions opts, HttpMethod method, string relative)
     {
@@ -147,7 +188,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         msg.Content = JsonContent.Create(req, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!;
+        return await LocatedAsync((await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!, ct);
     }
 
     public async Task<RemoteWorkItem?> GetAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
@@ -156,7 +197,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         using var resp = await _http.SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
-        return await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct);
+        return await LocatedAsync((await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!, ct);
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default)
@@ -165,7 +206,9 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         var msg = Build(opts, HttpMethod.Get, "/workitems/brief?ids=" + Uri.EscapeDataString(string.Join(',', ids)));
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
+        var briefs = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
+        var addresses = await AddressesAsync(briefs.Select(b => b.RepositoryAddress), ct);
+        return briefs.Select(b => b with { RepositoryId = Locate(addresses, b.RepositoryAddress, b.RepositoryId).RepositoryId }).ToList();
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
@@ -186,7 +229,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         var msg = Build(opts, HttpMethod.Get, $"/workitems{query}");
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItem>>(JsonOpts, ct))!;
+        var items = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItem>>(JsonOpts, ct))!;
+        return await LocatedAsync(items, items, ct);
     }
 
     public async Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
@@ -198,7 +242,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         if (resp.StatusCode == HttpStatusCode.Conflict)
             throw req.Expected is not null ? new WorkItemEditConflictException(id) : new WorkItemIldConflictException(id);
         EnsureSuccess(resp, msg);
-        return await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct);
+        return await LocatedAsync((await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!, ct);
     }
 
     public async Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default)
@@ -235,7 +279,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         msg.Content = JsonContent.Create(req, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<RemoteReorderWorkItemResponse>(JsonOpts, ct))!;
+        var placed = (await resp.Content.ReadFromJsonAsync<RemoteReorderWorkItemResponse>(JsonOpts, ct))!;
+        return await LocatedAsync(placed, placed.Item is { } item ? [item] : [], ct);
     }
 
     public async Task<bool> AddDependencyAsync(WorkItemServerOptions opts, string id, string dependencyId, WorkItemActor actor, CancellationToken ct = default)
@@ -269,7 +314,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         var msg = Build(opts, HttpMethod.Get, $"/workitems/poll{query}", actor);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<RemotePollResponse>(JsonOpts, ct))!;
+        var poll = (await resp.Content.ReadFromJsonAsync<RemotePollResponse>(JsonOpts, ct))!;
+        return await LocatedAsync(poll, poll.ActiveItems.Concat(poll.ReadyItems), ct);
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemHistoryEntry>?> GetHistoryAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)

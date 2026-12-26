@@ -1,5 +1,6 @@
 using System.Net;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 
 namespace ILD.Tests.WorkItemServer;
 
@@ -14,7 +15,7 @@ public sealed class WorkItemAttachmentClientOutageTests
     private static readonly Guid AttachmentId = Guid.NewGuid();
 
     private static (WorkItemServerClient Client, WorkItemServerOptions Options) Answering(HttpStatusCode status)
-        => (new WorkItemServerClient(new HttpClient(new FixedResponseHandler(status)) { BaseAddress = new Uri("http://workitem-server:8081") }),
+        => (WorkItemServerClients.Over(new HttpClient(new FixedResponseHandler(status)) { BaseAddress = new Uri("http://workitem-server:8081") }),
             new WorkItemServerOptions { BaseUrl = "http://workitem-server:8081", ApiKey = "k" });
 
     [Theory]

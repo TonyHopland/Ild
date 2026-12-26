@@ -73,16 +73,34 @@ public sealed class RemoteNullAsAskConverter() : RemoteNullAsDefaultPermissionCo
 /// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
 public sealed class RemoteIldBlock
 {
-    /// <summary>The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051).</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>
+    /// The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051), 3 added the
+    /// repository's address (ADR-0057).
+    /// </summary>
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; }
 
     /// <summary>Null when the block carries no permissions yet.</summary>
     public RemoteWorkItemPermissions? Permissions { get; set; }
 
+    /// <summary>The address of the repository the item is about, such as <c>github.com/owner/repo</c>; null when it has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepositoryAddress { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>
+    /// A block to change and write in place of <paramref name="stored"/>. It carries all the stored one has, the keys this
+    /// version does not know included: the server takes a block as a whole (ADR-0049).
+    /// </summary>
+    public static RemoteIldBlock ToReplace(RemoteIldBlock? stored)
+    {
+        var next = stored is null ? new RemoteIldBlock() : (RemoteIldBlock)stored.MemberwiseClone();
+        next.Version = Math.Max(next.Version, CurrentVersion);
+        return next;
+    }
 }
 
 /// <summary>The five work item permissions (ADR-0047); a block holds all of them or none.</summary>
@@ -176,7 +194,24 @@ public sealed class RemoteWorkItem
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
     public Guid? CreatedByExternalGrantId { get; set; }
+
+    /// <summary>
+    /// The repository of this ILD that has the item's repository address, or null. Set by <see cref="WorkItemServerClient"/>,
+    /// never read from the answer: only the address decides (ADR-0057).
+    /// </summary>
+    [JsonIgnore]
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>
+    /// The repository id the server holds, which is an id in the ILD that wrote it. Never look a repository up by it;
+    /// only filling in missing addresses reads it, on a person's word that it is this ILD's own.
+    /// </summary>
+    [JsonPropertyName("repositoryId")]
+    public Guid? StoredRepositoryId { get; set; }
+
+    /// <summary>Why this ILD cannot tell which of its repositories the item is about, so must not start it. Null when it can, or when the item is about none.</summary>
+    [JsonIgnore]
+    public WorkItemStartBlock? StartBlock { get; set; }
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
 
@@ -342,8 +377,11 @@ public sealed class RemoteReorderWorkItemResponse
     public string? Reason { get; set; }
 }
 
-/// <summary>The title and repository of a work item, as the WorkItem server gives them without the rest of the item.</summary>
-public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId);
+/// <summary>
+/// The title and repository of a work item, as the WorkItem server gives them without the rest of the item.
+/// <paramref name="RepositoryId"/> is this ILD's own, found by the address, as on <see cref="RemoteWorkItem"/>.
+/// </summary>
+public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress = null);
 
 public sealed record RemoteWorkItemDependent(string Id, string Title);
 
@@ -442,8 +480,9 @@ public sealed class WorkItemIldConflictException(string workItemId)
     public string WorkItemId { get; } = workItemId;
 }
 
-/// <summary>The block to give one item that has none, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
-public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild);
+/// <summary>The block one item takes what it lacks from, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
+/// <param name="ExpectedRepositoryId">When given, the address is filled in only while the server still holds this repository id for the item.</param>
+public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null);
 
 public sealed class RemoteIldDefaultsResponse
 {

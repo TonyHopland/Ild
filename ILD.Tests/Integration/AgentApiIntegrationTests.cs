@@ -1518,7 +1518,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
             {
                 Id = Guid.NewGuid(),
                 Name = "secret-repo",
-                CloneUrl = "https://example.invalid/repo.git",
+                CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
                 RemoteProviderId = provider.Id,
                 PreviewEnv = secret,
                 CreatedAt = DateTime.UtcNow,
@@ -1564,7 +1564,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         {
             Id = Guid.NewGuid(),
             Name = "repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             DefaultIntakeStatus = intake,
             CreatedAt = DateTime.UtcNow,

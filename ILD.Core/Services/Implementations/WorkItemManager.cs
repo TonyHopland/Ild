@@ -29,6 +29,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IRequestEvents _requestEvents;
     private readonly IWorkItemChangeFeed _changeFeed;
     private readonly IRunChecks _runChecks;
+    private readonly IRepositoryAddressBook _addresses;
     private readonly WorkItemPermissionDefaults _permissions;
     private readonly WorkItemReader _reader;
     private readonly WorkItemDependencies _dependencies;
@@ -67,9 +68,11 @@ public class WorkItemManager : IWorkItemManager
         ILoopTemplateResolver loopResolver,
         ILoopTemplateStore templates,
         AgentTerminalHolds terminals,
+        IRepositoryAddressBook addresses,
         // Optional: diagnostics only, no rule depends on it.
         ILogger<WorkItemManager>? logger = null)
     {
+        _addresses = addresses;
         _issueLinks = issueLinks;
         _requestEvents = requestEvents;
         _runChecks = runChecks;
@@ -118,6 +121,7 @@ public class WorkItemManager : IWorkItemManager
         bool issueLinkChecked = false)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
+        var address = repositoryId is { } chosen ? await AddressToNameAsync(chosen) : null;
         string? issueLink;
         if (issueLinkChecked)
             issueLink = string.IsNullOrWhiteSpace(issueUrl) ? null : issueUrl.Trim();
@@ -162,7 +166,12 @@ public class WorkItemManager : IWorkItemManager
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
             LinkedIssueUrl = issueLink,
-            Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId) },
+            Ild = new RemoteIldBlock
+            {
+                Version = RemoteIldBlock.CurrentVersion,
+                Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId),
+                RepositoryAddress = address,
+            },
             IdempotencyKey = idempotencyKey,
         };
         RemoteWorkItem serverWi;
@@ -190,6 +199,23 @@ public class WorkItemManager : IWorkItemManager
         await _notifier.WorkItemStateChangedAsync(serverWi.Id, serverWi.Status, serverWi.Status);
 
         return serverWi.Id;
+    }
+
+    /// <summary>The address a work item names the repository by; throws <see cref="RepositoryAddressException"/> when none is the repository's alone.</summary>
+    private async Task<string> AddressToNameAsync(Guid repositoryId)
+    {
+        var addresses = await _addresses.ReadAsync();
+        if (addresses.AddressOf(repositoryId) is not { } address)
+        {
+            if (await _providerStore.GetRepositoryByIdAsync(repositoryId) is null)
+                throw new InvalidOperationException("Repository not found");
+            throw new RepositoryAddressException(
+                "The repository has no address, so a work item cannot name it. Give it a clone URL with a host and a path under Settings → Repositories.");
+        }
+        if (addresses.Matches(address).Count > 1)
+            throw new RepositoryAddressException(
+                $"Several repositories have the address {address}, so a work item cannot name one of them. Leave it on one of them under Settings → Repositories.");
+        return address;
     }
 
     public Task<WorkItemView?> GetWorkItemAsync(string workItemId)
@@ -244,13 +270,7 @@ public class WorkItemManager : IWorkItemManager
         string? issueUrl = null)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        string? linkedIssueUrl = null;
-        if (issueUrl is not null || repositoryId is not null)
-        {
-            if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-            linkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
-        }
-        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
+        var request = new RemoteUpdateWorkItemRequest
         {
             Title = title,
             Description = description,
@@ -259,9 +279,23 @@ public class WorkItemManager : IWorkItemManager
             AiProviderOverrideId = aiProviderOverrideId,
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
-            RepositoryId = repositoryId,
-            LinkedIssueUrl = linkedIssueUrl,
-        }, actor);
+        };
+        RemoteWorkItem? updated;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (issueUrl is not null || repositoryId is not null)
+            {
+                if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
+                request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
+                await SetRepositoryAsync(request, current, repositoryId);
+            }
+            try
+            {
+                updated = await _server.UpdateAsync(opts, workItemId, request, actor);
+                break;
+            }
+            catch (WorkItemIldConflictException) when (attempt < MaxRepositoryChangeAttempts) { }
+        }
         if (updated == null) return false;
         if (issueUrl is not null) await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl);
 
@@ -274,6 +308,27 @@ public class WorkItemManager : IWorkItemManager
         await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
 
         return true;
+    }
+
+    private const int MaxRepositoryChangeAttempts = 5;
+
+    /// <summary>
+    /// Has the update move the item to <paramref name="repositoryId"/>: the id with the whole block carrying the new address,
+    /// provided the block is still the one read. An item that is there already is sent neither, so the stored id does not
+    /// flip between the ids of the ILDs that edit it.
+    /// </summary>
+    private async Task SetRepositoryAsync(RemoteUpdateWorkItemRequest request, RemoteWorkItem current, Guid? repositoryId)
+    {
+        var moves = repositoryId is not null && repositoryId != current.RepositoryId;
+        request.RepositoryId = moves ? repositoryId : null;
+        request.Ild = null;
+        if (moves)
+        {
+            request.Ild = RemoteIldBlock.ToReplace(current.Ild);
+            request.Ild.RepositoryAddress = await AddressToNameAsync(repositoryId!.Value);
+        }
+        request.ExpectedIld = moves ? current.Ild : null;
+        request.ExpectNoIld = moves && current.Ild is null;
     }
 
     public async Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl)

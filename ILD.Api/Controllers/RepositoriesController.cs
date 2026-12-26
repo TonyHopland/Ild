@@ -18,14 +18,28 @@ public class RepositoriesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IConnectionTester _connectionTester;
     private readonly IRepositoryAddressBook _addresses;
+    private readonly IWorkItemNotifier _notifier;
+    private readonly IWorkItemScheduler _scheduler;
 
     public RepositoriesController(
-        IRepositoryManager repositoryManager, AppDbContext db, IConnectionTester connectionTester, IRepositoryAddressBook addresses)
+        IRepositoryManager repositoryManager, AppDbContext db, IConnectionTester connectionTester, IRepositoryAddressBook addresses,
+        IWorkItemNotifier notifier, IWorkItemScheduler scheduler)
     {
         _repositoryManager = repositoryManager;
         _db = db;
         _connectionTester = connectionTester;
         _addresses = addresses;
+        _notifier = notifier;
+        _scheduler = scheduler;
+    }
+
+    private static string?[] AddressesOf(Repository repo) => [RepositoryAddress.Normalize(repo.CloneUrl), .. repo.OtherAddresses];
+
+    /// <summary>Which items this ILD can start may have changed: boards re-read their cards and the scheduler looks again.</summary>
+    private async Task AnnounceAddressesChangedAsync()
+    {
+        await _notifier.WorkItemBoardReorderedAsync(null);
+        _scheduler.Pulse();
     }
 
     // The custom .env holds secrets, so it is never echoed back in plaintext by
@@ -139,6 +153,7 @@ public class RepositoriesController : ControllerBase
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         _db.Repositories.Add(repo);
         await _db.SaveChangesAsync();
+        await AnnounceAddressesChangedAsync();
         return CreatedAtAction(nameof(GetById), new { id = repo.Id }, await ResponseAsync(repo));
     }
 
@@ -156,6 +171,7 @@ public class RepositoriesController : ControllerBase
             return BadRequest(new { error = CredentialsInUrlError });
         if (request.DefaultWorkItemPermissions is { } sent && sent.ToPermissions() is null)
             return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+        var addressesBefore = AddressesOf(repo);
         if (await SetAddressesAsync(repo, urlUnchanged ? repo.CloneUrl : request.CloneUrl, request.OtherAddresses) is { } addressRefused)
             return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
@@ -173,6 +189,7 @@ public class RepositoriesController : ControllerBase
         if (request.Parallelism is { } parallelism) repo.Parallelism = parallelism;
         repo.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (!addressesBefore.SequenceEqual(AddressesOf(repo))) await AnnounceAddressesChangedAsync();
         return Ok(await ResponseAsync(repo));
     }
 
@@ -294,6 +311,7 @@ public class RepositoriesController : ControllerBase
         if (repo == null) return NotFound();
         _db.Repositories.Remove(repo);
         await _db.SaveChangesAsync();
+        await AnnounceAddressesChangedAsync();
         return NoContent();
     }
 
