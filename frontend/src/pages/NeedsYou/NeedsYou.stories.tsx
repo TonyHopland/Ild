@@ -18,6 +18,7 @@ import {
   type RunConversationMessage,
   type WorkItem,
 } from "../../types";
+import { heldBy, lapsedFrom } from "../../test-fixtures/claims";
 import {
   AGO,
   graph,
@@ -27,6 +28,15 @@ import {
   TEMPLATE,
   visited,
 } from "../../test-fixtures/needsYou";
+
+/** What an item without a run on this ILD lacks. */
+const AWAY = {
+  currentLoopRunId: null,
+  latestLoopRunId: null,
+  humanFeedbackReason: null,
+  humanFeedbackActions: null,
+  worktreePath: null,
+};
 
 interface Staged {
   items: WorkItem[];
@@ -427,5 +437,25 @@ export const Narrow: Story = {
     await staysInsideTheViewport(canvasElement);
     await userEvent.click(within(detail).getByRole("button", { name: /Back to the list/ }));
     await expect((await canvas.findAllByTestId("inbox-row"))[0]).toBeVisible();
+  },
+};
+
+export const OnOtherIlds: Story = {
+  beforeEach: () =>
+    stage({
+      items: [
+        item("61", { ...AWAY, statusReason: "Human Input Needed", claim: lapsedFrom("Gaming PC") }),
+        item("62", {
+          ...AWAY,
+          statusReason: "PR Awaiting Merge",
+          claim: heldBy("Gaming PC", { url: "https://gaming.example" }),
+        }),
+      ],
+    }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("On other ILDs")).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: "Requeue" })).toBeVisible();
+    await staysInsideTheViewport(canvasElement);
   },
 };

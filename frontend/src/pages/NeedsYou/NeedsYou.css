@@ -223,6 +223,12 @@
   overflow-wrap: anywhere;
 }
 
+.needs-you-waits-for {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .needs-you-chips {
   display: flex;
   flex-wrap: wrap;

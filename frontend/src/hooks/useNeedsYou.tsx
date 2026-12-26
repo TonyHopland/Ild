@@ -13,6 +13,7 @@ import { onRequestDecided } from "../services/requestDecisions";
 import { WorkItemStatus } from "../types";
 import type { SignalREventName } from "../types/signalr";
 import { NeedsYouStore, type NeedsYou, type NeedsYouRead } from "./needsYouStore";
+import { useChangeRefused } from "./useChangeRefused";
 import { useJoinThenRefresh } from "./useJoinThenRefresh";
 import { useSharedWorkItemHub } from "./useWorkItemHub";
 
@@ -57,6 +58,11 @@ export function NeedsYouProvider({ children }: { children: ReactNode }) {
 
   useJoinThenRefresh(hub, null, refreshNow);
 
+  // Without the WorkItem Server the list could not be read either, and what is shown would go.
+  useChangeRefused(({ claimedBy }) => {
+    if (claimedBy) store.request();
+  });
+
   useEffect(() => {
     const onHint = () => store.request();
     for (const hint of HINTS) on(hint, onHint);
@@ -93,7 +99,7 @@ export function useNeedsYouRefresh(): () => Promise<boolean> {
   return useCallback(() => store.refreshNow(), [store]);
 }
 
-/** How many entries the Needs you list holds: the one number the header and the tab bar show; none until read, or when it cannot be. */
+/** How many entries on the Needs you list wait for a person here: the one number the header and the tab bar show; none until read, or when it cannot be. */
 export function useNeedsYouCount(): number | null {
   const store = useNeedsYouStore();
   return useSyncExternalStore(store.subscribe, () => store.getSnapshot().count);
