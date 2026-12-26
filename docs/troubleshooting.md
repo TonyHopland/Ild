@@ -21,7 +21,7 @@ ILD finds an item's repository by address, and its loop and AI agent by name, an
 - **Missing loop**: this ILD has no loop of that name, or it is archived. Create, import or restore it under that name, or pick another loop on the item. A loop renamed on one ILD has to be renamed on the others too.
 - **No loop set**: the item was queued before items stored their loop, or an older ILD changed its tags. Press **Fill in missing details**, or pick the loop on the item.
 - **Several loops match**: the item's tags name more than one loop, or two loops here have the same name. Leave one loop on the item, or rename one of the two.
-- **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item.
+- **Missing AI agent**: the item is pinned to an AI agent this ILD does not have. Add an agent of that name, or pick another one on the item. If the card names no agent, the item was pinned before items stored the name: press **Fill in missing details**.
 - **Several AI agents match**: two AI agents here have the name the item is pinned to. Rename one.
 
 **A work item says "Claimed by" another ILD, and nothing can be changed**
@@ -42,7 +42,7 @@ ILD asks the server whether it still has the item before it acts on it. Check th
 
 **ILD does not start: it cannot read or store its instance id**
 
-ILD keeps the id it has on the board in `instance-id` in its data folder. Make sure the folder (`ILD_DATA_PATH`, `/data` in the image) is writable and on a volume. Do not delete the file to get past an error: ILD would be a new ILD, and its unfinished runs would end.
+ILD keeps the id it has on the board in `instance-id` in its data folder. Make sure the folder (`ILD_DATA_PATH`, `/data` in the image) is writable and on a volume. If the file is damaged, restore it from a copy of the folder. Deleting it lets ILD start too, but as a new ILD: it gives up the work items it holds, and its unfinished runs end.
 
 **A work item is stuck in `Running` remotely**
 
