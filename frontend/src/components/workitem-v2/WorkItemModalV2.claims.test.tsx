@@ -125,6 +125,12 @@ describe("an item whose ILD stopped answering", () => {
     expect(move).toHaveBeenCalledWith("wi-1", WorkItemStatus.WorkQueue);
   });
 
+  test("says that an item back in the queue was held by it", () => {
+    show({ ...lapsed, status: WorkItemStatus.WorkQueue });
+
+    expect(screen.getByRole("note").textContent).toContain("so the item is back in the queue");
+  });
+
   test("a refused move says why beside the buttons", async () => {
     vi.spyOn(workItemService, "moveTo").mockRejectedValue({
       status: 503,

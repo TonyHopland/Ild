@@ -163,21 +163,6 @@ export const WaitingForTheServer: Story = {
   },
 };
 
-/** Another ILD took the item, so the work of the run here stays where it is for a while. */
-export const LostItsWorkItem: Story = {
-  args: {
-    workItem: workItem({ status: WorkItemStatus.Ready, currentLoopRunId: null }),
-    run: runOf({
-      status: LoopRunStatus.Cancelled,
-      completedAt: "2026-06-01T11:00:00Z",
-      historyKeptUntil: "2026-06-15T11:00:00Z",
-      workKept: true,
-      worktreePath: "/data/worktrees/wi-1-run-5b1f0c52",
-      branchName: "ild/wi-1-run-5b1f0c52",
-    }),
-  },
-};
-
 /** Tests failed twice and sent the run back to Build: Build and Run tests carry ×3, and a click scrolls to the latest. */
 export const WentThroughACycle: Story = {
   args: {

@@ -48,14 +48,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const ListOnAPhone: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByText(/gives no address/)).toBeVisible();
-    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-  },
-};
-
 const moveTheRepository = async (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
   await userEvent.click((await canvas.findAllByRole("button", { name: "Edit" }))[1]);
@@ -64,20 +56,6 @@ const moveTheRepository = async (canvasElement: HTMLElement) => {
   await userEvent.type(url, "https://git.example.com/moved/ild-web.git");
   await userEvent.click(canvas.getByRole("button", { name: "Update" }));
   return canvas;
-};
-
-export const AskingAboutAMove: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = await moveTheRepository(canvasElement);
-    const question = canvas.getByRole("dialog", { name: /same repository at a new address/ });
-    for (const name of ["Cancel", "No, another one", "Yes, the same"]) {
-      const { left, right } = within(question)
-        .getByRole("button", { name })
-        .getBoundingClientRect();
-      await expect(left).toBeGreaterThanOrEqual(0);
-      await expect(right).toBeLessThanOrEqual(window.innerWidth);
-    }
-  },
 };
 
 export const AddressRefused: Story = {

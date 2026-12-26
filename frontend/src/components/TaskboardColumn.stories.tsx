@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
-import { heldBy } from "../test-fixtures/claims";
 import { workItem } from "../test-fixtures/runs";
 import { WorkItemStatus } from "../types";
 import TaskboardColumn from "./TaskboardColumn";
@@ -46,30 +45,5 @@ export const SomeCannotStartHere: Story = {
     await expect(note.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       title.getBoundingClientRect().bottom,
     );
-  },
-};
-
-export const AllCanStart: Story = {
-  args: { workItems: [queued("42", {})], total: 1 },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByText(/cannot start here/)).toBeNull();
-  },
-};
-
-export const SomeWaitOnOtherIlds: Story = {
-  args: {
-    status: WorkItemStatus.HumanFeedback,
-    label: "Waiting for you",
-    workItems: [
-      queued("51", { status: WorkItemStatus.HumanFeedback, claim: heldBy("Gaming PC") }),
-      queued("52", {
-        status: WorkItemStatus.HumanFeedback,
-        humanFeedbackReason: "Human Input Needed",
-      }),
-    ],
-    total: 2,
-  },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("1 on other ILDs")).toBeVisible();
   },
 };

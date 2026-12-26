@@ -24,10 +24,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Editable: Story = { beforeEach: reads({}) };
-
-export const FromTheEnvironment: Story = { beforeEach: reads({ nameFromEnvironment: true }) };
-
 export const AnotherIldHasTheSameName: Story = {
   beforeEach: reads({
     hasOthers: true,

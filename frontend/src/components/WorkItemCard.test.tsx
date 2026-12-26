@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
 import WorkItemCard from "./WorkItemCard";
-import { heldBy } from "../test-fixtures/claims";
+import { heldBy, lapsedFrom } from "../test-fixtures/claims";
 import { WorkItem, WorkItemStatus } from "../types";
 
 afterEach(() => {
@@ -44,6 +44,19 @@ describe("a card of an item another ILD holds", () => {
     expect(card.getAttribute("draggable")).toBe("false");
     fireEvent.keyDown(card, { key: "ArrowRight" });
     expect(onMove).not.toHaveBeenCalled();
+  });
+
+  test("says that the ILD of a lapsed item stopped answering", () => {
+    render(
+      <WorkItemCard
+        workItem={makeItem({
+          status: WorkItemStatus.HumanFeedback,
+          claim: lapsedFrom("Gaming PC"),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Gaming PC stopped answering")).toBeTruthy();
   });
 
   test("says when it becomes free once that ILD has gone silent", () => {

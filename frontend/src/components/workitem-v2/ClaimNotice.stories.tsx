@@ -5,8 +5,6 @@ import { workItem } from "../../test-fixtures/runs";
 import { WorkItemStatus, type WorkItem } from "../../types";
 import { HeldNotice, LapseNotice } from "./ClaimNotice";
 
-const LONG_NAME = "the-machine-under-the-desk-in-the-attic-room-of-somebody";
-
 const lapsed = (more: Partial<WorkItem>) => {
   const item = workItem({
     status: WorkItemStatus.HumanFeedback,
@@ -44,31 +42,10 @@ export const Held: Story = {
   ),
 };
 
-export const HeldByALongNameWithoutAddress: Story = {
-  render: () => <HeldNotice holder={heldBy(LONG_NAME).holder!} itemId="12" />,
-};
-
-export const HeldSinceAnUnknownTime: Story = {
-  render: () => (
-    <HeldNotice
-      holder={heldBy("Gaming PC", { lastSeenAt: null, expiresAt: null }).holder!}
-      itemId="12"
-    />
-  ),
-};
-
 export const LapsedWithPullRequest: Story = {
   render: () =>
     lapsed({
       statusReason:
         "Gaming PC stopped answering. This item has a pull request: https://git.example.com/example/a-repository-with-a-long-name/pulls/1234",
     }),
-};
-
-export const LapsedWhileItWaited: Story = {
-  render: () => lapsed({ statusReason: "Human Input Needed" }),
-};
-
-export const LapsedBackInTheQueue: Story = {
-  render: () => lapsed({ status: WorkItemStatus.Ready }),
 };

@@ -15,6 +15,7 @@ test(
     await page.goto("/repositories");
     const row = page.locator(".repo-row").filter({ hasText: repository.name }).first();
     await expect(row).toBeVisible();
+    await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
     await expect(row.getByText(/git\.example\.com\/example\/ild-web/)).toHaveCount(1);
 
     await row.getByRole("button", { name: "Edit" }).click();

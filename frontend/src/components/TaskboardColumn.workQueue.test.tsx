@@ -134,6 +134,9 @@ describe("the Work queue column's count of items this ILD cannot start", () => {
   });
 
   test("goes by the server's count when it gives one", () => {
+    const { unmount } = column({ total: 30, cannotStart: 0 });
+    expect(screen.queryByText(/cannot start here/)).toBeNull();
+    unmount();
     column({ total: 30, cannotStart: 12 });
     expect(screen.getByText("12 cannot start here")).toBeTruthy();
   });
