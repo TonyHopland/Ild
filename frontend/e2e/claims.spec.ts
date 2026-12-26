@@ -1,12 +1,7 @@
 import { heldBy, lapsedFrom } from "../src/test-fixtures/claims";
 import { item } from "../src/test-fixtures/needsYou";
 import { runOf, workItem } from "../src/test-fixtures/runs";
-import {
-  AiProviderOverrideMode,
-  LoopRunStatus,
-  WorkItemStatus,
-  type WorkItem,
-} from "../src/types";
+import { AiProviderOverrideMode, LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
 import { expect, Refusal, test } from "./support/app";
 import { ask } from "./support/ask";
 import { expectClearOfChat, expectInside, expectNoSidewaysScroll } from "./support/geometry";
