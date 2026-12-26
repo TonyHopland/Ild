@@ -1,0 +1,37 @@
+import { expect, test } from "./support/app";
+import { expectNoSidewaysScroll, expectTouchable } from "./support/geometry";
+import { repository } from "./support/data";
+
+const others = Array.from({ length: 8 }, (_, i) => `git.example.com/older/ild-web-${i}`);
+
+test(
+  "a repository's address is named once, its other addresses need no scrolling, and a move is answered by finger",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    server.on("GET", "/repositories/*/preview-env", () => ({}));
+    server.on("GET", "/repositories", () => [
+      { ...repository, address: "git.example.com/example/ild-web", otherAddresses: others },
+    ]);
+    await page.goto("/repositories");
+    const row = page.locator(".repo-row").filter({ hasText: repository.name }).first();
+    await expect(row).toBeVisible();
+    await expect(row.getByText(/git\.example\.com\/example\/ild-web/)).toHaveCount(1);
+
+    await row.getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Repository" });
+    const addresses = dialog.getByLabel("Other addresses");
+    await expect(addresses).toHaveValue(others.join("\n"));
+    expect(await addresses.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+    await expectNoSidewaysScroll(page, dialog);
+
+    await dialog.getByLabel(/^Clone URL/).fill("https://git.example.com/moved/ild-web.git");
+    await dialog.getByRole("button", { name: "Update" }).click();
+    await expectTouchable(
+      page,
+      page
+        .getByRole("dialog")
+        .last()
+        .getByRole("button", { name: /^(Cancel|No, another one|Yes, the same)$/ }),
+    );
+  },
+);

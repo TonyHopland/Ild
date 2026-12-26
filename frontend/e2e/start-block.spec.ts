@@ -7,6 +7,7 @@ import {
   expectInside,
   expectNoSidewaysScroll,
   expectOnScreen,
+  expectTouchable,
 } from "./support/geometry";
 
 test(
@@ -45,6 +46,7 @@ test(
     await card.click();
     const dialog = page.getByRole("dialog", { name: "Work item details" });
     await expect(dialog.getByText(/^Several repositories of this ILD/)).toBeVisible();
+    await expectTouchable(page, dialog.getByRole("link", { name: "Open Repositories" }));
     await expect(dialog.getByRole("button", { name: /^Start/ })).toHaveCount(0);
     await expectNoSidewaysScroll(page, dialog);
   },

@@ -4,7 +4,12 @@ import { runOf, workItem } from "../src/test-fixtures/runs";
 import { AiProviderOverrideMode, LoopRunStatus, WorkItemStatus, type WorkItem } from "../src/types";
 import { expect, Refusal, test } from "./support/app";
 import { ask } from "./support/ask";
-import { expectClearOfChat, expectInside, expectNoSidewaysScroll } from "./support/geometry";
+import {
+  expectClearOfChat,
+  expectInside,
+  expectNoSidewaysScroll,
+  expectTouchable,
+} from "./support/geometry";
 
 const noRunHere: Partial<WorkItem> = {
   currentLoopRunId: null,
@@ -38,7 +43,7 @@ test(
 
     await card.click();
     const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await expect(dialog.getByRole("link", { name: NAME })).toBeVisible();
+    await expectTouchable(page, dialog.getByRole("link", { name: NAME }));
     await expect(dialog.getByRole("button", { name: /^(Edit|Add|Link)/ })).toHaveCount(0);
     await expectNoSidewaysScroll(page, dialog);
     await dialog.getByRole("tab", { name: "Runs" }).click();
@@ -62,11 +67,13 @@ test(
     ];
     await page.goto("/needs-you?item=parked:61");
     const detail = page.getByRole("region", { name: /Proposal 61/ });
-    await expect(detail.getByRole("link", { name: pullRequest })).toBeVisible();
+    await expectTouchable(page, detail.getByRole("link", { name: pullRequest }));
+    await expectTouchable(page, detail.getByRole("link", { name: "Open work item" }));
     await expect(page.getByRole("link", { name: /^Needs you/ }).first()).toContainText("1");
     const ways = detail.getByRole("button", { name: /^(Requeue|Move to Backlog|Mark as Done)$/ });
     await expect(ways).toHaveCount(3);
     await expectInside(ways, detail);
+    await expectTouchable(page, ways);
     await expectClearOfChat(page, ways);
     await expectNoSidewaysScroll(page, detail.locator(".needs-you-scroll"));
 

@@ -322,3 +322,9 @@ a.needs-you-chip:hover {
     display: none;
   }
 }
+
+@media (max-width: 767px) {
+  .needs-you-detail-meta a {
+    padding-block: 14px;
+  }
+}

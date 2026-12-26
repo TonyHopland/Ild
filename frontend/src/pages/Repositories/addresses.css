@@ -12,3 +12,9 @@
 .address-dialog p + p {
   margin-top: 0.5rem;
 }
+
+@media (max-width: 767px) {
+  .address-dialog + .modal-footer .btn {
+    min-height: 44px;
+  }
+}
