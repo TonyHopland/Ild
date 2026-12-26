@@ -510,8 +510,9 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     /// an item in <paramref name="ready"/>. A repository's slots are taken by
     /// its items on the board in Running, HumanFeedback or WaitingForIld —
     /// read off the server rather than the local runs, because an item can
-    /// sit in HumanFeedback with no run behind it. Makes no server call when
-    /// no such repository exists.
+    /// sit in HumanFeedback with no run behind it. One with a live run here
+    /// counts for the repository that run works in, which the item itself may
+    /// no longer name. Makes no server call when no such repository exists.
     /// </summary>
     private async Task<Dictionary<Guid, RepositorySlots>> CountRepositorySlotsAsync(
         WorkItemServerOptions opts, IReadOnlyList<RemoteWorkItem> ready, CancellationToken ct)
@@ -526,12 +527,14 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         }
         if (slots.Count == 0) return slots;
 
+        var runRepositories = await _loopRunStore.GetActiveRunRepositoriesAsync();
         var holders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var status in RepositorySlotStatuses)
         {
             foreach (var w in await _client.ListAsync(opts, status, null, ct))
             {
-                if (w.RepositoryId is { } id && slots.TryGetValue(id, out var repositorySlots) && holders.Add(w.Id))
+                Guid? heldIn = runRepositories.TryGetValue(w.Id, out var pinned) ? pinned : w.RepositoryId;
+                if (heldIn is { } id && slots.TryGetValue(id, out var repositorySlots) && holders.Add(w.Id))
                     repositorySlots.Take();
             }
         }

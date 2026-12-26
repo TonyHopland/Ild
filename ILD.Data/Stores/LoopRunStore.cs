@@ -196,6 +196,18 @@ public class LoopRunStore : ILoopRunStore
     public async Task<IReadOnlyList<LoopRun>> GetThrottleParkedRunsAsync()
         => await _db.LoopRuns.AsNoTracking().Where(LoopRun.ThrottleParked).ToListAsync();
 
+    public async Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync()
+    {
+        var runs = await _db.LoopRuns.AsNoTracking()
+            .Where(IsAlive)
+            .Where(r => r.RepositoryId != null)
+            .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .Select(r => new { r.WorkItemId, RepositoryId = r.RepositoryId!.Value })
+            .ToListAsync();
+        return runs.DistinctBy(r => r.WorkItemId, StringComparer.Ordinal).ToDictionary(r => r.WorkItemId, r => r.RepositoryId, StringComparer.Ordinal);
+    }
+
     public async Task<IReadOnlyList<string>> GetActiveWorkItemIdsAsync()
     {
         // Projecting the one column the caller wants is also what keeps these

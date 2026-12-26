@@ -126,6 +126,9 @@ public interface ILoopRunStore
     /// </summary>
     Task<IReadOnlyList<string>> GetActiveWorkItemIdsAsync();
 
+    /// <summary>The repository each live run is pinned to, by work item id. A run that pinned none is left out.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync();
+
     /// <summary>
     /// Terminal runs (Completed/Failed/Cancelled) that completed before
     /// <paramref name="cutoff"/> and are not pinned (<c>Retain == false</c>).

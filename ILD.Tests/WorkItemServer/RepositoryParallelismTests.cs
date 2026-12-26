@@ -111,6 +111,33 @@ public sealed class RepositoryParallelismTests : IDisposable
     }.Build();
 
     [Fact]
+    public async Task An_item_in_progress_holds_a_slot_of_the_repository_its_live_run_works_in_whatever_the_item_names()
+    {
+        var limited = AddRepo(parallelism: 1);
+        var elsewhere = AddRepo(parallelism: 1);
+        var unnamed = await AddItemAsync(null, RemoteWorkItemStatus.Running, "no address");
+        var moved = await AddItemAsync(elsewhere, RemoteWorkItemStatus.Running, "moved while it runs");
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        _db.Context.LoopTemplates.Add(template);
+        _db.Context.LoopTemplateVersions.Add(version);
+        _db.Context.LoopRuns.AddRange(new[] { unnamed, moved }.Select(id => new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = id, LoopTemplateVersionId = version.Id, RepositoryId = limited,
+            Status = LoopRunStatus.Running, StartedAt = DateTime.UtcNow,
+        }));
+        _db.Context.SaveChanges();
+        var held = await AddItemAsync(limited, RemoteWorkItemStatus.Ready, "held");
+        var free = await AddItemAsync(elsewhere, RemoteWorkItemStatus.Ready, "free");
+
+        var pass = await PassAsync();
+
+        Assert.Equal([held], Ids(pass.HeldByRepositoryLimit));
+        Assert.Equal([free], Ids(pass.Claimed));
+        Assert.Equal(new RepositoryParallelismHold(2, 1), _holds.Get(held));
+    }
+
+    [Fact]
     public async Task With_parallelism_one_items_run_one_after_another_and_the_rest_stay_in_ready_untouched()
     {
         var repo = AddRepo(parallelism: 1);
