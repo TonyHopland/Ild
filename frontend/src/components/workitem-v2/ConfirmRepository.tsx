@@ -111,7 +111,7 @@ export default function ConfirmRepository({ workItemId, active, onConfirmed }: P
               <code>{address}</code>
             </p>
           )}
-          {repositoryId !== "" && repositoryId === suggestedId && (
+          {question.otherIlds && repositoryId !== "" && repositoryId === suggestedId && (
             <p>
               Suggested by the ID the item stores. Check it: another ILD may have made the item.
             </p>

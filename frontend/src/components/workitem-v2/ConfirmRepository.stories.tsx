@@ -51,6 +51,15 @@ export const Suggested: Story = {
   },
 };
 
+export const OnlyThisIld: Story = {
+  beforeEach: asks({ otherIlds: false }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("combobox")).toHaveValue("repo-2");
+    await expect(canvas.queryByText(/ILD/)).toBeNull();
+  },
+};
+
 export const NothingSuggested: Story = {
   beforeEach: asks({ suggestedRepositoryId: null, otherItems: 0, otherIlds: false }),
   play: async ({ canvasElement }) => {
