@@ -66,7 +66,7 @@ public class WorkItemManagerTests
     private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupWithEngine(out Mock<ILoopEngine> engine)
         => SetupCore(out engine);
 
-    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null, AgentTerminalHolds? terminals = null)
+    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null, AgentTerminalHolds? terminals = null, IWorkItemClaims? claims = null)
     {
         var db = new TestDb(server);
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
@@ -88,6 +88,7 @@ public class WorkItemManagerTests
             RunPreparations = runPreparations,
             RequestEvents = requestEvents?.Invoke(db),
             TerminalHolds = terminals,
+            Claims = claims,
         }.Build(), db, repo.Id, repoMgr, eventLog);
     }
 
@@ -1098,6 +1099,46 @@ public class WorkItemManagerTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_claim_a_push_by_hand_commits_nothing_and_one_whose_hook_outlived_the_claim_stays_here(bool refused)
+    {
+        var claims = new FakeClaims { Answer = FakeClaims.Not(refused) };
+        var (mgr, db, repoId, repoMgr, _) = SetupCore(out var _, claims: claims);
+        using var _ = db;
+        var worktree = Directory.CreateTempSubdirectory("ild-push-").FullName;
+        try
+        {
+            var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Keep my work", "", repoId);
+            var run = await db.Context.LoopRuns.FindAsync([SeedLoopRun(db, id)], TestContext.Current.CancellationToken);
+            (run!.WorktreePath, run.BranchName, run.RepositoryId) = (worktree, "ild/wi-x-run-1", repoId);
+            await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+            repoMgr.Setup(r => r.HasUncommittedChangesAsync(worktree)).ReturnsAsync(true);
+            repoMgr.Setup(r => r.CommitAsync(worktree, It.IsAny<string>())).ReturnsAsync(true);
+            var pushed = false;
+            repoMgr.Setup(r => r.PushAsync(worktree, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+                .Returns(async (string _, string _, CancellationToken ct, GitAuthOptions? auth) =>
+                {
+                    claims.Answer = FakeClaims.Not(refused);
+                    await auth!.BeforePush!(ct);
+                    pushed = true;
+                    return (true, null);
+                });
+
+            await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.CommitAndPushBranchAsync(id));
+            repoMgr.Verify(r => r.CommitAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+            claims.Answer = FakeClaims.Held;
+            await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.CommitAndPushBranchAsync(id));
+            Assert.False(pushed);
+        }
+        finally
+        {
+            Directory.Delete(worktree, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task CommitAndPushBranch_skips_commit_when_worktree_is_clean()
     {
@@ -1916,6 +1957,47 @@ public class WorkItemManagerTests
         remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>()), Times.Once);
         remote.Verify(r => r.DeleteBranchAsync(MergeRepoCloneUrl, "ild/wi-x-run-1"), Times.Once);
         VerifyFiredOnly(engine, runId, runNodeId, LoopOutputs.OnMerged);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_claim_a_merge_does_not_reach_the_forge(bool refused)
+    {
+        var remote = new Mock<IRemoteProvider>();
+        ExpectGateThenSnapshot(remote, "42");
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, claims: new FakeClaims { Answer = FakeClaims.Not(refused) });
+        using var _ = db;
+        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+
+        await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
+
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        engine.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true, "Claimed by Laptop")]
+    [InlineData(false, "the WorkItem Server did not answer")]
+    public async Task A_merge_that_happened_is_recorded_though_the_claim_was_lost_after_it_and_the_branch_stays(bool refused, string why)
+    {
+        var claims = new FakeClaims();
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>()))
+            .Callback(() => claims.Answer = FakeClaims.Not(refused)).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "42");
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, claims: claims);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        engine.Setup(e => e.DeliverHumanFeedbackAsync(runId, It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(FakeClaims.ThrownFor(refused), refused ? ["Laptop"] : [])!);
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
+
+        Assert.True(result!.Merged);
+        Assert.Contains(why, result.BranchWarning);
+        remote.Verify(r => r.DeleteBranchAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.True(db.Fresh().LoopRuns.Single(r => r.Id == runId).IsPrMerged);
     }
 
     [Fact]

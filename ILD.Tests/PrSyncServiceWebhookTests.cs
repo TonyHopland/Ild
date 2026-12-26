@@ -92,7 +92,9 @@ public class PrSyncServiceWebhookTests
 
         public PrSyncService Build() => new(
             Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance, Holds,
-            new ServiceCollection().AddScoped<IPrSyncService>(_ => Build()).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().AddScoped<IPrSyncService>(_ => Build()).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), claims: Claims);
+
+        public FakeClaims Claims { get; } = new();
 
         public AgentTerminalHolds Holds { get; } = new();
 
@@ -105,6 +107,24 @@ public class PrSyncServiceWebhookTests
 
         public void VerifyNothingSignalled()
             => Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_is_recorded_without_the_claim_but_does_not_finish_the_item(bool refused)
+    {
+        var h = new Harness { Run = { Status = LoopRunStatus.WaitingHuman, HumanFeedbackReason = HumanFeedbackReasons.NodeFailed } };
+        h.Runs.Setup(s => s.GetLatestByWorkItemAsync(h.Run.WorkItemId)).ReturnsAsync(h.Run);
+        h.Claims.Answer = FakeClaims.Not(refused);
+
+        var handled = await Record.ExceptionAsync(() => h.HandleAsync("pull_request.merged"));
+
+        // The sender of the webhook is told that it was not handled, so that it can be sent again.
+        Assert.Equal(refused ? null : typeof(WorkItemServerNoAnswerException), handled?.GetType());
+        h.WorkItems.Verify(m => m.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, PrUrl, It.IsAny<WorkItemActor>(), It.IsAny<DateTime?>()), Times.Once);
+        h.WorkItems.VerifyNoOtherCalls();
+        h.Engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Theory]

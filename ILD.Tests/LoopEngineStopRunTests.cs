@@ -65,7 +65,7 @@ public class LoopEngineStopRunTests
         Assert.Equal(LoopRunStatus.Cancelled, h.ReloadRun().Status);
         h.WorkItemsMock.Verify(m => m.TransitionAsync(
             It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
+            It.IsAny<string?>(), It.IsAny<string?>(), run.Id, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]

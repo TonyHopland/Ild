@@ -36,6 +36,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
     public IWorkItemDefaultsWriter? DefaultsWriter { get; set; }
     public WorkItemPermissionCutoff? CarryOverCutoff { get; set; }
     public IRepositoryAddressBook? Addresses { get; set; }
+    public IWorkItemClaims? Claims { get; set; }
 
     public WorkItemManager Build()
     {
@@ -75,6 +76,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             new EveryItemHasALoop(db),
             db.LoopTemplates,
             TerminalHolds ?? new AgentTerminalHolds(),
-            Addresses ?? new AddressPerRepository(db));
+            Addresses ?? new AddressPerRepository(db),
+            claims: Claims);
     }
 }

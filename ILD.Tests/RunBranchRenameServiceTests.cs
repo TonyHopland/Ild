@@ -4,6 +4,7 @@ using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
@@ -22,6 +23,7 @@ public class RunBranchRenameServiceTests : IDisposable
     private readonly Mock<IRepositoryManager> _git = new();
     private readonly Mock<IRunLifecycle> _host = new();
     private readonly Mock<ILoopEngine> _engine = new();
+    private readonly FakeClaims _claims = new();
     private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _clone;
     private readonly RunBranchRenameService _svc;
@@ -59,7 +61,7 @@ public class RunBranchRenameServiceTests : IDisposable
 
     private RunBranchRenameService Service(ILoopRunStore runs)
         => new(runs, _db.Providers, _git.Object, new BranchNameOverrideService(_db.LoopRuns, _db.Providers, _git.Object),
-            new EventLogService(_db.EventLogs, new NoopRunNotifier()), _engine.Object, _host.Object);
+            new EventLogService(_db.EventLogs, new NoopRunNotifier()), _engine.Object, _host.Object, claims: _claims);
 
     private void OnOrigin(Func<string, bool?> answer)
         => _git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
@@ -90,6 +92,23 @@ public class RunBranchRenameServiceTests : IDisposable
 
     private IReadOnlyList<(EventType Type, string Message)> Events(Guid id)
         => _db.Context.EventLogs.Where(e => e.LoopRunId == id).AsEnumerable().Select(e => (e.EventType, e.Data ?? string.Empty)).ToList();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_claim_no_rename_is_taken_and_one_that_waits_stays_waiting(bool refused)
+    {
+        var run = Seed();
+        _claims.Answer = FakeClaims.Not(refused);
+        await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => _svc.RequestAsync(run.Id, New, TestContext.Current.CancellationToken));
+        Assert.Null(Reload(run.Id).PendingBranchName);
+
+        await _db.LoopRuns.SetPendingBranchNameAsync(run.Id, New);
+        await _svc.ApplyPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal((Old, New), (Reload(run.Id).BranchName, Reload(run.Id).PendingBranchName));
+        _git.Verify(g => g.RenameBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 
     // -- Eligibility -------------------------------------------------------------
 

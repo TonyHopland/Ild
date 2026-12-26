@@ -33,6 +33,9 @@ internal sealed class PrNodeBuilder
     public IRequestService? Requests { get; set; }
     public IRequestStore? RequestStore { get; set; }
 
+    /// <summary>What the WorkItem server says of the run's claim, and what passes while the run waits for it.</summary>
+    public FakeClaims? Claims { get; set; }
+
     public PrNodeBuilder(bool strictRemote = false, string cloneUrl = "https://example.com/o/r.git")
     {
         Remote = new Mock<IRemoteProvider>(strictRemote ? MockBehavior.Strict : MockBehavior.Default);
@@ -64,7 +67,8 @@ internal sealed class PrNodeBuilder
         services.AddSingleton(Providers.Object);
         services.AddSingleton(Remote.Object);
         services.AddSingleton(RepositoryManager.Object);
-        services.AddSingleton<IRemoteRetryDelay>(new NoDelay());
+        services.AddSingleton<IRemoteRetryDelay>(Claims is not null ? Claims : new NoDelay());
+        if (Claims is not null) services.AddSingleton<IWorkItemClaims>(Claims);
         if (Runs is not null) services.AddSingleton(Runs);
         if (Notifier is not null) services.AddSingleton(Notifier);
         if (Events is not null) services.AddSingleton(Events);
