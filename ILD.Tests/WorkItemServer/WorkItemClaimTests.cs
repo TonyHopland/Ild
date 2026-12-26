@@ -12,6 +12,7 @@ namespace ILD.Tests.WorkItemServer;
 public sealed class WorkItemClaimTests : IAsyncLifetime
 {
     private const string PullRequest = "https://example.com/owner/repo/pull/12";
+    private const string Address = "example.com/owner/repo";
     private const string Moved = "The work item was moved since this ILD claimed it";
 
     private static readonly Guid Gaming = Guid.NewGuid();
@@ -97,6 +98,9 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         var answer = Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, number)] }, Ct)).Items);
         return (answer.State, answer.ClaimedBy);
     }
+
+    private static async Task<bool> IsBranchInUseAsync(IWorkItemService ild, string id, string? branch)
+        => Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, 1) { Branch = branch }] }, Ct)).Items).BranchInUse;
 
     private async Task<int> SilentFor20MinutesAsync()
     {
@@ -270,6 +274,47 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         Assert.Equal(state, (await BeatAsync(_gaming, id, 1)).State);
     }
 
+    [Theory]
+    [InlineData(WorkItemStatus.Ready, null, "lapsed", null)]
+    [InlineData(WorkItemStatus.HumanFeedback, null, "lapsed", null)]
+    [InlineData(WorkItemStatus.WorkQueue, null, "moved", Moved)]
+    [InlineData(WorkItemStatus.Running, "Gaming PC", "held", null)]
+    [InlineData(WorkItemStatus.Running, "Cluster", "lost", "Claimed by Cluster")]
+    public async Task An_item_restored_from_before_the_claim_goes_on_under_the_runs_number(
+        WorkItemStatus restored, string? holder, string state, string? refusal)
+    {
+        await BothSeenAsync();
+        var holderId = holder == null ? (Guid?)null : await _db.Instances.Where(i => i.Name == holder).Select(i => i.Id).SingleAsync(Ct);
+        foreach (var takeBack in new Func<string, Task<TransitionResponse>>[]
+        {
+            id => ResumeAsync(_gaming, id, 3),
+            id => MoveAsync(_gaming, id, WorkItemStatus.HumanFeedback, claim: 3),
+        })
+        {
+            var id = await ItemAsync(restored);
+            await _db.WorkItems.Where(w => w.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.ClaimInstanceId, holderId).SetProperty(w => w.ClaimNumber, 1), Ct);
+
+            Assert.Equal((state, state == "lost" ? holder : null), await BeatAsync(_gaming, id, 3));
+            var back = await takeBack(id);
+
+            Assert.Equal((refusal == null, refusal, refusal == null ? 3L : (long?)null), (back.Success, back.Reason, back.ClaimNumber));
+            Assert.Equal(refusal == null ? 3 : 1, (await _gaming.GetAsync(id, Ct))!.Claim.Number);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dependency_that_opened_after_the_run_started_does_not_keep_it_from_its_item(bool resume)
+    {
+        var id = await HeldByGamingAsync();
+        await SilentFor20MinutesAsync();
+        await _cluster.AddDependencyAsync(id, await ItemAsync(), Ct);
+
+        await OkAsync(resume ? ResumeAsync(_gaming, id, 1) : MoveAsync(_gaming, id, WorkItemStatus.Running, claim: 1));
+    }
+
     [Fact]
     public async Task An_earlier_run_of_the_holder_does_not_move_the_item_it_claimed_anew()
     {
@@ -353,10 +398,44 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_branch_of_a_claim_is_the_one_its_run_works_on_and_not_the_one_the_item_was_edited_to()
+    {
+        await BothSeenAsync();
+        var first = await ItemAsync(branch: "feature/x", address: Address);
+        var second = await ItemAsync(branch: "feature/x", address: Address);
+        await OkAsync(MoveAsync(_gaming, first, WorkItemStatus.Running));
+
+        await _gaming.UpdateAsync(first, new UpdateWorkItemRequest { BranchNameOverride = "feature/next-time" }, Ct);
+        Assert.Equal("branchInUse", (await MoveAsync(_cluster, second, WorkItemStatus.Running)).Refusal);
+
+        Assert.False(await IsBranchInUseAsync(_gaming, first, "feature/renamed"));
+        await OkAsync(MoveAsync(_cluster, second, WorkItemStatus.Running));
+    }
+
+    [Fact]
+    public async Task A_claim_does_not_get_the_branch_of_another_by_a_heartbeat_or_an_edit()
+    {
+        await BothSeenAsync();
+        var first = await ItemAsync(branch: "feature/x", address: Address);
+        var second = await ItemAsync(branch: "feature/y", address: Address);
+        var third = await ItemAsync(branch: "feature/y", address: Address);
+        await OkAsync(MoveAsync(_gaming, first, WorkItemStatus.Running));
+        await OkAsync(MoveAsync(_cluster, second, WorkItemStatus.Running));
+
+        Assert.True(await IsBranchInUseAsync(_cluster, second, "feature/x"));
+        await Assert.ThrowsAsync<BranchInUseException>(
+            () => _cluster.UpdateAsync(second, new UpdateWorkItemRequest { BranchNameOverride = "feature/x" }, Ct));
+
+        Assert.Equal("feature/y", (await _cluster.GetAsync(second, Ct))!.BranchNameOverride);
+        Assert.Equal("branchInUse", (await MoveAsync(_gaming, third, WorkItemStatus.Running)).Refusal);
+        await _cluster.UpdateAsync(third, new UpdateWorkItemRequest { BranchNameOverride = "feature/x" }, Ct);
+    }
+
+    [Fact]
     public async Task An_ILD_without_an_identity_works_as_before_until_one_with_an_identity_was_seen_and_the_upgraded_one_adopts_its_items()
     {
         var old = Service(null);
-        var waiting = await ItemAsync(WorkItemStatus.Backlog);
+        var waiting = await ItemAsync(WorkItemStatus.Backlog, "feature/x", Address);
         await OkAsync(MoveAsync(old, waiting, WorkItemStatus.Running));
         await OkAsync(MoveAsync(old, waiting, WorkItemStatus.HumanFeedback));
         var returned = await ItemAsync();
@@ -370,6 +449,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
 
         Assert.Equal("held", (await BeatAsync(_cluster, waiting, 0)).State);
         Assert.Equal("lost", (await BeatAsync(_gaming, waiting, 0)).State);
+        var sameBranch = await ItemAsync(branch: "feature/x", address: Address);
+        Assert.Equal("branchInUse", (await MoveAsync(_gaming, sameBranch, WorkItemStatus.Running)).Refusal);
         Assert.Equal("lapsed", (await BeatAsync(_cluster, returned, 0)).State);
         Assert.Equal(0, (await OkAsync(ResumeAsync(_cluster, returned, 0))).ClaimNumber);
     }

@@ -29,9 +29,10 @@ public sealed class WorkItemClaimApiTests : IClassFixture<WorkItemClaimApiTests.
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
 
-    private static async Task<string> ClaimedByAsync(HttpClient ild)
+    private static async Task<string> ClaimedByAsync(HttpClient ild, string? branch = null)
     {
-        var created = await JsonAsync(await ild.PostAsJsonAsync("/workitems", new { title = "x", forceStatus = 2 }, Ct));
+        var ildBlock = new { version = 4, repositoryAddress = "example.com/owner/repo" };
+        var created = await JsonAsync(await ild.PostAsJsonAsync("/workitems", new { title = "x", forceStatus = 2, branchNameOverride = branch, ild = ildBlock }, Ct));
         var id = created.GetProperty("id").GetString()!;
         Assert.True((await JsonAsync(await ild.PostAsJsonAsync($"/workitems/{id}/transition", new { targetStatus = 3 }, Ct))).GetProperty("success").GetBoolean());
         return id;
@@ -60,6 +61,26 @@ public sealed class WorkItemClaimApiTests : IClassFixture<WorkItemClaimApiTests.
             Assert.Equal(("Claimed by Clustér", "Clustér"), (body.GetProperty("error").GetString(), body.GetProperty("claimedBy").GetString()));
         }
         Assert.Equal(1, (await gaming.GetFromJsonAsync<JsonElement>($"/workitems/{id}/attachments", Ct)).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_heartbeat_that_leaves_the_branch_out_keeps_it_and_one_with_null_frees_it()
+    {
+        using var gaming = Ild("Gaming PC");
+        using var cluster = Ild("Cluster");
+        var first = await ClaimedByAsync(gaming, "feature/x");
+        var second = await ClaimedByAsync(cluster, "feature/y");
+        Task<HttpResponseMessage> TakeBranchAsync() => cluster.PutAsJsonAsync($"/workitems/{second}", new { branchNameOverride = "feature/x" }, Ct);
+        Task<HttpResponseMessage> BeatAsync(object held) => gaming.PostAsJsonAsync("/workitems/heartbeat", new { held = new[] { held } }, Ct);
+
+        await BeatAsync(new { id = first, number = 1 });
+        var refused = await TakeBranchAsync();
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var body = await JsonAsync(refused);
+        Assert.Equal(($"The branch feature/x is in use by #{first}", "branchInUse"), (body.GetProperty("error").GetString(), body.GetProperty("refusal").GetString()));
+
+        await BeatAsync(new { id = first, number = 1, branch = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, (await TakeBranchAsync()).StatusCode);
     }
 
     [Fact]
