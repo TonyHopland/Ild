@@ -175,6 +175,9 @@ public class LoopRun : IHasUpdatedAt
 
     public DateTime? StartedAt { get; set; }
 
+    [NotMapped]
+    public DateTime BeganAt => StartedAt ?? CreatedAt;
+
     public DateTime? CompletedAt { get; set; }
 
     public Guid? CurrentNodeId { get; set; }

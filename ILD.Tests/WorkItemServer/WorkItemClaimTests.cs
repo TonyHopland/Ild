@@ -80,8 +80,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         return id;
     }
 
-    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null, long? claim = null)
-        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason, ClaimNumber = claim }, Ct);
+    private static Task<TransitionResponse> MoveAsync(IWorkItemService ild, string id, WorkItemStatus target, bool release = false, string? reason = null, long? claim = null, DateTime? since = null)
+        => ild.TransitionAsync(id, new TransitionRequest { TargetStatus = target, Release = release, Reason = reason, ClaimNumber = claim, Since = since }, Ct);
 
     private static async Task<TransitionResponse> OkAsync(Task<TransitionResponse> asked)
     {
@@ -90,12 +90,12 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         return answer;
     }
 
-    private static Task<TransitionResponse> ResumeAsync(IWorkItemService ild, string id, long number, WorkItemStatus status = WorkItemStatus.Running)
-        => ild.ResumeClaimAsync(id, new ResumeClaimRequest { Number = number, Status = status }, Ct)!;
+    private static Task<TransitionResponse> ResumeAsync(IWorkItemService ild, string id, long number, WorkItemStatus status = WorkItemStatus.Running, DateTime? since = null)
+        => ild.ResumeClaimAsync(id, new ResumeClaimRequest { Number = number, Status = status, Since = since }, Ct)!;
 
-    private static async Task<(string State, string? ClaimedBy)> BeatAsync(IWorkItemService ild, string id, long number)
+    private static async Task<(string State, string? ClaimedBy)> BeatAsync(IWorkItemService ild, string id, long number, DateTime? since = null)
     {
-        var answer = Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, number)] }, Ct)).Items);
+        var answer = Assert.Single((await ild.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, number) { Since = since }] }, Ct)).Items);
         return (answer.State, answer.ClaimedBy);
     }
 
@@ -285,22 +285,81 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
     {
         await BothSeenAsync();
         var holderId = holder == null ? (Guid?)null : await _db.Instances.Where(i => i.Name == holder).Select(i => i.Id).SingleAsync(Ct);
-        foreach (var takeBack in new Func<string, Task<TransitionResponse>>[]
+        foreach (var takeBack in new Func<string, DateTime, Task<TransitionResponse>>[]
         {
-            id => ResumeAsync(_gaming, id, 3),
-            id => MoveAsync(_gaming, id, WorkItemStatus.HumanFeedback, claim: 3),
+            (id, began) => ResumeAsync(_gaming, id, 3, since: began),
+            (id, began) => MoveAsync(_gaming, id, WorkItemStatus.HumanFeedback, claim: 3, since: began),
         })
         {
             var id = await ItemAsync(restored);
+            var began = _clock.Now = _clock.Now.AddMinutes(6);
             await _db.WorkItems.Where(w => w.Id == id)
                 .ExecuteUpdateAsync(s => s.SetProperty(w => w.ClaimInstanceId, holderId).SetProperty(w => w.ClaimNumber, 1), Ct);
 
-            Assert.Equal((state, state == "lost" ? holder : null), await BeatAsync(_gaming, id, 3));
-            var back = await takeBack(id);
+            // Every ILD reports the pull requests it knows, so one of the run itself must not cost it the item.
+            await _cluster.RecordPullRequestAsync(id, new RecordPullRequestRequest { Url = PullRequest }, Ct);
+
+            Assert.Equal((state, state == "lost" ? holder : null), await BeatAsync(_gaming, id, 3, began));
+            var back = await takeBack(id, began);
 
             Assert.Equal((refusal == null, refusal, refusal == null ? 3L : (long?)null), (back.Success, back.Reason, back.ClaimNumber));
             Assert.Equal(refusal == null ? 3 : 1, (await _gaming.GetAsync(id, Ct))!.Claim.Number);
         }
+    }
+
+    public static TheoryData<string, Func<WorkItemClaimTests, string, Task<string>>> DoneAfterTheRestore => new()
+    {
+        { "claimed and released", async (t, id) =>
+            {
+                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Running));
+                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.HumanFeedback, release: true));
+                return id;
+            } },
+        { "claimed and timed out", async (t, id) =>
+            {
+                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Running));
+                Assert.Equal(1, await t.SilentFor20MinutesAsync());
+                return id;
+            } },
+        { "put away and made Ready again", async (t, id) =>
+            {
+                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Backlog));
+                await OkAsync(MoveAsync(t._cluster, id, WorkItemStatus.Ready));
+                return id;
+            } },
+        { "claimed anew by the same ILD", async (t, id) =>
+            {
+                await OkAsync(MoveAsync(t._gaming, id, WorkItemStatus.Running));
+                return id;
+            } },
+        { "a new item with the id", (t, _) => t.ItemAsync() },
+    };
+
+    [Theory]
+    [MemberData(nameof(DoneAfterTheRestore))]
+    public async Task What_was_done_after_a_restore_stands_against_a_run_from_before_it(string _, Func<WorkItemClaimTests, string, Task<string>> doAsync)
+    {
+        await BothSeenAsync();
+        var restored = await ItemAsync();
+        var began = _clock.Now = _clock.Now.AddHours(1);
+        _clock.Now = _clock.Now.AddHours(1);
+
+        var id = await doAsync(this, restored);
+
+        Assert.Equal("moved", (await BeatAsync(_gaming, id, 9, began)).State);
+        Assert.Equal(Moved, (await ResumeAsync(_gaming, id, 9, since: began)).Reason);
+        Assert.Equal(Moved, (await MoveAsync(_gaming, id, WorkItemStatus.Done, claim: 9, since: began)).Reason);
+    }
+
+    [Fact]
+    public async Task A_restored_item_is_given_back_only_to_a_run_that_began_clearly_after_its_last_change()
+    {
+        await BothSeenAsync();
+        var id = await ItemAsync();
+
+        Assert.Equal("moved", (await BeatAsync(_gaming, id, 3)).State);
+        Assert.Equal("moved", (await BeatAsync(_gaming, id, 3, _clock.Now.AddMinutes(4))).State);
+        Assert.Equal("lapsed", (await BeatAsync(_gaming, id, 3, _clock.Now.AddMinutes(6))).State);
     }
 
     [Theory]

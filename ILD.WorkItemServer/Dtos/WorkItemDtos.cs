@@ -246,6 +246,9 @@ public sealed class TransitionRequest
     /// timeout nobody followed up on, the caller takes the claim back with the move. Not for a new claim.
     /// </summary>
     public long? ClaimNumber { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="HeldItemDto.Since"/>.</summary>
+    public DateTime? Since { get; set; }
 }
 
 public sealed class TransitionResponse
@@ -282,11 +285,12 @@ public sealed class ReorderWorkItemRequest
     public string? BelowId { get; set; }
     public WorkItemStatus? TargetStatus { get; set; }
 
-    /// <summary>As on a transition: the feedback actions, why the item moves, that no run is behind it any more, and the claim of the run that moves it.</summary>
+    /// <summary>As on a transition: the feedback actions, why the item moves, that no run is behind it any more, and the claim of the run that moves it and when that began.</summary>
     public string? Actions { get; set; }
     public string? Reason { get; set; }
     public bool Release { get; set; }
     public long? ClaimNumber { get; set; }
+    public DateTime? Since { get; set; }
 }
 
 public enum ReorderWorkItemOutcome

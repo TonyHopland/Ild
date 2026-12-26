@@ -110,6 +110,7 @@ public sealed class WorkItemClaims(
             var resumed = await client.ResumeClaimAsync(opts, endedRun.WorkItemId, new RemoteResumeClaimRequest
             {
                 Number = endedRun.ClaimNumber ?? 0,
+                Since = endedRun.BeganAt,
                 Status = status,
                 Reason = "ILD took the item back to retry its run",
             }, _actor, t);
@@ -224,7 +225,7 @@ public sealed class WorkItemClaims(
     private async Task<Dictionary<string, RemoteHeldItemState>?> AskAsync(
         IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
     {
-        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, BranchToClaim(r))).ToList();
+        var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, BranchToClaim(r), r.BeganAt)).ToList();
         var answer = await sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, ct);
         foreach (var item in answer?.Items ?? [])
             WarnOfSharedBranch(item, held);
@@ -292,6 +293,7 @@ public sealed class WorkItemClaims(
                 Actions = place.Actions,
                 Reason = place.Reason,
                 ClaimNumber = run.ClaimNumber ?? 0,
+                Since = run.BeganAt,
             }, _actor, t), ct)).Success;
         });
         if (moved)
@@ -321,6 +323,7 @@ public sealed class WorkItemClaims(
         var resumed = await client.ResumeClaimAsync(opts, run.WorkItemId, new RemoteResumeClaimRequest
         {
             Number = run.ClaimNumber ?? 0,
+            Since = run.BeganAt,
             Status = place.Status,
             Actions = place.Actions,
             Reason = place.Reason,

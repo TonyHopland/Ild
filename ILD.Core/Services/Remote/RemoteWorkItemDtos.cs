@@ -380,6 +380,9 @@ public sealed class RemoteTransitionRequest
     /// out, and refuses the move when the item was claimed or moved on since.
     /// </summary>
     public long? ClaimNumber { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="RemoteHeldItem.Since"/>.</summary>
+    public DateTime? Since { get; set; }
 }
 
 public sealed class RemoteTransitionResponse
@@ -415,6 +418,9 @@ public sealed class RemoteReorderWorkItemRequest
 
     /// <summary>As <see cref="RemoteTransitionRequest.ClaimNumber"/>.</summary>
     public long? ClaimNumber { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.Since"/>.</summary>
+    public DateTime? Since { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemOutcome.</summary>

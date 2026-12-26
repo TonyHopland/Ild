@@ -188,7 +188,13 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             if (!await HasProviderCapacityForResumeAsync(w, run, ct)) continue;
 
             var resp = await _client.TransitionAsync(opts, w.Id,
-                new RemoteTransitionRequest { TargetStatus = RemoteWorkItemStatus.Running, Reason = "AI provider capacity is free again", ClaimNumber = run.ClaimNumber ?? 0 },
+                new RemoteTransitionRequest
+                {
+                    TargetStatus = RemoteWorkItemStatus.Running,
+                    Reason = "AI provider capacity is free again",
+                    ClaimNumber = run.ClaimNumber ?? 0,
+                    Since = run.BeganAt,
+                },
                 _scheduler, ct);
             if (!resp.Success) continue;
             resumed.Add(w);
