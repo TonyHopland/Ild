@@ -136,6 +136,7 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
     [InlineData(WorkItemStatus.WaitingForIld, false, true)]
     [InlineData(WorkItemStatus.HumanFeedback, true, false)]
     [InlineData(WorkItemStatus.Backlog, false, false)]
+    [InlineData(WorkItemStatus.WorkQueue, false, false)]
     [InlineData(WorkItemStatus.Ready, false, false)]
     [InlineData(WorkItemStatus.Done, false, false)]
     public async Task The_holder_keeps_its_claim_while_its_run_lives_and_ends_it_with_any_other_move(WorkItemStatus target, bool release, bool keeps)
@@ -146,10 +147,14 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
 
         Assert.Equal(keeps ? 1L : null, moved.ClaimNumber);
         var claim = (await _gaming.GetAsync(id, Ct))!.Claim;
-        Assert.Equal((1L, keeps, !keeps), (claim.Number, claim.Holder != null, claim.CanResume));
+        Assert.Equal((1L, keeps, release), (claim.Number, claim.Holder != null, claim.CanResume));
         Assert.Null(claim.Lapsed);
         // The holder ended it itself, so a run of it that still asks is over.
         Assert.Equal(keeps ? "held" : "moved", (await BeatAsync(_gaming, id, 1)).State);
+        if (keeps) return;
+        Assert.Equal(Moved, (await MoveAsync(_gaming, id, WorkItemStatus.HumanFeedback, claim: 1)).Reason);
+        // Only an item that still waits for a person is given back, to try its run again.
+        Assert.Equal(release ? null : Moved, (await ResumeAsync(_gaming, id, 1)).Reason);
     }
 
     public static TheoryData<string, Func<IWorkItemService, string, string, Task>> Writes => new()
@@ -339,7 +344,7 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
 
         Assert.Equal((allowed, allowed ? null : $"The branch release is in use by #{first}"), (answer.Success, answer.Reason));
         if (allowed) return;
-        await OkAsync(MoveAsync(_gaming, first, WorkItemStatus.HumanFeedback, release: true));
+        await SilentFor20MinutesAsync();
         await OkAsync(MoveAsync(_cluster, second, WorkItemStatus.Running));
         Assert.Equal($"The branch release is in use by #{second}", (await ResumeAsync(_gaming, first, 1)).Reason);
         Assert.Equal($"The branch release is in use by #{second}", (await MoveAsync(_gaming, first, WorkItemStatus.WaitingForIld, claim: 1)).Reason);
