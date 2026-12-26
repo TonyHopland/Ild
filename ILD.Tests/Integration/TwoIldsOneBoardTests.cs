@@ -24,7 +24,7 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private readonly WorkItemServerFactory _board = new("test-key");
+    private readonly WorkItemServerFactory _board = WorkItemServerFactory.ForParallelCalls("test-key");
     private readonly Ild _laptop;
     private readonly Ild _gamingPc;
 
@@ -34,7 +34,11 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         _gamingPc = new Ild("Gaming PC", _board);
     }
 
-    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+    public async ValueTask InitializeAsync()
+    {
+        await _laptop.AddRepositoryAsync();
+        await _gamingPc.AddRepositoryAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -83,10 +87,37 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         Assert.Equal(LoopRunStatus.Running, (await _laptop.RunOfAsync(id))!.Status);
     }
 
-    private async Task<string> NewItemAsync(WorkItemStatus status)
+    [Fact]
+    public async Task An_item_whose_branch_another_ild_works_on_stays_ready_and_says_so()
+    {
+        var first = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
+        await _laptop.SchedulerPassAsync();
+        var second = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
+        var reason = $"The branch feature/x is in use by #{first}";
+        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        async Task<JsonElement> HoldAsync() => (await person.GetFromJsonAsync<JsonElement>($"/api/v1/workitems/{second}", Ct)).GetProperty("branchHold");
+
+        await _gamingPc.SchedulerPassAsync();
+        Assert.Equal(reason, (await HoldAsync()).GetProperty("reason").GetString());
+        var refused = await person.PostAsJsonAsync($"/api/v1/workitems/{second}/start", new { }, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(reason, (await refused.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString());
+
+        using (var board = _board.AuthedClient())
+            (await board.PutAsJsonAsync($"/workitems/{second}", new { branchNameOverride = "feature/y" }, Ct)).EnsureSuccessStatusCode();
+        await _gamingPc.SchedulerPassAsync();
+        Assert.Equal(JsonValueKind.Null, (await HoldAsync()).ValueKind);
+        Assert.Equal(1, (await _gamingPc.RunOfAsync(second))!.ClaimNumber);
+    }
+
+    private async Task<string> NewItemAsync(WorkItemStatus status, string? branch = null)
     {
         using var client = _board.AuthedClient();
-        var created = await client.PostAsJsonAsync("/workitems", new CreateWorkItemRequest { Title = "x", ForceStatus = status }, Ct);
+        var created = await client.PostAsJsonAsync("/workitems", new CreateWorkItemRequest
+        {
+            Title = "x", ForceStatus = status, BranchNameOverride = branch,
+            Ild = new IldBlockDto { Version = 4, RepositoryAddress = Ild.RepositoryAddress, LoopName = EveryItemHasALoop.Loop.Name },
+        }, Ct);
         created.EnsureSuccessStatusCode();
         return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
     }
@@ -107,6 +138,8 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
 
     private sealed class Ild : IAsyncDisposable
     {
+        public const string RepositoryAddress = "example.com/owner/repo";
+
         public ApiFactory Factory { get; }
 
         public Ild(string name, WorkItemServerFactory board)
@@ -134,6 +167,13 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                         .ConfigurePrimaryHttpMessageHandler(() => board.Server.CreateHandler());
                 });
         }
+
+        public Task AddRepositoryAsync() => InDatabaseAsync(async db =>
+        {
+            var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "p", Type = "forgejo", Url = "https://example.com" };
+            db.AddRange(provider, new Repository { Id = Guid.NewGuid(), Name = "r", CloneUrl = $"https://{RepositoryAddress}.git", RemoteProviderId = provider.Id });
+            return await db.SaveChangesAsync(Ct);
+        });
 
         public async Task SchedulerPassAsync()
         {

@@ -21,7 +21,7 @@ internal sealed class SharedBoardHost : IAsyncDisposable
 {
     public const string OwnersAddress = "example.com/owner/repo";
 
-    private readonly WorkItemServerFactory _board = new("test-key");
+    private readonly WorkItemServerFactory _board = WorkItemServerFactory.ForParallelCalls("test-key");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-shared-board", Guid.NewGuid().ToString("N"));
 
     public Mock<ILoopEngine> Engine { get; } = new();

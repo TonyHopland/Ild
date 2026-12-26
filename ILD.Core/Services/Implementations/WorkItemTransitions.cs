@@ -296,7 +296,7 @@ internal sealed class WorkItemTransitions
         // drive it, and the item would sit there until the server reclaimed it.
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null)
             return false;
-        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Running, spot: spot);
+        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Running, spot: spot, byRun: true);
     }
 
     /// <summary>
@@ -315,7 +315,8 @@ internal sealed class WorkItemTransitions
         await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, reason, _logger);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason,
             currentLoopRunId: active.Id,
-            humanFeedbackReason: active.Status == LoopRunStatus.WaitingHuman ? active.HumanFeedbackReason : null);
+            humanFeedbackReason: active.Status == LoopRunStatus.WaitingHuman ? active.HumanFeedbackReason : null,
+            byRun: true);
     }
 
     public Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
@@ -380,7 +381,7 @@ internal sealed class WorkItemTransitions
     /// <summary>
     /// Every status change goes through here. With a <paramref name="spot"/> the
     /// server write also places the item there, in the same server transaction.
-    /// <paramref name="byRun"/> says that the run makes the move, not a person: the
+    /// <paramref name="byRun"/> says that the move is made for the run behind the item: the
     /// server then refuses it when the run no longer has the item, and a live run
     /// that lost it is ended.
     /// </summary>
@@ -405,7 +406,9 @@ internal sealed class WorkItemTransitions
         var mover = !byRun ? null
             : currentLoopRunId is { } moverId && moverId != Guid.Empty ? await _loopRunStore.GetByIdAsync(moverId)
             : targetStatus is RemoteWorkItemStatus.WaitingForIld or RemoteWorkItemStatus.Running ? live : null;
-        var claimNumber = mover is null ? (long?)null : mover.ClaimNumber ?? 0;
+        // A merged pull request also finishes the item of a run that failed or was cancelled, long after it gave its claim up.
+        var finishedByMerge = targetStatus == RemoteWorkItemStatus.Done && mover?.Id != live?.Id && mover?.Status != LoopRunStatus.Completed;
+        var claimNumber = mover is null || finishedByMerge ? (long?)null : mover.ClaimNumber ?? 0;
         // Needs you keeps the claim only for a run that waits there; without one the item is anybody's again.
         var release = targetStatus == RemoteWorkItemStatus.HumanFeedback && live is null;
         RemoteWorkItemStatus actual;

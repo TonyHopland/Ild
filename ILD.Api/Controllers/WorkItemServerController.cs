@@ -17,12 +17,9 @@ public class WorkItemServerController : ControllerBase
 {
     private readonly IAppSettingStore _store;
 
-    private readonly IWorkItemClaims _claims;
-
-    public WorkItemServerController(IAppSettingStore store, IWorkItemClaims claims)
+    public WorkItemServerController(IAppSettingStore store)
     {
         _store = store;
-        _claims = claims;
     }
 
     public sealed class WorkItemServerConfigRequest
@@ -56,7 +53,6 @@ public class WorkItemServerController : ControllerBase
             hasApiKey = !string.IsNullOrEmpty(apiKey),
             pollIntervalSeconds = int.TryParse(pollRaw, out var p) ? p : AppSettingKeys.DefaultPollIntervalSeconds,
             graceIntervalSeconds = int.TryParse(graceRaw, out var g) ? g : AppSettingKeys.DefaultGraceIntervalSeconds,
-            problem = _claims.ServerProblem,
         });
     }
 

@@ -28,6 +28,10 @@ public class SettingsController : ControllerBase
     private readonly NetworkPolicyEdits _networkEdits;
     private readonly AttachmentLimits _attachmentLimits;
     private readonly IRunHostOperator _runHost;
+    private readonly IWorkItemClaims _claims;
+
+    /// <summary>Only read: why this ILD takes no new work from its WorkItem Server. Left out when it does.</summary>
+    private const string SchedulerProblem = "scheduler.problem";
 
     private static readonly HashSet<string> KnownKeys = new(StringComparer.Ordinal)
     {
@@ -59,7 +63,8 @@ public class SettingsController : ControllerBase
         ILD.Core.Services.Remote.IPrStatusPoller prPoller,
         NetworkPolicyEdits networkEdits,
         AttachmentLimits attachmentLimits,
-        IRunHostOperator runHost)
+        IRunHostOperator runHost,
+        IWorkItemClaims claims)
     {
         _store = store;
         _notifier = notifier;
@@ -69,6 +74,7 @@ public class SettingsController : ControllerBase
         _networkEdits = networkEdits;
         _attachmentLimits = attachmentLimits;
         _runHost = runHost;
+        _claims = claims;
     }
 
     public sealed class UpdateSettingRequest
@@ -123,6 +129,8 @@ public class SettingsController : ControllerBase
             map[AppSettingKeys.ChatAutoDeleteInactiveDays] = AppSettingKeys.DefaultChatAutoDeleteInactiveDays.ToString();
         if (!map.ContainsKey(AppSettingKeys.GlobalVariableMaxLength))
             map[AppSettingKeys.GlobalVariableMaxLength] = AppSettingKeys.DefaultGlobalVariableMaxLength.ToString();
+        if (_claims.ServerProblem is { } problem)
+            map[SchedulerProblem] = problem;
         return Ok(map.Select(kv => new { key = kv.Key, value = kv.Value }));
     }
 

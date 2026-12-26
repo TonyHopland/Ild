@@ -458,6 +458,7 @@ public class WorkItemRunEventsTests
         Assert.Contains(rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason,
             new[] { "Node Failed", null });
 
+        await rig.Db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.HumanFeedback);
         await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "About this run",
             humanFeedbackReason: "About this run", currentLoopRunId: previous.Id);
 
