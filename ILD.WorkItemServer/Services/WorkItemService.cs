@@ -166,7 +166,20 @@ public sealed class WorkItemService : IWorkItemService
         if (ids.Count == 0) return [];
         var found = await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
             .Select(w => new { w.Id, w.Title, w.RepositoryId, w.IldJson }).ToListAsync(ct);
-        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, WorkItemMapper.ReadIld(w.IldJson)?.RepositoryAddress)).ToList();
+        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, AddressIn(w.IldJson))).ToList();
+    }
+
+    /// <summary>Null as well for a block that cannot be read, so that one item does not take the briefs of the others with it.</summary>
+    private static string? AddressIn(string? ildJson)
+    {
+        try
+        {
+            return WorkItemMapper.ReadIld(ildJson)?.RepositoryAddress;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public async Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default)

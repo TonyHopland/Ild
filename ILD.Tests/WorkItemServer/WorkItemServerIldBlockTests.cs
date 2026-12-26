@@ -250,14 +250,17 @@ public sealed class WorkItemServerIldBlockTests : IClassFixture<WorkItemServerIl
     }
 
     [Fact]
-    public async Task A_brief_names_the_address_of_the_items_repository_or_null()
+    public async Task A_brief_names_the_address_of_the_items_repository_or_null_when_it_has_none_or_an_unreadable_block()
     {
         var addressed = await CreateAsync(new { version = 3, repositoryAddress = Address });
         var bare = await CreateAsync();
+        var broken = await CreateAsync();
+        await using var db = _server.NewDbContext();
+        await db.WorkItems.Where(w => w.Id == broken).ExecuteUpdateAsync(s => s.SetProperty(w => w.IldJson, """{"version":"?"}"""), Ct);
 
-        var briefs = await _http.GetFromJsonAsync<JsonElement>($"/workitems/brief?ids={addressed},{bare}", Ct);
+        var briefs = await _http.GetFromJsonAsync<JsonElement>($"/workitems/brief?ids={addressed},{bare},{broken}", Ct);
 
-        Assert.Equal([Address, null], new[] { addressed, bare }
+        Assert.Equal([Address, null, null], new[] { addressed, bare, broken }
             .Select(id => briefs.EnumerateArray().Single(b => b.GetProperty("id").GetString() == id).GetProperty("repositoryAddress").GetString()));
     }
 }
