@@ -51,12 +51,7 @@ public sealed partial class LoopEngine
 
     public async Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus)
     {
-        if (itemStatus == RemoteWorkItemStatus.Done)
-        {
-            // The run's own move to Done, whose answer it still waits for.
-            if (_completing.ContainsKey(runId)) return;
-            if (await TryCompleteAtItsEndAsync(runId)) return;
-        }
+        if (itemStatus == RemoteWorkItemStatus.Done && await TryCompleteAtItsEndAsync(runId)) return;
         await EndRunAsync(runId, reason, actorChatSessionId: null, lostItem: true);
     }
 
@@ -74,7 +69,7 @@ public sealed partial class LoopEngine
         // happened. The work item id still comes back: its slot is free either
         // way, which is all the caller asked.
         var old = run.Status;
-        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !IsMovingToDone(runId), r =>
+        if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status) && !_completing.ContainsKey(runId), r =>
             {
                 old = r.Status;
                 r.WorkKept = lostItem && !string.IsNullOrEmpty(r.WorktreePath);

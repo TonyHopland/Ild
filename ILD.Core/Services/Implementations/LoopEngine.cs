@@ -35,10 +35,7 @@ public sealed partial class LoopEngine : ILoopEngine
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
     // The runs whose item is moving to Done. A pass that finds the item Done before its run is Completed must not cancel the run.
-    // The finished runs whose item is being moved to Done: true while the server is asked, false while the run waits to ask again.
     private readonly ConcurrentDictionary<Guid, bool> _completing = new();
-
-    private bool IsMovingToDone(Guid runId) => _completing.TryGetValue(runId, out var asking) && asking;
     private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
     private int _changePublisherStarted;
 

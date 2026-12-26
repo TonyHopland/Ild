@@ -149,35 +149,36 @@ public sealed partial class LoopEngine
         }
 
         var claim = new RunClaim(visit.Services, run, visit.Token);
-        try
+        for (var again = false; ; again = true)
         {
-            for (var again = false; ; again = true)
+            _completing[run.Id] = true;
+            try
             {
-                _completing[run.Id] = true;
-                try
+                if (await MoveToDoneAsync(visit, again))
                 {
-                    if (!await MoveToDoneAsync(visit, again)) break;
                     await EndCompletedRunAsync(visit);
                     return;
                 }
-                catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
-                {
-                    _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
-                        run.Id, run.WorkItemId);
-                    _completing[run.Id] = false;
-                    await claim.WaitAsync();
-                }
             }
-        }
-        finally
-        {
-            _completing.TryRemove(run.Id, out _);
-        }
+            catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
+            {
+                _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
+                    run.Id, run.WorkItemId);
+                _completing.TryRemove(run.Id, out _);
+                await claim.WaitAsync();
+                continue;
+            }
+            finally
+            {
+                _completing.TryRemove(run.Id, out _);
+            }
 
-        // Refused. The run is ended here when it lost the item; when it did not, it is finished whatever the item says.
-        await claim.WaitUntilHeldAsync();
-        _logger.LogWarning("The WorkItem server did not move {WorkItemId} to Done for run {RunId}, which is finished", run.WorkItemId, run.Id);
-        await EndCompletedRunAsync(visit);
+            // Refused. The run is ended here when it lost the item; when it did not, it is finished whatever the item says.
+            await claim.WaitUntilHeldAsync();
+            _logger.LogWarning("The WorkItem server did not move {WorkItemId} to Done for run {RunId}, which is finished", run.WorkItemId, run.Id);
+            await EndCompletedRunAsync(visit);
+            return;
+        }
     }
 
     /// <summary>
