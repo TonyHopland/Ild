@@ -1,0 +1,63 @@
+.address-dialog {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #c0c0d0;
+  overflow-wrap: anywhere;
+}
+
+.address-dialog p {
+  margin: 0;
+}
+
+.address-dialog p + p {
+  margin-top: 0.5rem;
+}
+
+.address-dialog section {
+  margin-top: 1rem;
+}
+
+.address-dialog h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+  color: #e0e0e0;
+}
+
+.address-dialog ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.address-dialog-warning {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--attention-border);
+  border-radius: var(--radius-sm);
+  color: var(--attention-text);
+}
+
+.address-dialog-footer {
+  flex-wrap: wrap;
+}
+
+.address-dialog-footer .form-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.address-fill-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  color: #c0c0d0;
+}
+
+.address-fill-offer p {
+  margin: 0;
+}

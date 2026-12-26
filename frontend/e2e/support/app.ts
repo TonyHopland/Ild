@@ -2,6 +2,7 @@ import { expect, test as base, type Page, type Route, type WebSocketRoute } from
 import { FIXED_NODE_OUTPUTS } from "../../src/test-fixtures/parkedNode";
 import {
   WorkItemStatus,
+  type AddressFill,
   type AiAgent,
   type AiProvider,
   type AttachmentLimits,
@@ -244,6 +245,16 @@ export class FakeServer {
     });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);
+    this.get(
+      "/repositories/address-fill",
+      () =>
+        ({
+          total: 0,
+          repositories: [],
+          duplicates: [],
+          unmapped: { total: 0, items: [] },
+        }) satisfies AddressFill,
+    );
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
     this.get("/aiproviders", ({ url }) => slice(this.providers, url));
