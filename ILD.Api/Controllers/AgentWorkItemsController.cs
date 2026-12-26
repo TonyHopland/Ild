@@ -101,6 +101,8 @@ public class AgentWorkItemsController : AgentControllerBase
                 loopName = w.LoopName,
                 agentName = w.AgentName,
                 startBlock = w.StartBlock,
+                claim = w.Claim is { Holder: null, Lapsed: null } ? null : w.Claim,
+                statusReason = w.StatusReason,
                 issueUrl = w.IssueUrl,
                 createdByLoopRunId = w.CreatedByLoopRunId,
                 createdByChatSessionId = w.CreatedByChatSessionId,
@@ -248,6 +250,9 @@ public class AgentWorkItemsController : AgentControllerBase
             agentName = wi.AgentName,
             // Why this ILD cannot start the item, or null: it cannot tell the item's repository, or lacks its loop or AI agent.
             startBlock = wi.StartBlock,
+            // Which ILD works on the item: one that another ILD holds cannot be changed from here.
+            claim = wi.Claim is { Holder: null, Lapsed: null } ? null : wi.Claim,
+            statusReason = wi.StatusReason,
             // The repository the current run's worktree and branch belong to,
             // which re-pointing the item for its next run does not move.
             runRepositoryId = wi.RunRepositoryId == Guid.Empty ? null : wi.RunRepositoryId,

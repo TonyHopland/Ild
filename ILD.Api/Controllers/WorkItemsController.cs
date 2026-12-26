@@ -142,12 +142,12 @@ public class WorkItemsController : ControllerBase
         {
             var page = await _workItemManager.ListPageAsync(query);
             if (brief)
-                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId }).ToList(), total = page.Total };
+                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId, i.Claim }).ToList(), total = page.Total };
             return new { items = page.Items, total = page.Total };
         });
     }
 
-    /// <summary>The taskboard's totals under the same filter as <see cref="GetPage"/>: one per status, and <c>cannotStart</c>.</summary>
+    /// <summary>The taskboard's totals under the same filter as <see cref="GetPage"/>: one per status, and <c>cannotStart</c> and <c>waitingElsewhere</c>, which are part of them.</summary>
     [HttpGet("counts")]
     public async Task<IActionResult> GetCounts([FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null)
     {
@@ -157,7 +157,11 @@ public class WorkItemsController : ControllerBase
         return await ListFromServerAsync(nameof(IWorkItemManager.CountAsync), async () =>
         {
             var counts = await _workItemManager.CountAsync(filter);
-            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value))) { ["cannotStart"] = counts.CannotStart };
+            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value))) 
+            {
+                ["cannotStart"] = counts.CannotStart,
+                ["waitingElsewhere"] = counts.WaitingElsewhere,
+            };
         });
     }
 
