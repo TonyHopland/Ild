@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSchedulerState } from "../../../hooks/useSchedulerState";
 import { workItemServerService } from "../../../services/auth";
+import { errorMessage } from "../../../utils/errorMessage";
 import { SettingRow } from "../controls";
 
 /** The one app-wide WorkItem Server connection the poller claims work from. */
@@ -53,7 +54,7 @@ export default function WorkItemServerSettings() {
       setApiKey("");
       setSavedMessage("Settings saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save settings.");
+      setError(errorMessage(err, "Failed to save settings."));
     } finally {
       setIsSaving(false);
     }

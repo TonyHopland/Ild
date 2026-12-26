@@ -879,6 +879,11 @@ function RunDetail({
           onSelectNode={scrollToNode}
         />
       )}
+      {runDetail.serverWait && !runHasEnded(runDetail.status) && (
+        <p className="wiv2-run-ended-note" role="status">
+          This run is waiting. {runDetail.serverWait}
+        </p>
+      )}
       <EndedRunNote run={runDetail} workItemDone={workItem.status === WorkItemStatus.Done} />
       <RunCostSummary run={runDetail} />
       <RunVariables variables={runDetail.availableVariables ?? []} />

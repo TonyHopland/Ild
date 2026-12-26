@@ -1,7 +1,9 @@
+using System.Net;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +19,7 @@ public sealed class WorkItemClaimsTests : IDisposable
     private readonly TestDb _db = new();
     private readonly Mock<IWorkItemServerClient> _client = new();
     private readonly Mock<ILoopEngine> _engine = new();
+    private readonly Mock<IRecoveryManager> _recovery = new();
     private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly RecordingLogger<WorkItemClaims> _log = new();
     private readonly FakeTimeProvider _clock = new();
@@ -30,6 +33,8 @@ public sealed class WorkItemClaimsTests : IDisposable
         _engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync([]);
         _services = new ServiceCollection()
             .AddSingleton<ILoopRunStore>(_db.LoopRuns)
+            .AddSingleton<IAppSettingStore>(new AppSettingStore(_db.Context))
+            .AddSingleton(_recovery.Object)
             .AddSingleton(_client.Object)
             .AddSingleton(_engine.Object)
             .AddSingleton(_notifier.Object)
@@ -130,6 +135,67 @@ public sealed class WorkItemClaimsTests : IDisposable
 
         Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
         _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_run_whose_item_is_on_another_server_is_refused_and_never_ended()
+    {
+        var live = Seed(claimNumber: 4);
+        Answers(live, RemoteClaimStates.Elsewhere, RemoteWorkItemStatus.Running);
+
+        var check = await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken);
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal(WorkItemClaims.OnAnotherServer, Assert.IsType<ClaimCheck.Refused>(check).Reason);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task A_server_that_answered_before_is_neither_older_nor_silent_about_why(HttpStatusCode? refusal)
+    {
+        var live = Seed(claimNumber: 4);
+        Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        var next = _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()));
+        // No status is what the client gives for a 404 or 405.
+        if (refusal is null) next.ReturnsAsync((RemoteHeartbeatResponse?)null);
+        else next.ThrowsAsync(new HttpRequestException("refused", null, refusal));
+
+        var check = await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(refusal is null ? null : WorkItemClaims.KeyRefused, Assert.IsType<ClaimCheck.NoAnswer>(check).Problem);
+        Assert.Equal(refusal is null ? null : WorkItemClaims.KeyRefused, _claims.ServerProblem);
+    }
+
+    [Fact]
+    public async Task A_run_that_was_answered_while_the_server_was_away_takes_its_item_out_of_Needs_you_and_goes_on()
+    {
+        var live = Seed(claimNumber: 4);
+        Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.HumanFeedback);
+        RemoteTransitionRequest? sent = null;
+        _client.Setup(c => c.TransitionAsync(Opts, live.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) => sent = r)
+            .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.Running });
+
+        for (var pass = 0; pass < 2; pass++)
+            await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal((RemoteWorkItemStatus.Running, 4L), (sent!.TargetStatus, sent.ClaimNumber));
+        _recovery.Verify(r => r.RecoverRunAsync(live.Id), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_run_of_another_server_is_not_the_run_of_the_item_with_its_number_here()
+    {
+        var (theirs, here) = (Seed(claimNumber: 4), Guid.NewGuid());
+        theirs.ServerId = Guid.NewGuid();
+        _db.Context.AppSettings.Add(new AppSetting { Key = LoopRun.ServerIdSetting, Value = here.ToString() });
+        _db.Context.SaveChanges();
+
+        Assert.Null(await _db.LoopRuns.GetActiveByWorkItemAsync(theirs.WorkItemId));
+        Assert.True(await _claims.IsOfAnotherServerAsync(theirs, TestContext.Current.CancellationToken));
     }
 
     [Theory]

@@ -834,6 +834,8 @@ export interface LoopRun {
   hasLocalGitState?: boolean;
   /** Whether the run lost its work item, and so keeps its worktree and branch after its end until {@link historyKeptUntil}. */
   workKept?: boolean;
+  /** Why a live run is not going on, while it waits for the WorkItem Server. */
+  serverWait?: string | null;
   nodeExecutionCount: number;
   /** AI nodes run since a human last touched the run; reset by every human interaction. */
   aiTraversalCount?: number;

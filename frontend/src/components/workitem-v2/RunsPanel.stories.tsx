@@ -149,6 +149,20 @@ export const Failed: Story = {
   },
 };
 
+export const WaitingForTheServer: Story = {
+  args: {
+    workItem: workItem({}),
+    run: runOf({
+      currentNodeId: "build",
+      nodes: visits(["start", S.Succeeded], ["plan", S.Succeeded], ["build", S.Running]),
+      serverWait: "The WorkItem Server refused the API key. Check it under Settings.",
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/refused the API key/)).toBeVisible();
+  },
+};
+
 /** Another ILD took the item, so the work of the run here stays where it is for a while. */
 export const LostItsWorkItem: Story = {
   args: {

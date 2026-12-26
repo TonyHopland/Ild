@@ -95,6 +95,10 @@ public sealed class WorkItemRepositoryByAddressApiTests
         Assert.Equal([("owners", OwnersAddress), ("unrelated", "example.com/other/unrelated")],
             question.GetProperty("repositories").EnumerateArray().Select(r => (r.GetProperty("name").GetString(), r.GetProperty("address").GetString())));
 
+        Assert.Equal(host.OwnersId, (await host.GetAsync(legacy)).GetProperty("unconfirmedRepositoryId").GetGuid());
+        var listed = await ReadAsync(await host.Human.GetAsync($"/api/v1/workitems/page?repositoryId={host.OwnersId}", Ct));
+        Assert.Contains(legacy, listed.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()));
+
         var written = await ReadAsync(await ConfirmAsync(host.Human, legacy, host.OwnersId));
 
         Assert.Equal(3, written.GetProperty("written").GetInt32());
@@ -131,6 +135,24 @@ public sealed class WorkItemRepositoryByAddressApiTests
 
         Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(host.Human, lost, host.OwnersId)).StatusCode);
         Assert.Equal(OwnersAddress, await AddressAsync(host, lost));
+    }
+
+    [Fact]
+    public async Task Of_two_entries_with_one_address_the_one_confirmed_is_the_items()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        var second = Guid.NewGuid();
+        using (var scope = host.Ild.Services.CreateScope())
+        {
+            var provider = scope.ServiceProvider.GetRequiredService<AppDbContext>().Repositories.Select(r => r.RemoteProviderId).First();
+            await host.AddAsync(new Repository { Id = second, Name = "owners again", CloneUrl = "https://example.com/owner/repo.git", RemoteProviderId = provider });
+        }
+        var lost = await host.WrittenElsewhereAsync("lost", Guid.NewGuid(), address: null);
+
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(host.Human, lost, second)).StatusCode);
+
+        var item = await host.GetAsync(lost);
+        Assert.Equal((second, OwnersAddress), (item.GetProperty("repositoryId").GetGuid(), item.GetProperty("repositoryAddress").GetString()));
     }
 
     private static HttpClient AgentOf(ApiFactory ild)

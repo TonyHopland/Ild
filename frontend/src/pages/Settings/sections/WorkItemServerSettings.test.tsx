@@ -142,7 +142,7 @@ describe("WorkItemServerSettings saving", () => {
 
   test.each([
     ["an Error", new Error("Server said no"), "Server said no"],
-    ["not an Error", "nope", "Failed to save settings."],
+    ["a refusal of the API", { status: 409, message: "Runs are live" }, "Runs are live"],
   ])(
     "on failure (%s) shows the error, keeps the entered values and re-enables Save",
     async (_, thrown, message) => {
