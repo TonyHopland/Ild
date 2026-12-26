@@ -17,10 +17,11 @@ const workItems = (count: number) => (count === 1 ? "1 work item" : `${count} wo
 
 export default function AddressFillDialog({ preview, onFill, onClose }: Props) {
   const [filling, setFilling] = useState(false);
-  const [written, setWritten] = useState<number | null>(null);
+  // How many were written of how many the preview offered then; it is read again after a write.
+  const [result, setResult] = useState<{ written: number; of: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { total, repositories, duplicates, unmapped } = preview;
-  const offered = written === null && total > 0;
+  const offered = result === null && total > 0;
   const unlisted = unmapped.total - unmapped.items.length;
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export default function AddressFillDialog({ preview, onFill, onClose }: Props) {
     setFilling(true);
     setError(null);
     try {
-      setWritten(await onFill());
+      setResult({ written: await onFill(), of: total });
     } catch (err) {
       setError(errorMessage(err, "The addresses could not be filled in."));
     } finally {
@@ -75,11 +76,11 @@ export default function AddressFillDialog({ preview, onFill, onClose }: Props) {
               </section>
             </>
           )}
-          {written !== null && (
+          {result && (
             <p role="status">
-              {written === 1
-                ? "1 work item got its repository's address."
-                : `${written} work items got their repository's address.`}
+              {result.written < result.of
+                ? `${result.written} of ${workItems(result.of)} got a repository address. The rest were changed meanwhile, or the WorkItem Server is older than this ILD and must be updated too.`
+                : `${workItems(result.written)} got a repository address.`}
             </p>
           )}
           {duplicates.length > 0 && (

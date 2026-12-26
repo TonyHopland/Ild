@@ -241,13 +241,15 @@ describe("Repositories page", () => {
         });
       const fill = vi
         .spyOn(services.repositoryService, "fillAddresses")
-        .mockResolvedValue({ written: 2 });
+        .mockResolvedValue({ written: 3 });
       renderPageOnly();
       fireEvent.click(await offer());
       expect(fill).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole("button", { name: "Fill in 3 work items" }));
-      expect((await screen.findByRole("status")).textContent).toContain("2 work items");
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "3 work items got a repository address.",
+      );
       expect(fill).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByRole("button", { name: "Fill in repository addresses" })).toBeNull();

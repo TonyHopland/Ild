@@ -57,9 +57,10 @@ export default function EditPanel({
   const baseDescription = workItem?.description ?? "";
   // A list, never joined text: a tag, a loop's name included, may contain a comma.
   const baseTags = workItem ? parseTags(workItem) : [];
-  const baseRepositoryId = workItem?.repositoryId ?? "";
+  // Held from when the form opened, or last saved: the item may be moved, or its match lost, while the form is open.
+  const [baseRepositoryId, setBaseRepositoryId] = useState(workItem?.repositoryId ?? "");
   // The item names a repository this ILD cannot tell; leaving the field alone leaves the item's own value alone.
-  const unmatchedRepository = workItem !== null && !workItem.repositoryId;
+  const unmatchedRepository = workItem !== null && !baseRepositoryId;
   const baseAiProviderOverride = workItem?.aiProviderOverride ?? AiProviderOverrideMode.None;
   const baseAiProviderOverrideId = workItem?.aiProviderOverrideId ?? "";
   const baseBranchNameOverride = workItem?.branchNameOverride ?? "";
@@ -343,7 +344,7 @@ export default function EditPanel({
       title,
       description,
       tags: parsedTags,
-      ...(repositoryId ? { repositoryId } : {}),
+      ...(repositoryId && (creating || repositoryId !== baseRepositoryId) ? { repositoryId } : {}),
       aiProviderOverride,
       // Only carry a target when actually overriding, so switching back to
       // "no override" clears the stored provider.
@@ -370,6 +371,7 @@ export default function EditPanel({
         let saved: WorkItem;
         if (workItem) {
           saved = await workItemService.update(workItem.id, data as Partial<WorkItem>);
+          setBaseRepositoryId(repositoryId);
           // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
           // leaves the form open, saying so — the save itself stands.
           if (renameRunBranch && runBranch?.eligible && currentRunId) {

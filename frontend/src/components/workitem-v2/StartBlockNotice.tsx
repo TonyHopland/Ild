@@ -8,7 +8,7 @@ interface Props {
   address: string | null;
 }
 
-/** What to do about an item this ILD cannot start, in one sentence. */
+/** What to do about an item this ILD cannot start. */
 export default function StartBlockNotice({ block, address }: Props) {
   const repositories = <Link to={ROUTES.REPOSITORIES}>Repositories page</Link>;
   switch (block.kind) {
@@ -16,8 +16,8 @@ export default function StartBlockNotice({ block, address }: Props) {
       return (
         <p className="wiv2-start-block">
           Add {address ? <code>{address}</code> : "the repository"} in{" "}
-          <Link to={ROUTES.REPOSITORIES}>Settings</Link>, or let another ILD that has it take the
-          item.
+          <Link to={ROUTES.REPOSITORIES}>Settings</Link>, or, if it is there under another address,
+          add this one to its other addresses. Or let another ILD that has it take the item.
         </p>
       );
     case "noRepositoryAddress":
