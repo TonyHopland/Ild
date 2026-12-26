@@ -6,7 +6,8 @@ A work item said which repository it is about with an id from the database of th
 
 ## Decision
 
-- **The item stores the repository's address**: a normalised, readable form of its URL, such as `github.com/example/widgets` or `dev.azure.com/example/project/widgets`. HTTPS and SSH URLs and the different host names of one provider give the same address, so two ILDs that clone the same repository differently still agree.
+- **The item stores the repository's address**: a normalised, readable form of its URL, such as `github.com/example/widgets` or `dev.azure.com/example/project/widgets`. HTTPS and SSH URLs of one repository give the same address, and so do Azure DevOps's older host names, so two ILDs that clone the same repository differently still agree. Any other difference in host or port gives another address, such as an SSH URL on a port of its own or a second host name of the same server; that one goes in the repository's other addresses.
+- **Case does not count.** Addresses are lower case, because the big hosts ignore case and two ILDs may write one repository differently. Two repositories on a case-sensitive host whose paths differ only in case therefore share one address, and ILD cannot tell them apart; that is accepted.
 - **It lives in the Ild block**, as `repositoryAddress` in block version 3. It is an item fact, and no tracker has a field for it.
 - **Only the address decides.** An ILD looks it up among its own repositories and uses its own id from there on. The id on the item stays for older ILDs and for filling in addresses; it never picks a repository.
 - **No match means no start.** An item without an address, with one this ILD does not have, or with one that several of its repositories have, stays where it is and says so on its card. Waiting is visible and cheap to repair; a run on the wrong repository is neither.
@@ -26,4 +27,5 @@ A work item said which repository it is about with an id from the database of th
 - After the upgrade no existing item that has a repository starts until the button is pressed. The same holds after restoring work items from an older backup, and for items an older ILD creates.
 - A repository needs a URL that gives an address, and no other repository of the same ILD may have that address.
 - Changing a repository's URL to a new address without keeping the old one leaves its items without a match.
+- An issue link on the host of one of a repository's other addresses is taken to be the issue with the same number on its current host. That holds after a rename or a move that kept the numbers, and not after one that did not.
 - An ILD that lacks an item's repository does not know its default permissions, so it writes none and leaves that to one that has it.
