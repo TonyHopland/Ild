@@ -4,6 +4,8 @@ import { permissionStateLabel } from "../utils/permissions";
 import { makeLoopTagMatcher, parseTags } from "../utils/workItemJson";
 import { formatDurationMs } from "../utils/duration";
 import { prStatusBadges } from "../utils/prStatusBadges";
+import { claimedBy, holderElsewhere, lapseOf, stoppedAnswering } from "../utils/claim";
+import { formatRelativeTime, formatTimeUntil } from "../utils/relativeTime";
 import Icon from "./Icon";
 import {
   feedbackReasonLabel,
@@ -16,6 +18,9 @@ import {
 
 /** The drag data type a card carries its id under, so a column can tell a card's drag from a file's. */
 export const WORK_ITEM_DRAG_TYPE = "application/x-ild-work-item";
+
+/** Three missed heartbeats. */
+const SILENT_MS = 3 * 60_000;
 
 interface WorkItemCardProps {
   workItem: WorkItem;
@@ -60,7 +65,14 @@ export default function WorkItemCard({
   dropEdge,
   schedulerPaused,
 }: WorkItemCardProps) {
-  const isLoopTag = makeLoopTagMatcher(loopTemplateNames);
+  const { loopName } = workItem;
+  const isLoopTag = makeLoopTagMatcher(loopName ? [loopName] : loopTemplateNames);
+  const tags = parseTags(workItem);
+  // A renamed loop is under no tag.
+  const chips = loopName && !tags.some(isLoopTag) ? [loopName, ...tags] : tags;
+  const holder = holderElsewhere(workItem);
+  const lapse = workItem.status === WorkItemStatus.HumanFeedback ? lapseOf(workItem) : null;
+  const claimLabel = holder ? claimedBy(holder.name) : lapse ? stoppedAnswering(lapse) : null;
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData(WORK_ITEM_DRAG_TYPE, workItem.id);
@@ -72,6 +84,7 @@ export default function WorkItemCard({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (holder && (e.key === "ArrowRight" || e.key === "ArrowLeft")) return;
     if (e.key === "ArrowRight") {
       e.preventDefault();
       onMove?.(workItem, "next");
@@ -86,10 +99,12 @@ export default function WorkItemCard({
 
   // Running cards surface the current step and a live-ticking elapsed time so
   // the board gives a fast overview of in-flight work without opening each item.
-  const isRunning = workItem.status === WorkItemStatus.Running;
+  const isRunning = workItem.status === WorkItemStatus.Running && !holder;
   const startedAtMs = workItem.startedAt ? new Date(workItem.startedAt).getTime() : null;
 
   const now = useNow(isRunning && startedAtMs !== null ? 1000 : null);
+
+  const seenNow = useNow(holder ? 15_000 : null);
 
   const elapsed = startedAtMs !== null ? formatDurationMs(now - startedAtMs) : null;
   const stepLabel = workItem.preparingContainer ? "Preparing container" : workItem.currentNodeLabel;
@@ -98,6 +113,7 @@ export default function WorkItemCard({
   // While parked at a PR node, surface the same CI/review/merge tags the detail
   // dialog's PR view shows so the board gives a fast read on the PR's state.
   const prBadges =
+    !claimLabel &&
     workItem.status === WorkItemStatus.HumanFeedback &&
     workItem.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge &&
     workItem.prStatus
@@ -109,7 +125,7 @@ export default function WorkItemCard({
   // lands in Done. The count, not just a marker: a retried item opens one PR per
   // run (ADR-0008) and the board should say how many there were (WI-203).
   const prCount = workItem.pullRequests?.length ?? 0;
-  const requestCount = workItem.pendingRequestCount ?? 0;
+  const requestCount = holder ? 0 : (workItem.pendingRequestCount ?? 0);
   const requestLabel = requestCount === 1 ? "1 request" : `${requestCount} requests`;
   // Only a departure from the repository's default, so a board of ordinary items stays plain.
   const permissionLabels = defaultPermissions
@@ -131,19 +147,22 @@ export default function WorkItemCard({
   // The card's label replaces its content for a screen reader, so it names why the item waits.
   const waiting = queuePill && queuePill.label !== statusLabel ? `, ${queuePill.label}` : "";
 
+  // Until it has missed a few heartbeats, its ILD is at work and the item is not about to be free.
+  const silent = holder !== null && seenNow - Date.parse(holder.lastSeenAt) >= SILENT_MS;
+
   return (
     <div
-      className={`work-item-card${queuePill?.held ? " work-item-card--held" : ""}${
-        dropEdge ? ` work-item-card--drop-${dropEdge}` : ""
-      }`}
+      className={`work-item-card${queuePill?.held || holder ? " work-item-card--held" : ""}${
+        holder ? " work-item-card--elsewhere" : ""
+      }${dropEdge ? ` work-item-card--drop-${dropEdge}` : ""}`}
       data-work-item-id={workItem.id}
-      draggable
+      draggable={!holder}
       onDragStart={handleDragStart}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       role="button"
       tabIndex={0}
-      aria-label={`${workItem.title}, status ${statusLabel}${workItem.preparingContainer ? ", preparing container" : ""}${waiting}. Use left and right arrow keys to move between columns.`}
+      aria-label={`${workItem.title}, status ${statusLabel}${workItem.preparingContainer ? ", preparing container" : ""}${waiting}${claimLabel ? `, ${claimLabel}` : ""}.${holder ? "" : " Use left and right arrow keys to move between columns."}`}
     >
       {previewDot && (
         <span
@@ -164,7 +183,20 @@ export default function WorkItemCard({
       <h4 className="work-item-title">{workItem.title}</h4>
       {/* Why the item waits on a person, in the same words and colours as the
           work item dialog: amber needs input, red failed, blue awaits a merge. */}
-      {workItem.humanFeedbackReason && (
+      {claimLabel && (
+        <div className="work-item-claim">
+          <span className={`${pillClass(holder ? "info" : "attention")} work-item-claim-pill`}>
+            {claimLabel}
+          </span>
+          {holder && (
+            <span>
+              Last seen {formatRelativeTime(holder.lastSeenAt, seenNow)}
+              {silent && `, free ${formatTimeUntil(holder.expiresAt, seenNow)}`}
+            </span>
+          )}
+        </div>
+      )}
+      {workItem.humanFeedbackReason && !claimLabel && (
         <div className="human-feedback-badge">
           <span
             className={`${pillClass(feedbackReasonTone(workItem.humanFeedbackReason))} pill-dot`}
@@ -227,7 +259,7 @@ export default function WorkItemCard({
         </div>
       )}
       <div className="work-item-tags">
-        {parseTags(workItem).map((label) => (
+        {chips.map((label) => (
           <span
             key={label}
             className={`work-item-tag${isLoopTag(label) ? " work-item-tag--loop" : ""}`}
@@ -330,6 +362,26 @@ export default function WorkItemCard({
         .work-item-card--held {
           background-color: var(--surface);
           border-style: dashed;
+        }
+
+        .work-item-card--elsewhere {
+          cursor: pointer;
+        }
+
+        .work-item-claim {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 0.125rem;
+          margin-bottom: 0.375rem;
+          font-size: var(--fs-xs);
+          color: var(--text-2);
+        }
+
+        .work-item-claim .work-item-claim-pill {
+          border-radius: 12px;
+          white-space: normal;
+          overflow-wrap: anywhere;
         }
 
         .work-item-card--held .work-item-title {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { WorkItem, WorkItemPermissions, WorkItemStatus } from "../types";
-import { columnOf, type TaskboardColumnKey } from "../utils/taskboardColumns";
+import { columnOf, waitingElsewhereIn, type TaskboardColumnKey } from "../utils/taskboardColumns";
 import { workItemService } from "../services/auth";
 import WorkItemCard, { WORK_ITEM_DRAG_TYPE } from "./WorkItemCard";
 import { errorMessage } from "../utils/errorMessage";
@@ -31,6 +31,10 @@ interface TaskboardColumnProps {
   workItems: WorkItem[];
   // How many items the column holds on the server under the board filter.
   total: number;
+  // How many of them this ILD cannot start, or wait for a person on another ILD, as the server
+  // counts them; without it, the loaded cards are counted.
+  cannotStart?: number;
+  waitingElsewhere?: number;
   onWorkItemUpdate: (workItem: WorkItem) => void;
   // A dropped card as read back from the server, with the card it now sits
   // directly after; without it, the card goes to onWorkItemUpdate.
@@ -64,6 +68,8 @@ export default function TaskboardColumn({
   label,
   workItems,
   total,
+  cannotStart,
+  waitingElsewhere,
   onWorkItemUpdate,
   onWorkItemPlaced,
   onWorkItemClick,
@@ -94,12 +100,20 @@ export default function TaskboardColumn({
   const foldedByDefault =
     status === WorkItemStatus.Done || (empty && status !== WorkItemStatus.Running);
   const collapsed = (foldChoice ?? foldedByDefault) && !dragOver && !alone;
-  const needsYou = status === WorkItemStatus.HumanFeedback && !empty;
   const hasMore = onLoadMore !== undefined && workItems.length < total;
-  const blocked = workItems.filter((item) => startBlockOf(item)).length;
-  // Only the loaded cards are known, so there may be more.
-  const blockedNote =
-    blocked > 0 ? `${blocked}${workItems.length < total ? "+" : ""} cannot start here` : null;
+  const elsewhere = waitingElsewhereIn(status, workItems, waitingElsewhere);
+  const count = total - elsewhere;
+  const needsYou = status === WorkItemStatus.HumanFeedback && !empty && count > 0;
+  const loadedBlocked = workItems.filter((item) => startBlockOf(item)).length;
+  const blocked = status === WorkItemStatus.WorkQueue ? (cannotStart ?? loadedBlocked) : 0;
+  // Of the loaded cards alone, there may be more.
+  const more = cannotStart === undefined && workItems.length < total ? "+" : "";
+  const note =
+    blocked > 0
+      ? `${blocked}${more} cannot start here`
+      : elsewhere > 0
+        ? `${elsewhere} on other ILDs`
+        : null;
 
   // The drop spot is above the first loaded card whose middle is below the
   // pointer, or after the last one; read from the pointer's height alone, so a
@@ -216,8 +230,8 @@ export default function TaskboardColumn({
   };
 
   if (collapsed) {
-    const items = empty ? "empty" : `${total} ${total === 1 ? "item" : "items"}`;
-    const summary = blockedNote ? `${items}, ${blockedNote}` : items;
+    const items = empty ? "empty" : `${count} ${count === 1 ? "item" : "items"}`;
+    const summary = note ? `${items}, ${note}` : items;
     return (
       <div
         className={`taskboard-column taskboard-column--collapsed${needsYou ? " taskboard-column--needs" : ""}`}
@@ -235,7 +249,7 @@ export default function TaskboardColumn({
           title={`${label}: ${summary}`}
           onClick={() => onFoldChange(false)}
         >
-          <span className="taskboard-column-count">{total}</span>
+          <span className="taskboard-column-count">{count}</span>
           <h3 className="taskboard-column-title">{label}</h3>
         </button>
       </div>
@@ -272,7 +286,7 @@ export default function TaskboardColumn({
             )}
           </div>
           <div className="taskboard-column-header-end">
-            <span className="taskboard-column-count">{total}</span>
+            <span className="taskboard-column-count">{count}</span>
             <button
               type="button"
               className="taskboard-column-fold"
@@ -283,11 +297,11 @@ export default function TaskboardColumn({
               <Icon name="back" size={14} />
             </button>
           </div>
-          {blockedNote && <p className="taskboard-column-blocked">{blockedNote}</p>}
+          {note && <p className="taskboard-column-blocked">{note}</p>}
         </div>
       )}
       <div className="taskboard-column-body">
-        {alone && blockedNote && <p className="taskboard-column-blocked">{blockedNote}</p>}
+        {alone && note && <p className="taskboard-column-blocked">{note}</p>}
         {alone && orderNote && (
           <p className="taskboard-column-note">
             <Icon name="info" size={14} />

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { cleanup, render, screen } from "@testing-library/react";
 import TaskboardColumn from "./TaskboardColumn";
+import { heldBy } from "../test-fixtures/claims";
 import { WorkItem, WorkItemStatus } from "../types";
 import { TASKBOARD_COLUMNS } from "../utils/taskboardColumns";
 
@@ -76,18 +77,48 @@ describe("the Work queue column's order note", () => {
   });
 });
 
+describe("the Waiting for you column", () => {
+  const held = { ...item("a", WorkItemStatus.HumanFeedback), claim: heldBy("Gaming PC") };
+  const column = (workItems: WorkItem[], waitingElsewhere?: number) =>
+    render(
+      <TaskboardColumn
+        status={WorkItemStatus.HumanFeedback}
+        label="Waiting for you"
+        workItems={workItems}
+        total={workItems.length}
+        waitingElsewhere={waitingElsewhere}
+        onWorkItemUpdate={() => {}}
+        foldChoice
+        onFoldChange={() => {}}
+      />,
+    );
+
+  test.each([undefined, 1])(
+    "counts what waits here apart from what waits on other ILDs (server: %s)",
+    (waitingElsewhere) => {
+      column([held, item("b", WorkItemStatus.HumanFeedback)], waitingElsewhere);
+      expect(
+        screen.getByRole("button", {
+          name: "Waiting for you: 1 item, 1 on other ILDs. Show column",
+        }),
+      ).toBeTruthy();
+    },
+  );
+});
+
 describe("the Work queue column's count of items this ILD cannot start", () => {
   const blocked = {
     ...item("a", WorkItemStatus.Ready),
     startBlock: { kind: "noLoopSet" as const },
   };
-  const column = (props: { total?: number; folded?: boolean }) =>
+  const column = (props: { total?: number; folded?: boolean; cannotStart?: number }) =>
     render(
       <TaskboardColumn
         status={WorkItemStatus.WorkQueue}
         label="Work queue"
         workItems={[blocked, item("b", WorkItemStatus.Ready)]}
         total={props.total ?? 2}
+        cannotStart={props.cannotStart}
         onWorkItemUpdate={() => {}}
         foldChoice={props.folded ?? false}
         onFoldChange={() => {}}
@@ -100,6 +131,11 @@ describe("the Work queue column's count of items this ILD cannot start", () => {
     unmount();
     column({ total: 30 });
     expect(screen.getByText("1+ cannot start here")).toBeTruthy();
+  });
+
+  test("goes by the server's count when it gives one", () => {
+    column({ total: 30, cannotStart: 12 });
+    expect(screen.getByText("12 cannot start here")).toBeTruthy();
   });
 
   test("a folded column says it in its name", () => {
