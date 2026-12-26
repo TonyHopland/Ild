@@ -111,6 +111,40 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_branch_a_run_was_renamed_to_is_its_own_on_the_whole_board()
+    {
+        var first = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
+        await _laptop.SchedulerPassAsync();
+        await _laptop.SetBranchAsync(first, "feature/renamed");
+        await _laptop.SettleAsync();
+        var second = await NewItemAsync(WorkItemStatus.Ready, branch: "feature/x");
+        await _gamingPc.SchedulerPassAsync();
+        Assert.NotNull(await _gamingPc.RunOfAsync(second));
+
+        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        var refused = await person.PutAsJsonAsync($"/api/v1/workitems/{second}", new { title = "x", description = "", branchNameOverride = "feature/renamed" }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal($"The branch feature/renamed is in use by #{first}", (await refused.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task After_the_board_was_restored_from_before_the_claim_an_ild_takes_its_item_back_under_its_number()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        await _laptop.SchedulerPassAsync();
+        await using (var db = _board.NewDbContext())
+            await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(w => w.Status, WorkItemStatus.Ready).SetProperty(w => w.ClaimInstanceId, (Guid?)null)
+                .SetProperty(w => w.ClaimNumber, 0).SetProperty(w => w.LastHeartbeatAt, (DateTime?)null), Ct);
+
+        await _laptop.SettleAsync();
+
+        Assert.Equal(("Laptop", 1L, WorkItemStatus.Running), await ClaimAsync(id));
+        Assert.Equal(LoopRunStatus.Running, (await _laptop.RunOfAsync(id))!.Status);
+    }
+
+    [Fact]
     public async Task An_item_another_ild_holds_shows_only_what_the_server_says_and_nothing_here_changes_it()
     {
         var id = await NewItemAsync(WorkItemStatus.Ready);
@@ -341,6 +375,9 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = node.Id, Status = LoopRunNodeStatus.Running, StartedAt = DateTime.UtcNow });
             return await db.SaveChangesAsync(Ct);
         });
+
+        public Task SetBranchAsync(string workItemId, string branch)
+            => InDatabaseAsync(db => db.LoopRuns.Where(r => r.WorkItemId == workItemId).ExecuteUpdateAsync(s => s.SetProperty(r => r.BranchName, branch), Ct));
 
         public Task<LoopRun?> RunOfAsync(string workItemId)
             => InDatabaseAsync(db => db.LoopRuns.AsNoTracking().SingleOrDefaultAsync(r => r.WorkItemId == workItemId, Ct));

@@ -3,6 +3,7 @@ using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -16,6 +17,7 @@ public sealed class WorkItemClaimsTests : IDisposable
     private readonly Mock<IWorkItemServerClient> _client = new();
     private readonly Mock<ILoopEngine> _engine = new();
     private readonly Mock<IWorkItemNotifier> _notifier = new();
+    private readonly RecordingLogger<WorkItemClaims> _log = new();
     private readonly ServiceProvider _services;
     private readonly WorkItemClaims _claims;
 
@@ -31,7 +33,7 @@ public sealed class WorkItemClaimsTests : IDisposable
             .AddSingleton(_notifier.Object)
             .AddSingleton(options.Object)
             .BuildServiceProvider();
-        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance);
+        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log);
     }
 
     public void Dispose()
@@ -180,6 +182,24 @@ public sealed class WorkItemClaimsTests : IDisposable
             .ReturnsAsync(new RemoteHeartbeatResponse());
 
         Assert.IsType<ClaimCheck.NoAnswer>(await _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_run_on_a_branch_of_its_own_choosing_says_so_and_is_warned_once_that_another_item_has_it()
+    {
+        var live = Seed(claimNumber: 4);
+        live.BranchName = "feature/x";
+        _db.Context.SaveChanges();
+        IReadOnlyList<RemoteHeldItem>? sent = null;
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> held, WorkItemActor _, CancellationToken _) => sent = held)
+            .ReturnsAsync(new RemoteHeartbeatResponse { Items = [new RemoteHeldItemState(live.WorkItemId, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, BranchInUse: true)] });
+
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new RemoteHeldItem(live.WorkItemId, 4, "feature/x")], sent);
+        Assert.Contains("feature/x", Assert.Single(_log.Warnings));
     }
 
     private LoopRun Seed(long? claimNumber)

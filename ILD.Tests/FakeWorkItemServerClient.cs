@@ -372,10 +372,10 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteHeartbeatResponse?> HeartbeatAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteHeldItem> held, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var resp = await _svc.HeartbeatAsync(new HeartbeatRequest { Held = held.Select(h => new HeldItemDto(h.Id, h.Number)).ToList() }, ct);
+        var resp = await _svc.HeartbeatAsync(new HeartbeatRequest { Held = held.Select(h => new HeldItemDto(h.Id, h.Number) { Branch = h.Branch }).ToList() }, ct);
         return new RemoteHeartbeatResponse
         {
-            Items = resp.Items.Select(i => new RemoteHeldItemState(i.Id, i.State, i.Status is { } status ? MapBack(status) : null, i.ClaimedBy)).ToList(),
+            Items = resp.Items.Select(i => new RemoteHeldItemState(i.Id, i.State, i.Status is { } status ? MapBack(status) : null, i.ClaimedBy, i.BranchInUse)).ToList(),
         };
     }
 
