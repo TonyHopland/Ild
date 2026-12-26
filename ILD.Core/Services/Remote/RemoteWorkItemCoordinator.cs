@@ -4,6 +4,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
+using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -328,13 +329,25 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         if (_takeBack is null || await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not { } run) return true;
         if (!await _takeBack.TakeBackAsync(run)) return false;
 
-        // Only a run nothing drives is recovered: the recovery policy is for a
-        // run that stopped, and would cancel or park one that never did.
-        if (_recovery is not null && run.IsRecoverable && !run.IsPaused && !_shutdown.IsStopping
-            && !(await _engine.GetActiveRunIdsAsync()).Contains(run.Id))
+        if (!run.IsRecoverable || run.IsPaused || _shutdown.IsStopping
+            || (await _engine.GetActiveRunIdsAsync()).Contains(run.Id))
+            return true;
+
+        // The recovery policy is for a run that was cut off, and would cancel
+        // or park one that never was.
+        if (await IsWaitingForCapacityAsync(run))
+            await _engine.ResumeRecoveredRunAsync(run.Id);
+        else if (_recovery is not null)
             await _recovery.RecoverRunAsync(run.Id);
         return true;
     }
+
+    // The capacity gate parks a run before it starts the node, so such a run is
+    // still Running with no execution under way and no question asked.
+    private async Task<bool> IsWaitingForCapacityAsync(LoopRun run)
+        => run.Status == LoopRunStatus.Running
+            && await _loopRunStore.GetRunningNodeIdAsync(run.Id) is null
+            && await ParkedNode.UnfinishedWaitAsync(_loopRunStore, run) is null;
 
     public async Task<HandStartResult> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
     {

@@ -328,7 +328,8 @@ public sealed class RemoteWorkItemCoordinatorTests
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public async Task Takes_back_a_live_runs_item_instead_of_claiming_it_as_new(bool claimed, bool driven)
+    [InlineData(true, false, true)]
+    public async Task Takes_back_a_live_runs_item_instead_of_claiming_it_as_new(bool claimed, bool driven, bool atCapacityGate = false)
     {
         var ready = Item(NewId(), RemoteWorkItemStatus.Ready, "build");
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = ready.Id, Status = LoopRunStatus.Running };
@@ -339,6 +340,8 @@ public sealed class RemoteWorkItemCoordinatorTests
         var runStore = NoLiveRunsMock();
         runStore.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(new[] { ready.Id });
         runStore.Setup(s => s.GetActiveByWorkItemAsync(ready.Id)).ReturnsAsync(run);
+        // The capacity gate parks a run before any node of it is under way.
+        runStore.Setup(s => s.GetRunningNodeIdAsync(run.Id)).ReturnsAsync(atCapacityGate ? null : Guid.NewGuid());
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), ready.Id, RemoteWorkItemStatus.Running,
                 It.IsAny<string?>(), It.IsAny<string?>(), run.Id, It.IsAny<string?>()))
@@ -356,8 +359,9 @@ public sealed class RemoteWorkItemCoordinatorTests
 
         engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>(), It.IsAny<Guid?>()), claimed ? Times.Never() : Times.Once());
         Assert.Equal(claimed ? [ready.Id] : [], result.SlotHolders);
-        // Only a run nothing drives is recovered, and none is started a second time.
-        recovery.Verify(r => r.RecoverRunAsync(run.Id), driven ? Times.Never() : Times.Once());
+        // Only a run that was cut off meets the recovery policy, and none is started a second time.
+        recovery.Verify(r => r.RecoverRunAsync(run.Id), driven || atCapacityGate ? Times.Never() : Times.Once());
+        engine.Verify(e => e.ResumeRecoveredRunAsync(run.Id), atCapacityGate ? Times.Once() : Times.Never());
         engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
