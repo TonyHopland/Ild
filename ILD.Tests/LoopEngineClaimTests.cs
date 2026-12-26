@@ -195,6 +195,23 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Fact]
+    public async Task A_node_that_cannot_read_its_item_waits_for_the_server_instead_of_failing()
+    {
+        _h.AddNode("ask", NodeType.Human);
+        _h.Registry.Register(new HumanNodeExecutor());
+        _h.SeedRun("ask");
+        _h.WorkItemsMock.SetupSequence(m => m.GetWorkItemAsync(_h.WorkItemId))
+            .ThrowsAsync(new HttpRequestException("away")).ThrowsAsync(new HttpRequestException("away again"))
+            .ReturnsAsync(new WorkItemView { Id = _h.WorkItemId });
+        _claims.Answer = FakeClaims.NoAnswer;
+
+        await _h.LaunchAsync();
+        await _h.WaitUntilIdleAsync();
+
+        Assert.Equal((1, HumanFeedbackReasons.HumanInputNeeded), (_claims.Waits, _h.ReloadRun().HumanFeedbackReason));
+    }
+
+    [Fact]
     public async Task A_question_asked_while_the_server_is_away_is_kept()
     {
         _h.AddNode("ask", NodeType.Human);

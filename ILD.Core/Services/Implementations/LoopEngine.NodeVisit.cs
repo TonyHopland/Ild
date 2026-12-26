@@ -94,6 +94,8 @@ public sealed partial class LoopEngine
         }
 
         IAsyncEnumerator<NodeOutcome>? enumerator = null;
+        var begun = false;
+        var heldWhenItFailed = false;
         try
         {
             enumerator = executor.ExecuteAsync(ctx).GetAsyncEnumerator(ct);
@@ -104,6 +106,19 @@ public sealed partial class LoopEngine
                 {
                     if (!await enumerator.MoveNextAsync()) break;
                     outcome = enumerator.Current;
+                    begun = true;
+                }
+                // A node reads its work item before it does anything, and waits for an answer as every other step does. When the
+                // server does answer now, the node is tried once more, as the failure may as well be another service's.
+                catch (Exception ex) when (!begun && !heldWhenItFailed && WorkItemClaims.IsNoAnswer(ex, ct))
+                {
+                    _logger.LogWarning(ex, "Run {RunId}: node {NodeId} could not start; trying again", run.Id, node.Id);
+                    var claim = new RunClaim(sp, run, ct);
+                    heldWhenItFailed = await claim.IsHeldAsync();
+                    if (!heldWhenItFailed) await claim.WaitAsync();
+                    await enumerator.DisposeAsync();
+                    enumerator = executor.ExecuteAsync(ctx).GetAsyncEnumerator(ct);
+                    continue;
                 }
                 catch (OperationCanceledException)
                 {

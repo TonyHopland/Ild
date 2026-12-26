@@ -5,6 +5,7 @@ using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ILD.Tests;
@@ -18,6 +19,7 @@ public sealed class WorkItemClaimsTests : IDisposable
     private readonly Mock<ILoopEngine> _engine = new();
     private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly RecordingLogger<WorkItemClaims> _log = new();
+    private readonly FakeTimeProvider _clock = new();
     private readonly ServiceProvider _services;
     private readonly WorkItemClaims _claims;
 
@@ -33,7 +35,7 @@ public sealed class WorkItemClaimsTests : IDisposable
             .AddSingleton(_notifier.Object)
             .AddSingleton(options.Object)
             .BuildServiceProvider();
-        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log);
+        _claims = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log, _clock);
     }
 
     public void Dispose()
@@ -172,6 +174,30 @@ public sealed class WorkItemClaimsTests : IDisposable
         if (!drivenOn)
             Assert.Equal((RemoteWorkItemStatus.HumanFeedback, "approve", 4L), (sent!.TargetStatus, sent.Actions, sent.ClaimNumber));
         _notifier.Verify(n => n.WorkItemStateChangedAsync(live.WorkItemId, RemoteWorkItemStatus.Running, RemoteWorkItemStatus.HumanFeedback), Times.Exactly(moves));
+    }
+
+    [Fact]
+    public async Task A_server_that_hangs_costs_everyone_who_waits_one_question_and_the_heartbeat_still_asks_for_itself()
+    {
+        var live = Seed(claimNumber: 4);
+        var asked = 0;
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Returns(async (WorkItemServerOptions _, IReadOnlyList<RemoteHeldItem> _, WorkItemActor _, CancellationToken ct) =>
+            {
+                if (++asked == 1) await Task.Delay(Timeout.Infinite, ct);
+                return State(live, RemoteClaimStates.Held, RemoteWorkItemStatus.Running, null);
+            });
+        Task<ClaimCheck> Ask() => _claims.ConfirmAsync(live.WorkItemId, live.Id, TestContext.Current.CancellationToken);
+
+        var first = Ask();
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Task<ClaimCheck>[] waiting = [Ask(), Ask()];
+        var heartbeat = _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        _clock.Advance(TimeSpan.FromSeconds(15));
+
+        Assert.All(await Task.WhenAll([first, .. waiting]).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), check => Assert.IsType<ClaimCheck.NoAnswer>(check));
+        Assert.True((await heartbeat.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken)).ServerKnowsClaims);
+        Assert.Equal(2, asked);
     }
 
     [Fact]

@@ -16,17 +16,18 @@ namespace ILD.Core.Services.Remote;
 /// take a lapsed item back. Each answer is applied in a scope of its own.
 /// </remarks>
 public sealed class WorkItemClaims(
-    IServiceScopeFactory scopes, BootstrapCredentials instance, ILogger<WorkItemClaims>? logger = null) : IWorkItemClaims
+    IServiceScopeFactory scopes, BootstrapCredentials instance, ILogger<WorkItemClaims>? logger = null, TimeProvider? time = null) : IWorkItemClaims
 {
     public const string ServerTooOld = "The WorkItem Server is older than this ILD. Update it first.";
     public const string MovedOn = "The work item was moved while this ILD was away";
     public const string Deleted = "The work item was deleted";
 
-    // Shorter than the client's own: after a sleep the first call may go out on a connection that no longer exists.
+    // For everything one question takes, the wait for its turn included. Shorter than the client's own: after a sleep the first call may go out on a connection that no longer exists.
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(20);
 
     private readonly WorkItemActor _actor = WorkItemActor.System(instance.Username, "recovery");
     private readonly SemaphoreSlim _turn = new(1, 1);
+    private int _unanswered;
     private volatile string? _serverProblem;
     private readonly ConcurrentDictionary<string, byte> _sharedBranches = new(StringComparer.Ordinal);
     private volatile IReadOnlySet<Guid> _elsewhere = new HashSet<Guid>();
@@ -38,7 +39,10 @@ public sealed class WorkItemClaims(
         using var scope = scopes.CreateScope();
         var sp = scope.ServiceProvider;
         var runs = await sp.GetRequiredService<ILoopRunStore>().GetActiveRunsAsync();
-        if (await SettleAsync(sp, opts, runs, ct) is not { } outcomes) return new ClaimSweep(false, [], []);
+        // The heartbeat always asks for itself, with the full time from when its turn comes.
+        var settled = await InTurnAsync(() => WithinAsync(t => SettleAsync(sp, opts, runs, t), ct), sharesNoAnswer: false, ct, ct);
+        await EndLostAsync(sp, settled);
+        if (settled is not { } outcomes) return new ClaimSweep(false, [], []);
         await MoveToWhereTheyBelongAsync(sp, opts, outcomes, ct);
         return new ClaimSweep(true,
             outcomes.Where(o => o.TakenBack).Select(o => o.Run.Id).ToList(),
@@ -54,14 +58,15 @@ public sealed class WorkItemClaims(
         var run = runId is { } id ? await runs.GetByIdAsync(id) : await runs.GetActiveByWorkItemAsync(workItemId);
         return await AnsweredAsync(async () =>
         {
-            if (run is not null && IsAlive(run))
-                return await SettleAsync(sp, opts, [run], ct) switch
-                {
-                    null => new ClaimCheck.Held(),
-                    [var outcome] => outcome.Check,
-                    _ => new ClaimCheck.NoAnswer(),
-                };
-            return await CheckHolderAsync(sp, opts, workItemId, ct);
+            if (run is null || !IsAlive(run)) return await CheckHolderAsync(sp, opts, workItemId, ct);
+            var settled = await WithinAsync(t => InTurnAsync(() => SettleAsync(sp, opts, [run], t), sharesNoAnswer: true, ct, t), ct);
+            await EndLostAsync(sp, settled);
+            return settled switch
+            {
+                null => new ClaimCheck.Held(),
+                [var outcome] => outcome.Check,
+                _ => new ClaimCheck.NoAnswer(),
+            };
         }, ct);
     }
 
@@ -70,21 +75,21 @@ public sealed class WorkItemClaims(
         using var scope = scopes.CreateScope();
         var sp = scope.ServiceProvider;
         if (await OptionsAsync(sp, endedRun.WorkItemId, ct) is not { } opts) return new ClaimCheck.Held();
-        return await AnsweredAsync(async () =>
+        return await AnsweredAsync(() => WithinAsync<ClaimCheck>(async t =>
         {
             var client = sp.GetRequiredService<IWorkItemServerClient>();
             // Settles whether the server knows claims at all; an older one lets any caller move the item.
-            if (await WithinAsync(t => client.HeartbeatAsync(opts, [], _actor, t), ct) is null) return new ClaimCheck.Held();
-            var resumed = await WithinAsync(t => client.ResumeClaimAsync(opts, endedRun.WorkItemId, new RemoteResumeClaimRequest
+            if (await client.HeartbeatAsync(opts, [], _actor, t) is null) return new ClaimCheck.Held();
+            var resumed = await client.ResumeClaimAsync(opts, endedRun.WorkItemId, new RemoteResumeClaimRequest
             {
                 Number = endedRun.ClaimNumber ?? 0,
                 Status = status,
                 Reason = "ILD took the item back to retry its run",
-            }, _actor, t), ct);
+            }, _actor, t);
             if (resumed.Success) return new ClaimCheck.Held();
             if (resumed.ClaimedBy is { } claimedBy) return ClaimedBy(claimedBy);
             return new ClaimCheck.Refused(resumed.Reason ?? "The work item was moved on, so this run can no longer be retried", null);
-        }, ct);
+        }, ct), ct);
     }
 
     private static async Task<WorkItemServerOptions?> OptionsAsync(IServiceProvider sp, string workItemId, CancellationToken ct)
@@ -115,7 +120,7 @@ public sealed class WorkItemClaims(
 
     /// <summary>Whether a call to the server failed without telling what it did.</summary>
     internal static bool IsNoAnswer(Exception ex, CancellationToken ct)
-        => ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+        => ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException and not RunLostItemException && !ct.IsCancellationRequested);
 
     private async Task<ClaimCheck> AnsweredAsync(Func<Task<ClaimCheck>> ask, CancellationToken ct)
     {
@@ -132,38 +137,61 @@ public sealed class WorkItemClaims(
 
     private sealed record Outcome(LoopRun Run, RemoteHeldItemState State, ClaimCheck Check, bool TakenBack);
 
-    /// <summary>Null when the server is older than claims.</summary>
-    private async Task<IReadOnlyList<Outcome>?> SettleAsync(IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
+    /// <summary>
+    /// Asks when nobody else does. With <paramref name="sharesNoAnswer"/>, a question that got no answer while this one waited
+    /// counts for this one too: a server that hangs would otherwise cost each in the queue the full time after the one before.
+    /// </summary>
+    /// <param name="caller">Cancelled only by who asks, not by the time that is up, which <paramref name="ct"/> may be.</param>
+    private async Task<T> InTurnAsync<T>(Func<Task<T>> ask, bool sharesNoAnswer, CancellationToken caller, CancellationToken ct)
     {
-        var outcomes = new List<Outcome>();
+        var before = Volatile.Read(ref _unanswered);
         await _turn.WaitAsync(ct);
         try
         {
-            if (await AskAsync(sp, opts, runs, ct) is not { } states) return null;
-            foreach (var run in runs)
+            if (sharesNoAnswer && before != _unanswered) throw new HttpRequestException("The WorkItem Server did not answer the question before this one");
+            try
             {
-                if (!states.TryGetValue(run.WorkItemId, out var state)) continue;
-                outcomes.Add(state.State == RemoteClaimStates.Lapsed
-                    ? await TakeLapsedBackAsync(sp, opts, run, state, ct)
-                    : new Outcome(run, state, CheckOf(state), TakenBack: false));
+                return await ask();
+            }
+            catch (Exception ex) when (IsNoAnswer(ex, caller))
+            {
+                Interlocked.Increment(ref _unanswered);
+                throw;
             }
         }
         finally
         {
             _turn.Release();
         }
+    }
 
-        // Outside the turn: ending a run removes its worktree, and no other run's heartbeat may wait for that.
-        foreach (var lost in outcomes.Where(o => o.Check is ClaimCheck.Refused))
-            await EndAsync(sp, lost, ((ClaimCheck.Refused)lost.Check).Reason);
+    /// <summary>Null when the server is older than claims.</summary>
+    private async Task<IReadOnlyList<Outcome>?> SettleAsync(IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
+    {
+        if (await AskAsync(sp, opts, runs, ct) is not { } states) return null;
+        var outcomes = new List<Outcome>();
+        foreach (var run in runs)
+        {
+            if (!states.TryGetValue(run.WorkItemId, out var state)) continue;
+            outcomes.Add(state.State == RemoteClaimStates.Lapsed
+                ? await TakeLapsedBackAsync(sp, opts, run, state, ct)
+                : new Outcome(run, state, CheckOf(state), TakenBack: false));
+        }
         return outcomes;
+    }
+
+    // Outside the turn: ending a run may wait for its loop, and no other run's heartbeat may wait for that.
+    private async Task EndLostAsync(IServiceProvider sp, IReadOnlyList<Outcome>? outcomes)
+    {
+        foreach (var lost in outcomes ?? [])
+            if (lost.Check is ClaimCheck.Refused refused) await EndAsync(sp, lost, refused.Reason);
     }
 
     private async Task<Dictionary<string, RemoteHeldItemState>?> AskAsync(
         IServiceProvider sp, WorkItemServerOptions opts, IReadOnlyList<LoopRun> runs, CancellationToken ct)
     {
         var held = runs.Select(r => new RemoteHeldItem(r.WorkItemId, r.ClaimNumber ?? 0, RunWorktreeNaming.CustomBranchOf(r))).ToList();
-        var answer = await WithinAsync(t => sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, t), ct);
+        var answer = await sp.GetRequiredService<IWorkItemServerClient>().HeartbeatAsync(opts, held, _actor, ct);
         foreach (var item in answer?.Items ?? [])
             WarnOfSharedBranch(item, held);
         var problem = answer is null ? ServerTooOld : null;
@@ -253,13 +281,13 @@ public sealed class WorkItemClaims(
 
         var client = sp.GetRequiredService<IWorkItemServerClient>();
         var place = await PlaceOfAsync(sp, runs, run);
-        var resumed = await WithinAsync(t => client.ResumeClaimAsync(opts, run.WorkItemId, new RemoteResumeClaimRequest
+        var resumed = await client.ResumeClaimAsync(opts, run.WorkItemId, new RemoteResumeClaimRequest
         {
             Number = run.ClaimNumber ?? 0,
             Status = place.Status,
             Actions = place.Actions,
             Reason = place.Reason,
-        }, _actor, t), ct);
+        }, _actor, ct);
         if (!resumed.Success)
         {
             var now = await AskAsync(sp, opts, [run], ct) is { } states ? states.GetValueOrDefault(run.WorkItemId, lapsed) : lapsed;
@@ -316,10 +344,10 @@ public sealed class WorkItemClaims(
 
     private static bool IsAlive(LoopRun run) => run.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman;
 
-    private static async Task<T> WithinAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
+    private async Task<T> WithinAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(AnswerTimeout);
-        return await call(timeout.Token);
+        using var timeout = new CancellationTokenSource(AnswerTimeout, time ?? TimeProvider.System);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        return await call(either.Token);
     }
 }
