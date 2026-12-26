@@ -26,8 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Work items name their repository by its address, and a card says when this ILD does not have it.**
 - **A repository can list other addresses, so its work items still find it after a rename or move.**
 - **Several ILDs can work on one board: each work item shows which ILD claimed it and is read-only on the others.**
-- **When an ILD is switched off, its work items are free for another after 15 minutes, or wait for you if they have a pull request.**
-- **Give your ILD a name in Settings or with `ILD_INSTANCE_NAME`, and other ILDs show it on the work items it has.**
+- **Work items of an ILD that is off are free after 15 minutes, or wait for you if they have a pull request.**
+- **Name your ILD in Settings → General or with `ILD_INSTANCE_NAME`, so that other ILDs can show who has an item.**
 - **The board updates by itself when another ILD changes a work item.**
 - **Needs you lists what waits on another ILD separately and does not count it.**
 
@@ -55,8 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
 - **A repository's URL must name a host and a path, and no two repositories can have the same address.**
-- **A work item keeps its loop by name, and stays in the Work queue with the reason when this ILD does not have the loop.** It no longer goes to Needs you for that.
-- **Renaming a loop or an AI agent also renames it on the work items that use it.**
+- **A card shows the loop its work item will run, no longer every tag that matches a loop.**
+- **A work item whose loop is missing stays in the Work queue and says so, instead of going to Needs you.**
+- **Renaming a loop or an AI agent also renames it on the unfinished work items that use it.**
 - **Two work items with the same custom branch no longer run at the same time.**
 - **An answer, merge, retry or clean-up changes nothing when the WorkItem Server refuses it or does not answer.**
 - **Saving a work item changes only the fields you edited.**
@@ -68,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A run now survives ILD or the WorkItem Server being off for a long time, unless its item was claimed by another ILD or moved.**
+- **A run survives ILD or the WorkItem Server being off for long, unless its work item was moved or claimed.**
 - **Rows of the Traffic log in Settings → Network have one straight line, and their text lines up.**
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
 - **A refused move says why.**
@@ -106,7 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and update ILD and the WorkItem Server together.
+- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.
 - **Existing work items do not start until you press "Fill in missing details" once, in Settings → Repositories.** Do it only on the ILD they were made on.
