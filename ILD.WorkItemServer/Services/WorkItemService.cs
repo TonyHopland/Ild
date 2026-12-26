@@ -288,9 +288,10 @@ public sealed class WorkItemService : IWorkItemService
         while (true)
         {
             string? json;
+            var stillTrue = StillTrueOf(seen, item, defaults);
             try
             {
-                json = WorkItemMapper.FillIld(seen.IldJson, StillTrueOf(seen, item, defaults));
+                json = WorkItemMapper.FillIld(seen.IldJson, stillTrue);
             }
             catch (JsonException)
             {
@@ -298,10 +299,11 @@ public sealed class WorkItemService : IWorkItemService
             }
             if (json == null) return false;
             var (seenJson, seenRepositoryId, seenTags, seenOverrideId) = seen;
+            var repositoryId = stillTrue.RepositoryAddress == null ? seenRepositoryId : item.RepositoryId ?? seenRepositoryId;
             var rows = await _db.WorkItems
                 .Where(x => x.Id == item.Id && x.IldJson == seenJson && x.RepositoryId == seenRepositoryId
                     && x.TagsJson == seenTags && x.AiProviderOverrideId == seenOverrideId)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json).SetProperty(x => x.RepositoryId, repositoryId), ct);
             if (rows > 0) return true;
             if (await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
                     .Select(x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId))

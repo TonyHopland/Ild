@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useHasOtherIlds } from "../../hooks/useHasOtherIlds";
 import { Link } from "react-router";
 import {
   WorkItem,
@@ -108,6 +109,7 @@ export default function EditPanel({
   const [base, setBase] = useState(() => baselineOf(workItem));
   // The item names a repository this ILD cannot tell; leaving the field alone leaves the item's own value alone.
   const unmatchedRepository = workItem !== null && !base.repositoryId;
+  const hasOtherIlds = useHasOtherIlds(unmatchedRepository);
 
   const [title, setTitle] = useState(base.title);
   const [description, setDescription] = useState(base.description);
@@ -651,7 +653,10 @@ export default function EditPanel({
                           <span className="wiv2-edit-address">
                             {base.repositoryAddress ?? "no repository address"}
                           </span>
-                          . Choosing a repository changes it for every ILD on this board.
+                          .{" "}
+                          {hasOtherIlds
+                            ? "Choosing a repository changes it for every ILD on this board."
+                            : "Choosing a repository changes it."}
                         </>
                       ) : (
                         "Used from the next run on."

@@ -217,6 +217,10 @@ public sealed class RemoteWorkItem
     [JsonPropertyName("repositoryId")]
     public Guid? StoredRepositoryId { get; set; }
 
+    /// <summary>The stored repository of an item from before addresses that nobody has confirmed, which lists and filters go by.</summary>
+    [JsonIgnore]
+    public Guid? UnconfirmedRepositoryId => RepositoryId is null && Ild?.RepositoryAddress is null ? StoredRepositoryId : null;
+
     /// <summary>Why this ILD must not start the item; null when nothing it stores stops that. A loop or an agent stops only an item in Work queue or Ready.</summary>
     [JsonIgnore]
     public WorkItemStartBlock? StartBlock { get; set; }
@@ -560,7 +564,8 @@ public sealed class WorkItemIldConflictException(string workItemId)
 /// <param name="ExpectedTags">When given, the loop's name is filled in only while the item still has these tags.</param>
 /// <param name="ExpectedAiProviderOverrideId">When given, the agent's name is filled in only while the server still holds this agent id for the item.</param>
 public sealed record RemoteIldDefault(
-    string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null, IReadOnlyList<string>? ExpectedTags = null, Guid? ExpectedAiProviderOverrideId = null);
+    string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null, IReadOnlyList<string>? ExpectedTags = null, Guid? ExpectedAiProviderOverrideId = null,
+    Guid? RepositoryId = null);
 
 public sealed class RemoteIldDefaultsResponse
 {

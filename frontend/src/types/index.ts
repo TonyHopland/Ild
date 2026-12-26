@@ -65,6 +65,8 @@ export interface WorkItem {
   loopTemplateVersion?: string;
   /** This ILD's repository with the item's address; null when none, or more than one, has it. */
   repositoryId: string | null;
+  /** The repository an item from before addresses names by id, until a person confirms it; only filters go by it. */
+  unconfirmedRepositoryId?: string | null;
   /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
   repositoryAddress?: string | null;
   /** The loop that runs the item, whether or not this ILD has it; null until it is chosen. */
@@ -209,9 +211,13 @@ export interface InstanceInfo {
   url: string | null;
   /** The other ILDs that use the same name. */
   sameName: { name: string; lastSeenAt: string }[];
+  /** Whether the WorkItem Server knows another ILD at all. */
+  hasOthers: boolean;
 }
 
 export interface StartBlock {
+  /** Why, as every screen and agent says it. */
+  reason: string;
   kind:
     | "missingRepository"
     | "noRepositoryAddress"

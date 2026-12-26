@@ -13,7 +13,7 @@ import { packageFeedService, repositoryService, remoteProviderService } from "..
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
 import AddressMoveDialog from "./AddressMoveDialog";
-import { namesAnotherPlace } from "./namesAnotherPlace";
+import { namesAnotherPlace, repeatsCloneUrl } from "./namesAnotherPlace";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
@@ -26,6 +26,13 @@ const linesOf = (text: string) =>
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+
+/** So that the dialog is what scrolls, not a box inside it. Its ref is a new one on every render, so it runs on each. */
+function growToItsText(element: HTMLTextAreaElement | null) {
+  if (!element) return;
+  element.style.height = "auto";
+  element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
+}
 
 export default function Repositories() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -317,7 +324,7 @@ export default function Repositories() {
             <div className="repo-id">
               <span className="repo-name">{repo.name}</span>
               <span className="repo-url">{repo.cloneUrl}</span>
-              {repo.address && (
+              {repo.address && !repeatsCloneUrl(repo.cloneUrl, repo.address) && (
                 <span className="repo-address">
                   <span className="repo-label">Address</span>
                   <span className="repo-value">{repo.address}</span>
@@ -549,6 +556,7 @@ export default function Repositories() {
                 <label htmlFor="repoOtherAddresses">Other addresses</label>
                 <textarea
                   id="repoOtherAddresses"
+                  ref={(element) => growToItsText(element)}
                   className="repo-env-textarea"
                   rows={3}
                   value={otherAddresses}

@@ -33,7 +33,7 @@ describe("repositoryHoldOf: the repository limit holding a Ready item back", () 
 });
 
 describe("asksWhichRepository: whether a person is asked for the item's repository", () => {
-  const startBlock = { kind: "noRepositoryAddress" as const };
+  const startBlock = { kind: "noRepositoryAddress" as const, reason: "" };
 
   test.each<[string, Pick<WorkItem, "status" | "startBlock" | "claim">, boolean]>([
     ["in the Backlog, which has no bullet", { status: WorkItemStatus.Backlog, startBlock }, true],
@@ -45,7 +45,7 @@ describe("asksWhichRepository: whether a person is asked for the item's reposito
     ],
     [
       "with an address no repository here has",
-      { status: WorkItemStatus.Ready, startBlock: { kind: "missingRepository" } },
+      { status: WorkItemStatus.Ready, startBlock: { kind: "missingRepository", reason: "" } },
       false,
     ],
   ])("%s", (_, item, asked) => {
@@ -85,7 +85,7 @@ describe("startOfferOf: which start the footer offers", () => {
       {
         status: WorkItemStatus.Ready,
         repositoryParallelismHold: hold,
-        startBlock: { kind: "missingRepository" },
+        startBlock: { kind: "missingRepository", reason: "" },
       },
       true,
       null,

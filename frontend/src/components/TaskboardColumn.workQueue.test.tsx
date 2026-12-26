@@ -109,7 +109,7 @@ describe("the Waiting for you column", () => {
 describe("the Work queue column's count of items this ILD cannot start", () => {
   const blocked = {
     ...item("a", WorkItemStatus.Ready),
-    startBlock: { kind: "noLoopSet" as const },
+    startBlock: { kind: "noLoopSet" as const, reason: "No loop set." },
   };
   const column = (props: { total?: number; folded?: boolean; cannotStart?: number }) =>
     render(

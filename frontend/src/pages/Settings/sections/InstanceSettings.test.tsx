@@ -14,6 +14,7 @@ const instance: InstanceInfo = {
   nameFromEnvironment: false,
   url: null,
   sameName: [],
+  hasOthers: false,
 };
 
 async function nameField(read: Partial<InstanceInfo> = {}) {

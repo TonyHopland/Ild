@@ -183,7 +183,8 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         ActAs(actor);
         var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto
         {
-            Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild), ExpectedRepositoryId = d.ExpectedRepositoryId, ExpectedTags = d.ExpectedTags,
+            Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild), ExpectedRepositoryId = d.ExpectedRepositoryId,
+            RepositoryId = d.RepositoryId, ExpectedTags = d.ExpectedTags,
             ExpectedAiProviderOverrideId = d.ExpectedAiProviderOverrideId,
         }).ToList(), ct);
         // The batch writes around the tracker, as the server does; its next request reads with a context of its own.

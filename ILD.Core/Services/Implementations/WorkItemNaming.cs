@@ -24,7 +24,7 @@ internal sealed class WorkItemNaming(
 {
     public const int MaxAttempts = 5;
 
-    /// <summary>The address a work item names the repository by; throws <see cref="RepositoryAddressException"/> when none is the repository's alone.</summary>
+    /// <summary>The address a work item names the repository by; throws <see cref="RepositoryAddressException"/> when it has none.</summary>
     public async Task<string> AddressOfAsync(Guid repositoryId)
     {
         var addresses = await addressBook.ReadAsync();
@@ -35,9 +35,6 @@ internal sealed class WorkItemNaming(
             throw new RepositoryAddressException(
                 "The repository has no address, so a work item cannot name it. Give it a clone URL with a host and a path under Settings → Repositories.");
         }
-        if (addresses.Matches(address).Count > 1)
-            throw new RepositoryAddressException(
-                $"Several repositories have the address {address}, so a work item cannot name one of them. Leave it on one of them under Settings → Repositories.");
         return address;
     }
 

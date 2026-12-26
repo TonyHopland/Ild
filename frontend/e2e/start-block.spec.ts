@@ -19,7 +19,10 @@ test(
         status: WorkItemStatus.Ready,
         repositoryId: null,
         repositoryAddress: address,
-        startBlock: { kind: "severalRepositoriesMatch" },
+        startBlock: {
+          kind: "severalRepositoriesMatch",
+          reason: `Several repositories of this ILD have the address ${address}. Leave it on only one of them.`,
+        },
         repositoryParallelismHold: { inProgress: 1, limit: 1 },
         currentLoopRunId: null,
         latestLoopRunId: null,
@@ -41,7 +44,7 @@ test(
 
     await card.click();
     const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await expect(dialog.getByText(/^Remove the duplicate/)).toBeVisible();
+    await expect(dialog.getByText(/^Several repositories of this ILD/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: /^Start/ })).toHaveCount(0);
     await expectNoSidewaysScroll(page, dialog);
   },
@@ -62,8 +65,11 @@ test(
         ...more,
       });
     server.items = [
-      queued("wi-1", { loopName: name, startBlock: { kind: "missingLoop", name } }),
-      queued("wi-2", { startBlock: { kind: "noLoopSet" } }),
+      queued("wi-1", {
+        loopName: name,
+        startBlock: { kind: "missingLoop", name, reason: `This ILD has no loop named "${name}".` },
+      }),
+      queued("wi-2", { startBlock: { kind: "noLoopSet", reason: "No loop set." } }),
       queued("wi-3", { loopName: "Feature loop" }),
     ];
     if (page.viewportSize()!.width > 390) await page.setViewportSize({ width: 800, height: 900 });
@@ -83,7 +89,7 @@ test(
 
     await cards.first().click();
     const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await expect(dialog.getByText(/^Create or unarchive a loop/)).toBeVisible();
+    await expect(dialog.getByText(/^This ILD has no loop named/)).toBeVisible();
     await expectInside(dialog.getByText(`Missing loop: ${name}`), dialog);
     await expectNoSidewaysScroll(page, dialog);
   },
@@ -101,7 +107,7 @@ test(
         title: `Add the export button ${id}`,
         status: WorkItemStatus.Ready,
         repositoryId: null,
-        startBlock: { kind: "noRepositoryAddress" },
+        startBlock: { kind: "noRepositoryAddress", reason: "No repository address." },
         currentLoopRunId: null,
         latestLoopRunId: null,
       }),

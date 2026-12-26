@@ -51,7 +51,11 @@ export function isFilterActive(filter: TaskboardFilter): boolean {
  * repository; and every selected tag, case-insensitively.
  */
 export function matchesTaskboardFilter(item: WorkItem, filter: TaskboardFilter): boolean {
-  if (filter.repositoryId && item.repositoryId !== filter.repositoryId) return false;
+  if (
+    filter.repositoryId &&
+    (item.repositoryId ?? item.unconfirmedRepositoryId) !== filter.repositoryId
+  )
+    return false;
   const itemTags = parseTags(item);
   if (!filter.tags.every((tag) => itemTags.some((carried) => sameTag(carried, tag)))) return false;
   const query = ordinalIgnoreCaseKey(filter.search.trim());

@@ -6,7 +6,7 @@ import { WorkItemStatus, type StartBlock } from "../types";
 import WorkItemCard from "./WorkItemCard";
 
 const blocked = (kind: StartBlock["kind"]) =>
-  workItem({ status: WorkItemStatus.Ready, repositoryId: null, startBlock: { kind } });
+  workItem({ status: WorkItemStatus.Ready, repositoryId: null, startBlock: { kind, reason: "" } });
 
 const meta = {
   title: "Taskboard/WorkItemCard",
@@ -54,7 +54,7 @@ export const MissingLoop: Story = {
   args: {
     workItem: workItem({
       status: WorkItemStatus.Ready,
-      startBlock: { kind: "missingLoop", name: "a-loop-with-a-rather-long-name" },
+      startBlock: { kind: "missingLoop", name: "a-loop-with-a-rather-long-name", reason: "" },
     }),
   },
   play: shows("Missing loop: a-loop-with-a-rather-long-name"),

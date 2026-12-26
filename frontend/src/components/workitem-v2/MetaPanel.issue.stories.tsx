@@ -83,7 +83,7 @@ export const LoopNotOnThisIld: Story = {
       status: WorkItemStatus.Ready,
       tags: ["Fast"],
       loopName: "Fast",
-      startBlock: { kind: "missingLoop", name: "Fast" },
+      startBlock: { kind: "missingLoop", name: "Fast", reason: "No such loop." },
     },
   },
   play: async ({ canvasElement }) => {

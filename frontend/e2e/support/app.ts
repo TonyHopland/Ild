@@ -115,6 +115,7 @@ export class FakeServer {
           nameFromEnvironment: false,
           url: null,
           sameName: [],
+          hasOthers: false,
         }) satisfies InstanceInfo,
     );
     this.get(

@@ -72,6 +72,9 @@ public sealed class WorkItemView
     /// </summary>
     public Guid? RepositoryId { get; set; }
 
+    /// <summary>The repository an item from before addresses names by id, until a person confirms it; only filters go by it.</summary>
+    public Guid? UnconfirmedRepositoryId { get; set; }
+
     /// <summary>The address of the item's repository, which is what says which one it is (ADR-0057); null when it has none.</summary>
     public string? RepositoryAddress { get; set; }
 

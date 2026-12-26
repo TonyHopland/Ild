@@ -18,13 +18,21 @@ public class InstanceController(
 {
     public sealed record SameNamedInstance(string Name, DateTime LastSeenAt);
 
-    public sealed record InstanceResponse(string Name, bool NameFromEnvironment, string? Url, IReadOnlyList<SameNamedInstance> SameName);
+    public sealed record InstanceResponse(
+        string Name, bool NameFromEnvironment, string? Url, IReadOnlyList<SameNamedInstance> SameName, bool HasOthers);
 
     public sealed record InstanceRequest(string? Name);
 
     [HttpGet]
     public async Task<InstanceResponse> Get(CancellationToken ct)
-        => new(identity.Name, identity.NameIsFromEnvironment, identity.Url, await SameNamedAsync(ct));
+    {
+        var others = await OthersAsync(ct);
+        var sameName = others
+            .Where(i => string.Equals(i.Name.Trim(), identity.Name, StringComparison.OrdinalIgnoreCase))
+            .Select(i => new SameNamedInstance(i.Name, i.LastSeenAt))
+            .ToList();
+        return new(identity.Name, identity.NameIsFromEnvironment, identity.Url, sameName, others.Count > 0);
+    }
 
     /// <summary>A blank name goes back to the default.</summary>
     [HttpPut]
@@ -41,14 +49,11 @@ public class InstanceController(
         return Ok(await Get(ct));
     }
 
-    /// <summary>Only a warning hangs on it, so a server that does not answer leaves it empty.</summary>
-    private async Task<IReadOnlyList<SameNamedInstance>> SameNamedAsync(CancellationToken ct)
+    /// <summary>The other ILDs the server has seen. Only texts hang on it, so a server that does not answer leaves it empty.</summary>
+    private async Task<IReadOnlyList<RemoteInstance>> OthersAsync(CancellationToken ct)
     {
         var (instances, _) = await WorkItemServerOutage.TryAsync(logger, "ListInstances",
             async () => await client.ListInstancesAsync(await serverOptions.ResolveForRepositoryAsync(null, ct), ct));
-        return (instances ?? [])
-            .Where(i => !i.IsYou && string.Equals(i.Name.Trim(), identity.Name, StringComparison.OrdinalIgnoreCase))
-            .Select(i => new SameNamedInstance(i.Name, i.LastSeenAt))
-            .ToList();
+        return (instances ?? []).Where(i => !i.IsYou).ToList();
     }
 }

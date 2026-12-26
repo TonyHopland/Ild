@@ -20,3 +20,8 @@ export function namesAnotherPlace(cloneUrl: string, savedUrl: string, savedAddre
   const edited = place(cloneUrl);
   return edited !== "" && edited !== place(savedUrl) && edited !== savedAddress;
 }
+
+/** Whether the address says nothing the clone URL above it does not. */
+export function repeatsCloneUrl(cloneUrl: string, address: string) {
+  return place(cloneUrl) === address.toLowerCase();
+}

@@ -153,7 +153,7 @@ describe("Repositories page", () => {
       renderPageOnly();
       await screen.findByText("beta-app");
       expect(within(repoRow("alpha-app")).queryByRole("alert")).toBeNull();
-      expect(within(repoRow("alpha-app")).getByText(OLD)).toBeTruthy();
+      expect(within(repoRow("alpha-app")).getByText("git.example.com/older/alpha")).toBeTruthy();
       expect(within(repoRow("beta-app")).getByRole("alert").textContent).toContain("no address");
     });
 

@@ -56,7 +56,7 @@ public sealed class WorkItemRepositoryByAddressApiTests
         var refused = await host.StartItemAsync(missing);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Contains("no repository with the work item's repository address", (await ReadAsync(refused)).GetProperty("error").GetString());
+        Assert.Contains("no repository with the address", (await ReadAsync(refused)).GetProperty("error").GetString());
         var after = await host.GetAsync(missing);
         Assert.Equal(before.GetRawText(), after.GetRawText());
         Assert.Equal(("Ready", "missingRepository"), (after.GetProperty("status").GetString(), BlockKind(after)));

@@ -15,9 +15,12 @@ const meta = {
     status: WorkItemStatus.WorkQueue,
     label: "Work queue",
     workItems: [
-      queued("41", { startBlock: { kind: "missingLoop", name: "Fast" } }),
+      queued("41", { startBlock: { kind: "missingLoop", name: "Fast", reason: "No such loop." } }),
       queued("42", {}),
-      queued("43", { status: WorkItemStatus.WorkQueue, startBlock: { kind: "noLoopSet" } }),
+      queued("43", {
+        status: WorkItemStatus.WorkQueue,
+        startBlock: { kind: "noLoopSet", reason: "No loop set." },
+      }),
     ],
     total: 3,
     onWorkItemUpdate: () => {},

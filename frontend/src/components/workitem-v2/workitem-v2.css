@@ -59,6 +59,21 @@
   overflow-wrap: anywhere;
 }
 
+.wiv2-start-block p {
+  margin: 0;
+}
+
+.wiv2-start-block a {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .wiv2-start-block a {
+    min-height: 44px;
+  }
+}
+
 .wiv2-header-pills .wiv2-start-block-pill {
   border-radius: 12px;
   white-space: normal;

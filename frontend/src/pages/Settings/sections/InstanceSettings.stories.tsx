@@ -11,6 +11,7 @@ const reads = (read: Partial<InstanceInfo>) => () => {
     nameFromEnvironment: false,
     url: null,
     sameName: [],
+    hasOthers: false,
     ...read,
   });
 };
@@ -29,6 +30,7 @@ export const FromTheEnvironment: Story = { beforeEach: reads({ nameFromEnvironme
 
 export const AnotherIldHasTheSameName: Story = {
   beforeEach: reads({
+    hasOthers: true,
     sameName: [{ name: "Gaming PC", lastSeenAt: new Date(Date.now() - 4 * 60_000).toISOString() }],
   }),
   play: async ({ canvasElement }) => {

@@ -316,7 +316,7 @@ internal sealed class WorkItemReader
         creatorOf ??= w => w.CreatedByLoopRunId;
         var filtered = items;
         if (query.Statuses is { Count: > 0 } statuses) filtered = filtered.Where(w => statuses.Contains(w.Status));
-        if (query.RepositoryId.HasValue) filtered = filtered.Where(w => w.RepositoryId == query.RepositoryId.Value);
+        if (query.RepositoryId.HasValue) filtered = filtered.Where(w => IsOf(w, query.RepositoryId.Value));
         if (query.CreatedByLoopRunId.HasValue) filtered = filtered.Where(w => creatorOf(w) == query.CreatedByLoopRunId.Value);
         var wanted = (query.Tags ?? Array.Empty<string>())
             .Where(t => !string.IsNullOrWhiteSpace(t))
@@ -354,7 +354,7 @@ internal sealed class WorkItemReader
         // scoped to the requested repository (when one is supplied).
         var statusById = all.ToDictionary(w => w.Id, w => w.Status);
         var scoped = repositoryId.HasValue
-            ? all.Where(w => w.RepositoryId == repositoryId.Value).ToList()
+            ? all.Where(w => IsOf(w, repositoryId.Value)).ToList()
             : all.ToList();
 
         var byStatus = scoped
@@ -368,6 +368,8 @@ internal sealed class WorkItemReader
             scoped.Count - actionable,
             actionable);
     }
+
+    private static bool IsOf(RemoteWorkItem w, Guid repositoryId) => (w.RepositoryId ?? w.UnconfirmedRepositoryId) == repositoryId;
 
     /// <summary>
     /// Count, per work item id, how many other items declare it as a
@@ -433,6 +435,7 @@ internal sealed class WorkItemReader
             IssueUrl = remote.LinkedIssueUrl,
             Permissions = remote.Ild?.Permissions,
             RepositoryId = remote.RepositoryId,
+            UnconfirmedRepositoryId = remote.UnconfirmedRepositoryId,
             RepositoryAddress = remote.Ild?.RepositoryAddress,
             StartBlock = remote.StartBlock,
             RunRepositoryId = run?.RepositoryId,

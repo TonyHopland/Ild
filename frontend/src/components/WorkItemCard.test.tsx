@@ -432,7 +432,7 @@ describe("WorkItemCard", () => {
         {
           status: WorkItemStatus.Ready,
           repositoryParallelismHold: hold,
-          startBlock: { kind: "missingRepository" },
+          startBlock: { kind: "missingRepository", reason: "" },
         },
         true,
         PILLS[4],
@@ -477,7 +477,7 @@ describe("WorkItemCard", () => {
         <WorkItemCard
           workItem={makeItem({
             status: WorkItemStatus.WorkQueue,
-            startBlock: { kind: "missingLoop", name: "Fast" },
+            startBlock: { kind: "missingLoop", name: "Fast", reason: "" },
           })}
         />,
       );
@@ -490,7 +490,7 @@ describe("WorkItemCard", () => {
         <WorkItemCard
           workItem={makeItem({
             status: WorkItemStatus.Ready,
-            startBlock: { kind: "noRepositoryAddress" },
+            startBlock: { kind: "noRepositoryAddress", reason: "" },
           })}
         />,
       );

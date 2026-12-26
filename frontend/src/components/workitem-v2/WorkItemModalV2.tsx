@@ -713,9 +713,7 @@ export default function WorkItemModalV2({
                   <span className={pillClass("info")}>{repositoryHoldLabel(repositoryHold)}</span>
                 )}
               </div>
-              {startBlock && (
-                <StartBlockNotice block={startBlock} address={workItem.repositoryAddress ?? null} />
-              )}
+              {startBlock && <StartBlockNotice block={startBlock} />}
               {branchHold && <p className="wiv2-start-block">{branchHold.reason}</p>}
               {holder && <HeldNotice holder={holder} itemId={workItem.id} />}
               {lapse && (

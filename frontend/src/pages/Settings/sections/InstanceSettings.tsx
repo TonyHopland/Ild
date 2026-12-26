@@ -53,7 +53,8 @@ export default function InstanceSettings() {
         htmlFor="ildName"
         help={
           <>
-            Other ILDs on the same WorkItem Server show it on the work items this one holds.{" "}
+            {instance?.hasOthers &&
+              "Other ILDs on the same WorkItem Server show it on the work items this one holds. "}
             {fixed ? (
               <>
                 It is set by <code>ILD_INSTANCE_NAME</code>, so it cannot be changed here.

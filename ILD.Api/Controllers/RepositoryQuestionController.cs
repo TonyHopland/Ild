@@ -32,7 +32,7 @@ public sealed class RepositoryQuestionController(RepositoryConfirmation confirma
             return BadRequest(new { error = ex.Message });
         }
         return await AnswerAsync(nameof(Confirm), async ()
-            => await confirmation.ConfirmAsync(id, address, WorkItemActor.Human(user), cancellationToken) is { } written ? new { written } : null);
+            => await confirmation.ConfirmAsync(id, answer.RepositoryId, address, WorkItemActor.Human(user), cancellationToken) is { } written ? new { written } : null);
     }
 
     private async Task<IActionResult> AnswerAsync(string operation, Func<Task<object?>> act)

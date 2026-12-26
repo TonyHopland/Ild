@@ -65,7 +65,8 @@ public sealed class WorkItemRepositoryAddressTests : IDisposable
 
         _second.CloneUrl = "git@example.com:owner/first.git";
         _db.Context.SaveChanges();
-        Assert.Contains("Several repositories", (await Assert.ThrowsAsync<RepositoryAddressException>(() => CreateAsync(_first.Id))).Message);
+        var shared = await StoredAsync(await CreateAsync(_second.Id));
+        Assert.Equal((_second.Id, "example.com/owner/first"), (shared.RepositoryId, shared.Ild!.RepositoryAddress));
         _second.CloneUrl = "/srv/git/second";
         _db.Context.SaveChanges();
         Assert.Contains("has no address", (await Assert.ThrowsAsync<RepositoryAddressException>(() => CreateAsync(_second.Id))).Message);

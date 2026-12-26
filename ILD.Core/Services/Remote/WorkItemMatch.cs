@@ -23,6 +23,8 @@ public static class WorkItemMatch
         return addresses.Matches(address) switch
         {
             [var only] => (only, null),
+            // The stored id chooses between those that match, and never matches on its own.
+            var several when storedId is { } id && several.Contains(id) => (id, null),
             [] => (null, new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository, address)),
             _ => (null, new WorkItemStartBlock(WorkItemStartBlockKind.SeveralRepositoriesMatch, address)),
         };

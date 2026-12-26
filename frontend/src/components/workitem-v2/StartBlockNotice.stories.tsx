@@ -6,7 +6,6 @@ import StartBlockNotice from "./StartBlockNotice";
 const meta = {
   title: "WorkItem/StartBlockNotice",
   component: StartBlockNotice,
-  args: { address: "dev.azure.com/example-org/a-project-with-a-long-name/example-repository" },
   decorators: [
     (Story) => (
       <div style={{ width: 340 }}>
@@ -23,36 +22,23 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const MissingRepository: Story = { args: { block: { kind: "missingRepository" } } };
+const ADDRESS = "dev.azure.com/example-org/a-project-with-a-long-name/example-repository";
 
-export const NoRepositoryAddress: Story = {
-  args: { block: { kind: "noRepositoryAddress" }, address: null },
+export const WithThePageThatPutsItRight: Story = {
+  args: {
+    block: {
+      kind: "missingRepository",
+      name: ADDRESS,
+      reason: `This ILD has no repository with the address ${ADDRESS}. Add it under Settings → Repositories, or add the address to a repository's other addresses.`,
+    },
+  },
 };
 
-export const SeveralRepositoriesMatch: Story = {
-  args: { block: { kind: "severalRepositoriesMatch" } },
-};
-
-export const NoRepositorySet: Story = {
-  args: { block: { kind: "noRepositorySet" }, address: null },
-};
-
-const LONG_NAME = "a-loop-that-somebody-gave-a-rather-long-name-without-spaces";
-
-export const MissingLoop: Story = {
-  args: { block: { kind: "missingLoop", name: LONG_NAME } },
-};
-
-export const NoLoopSet: Story = { args: { block: { kind: "noLoopSet" } } };
-
-export const SeveralLoopsMatchTheTags: Story = { args: { block: { kind: "severalLoopsMatch" } } };
-
-export const SeveralLoopsWithItsName: Story = {
-  args: { block: { kind: "severalLoopsMatch", name: "Fast" } },
-};
-
-export const MissingAgent: Story = { args: { block: { kind: "missingAgent", name: "Max" } } };
-
-export const SeveralAgentsMatch: Story = {
-  args: { block: { kind: "severalAgentsMatch", name: "Max" } },
+export const PutRightOnTheItem: Story = {
+  args: {
+    block: {
+      kind: "noLoopSet",
+      reason: "The work item has no loop set. Edit it and choose a loop.",
+    },
+  },
 };

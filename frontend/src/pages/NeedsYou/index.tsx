@@ -99,7 +99,8 @@ export default function NeedsYou() {
   }, []);
 
   const shown = (Array.isArray(entries) ? entries : []).filter(
-    (e) => repositoryId === ALL || e.repositoryId === repositoryId,
+    (e) =>
+      repositoryId === ALL || (e.repositoryId ?? e.item?.unconfirmedRepositoryId) === repositoryId,
   );
   const sections = [
     {

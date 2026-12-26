@@ -55,16 +55,19 @@ public sealed class RepositoryConfirmation(
     /// Writes the address to the item and every other one with its stored repository id and no address, and returns how many got something.
     /// Null and <see cref="NoRepositoryQuestionException"/> as in <see cref="AskAsync"/>.
     /// </summary>
-    public async Task<int?> ConfirmAsync(string workItemId, string address, WorkItemActor actor, CancellationToken ct = default)
+    public async Task<int?> ConfirmAsync(string workItemId, Guid repositoryId, string address, WorkItemActor actor, CancellationToken ct = default)
     {
         var opts = await options.ResolveForRepositoryAsync(null, ct);
         if (await SameRepositoryAsync(opts, workItemId, ct) is not { } items) return null;
 
         var names = await nameBook.ReadAsync(ct);
+        var matches = (await addressBook.ReadAsync(ct)).Matches(address);
+        // Where several repositories have the address, the stored id has to name the chosen one or another of them.
+        Guid? chosen = matches.Count > 1 && !matches.Contains(items[0].StoredRepositoryId!.Value) ? repositoryId : null;
         var written = 0;
         try
         {
-            foreach (var batch in items.Select(item => Fill(item, address, names)).Chunk(BatchSize))
+            foreach (var batch in items.Select(item => Fill(item, address, chosen, names)).Chunk(BatchSize))
                 written += await server.WriteIldDefaultsAsync(opts, batch, actor, ct);
         }
         finally
@@ -86,7 +89,7 @@ public sealed class RepositoryConfirmation(
         return all.Where(w => w.Ild?.RepositoryAddress is null && w.StoredRepositoryId == repositoryId).ToList();
     }
 
-    private static RemoteIldDefault Fill(RemoteWorkItem item, string address, LocalNames names)
+    private static RemoteIldDefault Fill(RemoteWorkItem item, string address, Guid? repositoryId, LocalNames names)
     {
         var (loopName, agentName) = (LoopNameFor(item, names), AgentNameFor(item, names));
         return new RemoteIldDefault(
@@ -94,7 +97,8 @@ public sealed class RepositoryConfirmation(
             new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, RepositoryAddress = address, LoopName = loopName, AgentName = agentName },
             item.StoredRepositoryId,
             loopName is null ? null : item.Tags,
-            agentName is null ? null : item.StoredAiProviderOverrideId);
+            agentName is null ? null : item.StoredAiProviderOverrideId,
+            repositoryId);
     }
 
     /// <summary>Also of an item in progress: its run does not need the name, but the item does once it is back in Ready.</summary>
