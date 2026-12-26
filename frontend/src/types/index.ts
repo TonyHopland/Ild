@@ -63,7 +63,7 @@ export interface WorkItem {
    */
   loopTemplateId?: string;
   loopTemplateVersion?: string;
-  /** This ILD's repository with the item's address; null when none, or more than one, has it. */
+  /** This ILD's repository with the item's address; null when none has it, or several do and the item names none of them. */
   repositoryId: string | null;
   /** The repository an item from before addresses names by id, until a person confirms it; only filters go by it. */
   unconfirmedRepositoryId?: string | null;
