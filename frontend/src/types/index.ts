@@ -67,6 +67,8 @@ export interface WorkItem {
   repositoryId: string | null;
   /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
   repositoryAddress?: string | null;
+  /** The loop that runs the item, whether or not this ILD has it; null until it is chosen. */
+  loopName?: string | null;
   /** Why this ILD cannot start the item, whatever its repository's limit or the scheduler says; null when it can. */
   startBlock?: StartBlock | null;
   /**
@@ -82,6 +84,8 @@ export interface WorkItem {
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
+  /** The agent the override targets, by name. With it, a null {@link aiProviderOverrideId} says this ILD has none, or several, of that name. */
+  agentName?: string | null;
   /**
    * Custom branch name used verbatim by every run of this item, with no
    * `-run-<n>` suffix. Blank/null keeps the generated per-run name. Unlike
@@ -168,7 +172,18 @@ export interface WorkItem {
 }
 
 export interface StartBlock {
-  kind: "missingRepository" | "noRepositoryAddress" | "severalRepositoriesMatch";
+  kind:
+    | "missingRepository"
+    | "noRepositoryAddress"
+    | "severalRepositoriesMatch"
+    | "noRepositorySet"
+    | "missingLoop"
+    | "noLoopSet"
+    | "severalLoopsMatch"
+    | "missingAgent"
+    | "severalAgentsMatch";
+  /** The address, loop or AI agent it is about. */
+  name?: string | null;
 }
 
 /** A repository's slot count and limit as of the scheduler pass that held an item back. */
@@ -1067,14 +1082,18 @@ export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
 
-/** Which work items without a repository address can be given one, and what stands in the way of the others. */
-export interface AddressFill {
-  /** How many work items filling in would change. */
+/** Which work items lack a repository address, loop name or agent name that can be filled in, and what stands in the way of the others. */
+export interface MissingDetails {
+  /** How many work items filling in would change; one that gets several details counts once. */
   total: number;
   repositories: { id: string; name: string; address: string; items: number }[];
   duplicates: { address: string; repositories: { id: string; name: string }[] }[];
+  loops: { name: string; items: number }[];
+  agents: { name: string; items: number }[];
   /** `items` holds at most the first 50 of `total`. */
   unmapped: { total: number; items: { id: string; title: string }[] };
+  /** Queued items whose tags do not name one loop of this ILD; `items` as above. */
+  withoutLoop: { total: number; items: { id: string; title: string }[] };
 }
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */

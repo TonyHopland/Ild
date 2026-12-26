@@ -5,17 +5,13 @@ import { AuthContext } from "../../hooks/useAuth";
 import Repositories from "./index";
 import * as services from "../../services/auth";
 import { deferred, reply } from "../../test-support";
+import { missingDetails } from "../../test-fixtures/missingDetails";
 
 const availableTypes = [{ type: "Forgejo" }, { type: "GitHub" }];
 
 beforeEach(() => {
   vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
-  vi.spyOn(services.repositoryService, "getAddressFill").mockResolvedValue({
-    total: 0,
-    repositories: [],
-    duplicates: [],
-    unmapped: { total: 0, items: [] },
-  });
+  vi.spyOn(services.repositoryService, "getMissingDetails").mockResolvedValue(missingDetails());
 });
 
 afterEach(() => {

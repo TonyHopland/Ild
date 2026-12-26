@@ -2,7 +2,7 @@ import { expect, test as base, type Page, type Route, type WebSocketRoute } from
 import { FIXED_NODE_OUTPUTS } from "../../src/test-fixtures/parkedNode";
 import {
   WorkItemStatus,
-  type AddressFill,
+  type MissingDetails,
   type AiAgent,
   type AiProvider,
   type AttachmentLimits,
@@ -25,6 +25,7 @@ import {
   type WorktreePreview,
 } from "../../src/types";
 import { makeAgent } from "../../src/test-fixtures/aiAgents";
+import { missingDetails } from "../../src/test-fixtures/missingDetails";
 import { aiAgent, aiProvider, loops, repository } from "./data";
 
 type Connection = { hub: string; socket: WebSocketRoute; ping: ReturnType<typeof setInterval> };
@@ -54,12 +55,7 @@ export class FakeServer {
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
   defaultPermissions: WorkItemPermissions | undefined;
-  addressFill: AddressFill = {
-    total: 0,
-    repositories: [],
-    duplicates: [],
-    unmapped: { total: 0, items: [] },
-  };
+  missingDetails: MissingDetails = missingDetails();
   providers: AiProvider[] = [aiProvider];
   agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
@@ -251,7 +247,7 @@ export class FakeServer {
     });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);
-    this.get("/repositories/address-fill", () => this.addressFill);
+    this.get("/repositories/address-fill", () => this.missingDetails);
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
     this.get("/aiproviders", ({ url }) => slice(this.providers, url));
