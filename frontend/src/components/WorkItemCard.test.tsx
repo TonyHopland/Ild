@@ -371,6 +371,7 @@ describe("WorkItemCard", () => {
       "Waiting: repository parallelism limit (3/3 in progress)",
       "Scheduler paused",
       "Ready",
+      "Missing repository",
     ];
     const hold = { inProgress: 3, limit: 3 };
 
@@ -394,6 +395,16 @@ describe("WorkItemCard", () => {
         { status: WorkItemStatus.Ready, repositoryParallelismHold: null },
         true,
         PILLS[2],
+      ],
+      [
+        "a Ready item this ILD cannot start, held and paused",
+        {
+          status: WorkItemStatus.Ready,
+          repositoryParallelismHold: hold,
+          startBlock: { kind: "missingRepository" },
+        },
+        true,
+        PILLS[4],
       ],
       [
         "a Ready item with the scheduler running",
@@ -429,6 +440,18 @@ describe("WorkItemCard", () => {
         for (const pill of PILLS) expect(screen.queryByText(pill)).toBeNull();
       },
     );
+
+    test("a Ready card this ILD cannot start looks held", () => {
+      const { container } = render(
+        <WorkItemCard
+          workItem={makeItem({
+            status: WorkItemStatus.Ready,
+            startBlock: { kind: "noRepositoryAddress" },
+          })}
+        />,
+      );
+      expect(container.querySelector(".work-item-card--held")).toBeTruthy();
+    });
 
     test("held and paused Ready cards share a muted look a plain Ready or Work queue card lacks", () => {
       const classesOf = (overrides: Partial<WorkItem>, schedulerPaused: boolean) => {

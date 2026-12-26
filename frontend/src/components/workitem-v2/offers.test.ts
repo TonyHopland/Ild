@@ -34,7 +34,7 @@ describe("startOfferOf: which start the footer offers", () => {
   test.each<
     [
       string,
-      Pick<WorkItem, "status" | "repositoryParallelismHold">,
+      Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
       boolean | undefined,
       string | null,
     ]
@@ -56,6 +56,16 @@ describe("startOfferOf: which start the footer offers", () => {
       { status: WorkItemStatus.Ready, repositoryParallelismHold: hold },
       undefined,
       "anyway",
+    ],
+    [
+      "a held Ready item this ILD cannot start, scheduler paused",
+      {
+        status: WorkItemStatus.Ready,
+        repositoryParallelismHold: hold,
+        startBlock: { kind: "missingRepository" },
+      },
+      true,
+      null,
     ],
     ["an unheld Ready item, scheduler paused", { status: WorkItemStatus.Ready }, true, "now"],
     ["an unheld Ready item, scheduler running", { status: WorkItemStatus.Ready }, false, null],

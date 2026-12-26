@@ -116,6 +116,39 @@ describe("EditPanel repository", () => {
   });
 });
 
+describe("EditPanel with a repository this ILD does not have", () => {
+  const theirs = makeWorkItem({
+    repositoryId: null,
+    repositoryAddress: "git.example.com/a/theirs",
+  });
+  const saveAfter = async (act_: () => void) => {
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(theirs);
+    render(<EditPanel workItem={theirs} detail={makeDetail()} onSave={vi.fn()} onDone={vi.fn()} />);
+    act_();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    return update.mock.calls[0][1];
+  };
+
+  test("an edit that leaves the repository alone sends none and shows its address", async () => {
+    const sent = await saveAfter(() => {
+      expect(screen.getByText("git.example.com/a/theirs")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+    });
+    expect(sent).toMatchObject({ title: "Renamed" });
+    expect(sent).not.toHaveProperty("repositoryId");
+  });
+
+  test("choosing one of this ILD's repositories sends it", async () => {
+    const sent = await saveAfter(() =>
+      fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } }),
+    );
+    expect(sent).toMatchObject({ repositoryId: "repo-b" });
+  });
+});
+
 describe("EditPanel priority", () => {
   test("the form has no priority field and a save does not send one", async () => {
     const workItem = makeWorkItem({ priority: 3 });

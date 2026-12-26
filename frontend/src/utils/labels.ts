@@ -7,6 +7,7 @@ import {
   LoopRunNodeStatus,
   LoopRunStatus,
   type RepositoryParallelismHold,
+  type StartBlock,
   type WorkItem,
   WorkItemStatus,
 } from "../types";
@@ -137,6 +138,21 @@ export function reviewStateLabel(state: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Waiting changes none of these; amber where only a person here can, muted where another ILD may be the one to run it. */
+const START_BLOCK: Record<StartBlock["kind"], { label: string; tone: Tone }> = {
+  missingRepository: { label: "Missing repository", tone: "muted" },
+  noRepositoryAddress: { label: "No repository address", tone: "attention" },
+  severalRepositoriesMatch: { label: "Several repositories match", tone: "attention" },
+};
+
+export function startBlockLabel(block: StartBlock): string {
+  return START_BLOCK[block.kind]?.label ?? splitWords(block.kind);
+}
+
+export function startBlockTone(block: StartBlock): Tone {
+  return START_BLOCK[block.kind]?.tone ?? "attention";
+}
+
 /** Why a Ready item waits on its repository, on its card and in its dialog alike. */
 export function repositoryHoldLabel(hold: RepositoryParallelismHold): string {
   return `Waiting: repository parallelism limit (${hold.inProgress}/${hold.limit} in progress)`;
@@ -145,16 +161,22 @@ export function repositoryHoldLabel(hold: RepositoryParallelismHold): string {
 /**
  * What a card in the Work queue column says about whether it can start, or null
  * for an item in no other status. `held` marks a Ready item that cannot start
- * yet. The repository's hold is named over a pause; a pause not yet read
- * (`schedulerPaused` undefined) is not claimed.
+ * yet. A start block is named over the repository's hold, and that over a pause;
+ * a pause not yet read (`schedulerPaused` undefined) is not claimed.
  */
 export function queueStatusPill(
-  item: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  item: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
   schedulerPaused: boolean | undefined,
 ): { label: string; tone: Tone; held: boolean } | null {
   if (item.status === WorkItemStatus.WorkQueue)
     return { label: "Waiting on dependencies", tone: "muted", held: false };
   if (item.status !== WorkItemStatus.Ready) return null;
+  if (item.startBlock)
+    return {
+      label: startBlockLabel(item.startBlock),
+      tone: startBlockTone(item.startBlock),
+      held: true,
+    };
   if (item.repositoryParallelismHold)
     return {
       label: repositoryHoldLabel(item.repositoryParallelismHold),

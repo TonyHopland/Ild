@@ -32,7 +32,7 @@ import Icon from "../Icon";
 import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
-import { repositoryName } from "../../utils/repositoryName";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
 import { errorMessage } from "../../utils/errorMessage";
 import { waitsForAnswer } from "./offers";
 import FailedNodeActions from "./FailedNodeActions";
@@ -1384,8 +1384,9 @@ export function MetaPanel({
   // The repository by name. An id that matches none of the loaded repositories
   // says so in words (the id is on hover), never as a bare GUID; until the list
   // has loaded nothing is claimed either way.
-  const repoName =
-    repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
+  const repoName = itemRepositoryName(workItem, (id) =>
+    repositoryName(id, detail.repositories, detail.repositoriesLoaded),
+  );
   const baseOverride = workItem.baseBranchOverride?.trim();
   const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
   const baseBranch = baseOverride
@@ -1415,9 +1416,15 @@ export function MetaPanel({
     <div className="wiv2-meta">
       <div className="wiv2-meta-row">
         <span className="detail-label">Repository</span>
-        <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
-          {repoName}
-        </span>
+        {workItem.repositoryId ? (
+          <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
+            {repoName}
+          </span>
+        ) : (
+          <span className={repoName ? "detail-value wiv2-meta-mono" : "detail-value pr-none"}>
+            {repoName ?? "No repository address"}
+          </span>
+        )}
       </div>
       {baseBranch && (
         <div className="wiv2-meta-row">

@@ -118,6 +118,27 @@ export const Narrow: Story = {
   },
 };
 
+/** The item names a repository this ILD does not have, so leaving the field alone keeps it. */
+export const RepositoryNotOnThisIld: Story = {
+  args: {
+    workItem: {
+      ...workItem,
+      repositoryId: null,
+      repositoryAddress: "dev.azure.com/example-org/a-project-with-a-long-name/example-web",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("Repository")).toBeValid();
+    const address = canvas.getByText(/^dev\.azure\.com/);
+    await expect(address).toBeVisible();
+    const aside = canvasElement.querySelector(".wiv2-overview-aside")!;
+    await expect(address.getBoundingClientRect().right).toBeLessThanOrEqual(
+      aside.getBoundingClientRect().right,
+    );
+  },
+};
+
 /** An existing branch is warned about under Branch name, and both folds open inside the column. */
 export const ExistingBranchWithFoldsOpen: Story = {
   ...New,

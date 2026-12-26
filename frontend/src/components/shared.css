@@ -801,6 +801,7 @@
 
 .pill-dot::before {
   content: "";
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;

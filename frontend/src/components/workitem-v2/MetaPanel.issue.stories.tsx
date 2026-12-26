@@ -63,6 +63,19 @@ export const IssueLinked: Story = {
   },
 };
 
+export const RepositoryNotOnThisIld: Story = {
+  args: {
+    workItem: {
+      ...workItem,
+      repositoryId: null,
+      repositoryAddress: "dev.azure.com/example-org/a-project-with-a-long-name/example-web",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/^dev\.azure\.com/)).toBeVisible();
+  },
+};
+
 export const FormOpen: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
