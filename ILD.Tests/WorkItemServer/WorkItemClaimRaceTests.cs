@@ -1,11 +1,15 @@
 using System.Data.Common;
+using System.Text.Json;
 using ILD.Tests.Fakes;
 using ILD.WorkItemServer;
+using ILD.WorkItemServer.Auth;
 using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
 using ILD.WorkItemServer.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests.WorkItemServer;
 
@@ -49,16 +53,24 @@ public sealed class WorkItemClaimRaceTests : IAsyncLifetime
         return new(options.Options) { HistoryActor = TestActors.ServerHuman, CallerInstanceId = ild };
     }
 
-    /// <summary>Runs <c>between</c> once, after the first read of whole work items.</summary>
-    private sealed class AfterReadingItems(Func<Task> between) : DbCommandInterceptor
+    /// <summary>Runs <c>between</c> once, after the first read of <c>column</c>, and counts the statements that failed.</summary>
+    private sealed class AfterReading(string column, Func<Task> between) : DbCommandInterceptor
     {
         private Func<Task>? _between = between;
+
+        public int Failed { get; private set; }
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("\"DependenciesJson\"") && Interlocked.Exchange(ref _between, null) is { } run) await run();
+            if (command.CommandText.Contains($"\"{column}\"") && Interlocked.Exchange(ref _between, null) is { } run) await run();
             return result;
+        }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Failed++;
+            return Task.CompletedTask;
         }
     }
 
@@ -82,7 +94,7 @@ public sealed class WorkItemClaimRaceTests : IAsyncLifetime
         var gaming = new WorkItemService(gamingDb, _clock);
         await gaming.TransitionAsync(id, new TransitionRequest { TargetStatus = WorkItemStatus.Running }, Ct);
         _clock.Now = _clock.Now.AddMinutes(20);
-        await using var sweeping = Context(null, new AfterReadingItems(() =>
+        await using var sweeping = Context(null, new AfterReading("DependenciesJson", () =>
             gaming.HeartbeatAsync(new HeartbeatRequest { Held = [new HeldItemDto(id, 1)] }, Ct)));
 
         Assert.Equal(0, await new WorkItemService(sweeping, _clock).SweepAsync(sweeping, _clock.Now, Ct));
@@ -96,7 +108,7 @@ public sealed class WorkItemClaimRaceTests : IAsyncLifetime
         var id = await CreateAsync(WorkItemStatus.WorkQueue);
         await using var gamingDb = Context(Gaming);
         var gaming = new WorkItemService(gamingDb, _clock);
-        await using var reconciling = Context(null, new AfterReadingItems(async () =>
+        await using var reconciling = Context(null, new AfterReading("DependenciesJson", async () =>
         {
             await gaming.TransitionAsync(id, new TransitionRequest { TargetStatus = WorkItemStatus.Ready }, Ct);
             await gaming.TransitionAsync(id, new TransitionRequest { TargetStatus = WorkItemStatus.Running }, Ct);
@@ -106,5 +118,28 @@ public sealed class WorkItemClaimRaceTests : IAsyncLifetime
 
         var item = await ReadAsync(id);
         Assert.Equal((WorkItemStatus.Running, true), (item.Status, item.Claim.Holder?.IsYou));
+    }
+
+    [Fact]
+    public async Task Two_first_requests_of_an_ILD_at_the_same_time_both_go_through_without_a_database_error()
+    {
+        var ild = Guid.NewGuid();
+        var race = new AfterReading("LastSeenAt", () => CallAsync("First", null));
+
+        await CallAsync("Second", race);
+
+        Assert.Equal(0, race.Failed);
+        await using var db = Context(null);
+        Assert.Equal("Second", (await db.Instances.SingleAsync(i => i.Id == ild, Ct)).Name);
+
+        async Task CallAsync(string name, IInterceptor? interceptor)
+        {
+            await using var called = Context(null, interceptor);
+            await using var services = new ServiceCollection().AddSingleton(called).BuildServiceProvider();
+            var http = new DefaultHttpContext { RequestServices = services };
+            http.Request.Headers[InstanceMiddleware.HeaderName] = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { id = ild, name }));
+            await new InstanceMiddleware(_ => Task.CompletedTask, _clock).InvokeAsync(http);
+            Assert.Equal(ild, called.CallerInstanceId);
+        }
     }
 }
