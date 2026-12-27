@@ -104,6 +104,29 @@ describe("PreviewPanel controls", () => {
     exitCode: status === "exited" ? 1 : null,
   });
 
+  test("Open App opens the public service, not one listed before it that has a fixed address", () => {
+    const detail = {
+      ...makeDetail(),
+      preview: {
+        state: "running",
+        services: [
+          { ...service("running"), name: "api", publicUrl: "http://backend.example.test" },
+          { ...service("running"), public: true, publicUrl: "http://wi-1.example.test" },
+        ],
+      },
+    } as unknown as WorkItemDetail;
+
+    render(
+      <MemoryRouter>
+        <PreviewPanel workItem={makeWorkItem()} detail={detail} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Open App" }).getAttribute("href")).toBe(
+      "http://wi-1.example.test",
+    );
+  });
+
   function renderWith(status: string, state: string) {
     const detail = {
       ...makeDetail(),

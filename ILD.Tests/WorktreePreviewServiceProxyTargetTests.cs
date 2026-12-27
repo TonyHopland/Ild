@@ -34,14 +34,14 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private WorktreePreviewService BuildService()
+    private WorktreePreviewService BuildService(string? proxyBase = null)
     {
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
         _service = new WorktreePreviewService(
             factory.Object,
             new ConfigurationBuilder().Build(),
-            PreviewProxyBase.Disabled,
+            PreviewProxyBase.Parse(proxyBase),
             NullLogger<WorktreePreviewService>.Instance, new PreviewDataClaims(), LocalRunHost.Shared);
         return _service;
     }
@@ -83,6 +83,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   },
                   {
                     "name": "api",
+                    "hostname": "backend",
                     "port": "backend",
                     "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
@@ -122,6 +123,19 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         // Host rewriting is on unless a service opts out, because host-checking dev
         // servers reject the preview hostname outright.
         Assert.True(target.RewriteHost);
+    }
+
+    [Fact]
+    public async Task A_hostname_resolves_to_the_service_that_has_it()
+    {
+        WriteConfig();
+        var service = BuildService("http://ild.test");
+        var started = await service.StartAsync(_worktree, cancellationToken: TestContext.Current.CancellationToken);
+
+        var target = await service.ResolvePreviewTargetAsync("Backend", WorkItemsPointingAtThisWorktree(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PreviewTargetOutcome.Resolved, target.Outcome);
+        Assert.Equal(started.Services.Single(s => s.Name == "api").Port, target.Port);
     }
 
     [Theory]

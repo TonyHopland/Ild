@@ -926,18 +926,26 @@ function PreviewServiceTable({
                   )}
                 </td>
                 <td data-label="Link">
-                  {service.publicUrl ? (
-                    <a
-                      href={service.publicUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="preview-url"
-                    >
-                      {service.publicUrl}
-                    </a>
-                  ) : (
-                    <span className="detail-value">—</span>
-                  )}
+                  <div>
+                    {service.publicUrl ? (
+                      <a
+                        href={service.publicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="preview-url"
+                      >
+                        {service.publicUrl}
+                      </a>
+                    ) : (
+                      <span className="detail-value">—</span>
+                    )}
+                    {service.hostnameTakenBy && (
+                      <div className="preview-message">
+                        The name {service.hostname} was taken by work item {service.hostnameTakenBy}{" "}
+                        when this service started.
+                      </div>
+                    )}
+                  </div>
                 </td>
                 <td className="preview-cell-actions">
                   <div className="preview-row-actions">
@@ -1215,7 +1223,8 @@ export function PreviewPanel({
   const anyStarted = preview?.services?.some((service) => service.status !== "stopped") ?? false;
   const startInProgress = isStartInProgress(preview?.state);
   const primaryPreviewUrl = useMemo(
-    () => preview?.services?.find((service) => !!service.publicUrl)?.publicUrl ?? null,
+    () =>
+      preview?.services?.find((service) => service.public && service.publicUrl)?.publicUrl ?? null,
     [preview],
   );
 

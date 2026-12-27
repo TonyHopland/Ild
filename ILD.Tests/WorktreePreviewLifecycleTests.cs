@@ -30,14 +30,15 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
     {
         _host.Script = _ => FakeCommandScript.Hangs();
         _context = new PreviewLifecycleContext(
-            _host, _probe, ports: new PreviewPorts(_ => true), claims: _claims, logger: NullLogger.Instance);
+            _host, _probe, ports: new PreviewPorts(_ => true), claims: _claims, logger: NullLogger.Instance,
+            responses: new PreviewResponses(PreviewProxyBase.Parse("http://ild.test")));
     }
 
     public void Dispose() => _context.Dispose();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Svc(string Name, string Command = "exec sleep 60");
+    private sealed record Svc(string Name, string Command = "exec sleep 60", string? Hostname = null);
 
     private void Config(string worktree, params Svc[] services) => Config(worktree, [], services);
 
@@ -58,6 +59,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
                             name = s.Name,
                             port = s.Name,
                             command = s.Command,
+                            hostname = s.Hostname,
                             healthUrl = "http://127.0.0.1:${PORT}/health",
                         }).ToList(),
                     },
@@ -69,6 +71,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
 
     private static readonly Svc Web = new("web");
     private static readonly Svc Api = new("api");
+    private static readonly Svc Backend = new("api", Hostname: "backend");
 
     private WorktreePreviewLifecycle Lifecycle(string worktree) => _context.For(worktree);
 
@@ -678,5 +681,71 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
         Assert.False(Service("web").Covers(Service("web", dependencies: true)));
         Assert.False(Service("web").Covers(Service("api")));
         Assert.False(Service("web").Covers(PreviewStartScope.Whole));
+    }
+
+    // --- hostnames ---
+
+    [Fact]
+    public async Task A_hostname_stays_with_the_first_service_until_it_stops_and_nothing_running_takes_it_over()
+    {
+        Config(A, Backend);
+        Config(B, Backend with { Hostname = "Backend" });
+
+        var first = Row(await StartAsync(A, options: new(WorkItemId: "1")), "api");
+        var second = Row(await StartAsync(B, options: new(WorkItemId: "2")), "api");
+
+        Assert.Equal(("http://backend.ild.test", "http://backend.ild.test"), (first.HostnameUrl, first.PublicUrl));
+        Assert.Equal(("running", null, "1"), (second.Status, second.HostnameUrl, second.HostnameTakenBy));
+
+        await Lifecycle(A).StopAsync(Ct);
+        Assert.Null(Row(await StatusAsync(B), "api").HostnameUrl);
+
+        await Lifecycle(B).StopAsync(Ct);
+        Assert.NotNull(Row(await StartAsync(B, options: new(WorkItemId: "2")), "api").HostnameUrl);
+    }
+
+    [Fact]
+    public async Task A_service_that_exits_lets_go_of_its_hostname()
+    {
+        Config(A, Backend);
+        await StartAsync(A);
+
+        Assert.True(_host.Processes[0].TryKill());
+
+        await WaitUntilAsync(() => _context.Hostnames.HolderOf("backend") is null);
+        var row = Row(await StatusAsync(A), "api");
+        Assert.Equal(("exited", null), (row.Status, row.HostnameUrl));
+    }
+
+    [Fact]
+    public async Task A_service_that_does_not_become_healthy_lets_go_of_its_hostname_though_it_runs_on()
+    {
+        Config(A, Backend);
+        _probe.Fail("api", "api did not become healthy");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(A, Service("api")));
+
+        var row = Row(await StatusAsync(A), "api");
+        Assert.Equal(("running", null), (row.Status, row.HostnameUrl));
+        Assert.Null(_context.Hostnames.HolderOf("backend"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-backend")]
+    [InlineData("back.end")]
+    [InlineData("WI-12")]
+    [InlineData("a234567890123456789012345678901234567890123456789012345678901234")]
+    [InlineData("Shared")]
+    public void A_hostname_that_is_not_a_free_dns_label_is_refused_naming_the_service(string hostname)
+    {
+        static PreviewServiceConfig Named(string name, string hostname)
+            => new() { Name = name, Port = name, Command = "run", HealthUrl = "http://127.0.0.1:1/", Hostname = hostname };
+        var profile = new PreviewProfileConfig { Services = [Named("web", "shared"), Named("api", hostname)] };
+
+        var refusal = Assert.Throws<InvalidOperationException>(() => PreviewConfigLoader.ValidateProfile("app", profile));
+
+        Assert.Contains("'api'", refusal.Message);
+        Assert.Contains("hostname", refusal.Message);
     }
 }

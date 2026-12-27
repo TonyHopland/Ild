@@ -200,12 +200,51 @@ browsers resolve `*.localhost` to loopback themselves. The UI itself stays on
 `http://localhost:8080`; only `<label>.ild.localhost` hostnames are proxied, and
 the apex `ild.localhost` is not one of them.
 
+### Fixed addresses
+
+A `wi-<workItemId>` address differs for every work item. Another application that uses a preview, a login callback or a list of allowed origins needs one that does not. Give the service a `hostname` in `ild.config.json`, and while its preview runs it also answers at:
+
+| Address                          | For                                                              |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `http://<hostname>.<base>`       | A browser; scheme and port are those of `ILD_PREVIEW_PROXY_BASE` |
+| `http://<hostname>.preview.ild/` | Agents and previews in other runs                                |
+
+The name is first come, first served across all repositories of the ILD: the first service to start with it has it until that service stops, fails or its run is cleaned up. A service started while the name is taken runs at its usual address, the Preview tab and `get_preview` say which work item has the name, and it can get it at its next start. An address whose name nobody has is the same 404 as any other. ILD does not start the other preview, wait for it or fall back to another server.
+
+For example, the backend's repository names its service:
+
+```json
+{
+  "name": "api",
+  "hostname": "backend",
+  "port": "api",
+  "command": "npm start",
+  "healthUrl": "http://127.0.0.1:${PORT}/health"
+}
+```
+
+and the frontend, in another repository, points at that name, here for calls its dev server passes on:
+
+```json
+{
+  "name": "app",
+  "port": "app",
+  "command": "npm run dev",
+  "healthUrl": "http://127.0.0.1:${PORT}/",
+  "public": true,
+  "env": { "API_URL": "http://backend.preview.ild" }
+}
+```
+
+- Calls the **browser** makes go to `http://backend.<base>`, another origin than the frontend's, so the backend needs CORS.
+- A **server** that passes calls on uses `http://backend.preview.ild`, which only resolves through the proxy in `HTTP_PROXY`. Many Node programs do not use it by themselves; give their HTTP client an explicit proxy agent.
+
 ### Previews for agents
 
-An agent does not get the address above. In a chat's or run's container (or pod) `*.localhost` is that container, not ILD, and a `*.kube`-style name may not resolve there. `get_preview` gives an agent:
+An agent does not get an address under `<base>`. In a chat's or run's container (or pod) `*.localhost` is that container, not ILD, and a `*.kube`-style name may not resolve there. `get_preview` gives an agent:
 
 - **In the work item's own run:** the service's own address, `http://127.0.0.1:<port>`, since the preview runs beside it.
-- **Anywhere else** (a chat, another work item's run): `http://wi-<workItemId>.preview.ild/`. Every agent is launched with ILD's egress proxy in `HTTP_PROXY`, and the proxy hands any `*.preview.ild` request to ILD's own web port, where it is served as the preview it names. It needs no DNS where the agent runs and works the same with every run host. The network policy does not apply to it, since it never leaves ILD; it is served only when `ILD_PREVIEW_PROXY_BASE` is set, and only over plain `http://`.
+- **Anywhere else** (a chat, another work item's run): `http://wi-<workItemId>.preview.ild/`, or `http://<hostname>.preview.ild/` for a service that has its [fixed address](#fixed-addresses) and sets no `publicUrl`. Every agent is launched with ILD's egress proxy in `HTTP_PROXY`, and the proxy hands any `*.preview.ild` request to ILD's own web port, where it is served as the preview it names. It needs no DNS where the agent runs and works the same with every run host. The network policy does not apply to it, since it never leaves ILD; it is served only when `ILD_PREVIEW_PROXY_BASE` is set, and only over plain `http://`.
 
 It works for clients that leave the name to the proxy: browsers (the chrome-devtools MCP server's Chrome included), curl, git, Python. Node's built-in `fetch` with `NODE_USE_ENV_PROXY` looks the name up itself first and fails on it, as on any name that does not resolve where it runs; use the Chrome tools, curl, or Node with an explicit proxy agent there. The egress proxy needs to know ILD's web port: the first `http://` address in `ASPNETCORE_URLS`, else `ASPNETCORE_HTTP_PORTS`.
 

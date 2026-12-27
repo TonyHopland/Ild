@@ -13,9 +13,11 @@ internal sealed class ManagedPreviewProcess
         Task stdOutPump,
         Task stdErrPump,
         string logFilePath,
-        PackageFeedFileShare.Lease feedLease)
+        PackageFeedFileShare.Lease feedLease,
+        PreviewHostnames.Claim? hostname)
     {
         FeedLease = feedLease;
+        Hostname = hostname;
         Service = service;
         Process = process;
         Writer = writer;
@@ -35,6 +37,9 @@ internal sealed class ManagedPreviewProcess
 
     /// <summary>This service's hold on the runtime's feed credential file, let go when it exits.</summary>
     public PackageFeedFileShare.Lease FeedLease { get; }
+
+    /// <summary>What the launch got of the service's <c>hostname</c>, let go when it exits or fails.</summary>
+    public PreviewHostnames.Claim? Hostname { get; }
 
     private volatile bool _stopped;
 
