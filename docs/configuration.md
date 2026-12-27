@@ -62,7 +62,7 @@ An operator can hand an AI session outside ILD temporary access to the agent API
 - **Reaching ILD.** `/mcp` is served by the same listener as the UI and the API, so a reverse proxy that forwards ILD's address already forwards it. Keep it on HTTPS when the AI is not on the same network: the token is a bearer credential.
 - **Loopback.** A tool call reaches the API by calling this process with the caller's token, at the first plain-HTTP address ILD listens on. Where that is not reachable from inside the process, set `Mcp__LoopbackUrl` (the `Mcp:LoopbackUrl` setting) to the address it is.
 - **Limits.** Each grant has its own request budget, `ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE` (default `300`); a request over it is a 429 with a JSON body and a `Retry-After` header. Behind a proxy, set `ILD_PUBLIC_URL` so `_about` names the public address.
-- **Step limit.** A grant's answer to a human-feedback stop never refills a run's AI step count, and it cannot answer or resume a run stopped at the limit; only you can ([Chat control](#chat-control)).
+- **Step limit.** A grant's answer to a human-feedback stop never refills a run's AI step count, and it cannot answer or resume a run stopped at the limit; only you can ([Chat permissions](#chat-permissions)).
 - **Ending.** A grant stops working at its expiry or when revoked, on its next request. What it asked for stays pending until a human decides it.
 
 ## Where runs execute
@@ -294,7 +294,7 @@ The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub
 
 ## Background work and leftover processes
 
-ILD does not wait for processes an agent leaves running. Claude Code's own headless mode waits for work the agent **registered** as background work (Bash with `run_in_background`, Monitor, background subagents and workflows): the node keeps running while it does, the UI lists those tasks on the running node, and when they end the agent gets one more turn with the outcome. A process the agent started any other way (`&`, `nohup`) is not waited for, not listed and not stopped by ILD; it ends with the run's container. There is no ILD setting for the waits: the CLI's limits (30 minutes for a background command, a 10-minute idle cap for the rest) stay at their defaults, and the node's own timeout ends the launch and the tasks with it.
+ILD does not wait for processes an agent leaves running. Claude Code's own headless mode waits for work the agent **registered** as background work (Bash with `run_in_background`, Monitor, background subagents and workflows): the node keeps running while it does, the UI lists those tasks on the running node, and when they end the agent gets one more turn with the outcome. A process the agent started any other way (`&`, `nohup`) is not waited for, not listed and not stopped by ILD; it ends with the run's container. There is no ILD setting for the waits: the CLI's limits (30 minutes for a background command, a 10-minute idle cap for the rest) stay at their defaults, and stopping the run ends the launch and the tasks with it.
 
 An agent that registers a dev server as a background command and ends its turn therefore keeps the node running until that command reaches its limit, and holds its AI-provider slot meanwhile. Tell the agent to start servers it only needs for verification in the foreground and stop them, or not to register them. The other providers (Codex, OpenCode, Pi, GitHub Copilot) have no such wait. See [ADR-0041](adr/0041-the-wait-for-background-work-belongs-to-the-agent-cli.md).
 
@@ -965,8 +965,8 @@ dependency that needs its postinstall fails later.
 The **Network** section of Settings limits which hosts the coding agent may
 reach: a whitelist, a blacklist, a mode toggle (`off` / `monitor` /
 `whitelist` / `blacklist`, default `monitor`, stored as the `network.mode` app setting) and a log
-of every destination the agent asked for, each line with **Add to whitelist** /
-**Add to blacklist**. The same section declares **forwards**, the way anything
+of every destination the agent asked for, each line with **Allow** /
+**Block**. The same section declares **forwards**, the way anything
 speaking raw TCP gets out at all —
 see [Reaching a database from a preview](#reaching-a-database-from-a-preview). See
 [ADR-0019](adr/0019-agent-egress-through-in-container-proxy.md) and
@@ -1014,7 +1014,7 @@ for the run, which is a hole in the network described above:
   networks, so they cannot reach each other's ports. The network is labelled like the
   others and the sweep removes it once nothing is on it.
 - **Kubernetes:** ILD adds a second NetworkPolicy, `<run object>-open`, that allows all
-  egress, DNS included, for the run's (or the chat's) pod, owned by the run's Secret
+  egress, DNS included, for the run's (or the chat's) pod, owned by the run's ConfigMap
   like the others. It needs a CNI that enforces NetworkPolicy, as the run's own
   policy always did, and a namespace-wide default-deny egress policy you added
   still applies. Run and chat pods are given the cluster's DNS as their nameserver (the first

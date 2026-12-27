@@ -40,8 +40,8 @@ instance. Understanding the trust boundaries matters when deploying it:
   authenticated admin) can run arbitrary commands there, and through ILD's egress proxy
   reach whatever its network limits allow. **Do not expose ILD to untrusted users, and do
   not import loop templates from untrusted sources.**
-- **Secrets at rest.** Provider API keys, webhook secrets and the MCP servers and OpenCode
-  config of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
+- **Secrets at rest.** Provider API keys, webhook secrets and the CLI settings
+  of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
   set; otherwise they are stored in plaintext. See
   [docs/configuration.md](docs/configuration.md#secret-encryption-at-rest). API keys and
   webhook secrets are masked (`***`) in API responses.
