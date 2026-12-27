@@ -1745,15 +1745,18 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync(host, _run, MakeBaseRepository());
         var install = host.Installs.Begin(ManagedAgentCatalog.ClaudeCode.Key);
 
-        var waits = 0;
+        using var waits = new SemaphoreSlim(0);
         Task PrepareAsync(ManagedAgent agent, CancellationToken token)
-            => host.PrepareAgentAsync(WorkingDirectory, agent, () => { Interlocked.Increment(ref waits); return Task.CompletedTask; }, token);
+            => host.PrepareAgentAsync(WorkingDirectory, agent, () => { waits.Release(); return Task.CompletedTask; }, token);
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var cancelled = PrepareAsync(ManagedAgentCatalog.ClaudeCode, cancel.Token);
         var waiting = PrepareAsync(ManagedAgentCatalog.ClaudeCode, ct);
         var other = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Pi, ct));
         Assert.Equal("Pi is not installed. Install it under Settings → AI Providers, then retry.", other.Message);
+        // Both steps of Claude Code are waiting before one is cancelled.
+        Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
+        Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(TestLimits.Wait, ct));
         Assert.False(waiting.IsCompleted);
@@ -1767,7 +1770,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         install.Dispose();
         await waiting.WaitAsync(TestLimits.Wait, ct);
 
-        Assert.Equal(2, waits);
+        // Neither the other agent's step nor the chat's waited.
+        Assert.Equal(0, waits.CurrentCount);
         Assert.Equal("/opt/ild-tools/agents/claude-code/2.1.0/wrap", await LaunchedPathPrefixAsync(host));
     }
 
