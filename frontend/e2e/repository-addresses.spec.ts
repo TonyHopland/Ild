@@ -42,7 +42,8 @@ test(
       return repository;
     });
     await page.goto("/repositories");
-    await page.getByRole("button", { name: "Edit" }).last().click();
+    const row = page.locator(".repo-row").filter({ hasText: repository.name });
+    await row.getByRole("button", { name: "Edit" }).click();
     const dialog = page.getByRole("dialog");
     const project = dialog.getByLabel("Issue project");
     await expect(project).toHaveCount(0);
