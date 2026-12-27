@@ -22,7 +22,9 @@ public interface IWorkItemManager
     /// branch respectively), and <see cref="Guid.Empty"/> takes the agent off the override. The branches and
     /// <paramref name="repositoryId"/> only affect the item's next run. New <paramref name="tags"/> also choose its loop
     /// again (ADR-0058). Throws <see cref="RepositoryAddressException"/> or
-    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name.
+    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name. An empty
+    /// <paramref name="issueUrl"/> unlinks the issue; a refused one throws <see cref="IssueLinkRefusedException"/>.
+    /// False when there is no such work item.
     /// </summary>
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null, bool issueUrlByPerson = false);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);

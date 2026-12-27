@@ -296,12 +296,11 @@ internal sealed class WorkItemTransitions
     /// </summary>
     private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
-        const string reason = "manual";
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not { } active)
-            return await ParkWithoutRunAsync(actor, workItemId, reason, spot);
+            return await ParkWithoutRunAsync(actor, workItemId, HumanFeedbackReasons.Manual, spot);
 
-        await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, reason, _logger);
-        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason,
+        await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, HumanFeedbackReasons.Manual, _logger);
+        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, HumanFeedbackReasons.Manual,
             currentLoopRunId: active.Id,
             humanFeedbackReason: active.Status == LoopRunStatus.WaitingHuman ? active.HumanFeedbackReason : null,
             byRun: true);

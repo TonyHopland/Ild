@@ -402,11 +402,14 @@ public class WorkItemRunEventsTests
             humanFeedbackReason: "earlier", startedAt: DateTime.UtcNow.AddHours(-2));
         var live = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Running);
 
-        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
+        await rig.Db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
 
-        Assert.Contains("manual",
+        Assert.True(await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback));
+
+        Assert.Contains(HumanFeedbackReasons.Manual,
             Assert.Single(RunTimeline.Events(rig.Db, live.Id, EventType.RunParked)).Data);
         Assert.Empty(RunTimeline.Events(rig.Db, older.Id));
+        Assert.Equal(HumanFeedbackReasons.Manual, rig.Db.Fresh().LoopRuns.Single(r => r.Id == live.Id).HumanFeedbackReason);
     }
 
     [Fact]
@@ -420,7 +423,7 @@ public class WorkItemRunEventsTests
 
         var view = await rig.Manager.GetWorkItemAsync(id);
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, view!.Status);
-        Assert.Contains("manual", view.StatusReason);
+        Assert.Contains(HumanFeedbackReasons.Manual, view.StatusReason);
         Assert.NotNull(view.StatusReasonAt);
         Assert.Equal("Run Cancelled", rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason);
         Assert.Empty(RunTimeline.Events(rig.Db, previous.Id));
