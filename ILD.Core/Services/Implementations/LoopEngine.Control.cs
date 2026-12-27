@@ -158,7 +158,7 @@ public sealed partial class LoopEngine
         {
             _logger.LogInformation(ex, "Run {RunId} is cancelled; work item {WorkItemId} is no longer this ILD's to move", runId, workItemId);
         }
-        await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().SetItemToMoveAsync(runId, false);
+        if (claims) await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().SetItemToMoveAsync(runId, false);
     }
 
     public async Task HaltRunAsync(Guid runId)
