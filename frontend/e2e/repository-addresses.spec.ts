@@ -36,7 +36,6 @@ test(
       { id: repository.remoteProviderId, name: "Backlog", type: "AzureDevOps" },
       { id: "provider-2", name: "Forge", type: "GitHub" },
     ]);
-    server.on("POST", "/repositories/inspect-remote", () => ({}));
     let saved: unknown;
     server.on("PUT", `/repositories/${repository.id}`, ({ body }) => {
       saved = body;

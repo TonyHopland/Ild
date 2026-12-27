@@ -15,8 +15,8 @@ public interface IIssueProviderAdapter
     /// <summary>
     /// Whether <paramref name="issueUri"/> is on the server of <paramref name="provider"/>, so its login may go there. On Azure DevOps
     /// the address must also be in the organisation the provider's URL names, if any. <paramref name="home"/> is the project a repository
-    /// names on this provider: its organisation is then the only one, and counts even when it is a Server collection the provider's URL
-    /// does not name, so that whatever the repository lists can be read.
+    /// names on this provider: its organisation is then the only one, and on a Server the address must be in that project's collection,
+    /// whatever collection the provider's URL names, so that whatever the repository lists can be read and nothing outside it.
     /// </summary>
     bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home);
 

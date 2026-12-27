@@ -478,27 +478,33 @@ public class IssueTrackerTests : IDisposable
         Assert.Contains("[System.Title] CONTAINS 'export'", wiql);
     }
 
-    [Fact]
-    public async Task What_an_Azure_DevOps_server_lists_can_be_read_in_a_collection_the_providers_URL_does_not_name()
+    [Theory]
+    [InlineData("https://ado.test/tfs/CollA")]
+    [InlineData("https://ado.test/tfs")]
+    public async Task What_an_Azure_DevOps_server_lists_can_be_read_and_nothing_outside_that_collection(string providerUrl)
     {
         var handler = Existing()
             .Map(u => u.Contains("/_apis/wit/wiql?", StringComparison.Ordinal), () => """{"workItems":[{"id":42}]}""")
             .Map(u => u.Contains("/_apis/wit/workitemsbatch?", StringComparison.Ordinal), () => """{"value":[{"id":42,"fields":{"System.Title":"First","System.State":"Active"}}]}""")
             .Map(u => u.Contains("/comments?", StringComparison.Ordinal), () => """{"comments":[]}""");
-        var tracker = Tracker(handler, "AzureDevOps", "https://ado.test/tfs/CollA", "https://ado.test/tfs/CollB/P/_git/main-repo");
+        var tracker = Tracker(handler, "AzureDevOps", providerUrl, "https://ado.test/tfs/CollB/P/_git/main-repo");
         var ct = TestContext.Current.CancellationToken;
 
         var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 30), ct: ct);
         var url = Assert.Single(listed.Value!.Issues).Url;
         var read = await tracker.GetAsync(_repositoryId, url, IssueReach.Repository, _repositoryId, ct);
         var placeholders = await tracker.DescribeAsync(_repositoryId, url);
-        var elsewhere = await tracker.GetAsync(_repositoryId, "https://ado.test/tfs/CollC/P/_workitems/edit/42", IssueReach.Repository, ct: ct);
+        // Another collection, and ways of passing one off as the repository's.
+        string[] outside = ["CollC/P", "CollA/CollB/P", "CollC/CollB/P", "CollB/x/CollB/P"];
+        var refused = new List<string?>();
+        foreach (var path in outside)
+            refused.Add((await tracker.GetAsync(_repositoryId, $"https://ado.test/tfs/{path}/_workitems/edit/42", IssueReach.Repository, ct: ct)).Error);
 
         Assert.Equal("https://ado.test/tfs/CollB/P/_workitems/edit/42", url);
         Assert.Null(read.Error);
         Assert.Equal("#42", placeholders!.Ref);
-        Assert.Contains("is not on a provider of main-repo", elsewhere.Error);
-        Assert.DoesNotContain(handler.Urls, u => u.Contains("CollC", StringComparison.Ordinal));
+        Assert.All(refused, error => Assert.Contains("is not on a provider of main-repo", error));
+        Assert.All(handler.Urls, u => Assert.StartsWith("https://ado.test/tfs/CollB/P/_apis/", u));
     }
 
     [Fact]

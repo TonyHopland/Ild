@@ -77,12 +77,16 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
     {
         if (!base.Covers(provider, issueUri, home)) return false;
         var providerUri = new Uri(provider.Url);
-        // A Server's provider URL may name a virtual directory and a collection, which its login is for.
-        if (!IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null && !IsBelow(providerUri, issueUri)
-            && !(home is not null && IsBelow(new Uri(home.ApiBase), issueUri)))
+        // On a Server a login is for a path: the repository's collection, or else what the provider's URL names.
+        var server = !IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null;
+        var root = home is null ? providerUri : new Uri(home.ApiBase);
+        if (server && !IsBelow(root, issueUri))
             return false;
         // Only a page below a project says which collection it is in on a Server.
         if (UrlOrganization(issueUri) is not { } named) return true;
+        // The repository's collection is followed by the project and the page, or the address is in another one.
+        if (server && home is not null && PageAt(issueUri) != Segments(root).Length + 1)
+            return false;
         return OrganizationAllowed(providerUri, issueUri, named)
             && (home is null || home.Owner.Equals(named, StringComparison.OrdinalIgnoreCase));
     }
@@ -104,10 +108,14 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (IsShared(uri))
             return segments.Length > 0 ? Uri.UnescapeDataString(segments[0]) : null;
-        var at = Array.FindIndex(segments, s => s.Equals(WorkItemsPathSegment, StringComparison.OrdinalIgnoreCase)
-            || s.Equals(GitPathSegment, StringComparison.OrdinalIgnoreCase));
+        var at = PageAt(uri);
         return at >= 2 ? Uri.UnescapeDataString(segments[at - 2]) : null;
     }
+
+    /// <summary>Where the path turns from the project to a page below it, or -1.</summary>
+    private static int PageAt(Uri uri)
+        => Array.FindIndex(uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries), s
+            => s.Equals(WorkItemsPathSegment, StringComparison.OrdinalIgnoreCase) || s.Equals(GitPathSegment, StringComparison.OrdinalIgnoreCase));
 
     public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home)
     {
