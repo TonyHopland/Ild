@@ -35,3 +35,13 @@ export const MissingRepository: Story = {
   args: { repositoryName: "dev.azure.com/example-org/example-project/example-web" },
   play: shows("Missing repository"),
 };
+
+export const AtConcurrencyLimit: Story = {
+  args: {
+    workItem: workItem({
+      status: WorkItemStatus.Ready,
+      concurrencyLimitHold: { inUse: 4, limit: 4, waitingForPerson: 4 },
+    }),
+  },
+  play: shows("Waiting for a free slot: 4 of 4 in use, 4 waiting for you"),
+};

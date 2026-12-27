@@ -258,12 +258,13 @@ public class RunControlTests
 
     [Theory]
     [InlineData(HandStartResult.NotReady, "Only a Ready item can be started.")]
-    [InlineData(HandStartResult.AtConcurrencyLimit, "ILD is already running as many work items as it is allowed to.")]
+    [InlineData(HandStartResult.AtConcurrencyLimit,
+        "No free slot: 3 of 3 are in use. Wait for one, or change \"Max concurrent running work items\" in Settings → General.")]
     [InlineData(HandStartResult.ShuttingDown, "ILD is shutting down.")]
     public async Task A_start_that_cannot_happen_is_refused_with_the_reason(HandStartResult result, string error)
     {
         var world = new World(latest: null);
-        world.StartAnswers(result);
+        world.StartAnswers(new HandStart(result, SlotsInUse: 3, SlotLimit: 3));
 
         AssertRefused(await world.Control.StartAsync(TestActors.Human, ItemId, TestContext.Current.CancellationToken), error);
         world.Scheduler.Verify(s => s.Pulse(), Times.Never);

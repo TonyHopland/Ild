@@ -27,6 +27,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
     public IRunReclaimer? RunReclaimer { get; set; }
     public IRemoteProvider? RemoteProvider { get; set; }
     public RepositoryParallelismHolds? RepositoryHolds { get; set; }
+    public ConcurrencyLimitHolds? ConcurrencyHolds { get; set; }
     public IFinishedRunCleaner? FinishedRunCleaner { get; set; }
     public IRequestStore? Requests { get; set; }
     public RunPreparations? RunPreparations { get; set; }
@@ -77,6 +78,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             db.LoopTemplates,
             TerminalHolds ?? new AgentTerminalHolds(),
             Addresses ?? new AddressPerRepository(db),
+            ConcurrencyHolds ?? new ConcurrencyLimitHolds(),
             claims: Claims);
     }
 }

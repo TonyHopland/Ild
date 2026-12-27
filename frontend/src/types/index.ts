@@ -175,6 +175,8 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+  /** Set on a Ready item the latest scheduler pass left waiting for a free slot; null otherwise. */
+  concurrencyLimitHold?: ConcurrencyLimitHold | null;
   /** Set on a Ready item that waits because another claimed item uses its custom branch. */
   branchHold?: { reason: string } | null;
 }
@@ -236,6 +238,13 @@ export interface StartBlock {
 export interface RepositoryParallelismHold {
   inProgress: number;
   limit: number;
+}
+
+/** How the instance's slots were used as of the scheduler pass that held an item back. */
+export interface ConcurrencyLimitHold {
+  inUse: number;
+  limit: number;
+  waitingForPerson: number;
 }
 
 export type WorkItemHistoryKind = "Created" | "Baseline" | "Changed" | "Deleted";

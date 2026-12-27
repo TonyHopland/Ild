@@ -29,6 +29,7 @@ import {
   feedbackReasonTone,
   pillClass,
   repositoryHoldLabel,
+  concurrencyHoldLabel,
   startBlockLabel,
   startBlockOf,
   startBlockTone,
@@ -38,7 +39,7 @@ import {
 import { useLatest } from "../../hooks/useLatest";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
+import { concurrencyHoldOf, repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -188,6 +189,7 @@ export default function WorkItemModalV2({
     }
   };
   const repositoryHold = workItem ? repositoryHoldOf(workItem) : null;
+  const concurrencyHold = workItem ? concurrencyHoldOf(workItem, schedulerPaused) : null;
   const branchHold = workItem ? branchHoldOf(workItem) : null;
   const startBlock = workItem ? startBlockOf(workItem) : null;
   const startOffer = workItem ? startOfferOf(workItem, schedulerPaused) : null;
@@ -711,6 +713,11 @@ export default function WorkItemModalV2({
                 )}
                 {repositoryHold && (
                   <span className={pillClass("info")}>{repositoryHoldLabel(repositoryHold)}</span>
+                )}
+                {concurrencyHold && (
+                  <span className={`${pillClass("info")} wiv2-start-block-pill`}>
+                    {concurrencyHoldLabel(concurrencyHold)}
+                  </span>
                 )}
               </div>
               {startBlock && <StartBlockNotice block={startBlock} />}

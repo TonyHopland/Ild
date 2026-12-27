@@ -69,6 +69,7 @@ public class WorkItemManager : IWorkItemManager
         ILoopTemplateStore templates,
         AgentTerminalHolds terminals,
         IRepositoryAddressBook addresses,
+        ConcurrencyLimitHolds concurrencyHolds,
         // Optional: diagnostics only, no rule depends on it.
         ILogger<WorkItemManager>? logger = null,
         IWorkItemClaims? claims = null,
@@ -89,7 +90,7 @@ public class WorkItemManager : IWorkItemManager
         var log = logger ?? NullLogger<WorkItemManager>.Instance;
         _naming = new WorkItemNaming(server, options, providerStore, addresses, names);
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
-        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions, branchHolds);
+        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, concurrencyHolds, runPreparations, _permissions, branchHolds);
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
         _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, _naming, log, _reader, _dependencies, claims);
         _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader, claims);

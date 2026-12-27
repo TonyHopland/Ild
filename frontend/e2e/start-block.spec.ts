@@ -72,7 +72,10 @@ test(
         startBlock: { kind: "missingLoop", name, reason: `This ILD has no loop named "${name}".` },
       }),
       queued("wi-2", { startBlock: { kind: "noLoopSet", reason: "No loop set." } }),
-      queued("wi-3", { loopName: "Feature loop" }),
+      queued("wi-3", {
+        loopName: "Feature loop",
+        concurrencyLimitHold: { inUse: 4, limit: 4, waitingForPerson: 4 },
+      }),
     ];
     if (page.viewportSize()!.width > 390) await page.setViewportSize({ width: 800, height: 900 });
     await page.goto("/taskboard");
@@ -86,6 +89,7 @@ test(
       page.getByText("2 cannot start here"),
       page.locator('.taskboard-column[data-status="WorkQueue"]'),
     );
+    await expectInside(cards.last().getByText(/^Waiting for a free slot/), cards.last());
     const label = cards.first().getByText(`Missing loop: ${name}`);
     await expectInside(label, cards.first());
 

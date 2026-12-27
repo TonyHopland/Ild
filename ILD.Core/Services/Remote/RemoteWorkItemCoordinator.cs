@@ -59,7 +59,8 @@ public enum HandStartResult
 
 /// <param name="StartBlock">Set only when the result is <see cref="HandStartResult.Blocked"/>.</param>
 /// <param name="Refusal">Why the WorkItem Server refused the claim of a <see cref="HandStartResult.NotReady"/> item, when it did.</param>
-public readonly record struct HandStart(HandStartResult Result, WorkItemStartBlock? StartBlock = null, string? Refusal = null)
+public readonly record struct HandStart(
+    HandStartResult Result, WorkItemStartBlock? StartBlock = null, string? Refusal = null, int SlotsInUse = 0, int SlotLimit = 0)
 {
     public static implicit operator HandStart(HandStartResult result) => new(result);
 }
@@ -108,6 +109,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     private readonly IWorkItemNotifier _workItemNotifier;
     private readonly ILogger<RemoteWorkItemCoordinator>? _logger;
     private readonly RepositoryParallelismHolds _repositoryHolds;
+    private readonly ConcurrencyLimitHolds _concurrencyHolds;
     private readonly ReadyClaimGate _claimGate;
     private readonly IShutdownState _shutdown;
     private readonly IWorkItemClaims? _claims;
@@ -130,7 +132,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         IWorkItemClaims? claims = null,
         IRecoveryManager? recovery = null,
         BranchHolds? branchHolds = null,
-        IWorkItemServerOptionsResolver? serverOptions = null)
+        IWorkItemServerOptionsResolver? serverOptions = null,
+        ConcurrencyLimitHolds? concurrencyHolds = null)
     {
         _serverOptions = serverOptions;
         _client = client;
@@ -142,6 +145,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         _workItemNotifier = workItemNotifier ?? new NoopWorkItemNotifier();
         _logger = logger;
         _repositoryHolds = repositoryHolds ?? new RepositoryParallelismHolds();
+        _concurrencyHolds = concurrencyHolds ?? new ConcurrencyLimitHolds();
         _claimGate = claimGate ?? new ReadyClaimGate();
         _shutdown = shutdown ?? ShutdownState.NeverStopping;
         _claims = claims;
@@ -319,15 +323,25 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         var held = readyItems
             .Where(w => !attempted.Contains(w.Id) && SlotsOf(w) is { Full: true })
             .ToList();
-        var changed = _repositoryHolds.Replace(held.ToDictionary(
+        var repositoryChanged = _repositoryHolds.Replace(held.ToDictionary(
             w => w.Id, w => SlotsOf(w)!.ToHold(), StringComparer.Ordinal));
+
+        // The loop stops at the first item there is no room for; all it did not
+        // reach wait for a slot too.
+        var concurrencyHold = new ConcurrencyLimitHold(slotHolders.Count, maxConcurrent,
+            poll.ActiveItems.Count(w => w.Status == RemoteWorkItemStatus.HumanFeedback && slotHolders.Contains(w.Id)));
+        var waitingForSlot = blockedByCap
+            ? readyItems.Where(w => !attempted.Contains(w.Id) && SlotsOf(w) is not { Full: true })
+            : [];
+        var concurrencyChanged = _concurrencyHolds.Replace(waitingForSlot.ToDictionary(
+            w => w.Id, _ => concurrencyHold, StringComparer.Ordinal));
         // Only items still Ready: claimed and escalated ones have had their own
         // event this pass, and one that left Ready since the last pass must not
         // be announced as Ready.
         var stillReady = ready.Select(w => w.Id)
             .Except(claimed.Concat(escalated).Select(w => w.Id), StringComparer.Ordinal)
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var id in changed.Where(stillReady.Contains))
+        foreach (var id in repositoryChanged.Union(concurrencyChanged, StringComparer.Ordinal).Where(stillReady.Contains))
             await _workItemNotifier.WorkItemStateChangedAsync(id, RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Ready);
 
         return new PollCycleResult
@@ -381,8 +395,9 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             return HandStartResult.NotReady;
         if (item.StartBlock is { } block) return new HandStart(HandStartResult.Blocked, block);
         // The same measure of the cap as a pass's slot ledger starts from.
-        if ((await _loopRunStore.GetActiveWorkItemIdsAsync()).Count >= maxConcurrent)
-            return HandStartResult.AtConcurrencyLimit;
+        var slotsInUse = (await _loopRunStore.GetActiveWorkItemIdsAsync()).Count;
+        if (slotsInUse >= maxConcurrent)
+            return new HandStart(HandStartResult.AtConcurrencyLimit, SlotsInUse: slotsInUse, SlotLimit: maxConcurrent);
 
         var outcome = await ClaimAndStartAsync(opts, item, actor,
             "Started by hand, ignoring the repository parallelism limit", CancellationToken.None);
