@@ -141,6 +141,20 @@ describe("the Needs you page", () => {
     expect(selected()).toBe("parked:wi-3");
   });
 
+  test("J pressed as soon as the first row is shown selected moves on from it", async () => {
+    const pressed = new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="inbox-row"][aria-current="true"]')) return;
+      pressed.disconnect();
+      fireEvent.keyDown(window, { key: "j" });
+    });
+    pressed.observe(document.body, { subtree: true, childList: true, attributes: true });
+    onTestFinished(() => pressed.disconnect());
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=parked:wi-3"));
+  });
+
   test("a row can be picked, and the key is ignored while typing", async () => {
     renderPage();
     const rows = await screen.findAllByTestId("inbox-row");
