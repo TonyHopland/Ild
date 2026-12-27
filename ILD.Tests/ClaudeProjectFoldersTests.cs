@@ -179,7 +179,7 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).ReturnsAsync(true);
         var controller = new LoopRunsController(Mock.Of<ILoopEngine>(), Mock.Of<IEventLogService>(), _db.LoopRuns,
             new AdapterSessionSnapshotStore(_db.Context), new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
-            reclaimer.Object, Mock.Of<IWorkItemManager>(), NoPackageFeeds.Resolver, Mock.Of<IRunConversationService>(),
+            reclaimer.Object, Mock.Of<IRunDeleter>(), Mock.Of<IWorkItemManager>(), NoPackageFeeds.Resolver, Mock.Of<IRunConversationService>(),
             Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(), Mock.Of<ISchedulerSettingsService>(), _folders);
 
         Assert.IsType<NoContentResult>(await controller.Cleanup(runId.ToString(), new AgentTerminalHolds()));

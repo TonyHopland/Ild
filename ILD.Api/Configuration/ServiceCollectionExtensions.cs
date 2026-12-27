@@ -217,6 +217,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<RunPodWatchdog>();
         services.AddHostedService<ThrottledRunResumeSweeper>();
         services.AddScoped<IRunReclaimer, RunReclaimer>();
+        services.AddScoped<IRunDeleter, RunDeleter>();
         services.AddSingleton<IFinishedRunCleaner, FinishedRunCleaner>();
         services.AddSingleton<IRunChecks, RunChecks>();
         services.AddHostedService<CheckExecutionRecovery>();

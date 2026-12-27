@@ -46,6 +46,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
         var preview = Preview ?? new NoopPreviewService();
         var requests = Requests ?? new RequestStore(db.Context);
         var changeFeed = ChangeFeed ?? Mock.Of<IWorkItemChangeFeed>();
+        var requestEvents = RequestEvents ?? new RequestEvents(requests, notifier, changeFeed);
 
         return new WorkItemManager(
             repoManager,
@@ -61,7 +62,9 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             preview,
             Scheduler ?? Mock.Of<IWorkItemScheduler>(),
             Engine ?? Mock.Of<ILoopEngine>(),
-            RunReclaimer ?? new RunReclaimer(repoManager, db.Providers, LocalRunHost.Shared, new AgentTerminalHolds(), preview, notifier),
+            new RunDeleter(
+                RunReclaimer ?? new RunReclaimer(repoManager, db.Providers, LocalRunHost.Shared, new AgentTerminalHolds(), preview, notifier),
+                LoopRuns ?? db.LoopRuns, requests, requestEvents, Mock.Of<IRunChecks>()),
             RemoteProvider ?? Mock.Of<IRemoteProvider>(),
             RepositoryHolds ?? new RepositoryParallelismHolds(),
             FinishedRunCleaner ?? Mock.Of<IFinishedRunCleaner>(),
@@ -69,8 +72,7 @@ internal sealed class WorkItemManagerBuilder(TestDb db)
             RunPreparations ?? new RunPreparations(),
             changeFeed,
             new AgentAttachmentStore(db.Context),
-            Mock.Of<IRunChecks>(),
-            RequestEvents ?? new RequestEvents(requests, notifier, changeFeed),
+            requestEvents,
             DefaultsWriter ?? Mock.Of<IWorkItemDefaultsWriter>(),
             // Nothing was made before the epoch, so no item carries its tags over.
             CarryOverCutoff ?? TestPermissionCutoff.At(db, DateTime.UnixEpoch),
