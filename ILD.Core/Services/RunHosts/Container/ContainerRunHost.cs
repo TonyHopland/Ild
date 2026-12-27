@@ -203,7 +203,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
                     IPAM = new { Config = new[] { new { Subnet = NetworkSubnets.Cidr(start, NetworkSubnets.NetworkPrefix), Gateway = NetworkSubnets.Gateway(start) } } },
                 }, ct);
             }
-            catch (DockerApiException ex) when (ex.Status is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest)
+            catch (DockerApiException ex) when (SaysSubnetIsTaken(ex))
             {
                 // Another network took it since the list was read, or the engine knows of an overlap the list does not show (a route of the host).
                 refused.Add(start);
@@ -213,6 +213,12 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
         throw new InvalidOperationException($"The engine refused {SubnetAttempts} subnets of {_options.SubnetPool} in a row for the network {name}; check {ContainerRunHostOptions.SubnetPoolSetting} against the networks of the host.");
     }
+
+    // Docker and Podman answer a taken subnet with different statuses, so the wording decides. A 409 is about the name.
+    private static bool SaysSubnetIsTaken(DockerApiException ex)
+        => ex.Status != HttpStatusCode.Conflict
+            && (ex.Message.Contains("overlap", StringComparison.OrdinalIgnoreCase)
+                || (ex.Message.Contains("subnet", StringComparison.OrdinalIgnoreCase) && ex.Message.Contains("is already used", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Makes the object; false when it was there already.</summary>
     private static async Task<bool> TolerateConflictAsync(Func<Task<JsonNode?>> create)

@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
 - **Selections, follows and requests no longer apply to another WorkItem Server's items.**
 - **The first page load on a new instance no longer fails when several requests save a setting at once.**

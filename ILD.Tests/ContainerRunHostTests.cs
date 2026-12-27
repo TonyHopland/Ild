@@ -1552,6 +1552,29 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Equal("10.213.1.0/28", _api.SubnetOf(Name(_run)));
     }
 
+    [Theory]
+    [InlineData(500, "subnet 10.213.0.0/28 is already used on the host or by another config")]
+    [InlineData(403, "Pool overlaps with other one on this address space")]
+    public async Task A_subnet_taken_since_the_networks_were_listed_leads_to_the_next_one(int status, string message)
+    {
+        _api.UnlistedSubnet = ("10.213.0.0/28", status, message);
+
+        await CreateRunAsync();
+
+        Assert.Equal("10.213.0.16/28", _api.SubnetOf(Name(_run)));
+    }
+
+    [Fact]
+    public async Task A_network_error_that_is_not_about_the_subnet_keeps_the_engines_message()
+    {
+        _api.NetworkCreateFailure = (403, "access denied by policy");
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => CreateRunAsync());
+
+        Assert.Contains("access denied by policy", error.Message);
+        Assert.DoesNotContain(ContainerRunHostOptions.SubnetPoolSetting, error.Message);
+    }
+
     [Fact]
     public async Task A_run_network_made_without_a_subnet_gets_a_plain_connect_and_a_warning_when_ild_comes_back()
     {
