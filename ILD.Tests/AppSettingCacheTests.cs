@@ -158,6 +158,25 @@ public class AppSettingCacheTests
     }
 
     [Fact]
+    public async Task A_first_save_beaten_to_the_insert_by_another_becomes_an_update()
+    {
+        using var db = new TestDb();
+        var cache = new AppSettingCache();
+        // The other save's insert lands after this store looked and found no row,
+        // just before its own insert is saved.
+        var other = new InsertBeforeSave(db, "setup.dismissed", "other");
+        await using var context = ContextWith(db, other);
+
+        await new AppSettingStore(context, cache).UpsertAsync("setup.dismissed", "mine", Ct);
+
+        Assert.True(other.Inserted);
+        Assert.Equal("mine", await ValueInDatabaseAsync(db, "setup.dismissed"));
+        await using var nextContext = db.Fresh();
+        Assert.Equal("mine",
+            (await new AppSettingStore(nextContext, cache).GetByKeyAsync("setup.dismissed", Ct))?.Value);
+    }
+
+    [Fact]
     public async Task The_work_item_server_options_come_from_the_cache_and_follow_a_save()
     {
         using var db = new TestDb();
@@ -200,6 +219,22 @@ public class AppSettingCacheTests
 
         await SaveInNewRequestAsync(host, AppSettingKeys.WorkItemServerUrl, string.Empty);
         await Assert.ThrowsAsync<InvalidOperationException>(ResolveInNewRequest);
+    }
+
+    private sealed class InsertBeforeSave(TestDb db, string key, string value) : SaveChangesInterceptor
+    {
+        public bool Inserted { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Inserted)
+            {
+                Inserted = true;
+                await EditBehindIldsBackAsync(db, key, value);
+            }
+            return result;
+        }
     }
 
     /// <summary>

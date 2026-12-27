@@ -34,9 +34,11 @@ public sealed class AppSettingStore : IAppSettingStore
     public async Task UpsertAsync(string key, string value, CancellationToken ct = default)
     {
         var existing = await _db.AppSettings.FirstOrDefaultAsync(s => s.Key == key, ct);
+        AppSetting? added = null;
         if (existing == null)
         {
-            _db.AppSettings.Add(new AppSetting { Id = Guid.NewGuid(), Key = key, Value = value });
+            added = new AppSetting { Id = Guid.NewGuid(), Key = key, Value = value };
+            _db.AppSettings.Add(added);
         }
         else
         {
@@ -44,6 +46,15 @@ public sealed class AppSettingStore : IAppSettingStore
         }
         try
         {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (added is not null && DbErrors.IsUniqueViolation(ex))
+        {
+            // Another first save of this key landed first. Only the refused row is
+            // dropped: whatever else the caller has tracked is still to be saved.
+            _db.Entry(added).State = EntityState.Detached;
+            var landed = await _db.AppSettings.FirstAsync(s => s.Key == key, ct);
+            landed.Value = value;
             await _db.SaveChangesAsync(ct);
         }
         finally
