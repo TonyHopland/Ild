@@ -22,6 +22,7 @@ public static class ContainerRunHostFactory
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
+            Installs = services?.Installs ?? new(),
         };
         return new RoutingRunHost(local, host);
     }

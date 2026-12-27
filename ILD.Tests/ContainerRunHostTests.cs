@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Logging;
 using Moq;
 using ILD.Core.Services.Interfaces;
@@ -64,6 +65,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     private static readonly string[] AdaIdentity =
         ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"];
 
+    // Not the store's installers and volumes.
+    private static bool IsTheRuns(string created) => !created.Contains("/ild-tools-", StringComparison.Ordinal);
+
     private static bool IsGitIdentity(string variable)
         => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
 
@@ -83,6 +87,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             ExitStatusTimeout = exitStatusTimeout ?? TestLimits.Wait,
             Agents = () => agents ?? [],
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
+            RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"),
         };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
@@ -140,7 +145,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var env = await CreateRunAsync();
 
         Assert.Equal(WorkingDirectory, env.WorkingDirectory);
-        Assert.Equal([$"volumes/{Name(_run)}", $"networks/{Name(_run)}", $"containers/{Name(_run)}"], _api.Created);
+        Assert.Equal([$"volumes/{Name(_run)}", $"networks/{Name(_run)}", $"containers/{Name(_run)}"], _api.Created.Where(IsTheRuns));
         foreach (var labels in new[]
         {
             _api.Network(Name(_run))!["Labels"]!,
@@ -172,7 +177,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Equal(2_000_000_000L, host["NanoCpus"]!.GetValue<long>());
         Assert.Equal(4096L, host["PidsLimit"]!.GetValue<long>());
         Assert.Equal(Name(_run), host["NetworkMode"]!.GetValue<string>());
-        Assert.Equal([$"{Name(_run)}:/ild-run:rw"], host["Binds"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Equal([$"{Name(_run)}:/ild-run:rw", "ild-tools-agents:/opt/ild-tools:ro"], host["Binds"]!.AsArray().Select(c => c!.GetValue<string>()));
         Assert.Contains("uid=10001", host["Tmpfs"]!["/run/ild"]!.GetValue<string>());
         var env = container["Env"]!.AsArray().Select(c => c!.GetValue<string>()).ToList();
         Assert.Contains($"HOME={RunPaths.HomeDirectory(_run)}", env);
@@ -305,7 +310,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         await CreateRunAsync();
 
-        var firstExec = _api.Requests.FindIndex(r => r.EndsWith("/exec", StringComparison.Ordinal));
+        var firstExec = _api.Requests.FindIndex(r => r == $"POST /v1.41/containers/{Name(_run)}/exec");
         Assert.True(_api.Requests.Take(firstExec).Count(r => r == $"GET /v1.41/containers/{Name(_run)}/json") >= 4);
     }
 
@@ -412,7 +417,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Contains("fatal: bad bundle", ex.Message);
         Assert.Equal(["ild-main"], _api.Containers());
-        Assert.Empty(_api.Volumes());
+        // The store is every run's.
+        Assert.Equal(["ild-tools-agents"], _api.Volumes());
         Assert.Empty(_api.Networks());
         Assert.Empty(_api.NetworksOf("ild-main"));
     }
@@ -427,7 +433,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Contains("registry.example/ild-runner:1", ex.Message);
         Assert.Contains("build or pull", ex.Message);
-        Assert.Empty(_api.Volumes());
+        // The store is every run's.
+        Assert.Equal(["ild-tools-agents"], _api.Volumes());
         Assert.Empty(_api.Networks());
     }
 
@@ -1126,7 +1133,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         await _host.DeleteAsync(env, TestContext.Current.CancellationToken);
 
-        Assert.Equal([$"containers/{Name(_run)}", $"volumes/{Name(_run)}", $"networks/{Name(_run)}"], _api.Deleted);
+        Assert.Equal([$"containers/{Name(_run)}", $"volumes/{Name(_run)}", $"networks/{Name(_run)}"], _api.Deleted.Where(IsTheRuns));
     }
 
     [Fact]
@@ -1202,7 +1209,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await sweeper.SweepAsync(restarted, TestContext.Current.CancellationToken);
 
         Assert.Equal(["ild-main"], _api.Containers());
-        Assert.Empty(_api.Volumes());
+        // The store is every run's.
+        Assert.Equal(["ild-tools-agents"], _api.Volumes());
         Assert.Empty(_api.Networks());
         Assert.Empty(_api.NetworksOf("ild-main"));
     }
@@ -1623,7 +1631,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
                 lock (installs) installs.Add(e.Command);
                 Assert.True(_api.Container(e.Container) is not null, "the installer runs while it exists");
                 var root = _api.Container(e.Container)!["Env"]!.AsArray().Select(v => v!.GetValue<string>()).Single(v => v.StartsWith("ILD_TOOLS_ROOT=", StringComparison.Ordinal))["ILD_TOOLS_ROOT=".Length..];
-                await e.WriteStdoutAsync(string.Join('\n', lines.Where(l => l.Contains($"\"{root}/", StringComparison.Ordinal))) + "\n");
+                // The script prints a line for each thing it was asked for, so no agent's when it was asked for none.
+                var agentAsked = e.Command.Any(a => a.StartsWith("agent=", StringComparison.Ordinal));
+                await e.WriteStdoutAsync(string.Join('\n', lines.Where(l => l.Contains($"\"{root}/", StringComparison.Ordinal) && (agentAsked || !l.StartsWith("{\"kind\":\"agent\",", StringComparison.Ordinal)))) + "\n");
             }
             await e.ExitAsync(0);
         };
@@ -1656,6 +1666,132 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var home = RunPaths.HomeDirectory(_run);
         Assert.Contains($"PATH=/opt/ild-toolchains/mise/installs/node/20.19.1/bin:/opt/ild-tools/agents/claude-code/2.1.0/wrap:{home}/.local/bin:/opt/ild-tools/mise/installs/node/24/bin:{RunToolEnvironment.ImagePath}", env);
         Assert.Contains($"NPM_CONFIG_PREFIX={home}/.local", env);
+    }
+
+    // Answers as AnswerInstaller does, and the question what is on the run's PATH with its container's own.
+    private List<IReadOnlyList<string>> AnswerInstallerAndPath(params string[] lines)
+    {
+        var installs = AnswerInstaller(lines);
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (e.Command is not ["/bin/sh", "-c", "printf %s \"$PATH\""]) { await inner(e); return; }
+            await e.WriteStdoutAsync(EnvOf(_api.Container(e.Container)!, "PATH"));
+            await e.ExitAsync(0);
+        };
+        return installs;
+    }
+
+    private async Task<string> LaunchedPathPrefixAsync(ContainerRunHost host)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var process = await host.StartCommandAsync(RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, null), ct);
+        await process.WaitForExitAsync(ct);
+        var command = _api.Execs.Last(e => e.Command.Contains("claude")).Command.ToList();
+        return command[command.IndexOf("claude") - 1];
+    }
+
+    [Fact]
+    public async Task An_agent_installed_after_the_run_was_made_is_on_its_path_on_retry_and_keeps_that_version()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agents = new List<RunAgent>();
+        using var host = NewHost(Options(), agents);
+        AnswerInstallerAndPath(AgentNodeLine, ClaudeLine);
+        var basePath = MakeBaseRepository();
+        await CreateRunAsync(host, _run, basePath);
+        Assert.Contains("ild-tools-agents:/opt/ild-tools:ro", BindsOf(_api.Container(Name(_run))!));
+
+        agents.Add(Claude);
+        await CreateRunAsync(host, _run, basePath);
+        await host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct);
+
+        Assert.Equal("/opt/ild-tools/agents/claude-code/2.1.0/wrap", await LaunchedPathPrefixAsync(host));
+        Assert.Single(_api.Created, c => c == $"containers/{Name(_run)}");
+
+        agents[0] = Claude with { Version = "2.2.0" };
+        await host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct);
+        Assert.Equal("/opt/ild-tools/agents/claude-code/2.1.0/wrap", await LaunchedPathPrefixAsync(host));
+
+        var terminal = await host.OpenAgentTerminalAsync(RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, null), 80, 24, ct);
+        Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", _api.Execs.Single(e => e.Tty).Command);
+        terminal.Pty.Dispose();
+
+        await host.DeleteAsync(new RunEnvironment(_run, WorkingDirectory), ct);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_scratch, "run-agents")));
+    }
+
+    [Fact]
+    public async Task A_run_whose_path_cannot_be_read_is_not_given_another_version_of_its_agent()
+    {
+        using var host = NewHost(Options(), [Claude]);
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        _api.OnExec = e => e.ExitAsync(1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, TestContext.Current.CancellationToken));
+
+        Assert.False(Directory.Exists(Path.Combine(_scratch, "run-agents")));
+    }
+
+    [Fact]
+    public async Task A_step_waits_for_the_install_of_its_agent_and_of_no_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agents = new List<RunAgent>();
+        using var host = NewHost(Options(), agents);
+        AnswerInstallerAndPath(AgentNodeLine, ClaudeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        var install = host.Installs.Begin(ManagedAgentCatalog.ClaudeCode.Key);
+
+        using var waits = new SemaphoreSlim(0);
+        Task PrepareAsync(ManagedAgent agent, CancellationToken token)
+            => host.PrepareAgentAsync(WorkingDirectory, agent, () => { waits.Release(); return Task.CompletedTask; }, token);
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var cancelled = PrepareAsync(ManagedAgentCatalog.ClaudeCode, cancel.Token);
+        var waiting = PrepareAsync(ManagedAgentCatalog.ClaudeCode, ct);
+        var other = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Pi, ct));
+        Assert.Equal("Pi is not installed. Install it under Settings → AI Providers, then retry.", other.Message);
+        // Both steps of Claude Code are waiting before one is cancelled.
+        Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
+        Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(TestLimits.Wait, ct));
+        Assert.False(waiting.IsCompleted);
+
+        var chat = Guid.NewGuid();
+        await host.CreateChatFolderAsync(chat, "/unused", ct);
+        var inChat = await Assert.ThrowsAsync<AgentUnavailableException>(() => host.PrepareAgentAsync(ChatFolder(chat), ManagedAgentCatalog.Pi, null, ct));
+        Assert.Equal(other.Message, inChat.Message);
+
+        agents.Add(Claude);
+        install.Dispose();
+        await waiting.WaitAsync(TestLimits.Wait, ct);
+
+        // Neither the other agent's step nor the chat's waited.
+        Assert.Equal(0, waits.CurrentCount);
+        Assert.Equal("/opt/ild-tools/agents/claude-code/2.1.0/wrap", await LaunchedPathPrefixAsync(host));
+    }
+
+    [Fact]
+    public async Task A_step_stops_waiting_for_an_install_that_does_not_end()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProvider();
+        using var host = NewHost(Options(), [], clock);
+        AnswerInstallerAndPath(AgentNodeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        using var install = host.Installs.Begin(ManagedAgentCatalog.ClaudeCode.Key);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var prepare = host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, () => { waiting.SetResult(); return Task.CompletedTask; }, ct);
+        await waiting.Task.WaitAsync(TestLimits.Wait, ct);
+        clock.Advance(TimeSpan.FromMinutes(15));
+
+        var ex = await Assert.ThrowsAsync<AgentUnavailableException>(() => prepare.WaitAsync(TestLimits.Wait, ct));
+        Assert.StartsWith("Claude Code was still not installed after waiting 15 minutes.", ex.Message);
     }
 
     [Fact]
@@ -1945,7 +2081,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains("node@99", ex.Message);
         Assert.Contains("no version of node matches 99", ex.Message);
         Assert.Empty(_api.Containers());
-        Assert.Equal(["ild-tools-toolchains"], _api.Volumes());
+        Assert.Equal(["ild-tools-agents", "ild-tools-toolchains"], _api.Volumes());
     }
 
     [Fact]
@@ -1988,17 +2124,16 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_run_that_needs_nothing_from_the_store_does_not_touch_it_but_can_still_install_globally()
+    public async Task A_run_that_names_no_tool_gets_only_the_agents_node_from_the_store_and_can_still_install_globally()
     {
-        var installs = AnswerInstaller();
+        var installs = AnswerInstaller(AgentNodeLine);
 
         await CreateRunAsync(_host, _run, MakeBaseRepository());
 
-        Assert.Empty(installs);
-        Assert.DoesNotContain("ild-tools-agents", _api.Volumes());
+        Assert.Equal("agentnode=node@24", Assert.Single(installs)[^1]);
         var env = _api.Container(Name(_run))!["Env"]!.AsArray().Select(e => e!.GetValue<string>()).ToList();
         Assert.Contains($"NPM_CONFIG_PREFIX={RunPaths.HomeDirectory(_run)}/.local", env);
-        Assert.Contains($"PATH={RunPaths.HomeDirectory(_run)}/.local/bin:{RunToolEnvironment.ImagePath}", env);
+        Assert.Contains($"PATH={RunPaths.HomeDirectory(_run)}/.local/bin:/opt/ild-tools/mise/installs/node/24/bin:{RunToolEnvironment.ImagePath}", env);
     }
 
     [Fact]
@@ -3100,6 +3235,32 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_agent_added_to_a_run_is_kept_by_a_prune_and_nothing_is_pruned_when_it_cannot_be_read()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agents = new List<RunAgent>();
+        using var host = NewHost(Options(), agents);
+        AnswerPrune(null, AgentNodeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        agents.Add(Claude);
+        var prunes = AnswerPrune(null, ClaudeLine);
+        await host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct);
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.NotEmpty(prunes);
+        Assert.All(prunes, p => Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", p.Script));
+
+        prunes.Clear();
+        File.WriteAllText(Assert.Single(Directory.GetFiles(Path.Combine(_scratch, "run-agents"))), "{");
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Empty(prunes);
+        Assert.Contains(_log.Warnings, w => w.Contains("not pruned", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct));
+    }
+
+    [Fact]
     public async Task Pruning_names_the_paths_of_stopped_runs_and_of_other_ilds_runs_too()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -3315,7 +3476,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync(host, _run, repo);
 
         // The installer's zone is the folder named for node 20.19.1, which the toolchains installer reported.
-        Assert.Equal(2, installs.Count);
+        Assert.Equal(3, installs.Count);
         Assert.Contains(BindsOf(_api.Container(Name(_run))!), b => b.StartsWith($"ild-tools-repo-{Repo:N}:", StringComparison.Ordinal));
         Assert.NotEqual(
             RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.1"]),

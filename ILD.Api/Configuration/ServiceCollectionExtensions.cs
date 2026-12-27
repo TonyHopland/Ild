@@ -124,6 +124,7 @@ public static class ServiceCollectionExtensions
             {
                 Probe = sp.GetRequiredService<NetworkEnforcementProbe>(),
                 Refusals = sp.GetRequiredService<InstallerRefusals>(),
+                Installs = sp.GetRequiredService<AgentInstallsUnderWay>(),
                 // The lasting copy of the preview data repositories keep; each run works on a copy of its own.
                 PreviewData = new PreviewDataStore(PreviewVolumes.Root(config), sp.GetRequiredService<ILogger<PreviewDataStore>>())
                 {
@@ -180,6 +181,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IConnectionTester, ConnectionTester>();
         services.AddScoped<IPackageFeedResolver, PackageFeedResolver>();
         services.AddHttpClient<IManagedAgentService, ManagedAgentService>();
+        services.AddSingleton<AgentInstallsUnderWay>();
         services.AddSingleton<ManagedAgentProvisioner>();
         services.AddSingleton<IManagedAgentProvisioner>(sp => sp.GetRequiredService<ManagedAgentProvisioner>());
         services.AddHostedService(sp => sp.GetRequiredService<ManagedAgentProvisioner>());

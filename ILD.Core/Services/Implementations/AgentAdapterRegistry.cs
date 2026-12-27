@@ -1,4 +1,6 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.CliConfigure;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Core.Services.Interfaces;
@@ -40,13 +42,13 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
         {
             var adapter = (IAgentAdapter)ActivatorUtilities.CreateInstance(_sp, adapterType);
             return _sp.GetService<IManagedAgentUsage>() is { } usage
-                ? new LeasingAdapter(adapter, usage, provider.Type)
+                ? new LeasingAdapter(adapter, usage, provider.Type, _sp.GetService<IRunCommands>())
                 : adapter;
         };
     }
 
     /// <summary>Holds the managed agent's in-use lease for exactly the duration of each execution.</summary>
-    private sealed class LeasingAdapter(IAgentAdapter inner, IManagedAgentUsage usage, string providerType) : IAgentAdapter
+    private sealed class LeasingAdapter(IAgentAdapter inner, IManagedAgentUsage usage, string providerType, IRunCommands? runs) : IAgentAdapter
     {
         public string Name => inner.Name;
         public string[] SupportedProviderTypes => inner.SupportedProviderTypes;
@@ -59,6 +61,8 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
 
         public async Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context)
         {
+            try { await PrepareAgentAsync(context); }
+            catch (AgentUnavailableException ex) { return NodeExecutionResult.Fail(ex.Message, failure: FailureKind.Failed); }
             using var lease = usage.Acquire(providerType);
             return await inner.ExecuteAsync(context);
         }
@@ -68,6 +72,8 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
 
         public async Task<InteractiveAgent> OpenInteractiveAsync(AgentExecutionContext context)
         {
+            try { await PrepareAgentAsync(context); }
+            catch (AgentUnavailableException ex) { throw new AgentTerminalRefusedException(ex.Message); }
             // Held for as long as the terminal is open, as the CLI in it runs from the install.
             var lease = usage.Acquire(providerType);
             try
@@ -84,6 +90,20 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
                 lease?.Dispose();
                 throw;
             }
+        }
+
+        // A provider with a binary of its own does not launch ILD's agent. One whose path ends in the agent's name does: a run or
+        // chat in a container launches a rooted path by its file name, from its own PATH.
+        private Task PrepareAgentAsync(AgentExecutionContext context)
+        {
+            if (runs is null || ManagedAgentCatalog.Find(providerType) is not { } agent)
+                return Task.CompletedTask;
+            var binary = AiProviderConfig.Parse(context.Provider.Config).BinaryPath;
+            if (binary is not null && binary != agent.BinaryName && !(Path.IsPathRooted(binary) && Path.GetFileName(binary) == agent.BinaryName))
+                return Task.CompletedTask;
+            var progress = context.ProgressCallback;
+            return runs.PrepareAgentAsync(context.RunContext.WorktreePath, agent,
+                progress is null ? null : () => progress($"Waiting for {agent.DisplayName} to be installed…\n"), context.Cancel);
         }
     }
 

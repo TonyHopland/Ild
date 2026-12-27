@@ -65,7 +65,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
     private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
-        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -445,6 +445,19 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
     private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@24.11.0"]);
 
     [Fact]
+    public async Task A_run_made_with_no_agent_installed_still_mounts_the_agents_zone()
+    {
+        var host = NewHost(Options(toolsClaim: "ild-tools"), []);
+        var installs = AnswerInstallers(AgentNodeLine);
+
+        await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), TestContext.Current.CancellationToken);
+
+        Assert.Equal("agentnode=node@24", Assert.Single(installs).Command[^1]);
+        var mounts = _api.Get<V1Pod>("pods", Name(_run))!.Spec.Containers.Single().VolumeMounts;
+        Assert.Contains(mounts, m => m.MountPath == RunToolStore.Root && m.SubPath == "ild" && m.ReadOnlyProperty == true);
+    }
+
+    [Fact]
     public async Task An_installer_pod_reaches_only_ilds_proxy_through_a_policy_made_first_and_removed_with_it()
     {
         var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")]);
@@ -566,7 +579,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
 
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(("package.json", "{}")), "b", Repo), TestContext.Current.CancellationToken);
 
-        var spec = Installer(Assert.Single(installs).Pod).Spec;
+        var spec = Installer(Assert.Single(installs, i => i.Command.Contains("tool=node@24")).Pod).Spec;
         var init = Assert.Single(spec.InitContainers);
         Assert.Equal(["mkdir", "-p", "/claim/toolchains"], init.Command);
         Assert.All(spec.Containers.Single().VolumeMounts, m => Assert.NotNull(m.SubPath));
@@ -2369,7 +2382,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(("package.json", "{}")), "b", Repo), ct);
 
         Assert.Empty(seen);
-        var resources = Installer(Assert.Single(_installerPods.Keys)).Spec.Containers.Single().Resources;
+        var resources = Installer(_installerPods.Keys.First()).Spec.Containers.Single().Resources;
         Assert.Equal("100m", resources.Requests["cpu"].ToString());
         Assert.Equal("256Mi", resources.Requests["memory"].ToString());
         Assert.Null(resources.Limits);

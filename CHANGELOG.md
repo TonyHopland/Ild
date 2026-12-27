@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A step waits for its agent CLI to be installed, and Retry works on a run that started without it.**
 - **Changing a repository's remote provider in its form is now saved.**
 - **A request to create a work item stays pending when its issue link is refused, so you can approve it again.**
 - **A run survives ILD or the WorkItem Server being off for long, unless its work item was moved or claimed.**

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 
 namespace ILD.Core.Services.RunHosts.Isolated;
@@ -13,6 +14,9 @@ public sealed record ExecRunHostServices
 
     /// <summary>What the egress proxy refused each toolchain installer, to name in a failed install.</summary>
     public InstallerRefusals? Refusals { get; init; }
+
+    /// <summary>The agent installs under way.</summary>
+    public AgentInstallsUnderWay? Installs { get; init; }
 
     /// <summary>Where the preview data repositories keep between runs is stored.</summary>
     public PreviewDataStore? PreviewData { get; init; }

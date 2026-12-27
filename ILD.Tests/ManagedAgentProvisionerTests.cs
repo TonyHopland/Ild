@@ -68,6 +68,31 @@ public class ManagedAgentProvisionerTests
     }
 
     [Fact]
+    public async Task An_install_is_under_way_from_the_start_until_it_ends()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var installing = new TaskCompletionSource<ManagedAgentStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var svc = new Mock<IManagedAgentService>();
+        svc.Setup(s => s.EnsureInstalledAsync("pi", It.IsAny<CancellationToken>())).Returns(installing.Task);
+        var providers = new TaskCompletionSource<IReadOnlyList<AiProvider>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAllAiProvidersAsync()).Returns(providers.Task);
+        using var sp = (ServiceProvider)BuildProvider(svc.Object, store.Object);
+        var installs = new AgentInstallsUnderWay();
+
+        await new ManagedAgentProvisioner(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<ManagedAgentProvisioner>.Instance, installs)
+            .StartAsync(ct);
+
+        // Which agents are needed is not yet known.
+        Assert.True(installs.Covers("codex"));
+        providers.SetResult([new() { Type = "pi" }]);
+        await installs.WaitAsync("codex", ct).WaitAsync(TestLimits.Wait, ct);
+        Assert.True(installs.Covers("pi"));
+        installing.SetResult(Status("pi"));
+        await installs.WaitAsync("pi", ct).WaitAsync(TestLimits.Wait, ct);
+    }
+
+    [Fact]
     public async Task StartAsync_provisions_every_managed_agent_used_by_existing_providers()
     {
         var ensured = new ConcurrentBag<string>();

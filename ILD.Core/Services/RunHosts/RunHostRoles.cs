@@ -79,6 +79,13 @@ public interface IRunHolders
 /// <summary>Running commands in a run or chat and finding out what they left running.</summary>
 public interface IRunCommands
 {
+    /// <summary>
+    /// Makes <paramref name="agent"/> launchable in the run or chat whose directory <paramref name="workingDirectory"/> is, before a step that
+    /// needs it: waits, with a limit, for an install of it under way, calling <paramref name="onWaiting"/> first, and adds it to a run
+    /// made without it. Throws <see cref="AgentUnavailableException"/> when it cannot be had. A host that looks the CLI up at each launch has nothing to do.
+    /// </summary>
+    Task PrepareAgentAsync(string workingDirectory, ManagedAgent agent, Func<Task>? onWaiting, CancellationToken ct = default) => Task.CompletedTask;
+
     /// <summary>Start a command in the run and hand back its streams. The command ends with <see cref="IRunProcess.WaitForExitAsync"/> or <see cref="IRunProcess.TryKill"/>.</summary>
     Task<IRunProcess> StartCommandAsync(RunCommand command, CancellationToken ct = default);
 

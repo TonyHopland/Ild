@@ -1052,6 +1052,19 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Equal(["node@24", "npm @earendil-works/pi-coding-agent@1.5.0", "node@24.5"], Installs());
     }
 
+    [Fact]
+    public void The_node_a_kept_agents_wrapper_names_is_kept_though_the_agents_node_has_moved()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        SupersedeNode();
+        With(("ILD_KEEP", Path.Combine(Root, "agents", "pi", "1.5.0", "wrap")));
+
+        Assert.Empty(Removed(Run("prune", "unused-days=30").StdOut));
+
+        With(("ILD_KEEP", ""));
+        Assert.Equal([Installs("node", "24.0")], Removed(Run("prune", "unused-days=30").StdOut));
+    }
+
     // A repository's zone as an installer for it mounts it: the folder of a set of specs is the store, named by its hash.
     private string RepositoryZone(string folder)
     {

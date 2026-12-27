@@ -1,3 +1,4 @@
+using ILD.Core.Services.RunHosts.Tools;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -138,6 +139,18 @@ public class ManagedAgentServiceTests : IDisposable
 
     private ManagedAgentService CreateService(FakeRunner runner, RegistryHandler handler)
         => new(new HttpClient(handler), runner, _dataRoot, logger: null);
+
+    [Fact]
+    public void A_run_is_given_no_agent_older_than_ILD_can_launch()
+    {
+        var agent = ManagedAgentCatalog.OpenCode;
+        var package = Path.Combine(ManagedAgentInstall.VersionDir(_dataRoot, agent, "old"), "node_modules", agent.NpmPackage!);
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{"version":"1.9.0"}""");
+        File.WriteAllText(ManagedAgentInstall.PointerFile(_dataRoot, agent), "old");
+
+        Assert.Empty(RunAgent.Installed(_dataRoot));
+    }
 
     [Fact]
     public async Task GetStatus_reports_update_available_when_installed_is_behind()
