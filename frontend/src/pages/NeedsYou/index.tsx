@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { RequestDrafts } from "../../components/requestDrafts";
 import WorkItemFilters from "../../components/WorkItemFilters";
@@ -223,7 +223,8 @@ export default function NeedsYou() {
 
   const inboxRef = useRef<HTMLDivElement>(null);
   const orderedIds = ordered.map((e) => e.id).join("\n");
-  useEffect(() => {
+  // A layout effect, so a key pressed right after a selection is drawn moves from that selection.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       if ((key !== "j" && key !== "k") || !isShortcutEvent(e, inboxRef.current)) return;
