@@ -51,17 +51,33 @@ public sealed class RunDeleterTests : IDisposable
     private async Task<string> StateOfAsync(Request request) => (await _requests.GetAsync(request.Id, Ct))!.State;
 
     [Fact]
-    public async Task The_runs_files_are_removed_before_its_row()
+    public async Task The_runs_files_are_removed_and_its_checks_ended_before_its_row()
     {
         _reclaimer.Setup(r => r.ReclaimLocalStateAsync(_run)).Returns(async () =>
         {
             Assert.NotNull(await _db.LoopRuns.GetByIdAsync(_run.Id));
             return true;
         });
+        _checks.Setup(c => c.CancelRunAsync(_run.Id)).Returns(async () => Assert.NotNull(await _db.LoopRuns.GetByIdAsync(_run.Id)));
 
         Assert.Equal(RunDeletion.Deleted, await Deleter().DeleteAsync(_run, Ct));
 
         Assert.Null(await _db.LoopRuns.GetByIdAsync(_run.Id));
+        _checks.Verify(c => c.CancelRunAsync(_run.Id), Times.Once);
+        _checks.Verify(c => c.ReleaseRun(_run.Id), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_run_that_is_running_again_keeps_its_row_and_its_checks()
+    {
+        _run.Status = LoopRunStatus.Running;
+        await _db.Context.SaveChangesAsync(Ct);
+
+        Assert.Equal(RunDeletion.NotFound, await Deleter().DeleteAsync(_run, Ct));
+
+        Assert.NotNull(await _db.LoopRuns.GetByIdAsync(_run.Id));
+        _checks.Verify(c => c.CancelRunAsync(It.IsAny<Guid>()), Times.Never);
+        _checks.Verify(c => c.ReleaseRun(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]

@@ -198,8 +198,10 @@ public class WorktreeRetentionSweeperTests
         var workItems = WorkItemsReturning(workItemId, RemoteWorkItemStatus.Done);
 
         await BuildSweeper(db, workItems.Object, ReclaimerReturning(false).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
-        await BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+        var retry = ReclaimerReturning(true);
+        await BuildSweeper(db, workItems.Object, retry.Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
 
+        retry.Verify(r => r.ReclaimLocalStateAsync(It.Is<LoopRun>(x => x.Id == run.Id)), Times.AtLeastOnce);
         Assert.Null(await db.LoopRuns.GetByIdAsync(run.Id));
     }
 
