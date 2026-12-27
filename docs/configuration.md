@@ -197,10 +197,11 @@ A manifest names only the newest build, so **Update** installs that one, automat
 Coding-agent CLIs report usage to their vendors unless `DO_NOT_TRACK` is set.
 ILD passes its own value to every container and pod it starts one in; under
 `dotnet run` they inherit it. Compose defaults it to `1`; on Kubernetes, set it
-on ILD's pod. Blank (`DO_NOT_TRACK=`) turns it off for every CLI; `0` does not,
-as some only check that the variable exists. Each CLI decides whether to honour
-it, and some have their own switch — the Pi adapter sets `PI_TELEMETRY=0`. What
-can leave the container at all is settled by the egress limits below, not by this.
+on ILD's pod. In containers and pods, blank (`DO_NOT_TRACK=`) turns it off for
+every CLI; under `dotnet run`, unset it instead. `0` does not turn it off, as
+some only check that the variable exists. Each CLI decides whether to honour it,
+and some have their own switch — the Pi adapter sets `PI_TELEMETRY=0`. What can
+leave the container at all is settled by the egress limits below, not by this.
 
 ## Work item attachments
 
