@@ -27,7 +27,10 @@ public interface IRequestStore
     /// </summary>
     Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct);
 
-    /// <summary>Newest first. A filter left null does not narrow the list.</summary>
+    /// <summary>Whether the request is about an item of another WorkItem Server than the one in use.</summary>
+    Task<bool> IsOfAnotherServerAsync(Request request, CancellationToken ct);
+
+    /// <summary>Newest first. A filter left null does not narrow the list. Only of the WorkItem Server in use, unless the query says otherwise.</summary>
     Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct);
 
     Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct);
@@ -79,7 +82,8 @@ public sealed record RequestQuery(
     Guid? RequesterId = null,
     string? State = null,
     string? Kind = null,
-    IReadOnlyCollection<Guid>? RequesterIds = null);
+    IReadOnlyCollection<Guid>? RequesterIds = null,
+    bool OfEveryServer = false);
 
 /// <param name="Request">The stored request; null when the work item already had too many pending.</param>
 /// <param name="Superseded">The requester's earlier pending requests this one replaced.</param>

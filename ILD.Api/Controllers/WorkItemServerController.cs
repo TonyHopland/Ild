@@ -89,21 +89,29 @@ public class WorkItemServerController : ControllerBase
         // No pass claims an item while the address it claims from is being changed.
         using var turn = await _claimGate.EnterAsync(ct);
         var previous = (await _store.GetByKeyAsync(AppSettingKeys.WorkItemServerUrl, ct))?.Value ?? string.Empty;
+        var moved = url.TrimEnd('/') != previous.TrimEnd('/');
+        var known = (await _store.GetByKeyAsync(AppSettingKeys.WorkItemServerId, ct))?.Value;
         Guid? answered = null;
-        if (!string.IsNullOrEmpty(previous) && url.TrimEnd('/') != previous.TrimEnd('/'))
+        if (moved)
         {
             answered = await ServerAtAsync(url, request.ApiKey, ct);
-            var known = (await _store.GetByKeyAsync(AppSettingKeys.WorkItemServerId, ct))?.Value;
             // The same server at a new address says it is the one the runs are on.
-            if ((answered is null || answered.ToString() != known) && (await _runs.GetActiveRunsAsync()).Count > 0)
+            if (!string.IsNullOrEmpty(previous) && (answered is null || answered.ToString() != known) && (await _runs.GetActiveRunsAsync()).Count > 0)
                 return Conflict(new { error = RunsAreLive });
         }
 
         await _store.UpsertAsync(AppSettingKeys.WorkItemServerUrl, url, ct);
         if (answered is { } server)
         {
+            // What no server was known for belongs to the first one that says which it is.
+            if (known is null) await _runs.SetRunsServerAsync(server);
             await _store.UpsertAsync(AppSettingKeys.WorkItemServerId, server.ToString(), ct);
             await _store.UpsertAsync(AppSettingKeys.WorkItemServerAnsweredUrl, url, ct);
+        }
+        else if (moved && known is not null)
+        {
+            // Which server is there is not known, so nothing recorded for the earlier one may count until one answers.
+            await _store.UpsertAsync(AppSettingKeys.WorkItemServerId, Guid.NewGuid().ToString(), ct);
         }
 
         // Only overwrite the secret when a new value is supplied so the UI can

@@ -1211,6 +1211,8 @@ export interface AiRequest {
     grantName: string | null;
     /** Whether the person reading can open the requester. */
     linkable: boolean;
+    /** The requesting run is on another WorkItem Server, so its item number is not one of this server's. */
+    onAnotherServer?: boolean;
   };
   /** What is to be done, by kind. The loop template's `document` only comes when one request is read. */
   payload: Record<string, unknown>;

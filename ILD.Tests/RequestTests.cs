@@ -89,6 +89,28 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_request_about_an_item_of_another_server_is_not_carried_out_and_stays_pending()
+    {
+        var (one, another) = (Guid.NewGuid(), Guid.NewGuid());
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, one.ToString(), Ct);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, another.ToString(), Ct);
+
+        var decisions = new[]
+        {
+            await _service.ApproveAsync(created.Id, TestActors.Human, Ct),
+            await _service.RejectAsync(created.Id, null, TestActors.Human, Ct),
+            await _service.WithdrawAsync(created.Id, created.RequesterKind, created.RequesterId, Ct),
+        };
+
+        Assert.All(decisions, d => Assert.Equal(RequestDecisionOutcome.StillPending, d.Outcome));
+        Assert.All(decisions, d => Assert.Contains("another WorkItem Server", d.Error));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
+        _manager.Verify(m => m.MoveAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_rejection_without_a_reason_keeps_none()
     {
         var created = (await AskOpenPrAsync(Guid.NewGuid())).Request!;

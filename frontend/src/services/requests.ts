@@ -100,7 +100,7 @@ const fromGrant = (request: AiRequest) =>
 function sourceOf(request: AiRequest) {
   const { requester } = request;
   const gone =
-    (requester.kind === "run" && requester.workItemId === null) ||
+    (requester.kind === "run" && requester.workItemId === null && !requester.onAnotherServer) ||
     (requester.kind === "chat" && requester.ownerName === null);
   return {
     kind: (gone

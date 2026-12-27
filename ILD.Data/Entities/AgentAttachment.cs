@@ -7,7 +7,7 @@ namespace ILD.Data.Entities;
 /// of who sent it (ADR-0025), so this instance records it, keyed by the attachment id. The work item and the run live
 /// elsewhere or may be purged, so neither is a foreign key; a row for an attachment that is gone is harmless.
 /// </summary>
-public class AgentAttachment
+public class AgentAttachment : IWorkItemRecord
 {
     [Key]
     public Guid AttachmentId { get; set; }
@@ -19,4 +19,8 @@ public class AgentAttachment
     public Guid LoopRunId { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    public Guid? ServerId { get; set; }
+
+    Guid? IWorkItemRecord.MadeForRun => LoopRunId;
 }

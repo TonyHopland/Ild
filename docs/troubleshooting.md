@@ -46,7 +46,7 @@ It waits for the WorkItem Server and goes on by itself once that answers. If it 
 
 **A new WorkItem Server address is refused, or a run says its item is on another WorkItem Server**
 
-Item numbers overlap between servers, so a run stays with the server it began on. Finish or cancel the live runs before you change the address, or, if you moved that server, enter its new address once it answers there. A run of a server ILD no longer uses can only be cancelled; its work stays for the retention time.
+Item numbers overlap between servers, so a run stays with the server it began on. Finish or cancel the live runs before you change the address, or, if you moved that server, enter its new address once it answers there. A run of a server ILD no longer uses can only be cancelled; its work stays for the retention time. Selected and followed items, wake-ups and requests recorded for the earlier server do not count meanwhile, so another item with the same number gets none of them; they count again once ILD uses that server.
 
 **"The WorkItem Server did not answer. Nothing was changed."**
 

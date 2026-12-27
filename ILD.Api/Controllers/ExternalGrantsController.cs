@@ -4,6 +4,7 @@ using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
+using ILD.Data.Stores;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -184,7 +185,7 @@ public class ExternalGrantsController : ControllerBase
     /// </summary>
     private async Task<IReadOnlyList<object>> PendingRequestsAsync(Guid grantId, CancellationToken ct)
     {
-        var pending = await _db.Requests.AsNoTracking()
+        var pending = await (await _db.Requests.AsNoTracking().OfThisServerAsync(_db, ct))
             .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.State == RequestStates.Pending)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync(ct);

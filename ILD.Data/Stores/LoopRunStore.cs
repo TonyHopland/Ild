@@ -46,6 +46,7 @@ public class LoopRunStore : ILoopRunStore
         await unnamed.ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, serverId));
         foreach (var run in _db.ChangeTracker.Entries<LoopRun>().Where(e => e.Entity.ServerId == null && (runIds?.Contains(e.Entity.Id) ?? true)).ToList())
             SetUnchanged(run.Property(r => r.ServerId), serverId);
+        if (runIds is null) await _db.NameServerOfRecordsAsync(serverId);
     }
 
     public async Task<IReadOnlyList<LoopRun>> GetRunsWithItemToMoveAsync()
@@ -989,11 +990,13 @@ public class LoopRunStore : ILoopRunStore
             .Select(r => r.Id)
             .ToListAsync();
 
+    private Task<IQueryable<WorkItemStatusReason>> StatusReasonsAsync() => _db.WorkItemStatusReasons.OfThisServerAsync(_db);
+
     public async Task<WorkItemStatusReason?> GetWorkItemStatusReasonAsync(string workItemId)
-        => await _db.WorkItemStatusReasons.AsNoTracking().FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
+        => await (await StatusReasonsAsync()).AsNoTracking().FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
 
     public async Task<IReadOnlyDictionary<string, WorkItemStatusReason>> GetWorkItemStatusReasonsAsync(IReadOnlyCollection<string> workItemIds)
-        => await _db.WorkItemStatusReasons.AsNoTracking()
+        => await (await StatusReasonsAsync()).AsNoTracking()
             .Where(r => workItemIds.Contains(r.WorkItemId))
             .ToDictionaryAsync(r => r.WorkItemId, StringComparer.Ordinal);
 
@@ -1003,7 +1006,7 @@ public class LoopRunStore : ILoopRunStore
         var at = DateTime.UtcNow;
         if (await UpdateWorkItemStatusReasonAsync(workItemId, text, at)) return;
 
-        var row = new WorkItemStatusReason { WorkItemId = workItemId, Text = text, At = at };
+        var row = new WorkItemStatusReason { Id = Guid.NewGuid(), WorkItemId = workItemId, Text = text, At = at };
         _db.WorkItemStatusReasons.Add(row);
         try
         {
@@ -1021,12 +1024,12 @@ public class LoopRunStore : ILoopRunStore
     }
 
     private async Task<bool> UpdateWorkItemStatusReasonAsync(string workItemId, string text, DateTime at)
-        => await _db.WorkItemStatusReasons
+        => await (await StatusReasonsAsync())
             .Where(r => r.WorkItemId == workItemId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Text, text).SetProperty(r => r.At, at)) > 0;
 
     public async Task ClearWorkItemStatusReasonAsync(string workItemId)
-        => await _db.WorkItemStatusReasons.Where(r => r.WorkItemId == workItemId).ExecuteDeleteAsync();
+        => await (await StatusReasonsAsync()).Where(r => r.WorkItemId == workItemId).ExecuteDeleteAsync();
 
     public async Task<bool> DeleteAsync(Guid runId)
     {

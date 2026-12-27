@@ -57,8 +57,9 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
         var rows = _db.NetworkLogEntries.AsNoTracking().AsQueryable();
         if (query.RunId is { } runId) rows = rows.Where(l => l.RunId == runId);
         if (query.ChatSessionId is { } chatId) rows = rows.Where(l => l.ChatSessionId == chatId);
+        var server = await _db.WorkItemServerIdAsync(ct);
         if (query.WorkItemId is { } workItemId)
-            rows = rows.Where(l => l.WorkItemId != null && l.WorkItemId.ToLower() == workItemId.ToLower());
+            rows = rows.OfServer(server).Where(l => l.WorkItemId != null && l.WorkItemId.ToLower() == workItemId.ToLower());
         if (query.Before is { } before)
         {
             var beforeId = query.BeforeId ?? Guid.Empty;
@@ -68,6 +69,8 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
             .OrderByDescending(l => l.Timestamp).ThenByDescending(l => l.Id)
             .Take(query.Take + 1)
             .ToListAsync(ct);
+        foreach (var entry in page.Where(l => l.IsOfAnotherServer(server)))
+            entry.WorkItemId = null;
         return new NetworkLogPage(page.Take(query.Take).ToList(), page.Count > query.Take);
     }
 

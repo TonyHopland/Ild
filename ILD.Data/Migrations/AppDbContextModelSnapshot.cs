@@ -37,6 +37,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("ExternalAgentGrantId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -44,11 +47,21 @@ namespace ILD.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChatSessionId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId" }, "IX_ActorSelectedWorkItems_Chat")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
 
-                    b.HasIndex("ExternalAgentGrantId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId", "ServerId" }, "IX_ActorSelectedWorkItems_Chat_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "ExternalAgentGrantId", "WorkItemId" }, "IX_ActorSelectedWorkItems_Grant")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "ExternalAgentGrantId", "WorkItemId", "ServerId" }, "IX_ActorSelectedWorkItems_Grant_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("ActorSelectedWorkItems");
                 });
@@ -153,6 +166,9 @@ namespace ILD.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ServerId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("WorkItemId")
@@ -499,6 +515,9 @@ namespace ILD.Data.Migrations
                     b.Property<DateTime>("FollowedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -508,8 +527,13 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex("WorkItemId");
 
-                    b.HasIndex("ChatSessionId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId" }, "IX_ChatFollowedWorkItems_Chat")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId", "ServerId" }, "IX_ChatFollowedWorkItems_Chat_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("ChatFollowedWorkItems");
                 });
@@ -858,6 +882,9 @@ namespace ILD.Data.Migrations
                         .HasColumnType("text");
 
                     b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ServerId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("WorkItemId")
@@ -1793,6 +1820,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("RunId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone");
 
@@ -2090,6 +2120,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("RunNodeId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Snapshot")
                         .HasColumnType("text");
 
@@ -2120,7 +2153,11 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex(new[] { "RequesterKind", "RequesterId", "TargetKey" }, "IX_Requests_Requester_Target_Pending")
                         .IsUnique()
-                        .HasFilter("\"State\" = 'pending'");
+                        .HasFilter("\"State\" = 'pending' AND \"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "RequesterKind", "RequesterId", "TargetKey", "ServerId" }, "IX_Requests_Requester_Target_Pending_Server")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'pending' AND \"ServerId\" IS NOT NULL");
 
                     b.ToTable("Requests");
                 });
@@ -2237,17 +2274,33 @@ namespace ILD.Data.Migrations
 
             modelBuilder.Entity("ILD.Data.Entities.WorkItemStatusReason", b =>
                 {
-                    b.Property<string>("WorkItemId")
-                        .HasColumnType("text");
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.HasKey("WorkItemId");
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "WorkItemId" }, "IX_WorkItemStatusReasons_WorkItem")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "WorkItemId", "ServerId" }, "IX_WorkItemStatusReasons_WorkItem_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("WorkItemStatusReasons");
                 });

@@ -120,7 +120,7 @@ public sealed class WorkItemChangeWatcher(
     /// <summary>The grant's own requests on the item with their states, so a decision (ADR-0048) moves the fingerprint.</summary>
     private async Task<string> RequestsOfGrantAsync(string workItemId, Guid grantId, CancellationToken ct)
     {
-        var requests = await db.Requests.AsNoTracking()
+        var requests = await (await db.Requests.AsNoTracking().OfThisServerAsync(db, ct))
             .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.WorkItemId == workItemId)
             .Select(r => new { r.Id, r.State, r.DecidedAt })
             .ToListAsync(ct);

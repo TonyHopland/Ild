@@ -68,6 +68,15 @@ describe("a pending request", () => {
 
     renderCard({
       ...base,
+      requester: { ...base.requester, workItemId: null, onAnotherServer: true },
+    });
+    expect(screen.getByTestId("request-source").textContent).toContain(
+      "A run on another WorkItem Server",
+    );
+    cleanup();
+
+    renderCard({
+      ...base,
       requester: {
         ...base.requester,
         kind: "grant",

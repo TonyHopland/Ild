@@ -17,6 +17,7 @@ function LoopTemplateProposalSource({ proposal }: { proposal: LoopTemplatePropos
         Run on #{source.workItemId}
       </Link>
     );
+  if (source.kind === "run") return <>A run on another WorkItem Server</>;
   if (source.kind === "chat" && source.chatSessionId && source.linkable)
     return <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>A chat</Link>;
   if (source.kind === "chat") return <>Another user's chat</>;
