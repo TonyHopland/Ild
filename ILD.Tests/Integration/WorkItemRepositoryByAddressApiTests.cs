@@ -179,6 +179,11 @@ public sealed class WorkItemRepositoryByAddressApiTests
         Assert.Equal(2, written.GetProperty("written").GetInt32());
         Assert.Equal((OwnersAddress, OwnersAddress, "example.com/not/here"),
             (await AddressAsync(host, first), await AddressAsync(host, second), await AddressAsync(host, another)));
+
+        var unreadable = await host.WrittenElsewhereAsync("unreadable", host.OwnersId, "widgets");
+        var alsoUnreadable = await host.WrittenElsewhereAsync("also unreadable", host.OwnersId, "gadgets");
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(host.Human, unreadable, host.OwnersId, "widgets")).StatusCode);
+        Assert.Equal((OwnersAddress, "gadgets"), (await AddressAsync(host, unreadable), await AddressAsync(host, alsoUnreadable)));
     }
 
     private static HttpClient AgentOf(ApiFactory ild)

@@ -20,7 +20,8 @@ public sealed record RepositoryQuestion(
 public sealed record RepositoryChoice(Guid Id, string Name, string? Address);
 
 /// <summary>The work item names a repository here, or no repository at all, or no longer the address the answer is about.</summary>
-public sealed class NoRepositoryQuestionException() : Exception("The work item does not wait for its repository to be confirmed.");
+public sealed class NoRepositoryQuestionException(string message = "The work item does not wait for its repository to be confirmed.")
+    : Exception(message);
 
 /// <summary>
 /// Gives work items the address of the repository a person says they belong to. Those that store one repository id and no address
@@ -72,7 +73,8 @@ public sealed class RepositoryConfirmation(
         var opts = await options.ResolveForRepositoryAsync(null, ct);
         var addresses = await addressBook.ReadAsync(ct);
         if (await AskedAsync(opts, addresses, workItemId, ct) is not { } asked) return null;
-        if (asked.Address != replaced) throw new NoRepositoryQuestionException();
+        if (asked.Address != replaced)
+            throw new NoRepositoryQuestionException("The work item's address changed meanwhile, so nothing was written. Open it again.");
 
         var names = await nameBook.ReadAsync(ct);
         var several = addresses.Matches(address).Count > 1;
@@ -109,7 +111,10 @@ public sealed class RepositoryConfirmation(
         {
             if (addresses.Matches(stored).Count > 0) throw new NoRepositoryQuestionException();
             var old = RepositoryAddress.Normalize(stored);
-            var sharing = all.Where(w => w.Ild?.RepositoryAddress is { } other && RepositoryAddress.Normalize(other) == old && w.Claim?.IsHeldElsewhere != true);
+            // An address ILD cannot read has no normalised form, and is the same only as the very same text.
+            var sharing = all.Where(w => w.Ild?.RepositoryAddress is { } other
+                && (other == stored || (old is not null && RepositoryAddress.Normalize(other) == old))
+                && w.Claim?.IsHeldElsewhere != true);
             return new Asked(item, stored, sharing.ToList());
         }
         if (item.StoredRepositoryId is not { } repositoryId) throw new NoRepositoryQuestionException();
