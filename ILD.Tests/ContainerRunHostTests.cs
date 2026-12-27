@@ -59,11 +59,18 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             "ILD_RUN_MEMORY_LIMIT" => "512Mi",
             "ILD_NETWORK_PROXY_PORT" => "3128",
             "GIT_AUTHOR_NAME" => "Ada",
+            "DO_NOT_TRACK" => "1",
             _ => null,
         }) with { ReadyTimeout = TestLimits.Wait };
 
     private static readonly string[] AdaIdentity =
         ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"];
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void A_missing_or_empty_do_not_track_is_not_passed_on(string? value)
+        => Assert.Empty(AgentTelemetry.From(_ => value));
 
     // Not the store's installers and volumes.
     private static bool IsTheRuns(string created) => !created.Contains("/ild-tools-", StringComparison.Ordinal);
@@ -182,6 +189,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var env = container["Env"]!.AsArray().Select(c => c!.GetValue<string>()).ToList();
         Assert.Contains($"HOME={RunPaths.HomeDirectory(_run)}", env);
         Assert.Equal(AdaIdentity, env.Where(IsGitIdentity).Order(StringComparer.Ordinal));
+        Assert.Contains("DO_NOT_TRACK=1", env);
     }
 
     [Fact]
@@ -2708,6 +2716,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Equal(4096L, host["PidsLimit"]!.GetValue<long>());
         Assert.True(_api.Network(ChatContainer)!["Internal"]!.GetValue<bool>());
         Assert.Equal(AdaIdentity, container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).Where(IsGitIdentity).Order(StringComparer.Ordinal));
+        Assert.Contains("DO_NOT_TRACK=1", container["Env"]!.AsArray().Select(e => e!.GetValue<string>()));
     }
 
     [Fact]
@@ -3118,6 +3127,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Null(config["Labels"]![RunPaths.RunLabel]);
         Assert.Empty(_api.Networks());
         Assert.DoesNotContain(_api.Volumes(), v => v != "ild-tools-agents");
+        Assert.Contains("DO_NOT_TRACK=1", config["Env"]!.AsArray().Select(v => v!.GetValue<string>()));
         Assert.Contains("PATH=/opt/ild-tools/agents/claude-code/2.1.0/wrap:/tmp/home/.local/bin:/opt/ild-tools/mise/installs/node/24/bin:" + RunToolEnvironment.ImagePath,
             config["Env"]!.AsArray().Select(v => v!.GetValue<string>()));
         Assert.NotNull(seen);
