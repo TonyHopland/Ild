@@ -45,7 +45,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Add an agent](docs/screenshots/AddAgent.png)
 
-**2. Add a repository** — **Settings → Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository.
+**2. Add a repository** — **Settings → Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository. Issues may live on another server than the code.
 
 ![Add a repository](docs/screenshots/AddRepository.png)
 
@@ -55,7 +55,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ### Features
 
-**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
+**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. The tag naming the loop a card will run is highlighted.
 
 ![Taskboard](docs/screenshots/TaskboardOverview.png)
 
