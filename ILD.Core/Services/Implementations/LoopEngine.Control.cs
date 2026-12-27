@@ -214,9 +214,8 @@ public sealed partial class LoopEngine
 
     public async Task DrainForShutdownAsync(TimeSpan timeout)
     {
-        // Snapshot the owned runs before touching any of them: the cancellations
-        // below end each driving loop's drive
-        // as it unwinds, so asking again would miss the ones already gone.
+        // A snapshot before any of them is cancelled: a drive that ends is no longer
+        // listed, and the wait below needs all of them.
         var owned = _drives.DrivenRuns();
         if (owned.Length == 0) return;
 
