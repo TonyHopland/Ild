@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { PR_MERGE } from "../utils/nodeOutputs";
 
 // How the feedback buttons are chosen, ordered and coloured: plain rules kept
 // out of FeedbackActions, so they can be read and tested on their own.
@@ -6,11 +7,6 @@ import type { CSSProperties } from "react";
 /** The label of the button for an output: the role's verb for the two defaults, otherwise the output's own name. */
 export const outputLabel = (name: string) =>
   name === "OnSuccess" ? "Approve" : name === "OnFailure" ? "Reject" : name;
-
-// The PR merge in the list of buttons. It holds a comma, which no output name
-// can, as the actions string is split on commas: an output called "Merge" is
-// its own button.
-export const PR_MERGE = ",pr-merge";
 
 /** A button's look: one primary, Reject in danger, everything else secondary. */
 export type Tone = "btn-primary" | "btn-secondary" | "btn-danger";

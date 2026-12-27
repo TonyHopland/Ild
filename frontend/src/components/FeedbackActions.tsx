@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { isShortcutEvent } from "../utils/keyboard";
 import Icon from "./Icon";
 import {
-  PR_MERGE,
   answerStyleOf,
   answerToneOf,
   confirmToneOf,
@@ -10,6 +9,7 @@ import {
   primaryAnswerOf,
   visibleAnswersOf,
 } from "./feedbackAnswers";
+import { PR_MERGE } from "../utils/nodeOutputs";
 
 /** The confirmation behind a Merge button: whether to delete the branch, then the merge itself. */
 export function MergeConfirm({
@@ -59,7 +59,8 @@ interface FeedbackActionsProps {
   onEdge: (name: string) => void;
   /**
    * When provided, a Merge button is shown that performs the real remote merge
-   * (and optional branch delete) before the loop continues along OnSuccess.
+   * (and optional branch delete) before the loop continues along on_merged, or
+   * OnSuccess when that is not wired.
    * Only wired in for PR-awaiting-merge feedback.
    */
   onMerge?: (deleteBranch: boolean) => void;
@@ -249,7 +250,7 @@ export default function FeedbackActions({
     ) : null;
   };
   const textOf = (name: string, label: string) => {
-    const destination = destinationOf?.(name === PR_MERGE ? "OnSuccess" : name);
+    const destination = destinationOf?.(name);
     return destination ? (
       <span className="feedback-answer-text">
         <span>{label}</span>
