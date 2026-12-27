@@ -56,6 +56,8 @@ public abstract partial class ExecRunHost
     private async Task<bool> HasOnPathAsync(ExecOwner owner, ManagedAgent agent, CancellationToken ct)
     {
         var path = await ExecAsync(owner, ["/bin/sh", "-c", "printf %s \"$PATH\""], null, null, ct);
+        if (!path.Success)
+            throw new InvalidOperationException($"could not read the PATH of the run's {Noun}: {path.StdErr.Trim()}");
         return path.StdOut.Split(':').Any(entry => entry.StartsWith(AgentFolder(agent), StringComparison.Ordinal));
     }
 
@@ -93,16 +95,20 @@ public abstract partial class ExecRunHost
     // By agent key, the store folder of each agent added to the run.
     private Dictionary<string, string> AgentsAddedTo(Guid run) => ReadAgents(RunAgentsFile(run));
 
-    private Dictionary<string, string> ReadAgents(string file)
+    // Only a file that is not there means none: taken for none, one that cannot be read has its agents pruned or replaced.
+    private static Dictionary<string, string> ReadAgents(string file)
     {
         try
         {
-            return File.Exists(file) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) ?? [] : [];
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) ?? [];
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            Logger?.LogWarning(ex, "Could not read the agents added to a run from {File}", file);
-            return [];
+            throw new InvalidOperationException($"could not read the agents added to a run from {file}: {ex.Message}", ex);
         }
     }
 

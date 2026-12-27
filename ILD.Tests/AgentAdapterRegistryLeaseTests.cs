@@ -120,6 +120,22 @@ public class AgentAdapterRegistryLeaseTests
         Assert.False(probe.Entered.Task.IsCompleted);
     }
 
+    [Theory]
+    [InlineData("/usr/local/bin/opencode", true)]
+    [InlineData("/usr/local/bin/opencode-nightly", false)]
+    public async Task Only_a_provider_whose_binary_is_not_the_agents_launches_without_preparing_it(string binaryPath, bool prepared)
+    {
+        var runs = new Mock<IRunCommands>();
+        var (registry, _, probe) = Build(runs.Object);
+        var provider = Provider("opencode");
+        provider.Config = $$"""{"binaryPath":"{{binaryPath}}"}""";
+        probe.Release.SetResult();
+
+        await registry.ResolveForProvider(provider)().ExecuteAsync(ContextFor(provider));
+
+        runs.Verify(r => r.PrepareAgentAsync("/tmp/none", ManagedAgentCatalog.OpenCode, null, It.IsAny<CancellationToken>()), prepared ? Times.Once() : Times.Never());
+    }
+
     [Fact]
     public async Task A_provider_type_that_is_not_a_managed_agent_holds_no_lease()
     {

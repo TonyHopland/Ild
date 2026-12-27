@@ -673,6 +673,14 @@ public static class RunToolStore
               return 0
             fi
           done
+          # A kept agent's wrapper starts it on the Node it names, which may be older than the one the manifests name now.
+          for d in "$root"/agents/*/*/; do
+            d="${d%/}"
+            if [ -d "$d/wrap" ] && referenced "$d"; then
+              find "$d/wrap" -type f -exec sed -n 's/^exec "\([^"]*\/node\)" .*/\1/p' {} + >> "$refs"
+            fi
+          done
+
           # A path may go through a symlink (mise's installs/node/24), and the folder it leads to is as much in use.
           while IFS= read -r d; do [ -e "$d" ] && readlink -f -- "$d" >> "$refs"; done < <(sort -u "$refs") || true
 

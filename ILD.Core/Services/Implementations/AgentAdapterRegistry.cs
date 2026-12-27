@@ -92,10 +92,14 @@ public class AgentAdapterRegistry : IAgentAdapterRegistry
             }
         }
 
-        // A provider with a binary of its own does not launch ILD's agent.
+        // A provider with a binary of its own does not launch ILD's agent. One whose path ends in the agent's name does: a run or
+        // chat in a container launches a rooted path by its file name, from its own PATH.
         private Task PrepareAgentAsync(AgentExecutionContext context)
         {
-            if (runs is null || ManagedAgentCatalog.Find(providerType) is not { } agent || AiProviderConfig.Parse(context.Provider.Config).BinaryPath is not null)
+            if (runs is null || ManagedAgentCatalog.Find(providerType) is not { } agent)
+                return Task.CompletedTask;
+            var binary = AiProviderConfig.Parse(context.Provider.Config).BinaryPath;
+            if (binary is not null && binary != agent.BinaryName && !(Path.IsPathRooted(binary) && Path.GetFileName(binary) == agent.BinaryName))
                 return Task.CompletedTask;
             var progress = context.ProgressCallback;
             return runs.PrepareAgentAsync(context.RunContext.WorktreePath, agent,

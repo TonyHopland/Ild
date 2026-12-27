@@ -1713,8 +1713,26 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct);
         Assert.Equal("/opt/ild-tools/agents/claude-code/2.1.0/wrap", await LaunchedPathPrefixAsync(host));
 
+        var terminal = await host.OpenAgentTerminalAsync(RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, null), 80, 24, ct);
+        Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", _api.Execs.Single(e => e.Tty).Command);
+        terminal.Pty.Dispose();
+
         await host.DeleteAsync(new RunEnvironment(_run, WorkingDirectory), ct);
         Assert.Empty(Directory.GetFiles(Path.Combine(_scratch, "run-agents")));
+    }
+
+    [Fact]
+    public async Task A_run_whose_path_cannot_be_read_is_not_given_another_version_of_its_agent()
+    {
+        using var host = NewHost(Options(), [Claude]);
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        _api.OnExec = e => e.ExitAsync(1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, TestContext.Current.CancellationToken));
+
+        Assert.False(Directory.Exists(Path.Combine(_scratch, "run-agents")));
     }
 
     [Fact]
@@ -3210,6 +3228,32 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         }
         Assert.Contains(prunes, p => p.Command.Contains("folders"));
         Assert.DoesNotContain(_api.Containers(), c => c.StartsWith("ild-tools-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_agent_added_to_a_run_is_kept_by_a_prune_and_nothing_is_pruned_when_it_cannot_be_read()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var agents = new List<RunAgent>();
+        using var host = NewHost(Options(), agents);
+        AnswerPrune(null, AgentNodeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+        agents.Add(Claude);
+        var prunes = AnswerPrune(null, ClaudeLine);
+        await host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct);
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.NotEmpty(prunes);
+        Assert.All(prunes, p => Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", p.Script));
+
+        prunes.Clear();
+        File.WriteAllText(Assert.Single(Directory.GetFiles(Path.Combine(_scratch, "run-agents"))), "{");
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Empty(prunes);
+        Assert.Contains(_log.Warnings, w => w.Contains("not pruned", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.PrepareAgentAsync(WorkingDirectory, ManagedAgentCatalog.ClaudeCode, null, ct));
     }
 
     [Fact]
