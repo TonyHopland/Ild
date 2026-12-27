@@ -164,7 +164,6 @@ export const CreateWorkItem: Story = {
         dependencies: ["wi-4"],
         branchNameOverride: "feature/report",
         baseBranchOverride: "main",
-        useExistingBranch: false,
         rationale: "The team asked for it.",
       },
     }),

@@ -508,6 +508,31 @@ test.describe("needs you", () => {
     expect(server.writes[0].call).toContain("/workitems/92/human-feedback/reject");
   });
 
+  test("an edit request from before an upgrade shows only what approving changes", async ({
+    server,
+    page,
+  }) => {
+    server.requests = [
+      {
+        id: "edit",
+        kind: "workItemEdit",
+        state: "pending",
+        requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+        workItemId: "92",
+        workItemTitle: "Proposal 92",
+        repositoryId: null,
+        payload: { title: "Sharper", useExistingBranch: true },
+        snapshot: { title: "Old", useExistingBranch: false },
+        details: null,
+        createdAt: AGO(5),
+      },
+    ];
+    await page.goto("/needs-you?item=request:edit");
+    const card = page.getByTestId("request-card");
+    await expect(card).toContainText("Sharper");
+    await expect(card).not.toContainText("existing branch");
+  });
+
   test("the rejection reason has the app's field style", async ({ server, page }) => {
     server.requests = [
       {

@@ -26,6 +26,15 @@ test.describe("work item form", () => {
     await expect(loops.getByRole("radio", { name: /Feature loop/ })).not.toBeChecked();
   });
 
+  test("with no loops, the picker points to the Loop Editor", async ({ server, page }) => {
+    server.loops = [];
+    await page.reload();
+    await page.getByRole("button", { name: "New work item" }).first().click();
+    await expect(page.getByRole("dialog", { name: "New work item" })).toContainText(
+      "Create one in the Loop Editor",
+    );
+  });
+
   test("the Tags field offers the suggested tags", async ({ page }) => {
     const field = page.getByLabel("Tags");
     // The field takes its suggestions when it is typed in, so ask again until the tags have loaded.

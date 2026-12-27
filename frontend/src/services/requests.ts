@@ -124,7 +124,6 @@ interface EditPayload {
   tags?: string[] | null;
   branchNameOverride?: string | null;
   baseBranchOverride?: string | null;
-  useExistingBranch?: boolean | null;
   linkedIssueUrl?: string | null;
   addDependencies?: string[] | null;
   removeDependencies?: string[] | null;
@@ -137,7 +136,6 @@ interface EditSnapshot {
   tags?: string[] | null;
   branchNameOverride?: string | null;
   baseBranchOverride?: string | null;
-  useExistingBranch?: boolean | null;
   linkedIssueUrl?: string | null;
   dependencies?: string[] | null;
 }
@@ -156,7 +154,6 @@ export function editChangesOf(request: AiRequest): WorkItemEditChanges {
       tags: payload.tags,
       branchNameOverride: payload.branchNameOverride,
       baseBranchOverride: payload.baseBranchOverride,
-      useExistingBranch: payload.useExistingBranch,
       addDependencies: named(payload.addDependencies),
       removeDependencies: named(payload.removeDependencies),
       linkedIssueUrl: payload.linkedIssueUrl,
@@ -167,7 +164,6 @@ export function editChangesOf(request: AiRequest): WorkItemEditChanges {
       tags: snapshot.tags ?? null,
       branchNameOverride: snapshot.branchNameOverride ?? null,
       baseBranchOverride: snapshot.baseBranchOverride ?? null,
-      useExistingBranch: snapshot.useExistingBranch,
       dependencies: snapshot.dependencies,
       linkedIssueUrl: snapshot.linkedIssueUrl,
     },

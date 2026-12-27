@@ -76,3 +76,11 @@ export const Missing: Story = {
     await expect(within(canvasElement).getByText("Pick the loop that runs it.")).toBeVisible();
   },
 };
+
+export const NoLoops: Story = {
+  render: (args) => <LoopPicker {...args} />,
+  args: { templates: [] },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Create one in the Loop Editor/)).toBeVisible();
+  },
+};

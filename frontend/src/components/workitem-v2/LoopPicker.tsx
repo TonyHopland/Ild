@@ -18,10 +18,7 @@ interface LoopPickerProps {
   firstInputId?: string;
 }
 
-/**
- * Which loop runs the work item, as one card per template. Choosing one sets that
- * loop's tag, so the engine still picks the loop by tag.
- */
+/** Which loop runs the work item, as one card per template. */
 export default function LoopPicker({
   templates,
   missing,
@@ -66,7 +63,7 @@ export default function LoopPicker({
     return (
       <>
         <small className="form-hint">
-          There are no loops yet. Create one on the Loops page; until then nothing runs this item.
+          There are no loops yet. Create one in the Loop Editor; until then nothing runs this item.
         </small>
         {problem}
       </>

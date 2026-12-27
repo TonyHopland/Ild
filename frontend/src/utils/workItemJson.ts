@@ -11,9 +11,7 @@ export function parseTags(workItem: Partial<Pick<WorkItem, "tags">>): string[] {
 
 /**
  * Build a predicate that reports whether a tag is a "loop tag" — i.e. it names
- * a loop template the engine could resolve and run. Matching is
- * case-insensitive, mirroring the backend resolver (DbLoopTemplateResolver),
- * which picks a template when a tag equals its name ignoring case. Tags that
+ * a loop template. Matching is case-insensitive, as the server's is. Tags that
  * match no template are ordinary, free-form labels.
  */
 export function makeLoopTagMatcher(loopTemplateNames: readonly string[]): (tag: string) => boolean {

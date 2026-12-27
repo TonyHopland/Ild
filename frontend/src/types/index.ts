@@ -57,10 +57,7 @@ export interface WorkItem {
   /** The item's place in the board order: lower comes first, see `compareServerOrder`. */
   priority: number;
   tags: string[];
-  /**
-   * Deprecated: template is resolved from {@link tags} at run start
-   * (PRD §3.7). The server may still return it for legacy reasons.
-   */
+  /** Deprecated: {@link loopName} is the loop the item runs. The server may still return it. */
   loopTemplateId?: string;
   loopTemplateVersion?: string;
   /** This ILD's repository with the item's address; null when none has it, or several do and the item names none of them. */
@@ -285,7 +282,6 @@ export interface WorkItemEditChanges {
     tags?: string[] | null;
     branchNameOverride?: string | null;
     baseBranchOverride?: string | null;
-    useExistingBranch?: boolean | null;
     addDependencies?: EditProposalDependency[] | null;
     removeDependencies?: EditProposalDependency[] | null;
     /** The linked issue URL the proposal sets; empty proposes unlinking it. */
@@ -298,7 +294,6 @@ export interface WorkItemEditChanges {
     tags: string[] | null;
     branchNameOverride: string | null;
     baseBranchOverride: string | null;
-    useExistingBranch?: boolean | null;
     dependencies?: string[] | null;
     /** The work item's link when the proposal was made. */
     linkedIssueUrl?: string | null;
