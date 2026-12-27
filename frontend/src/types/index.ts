@@ -382,6 +382,8 @@ export interface WorktreePreviewService {
   status: string;
   port: number | null;
   suggestedPort: number | null;
+  /** Marked "public": true in ild.config.json: what "Open App" opens. */
+  public?: boolean;
   healthUrl: string | null;
   publicUrl: string | null;
   /** The name the service asked for in ild.config.json. */

@@ -106,6 +106,9 @@ public sealed class WorktreePreviewServiceResponse
     public string Status { get; set; } = "stopped";
     public int? Port { get; set; }
     public int? SuggestedPort { get; set; }
+
+    /// <summary>Whether the config marks the service <c>"public": true</c>: the one a person opens as the app.</summary>
+    public bool Public { get; set; }
     public string? HealthUrl { get; set; }
     public string? PublicUrl { get; set; }
 

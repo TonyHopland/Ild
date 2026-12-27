@@ -1223,7 +1223,8 @@ export function PreviewPanel({
   const anyStarted = preview?.services?.some((service) => service.status !== "stopped") ?? false;
   const startInProgress = isStartInProgress(preview?.state);
   const primaryPreviewUrl = useMemo(
-    () => preview?.services?.find((service) => !!service.publicUrl)?.publicUrl ?? null,
+    () =>
+      preview?.services?.find((service) => service.public && service.publicUrl)?.publicUrl ?? null,
     [preview],
   );
 

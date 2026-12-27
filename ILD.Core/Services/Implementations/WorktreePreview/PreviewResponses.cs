@@ -70,6 +70,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         {
             Name = process.Service.Name,
             PortAlias = process.Service.Port,
+            Public = process.Service.Public,
             Status = process.Process.HasExited ? "exited" : "running",
             Port = port,
             SuggestedPort = process.Service.SuggestedPort,
@@ -118,6 +119,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         {
             Name = service.Name,
             PortAlias = service.Port,
+            Public = service.Public,
             Status = "stopped",
             Port = service.Port is { } alias && runtime.Ports.TryGetValue(alias, out var port) ? port : null,
             SuggestedPort = service.SuggestedPort,
@@ -174,6 +176,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
         {
             Name = service.Name,
             PortAlias = service.Port,
+            Public = service.Public,
             Status = "stopped",
             SuggestedPort = service.SuggestedPort,
             DependsOn = PreviewTemplates.DependsOnOf(service, services),
