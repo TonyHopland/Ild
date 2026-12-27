@@ -43,31 +43,16 @@ public sealed class InstanceMiddleware(RequestDelegate next, TimeProvider clock)
     private async Task RememberAsync(WorkItemServerDbContext db, IldInstance caller, CancellationToken ct)
     {
         caller.LastSeenAt = clock.GetUtcNow().UtcDateTime;
-        if (await db.Instances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == caller.Id, ct) is { } known)
-        {
-            if (known.Name != caller.Name || known.Url != caller.Url || caller.LastSeenAt - known.LastSeenAt >= SeenPrecision)
-                await UpdateAsync(db, caller, ct);
+        if (await db.Instances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == caller.Id, ct) is { } known
+            && known.Name == caller.Name && known.Url == caller.Url && caller.LastSeenAt - known.LastSeenAt < SeenPrecision)
             return;
-        }
-        db.Instances.Add(caller);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            // Another request of the same ILD was the first.
-            db.ChangeTracker.Clear();
-            await UpdateAsync(db, caller, ct);
-        }
-        db.ChangeTracker.Clear();
+        // One statement, because the first requests of a new ILD arrive together.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Instances" ("Id", "Name", "Url", "LastSeenAt")
+            VALUES ({caller.Id}, {caller.Name}, {caller.Url}, {caller.LastSeenAt})
+            ON CONFLICT ("Id") DO UPDATE SET "Name" = excluded."Name", "Url" = excluded."Url", "LastSeenAt" = excluded."LastSeenAt"
+            """, ct);
     }
-
-    private static Task<int> UpdateAsync(WorkItemServerDbContext db, IldInstance caller, CancellationToken ct)
-        => db.Instances.Where(i => i.Id == caller.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(i => i.Name, caller.Name)
-            .SetProperty(i => i.Url, caller.Url)
-            .SetProperty(i => i.LastSeenAt, caller.LastSeenAt), ct);
 
     private sealed record Header(Guid Id, string? Name, string? Url);
 

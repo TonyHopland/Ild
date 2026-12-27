@@ -46,7 +46,7 @@ public sealed class MaintenanceBackupController(
     public async Task<IActionResult> Import(CancellationToken ct)
     {
         using var held = await gate.EnterImportAsync(ct);
-        var serverId = await db.SweepState.Select(s => s.ServerId).FirstOrDefaultAsync(ct);
+        var serverId = await db.SweepState.Select(s => s.ServerId).SingleOrDefaultAsync(ct);
         try
         {
             await archive.ImportAsync(Request.Body, ct);

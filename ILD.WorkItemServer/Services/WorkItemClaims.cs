@@ -186,10 +186,10 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// <summary>What tells this server from another, made when it is first asked for.</summary>
     public async Task<Guid> ServerIdAsync(CancellationToken ct)
     {
-        if (await db.SweepState.Select(s => s.ServerId).FirstOrDefaultAsync(ct) is { } known) return known;
+        if (await db.SweepState.Select(s => s.ServerId).SingleOrDefaultAsync(ct) is { } known) return known;
         var made = Guid.NewGuid();
         await db.SweepState.Where(s => s.ServerId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.ServerId, made), ct);
-        return await db.SweepState.Select(s => s.ServerId!.Value).FirstAsync(ct);
+        return await db.SweepState.Select(s => s.ServerId!.Value).SingleAsync(ct);
     }
 
     /// <summary>Whether a request is about an item of another server: its number says nothing about the item here.</summary>
@@ -199,7 +199,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     /// <summary>A gap no sweep has seen yet counts: after a restore of the database it is there before the next one.</summary>
     public async Task<bool> AreClaimsHeldBackAsync(CancellationToken ct)
     {
-        var state = await db.SweepState.Select(s => new { s.LastSweepAt, s.NoNewClaimsBefore }).FirstOrDefaultAsync(ct);
+        var state = await db.SweepState.Select(s => new { s.LastSweepAt, s.NoNewClaimsBefore }).SingleOrDefaultAsync(ct);
         return state != null && (state.NoNewClaimsBefore > Now || (state.LastSweepAt is { } last && IsGap(Now, last)));
     }
 
@@ -282,7 +282,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     public async Task<int> EndSilentClaimsAsync(TimeSpan silence, CancellationToken ct)
     {
         var now = Now;
-        var last = await db.SweepState.Select(s => s.LastSweepAt).FirstOrDefaultAsync(ct);
+        var last = await db.SweepState.Select(s => s.LastSweepAt).SingleOrDefaultAsync(ct);
         var wasAway = last == null || IsGap(now, last.Value);
         if (wasAway)
         {
