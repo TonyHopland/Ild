@@ -37,7 +37,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(WorkItemDependentDto)] = "Id Title",
         [typeof(PollResponse)] = "ActiveItems ReadyItems",
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",
-        [typeof(IldDefaultDto)] = "Id Ild RepositoryId ExpectedRepositoryId ExpectedTags ExpectedAiProviderOverrideId",
+        [typeof(IldDefaultDto)] = "Id Ild RepositoryId ExpectedRepositoryId ExpectedTags ExpectedAiProviderOverrideId ReplacedRepositoryAddress",
         [typeof(IldDefaultsResponse)] = "Written",
         [typeof(WorkItemClaimDto)] = "Number Holder Lapsed CanResume",
         [typeof(ClaimHolderDto)] = "Name Url IsYou LastSeenAt ExpiresAt",

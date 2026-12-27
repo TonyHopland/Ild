@@ -625,8 +625,6 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Repository>(e =>
         {
             e.Property(r => r.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
-            // PostgreSQL's empty array, for the rows from before the column.
-            e.PrimitiveCollection(r => r.OtherAddresses).HasDefaultValueSql("'{}'");
         });
 
         modelBuilder.Entity<LoopTemplate>(e =>

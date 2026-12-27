@@ -96,6 +96,10 @@ Repositories that already share a clone URL keep working on this ILD: each item 
 was made for. A new repository with an address another one has is refused. A repository whose URL is
 a local path or a `file://` URL has no address, so work items cannot use it.
 
+ILDs that share a board must reach a repository by the same host name; HTTPS and SSH URLs give the
+same address. After a repository is renamed or moved, give each ILD the new URL. A work item with
+the old address then asks on its **Action** tab which repository it belongs to.
+
 About that question:
 
 - One answer counts for every work item made for the same repository, Backlog and Done included. It

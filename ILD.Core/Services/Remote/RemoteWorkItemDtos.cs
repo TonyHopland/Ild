@@ -560,12 +560,15 @@ public sealed class WorkItemIldConflictException(string workItemId)
 }
 
 /// <summary>The block one item takes what it lacks from, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
+/// <param name="ReplacedRepositoryAddress">
+/// When given, nothing is filled in: the block's address takes the place of this one, while the item still has it and no other ILD holds it.
+/// </param>
 /// <param name="ExpectedRepositoryId">When given, the address is filled in only while the server still holds this repository id for the item.</param>
 /// <param name="ExpectedTags">When given, the loop's name is filled in only while the item still has these tags.</param>
 /// <param name="ExpectedAiProviderOverrideId">When given, the agent's name is filled in only while the server still holds this agent id for the item.</param>
 public sealed record RemoteIldDefault(
     string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null, IReadOnlyList<string>? ExpectedTags = null, Guid? ExpectedAiProviderOverrideId = null,
-    Guid? RepositoryId = null);
+    Guid? RepositoryId = null, string? ReplacedRepositoryAddress = null);
 
 public sealed class RemoteIldDefaultsResponse
 {

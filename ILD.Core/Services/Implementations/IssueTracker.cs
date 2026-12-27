@@ -83,7 +83,7 @@ public sealed class IssueTracker : IIssueTracker
         var issue = resolved.Issue!;
         var home = resolved.Home!;
         // An Azure DevOps work item is mentioned by its id alone, whichever project it is in.
-        var plain = IsAzureDevOps(resolved.Adapter!)
+        var plain = resolved.Adapter!.ProviderType.Equals("AzureDevOps", StringComparison.OrdinalIgnoreCase)
             || (issue.Owner.Equals(home.Owner, StringComparison.OrdinalIgnoreCase)
                 && issue.Repo.Equals(home.Repo, StringComparison.OrdinalIgnoreCase));
         return new IssuePlaceholders(issue.WebUrl, issue.Number, plain ? $"#{issue.Number}" : $"{issue.Owner}/{issue.Repo}#{issue.Number}");
@@ -118,43 +118,7 @@ public sealed class IssueTracker : IIssueTracker
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https"))
             return refused;
-        var issue = adapter.TryParseIssueUrl(provider, uri, home)
-            ?? (OnOwnHost(uri, repository, adapter, home) is { } own ? adapter.TryParseIssueUrl(provider, own, home) : null);
-        return issue is null ? refused : new(issue, provider, adapter, null, home);
-    }
-
-    private static bool IsAzureDevOps(IRemoteGitProviderAdapter adapter)
-        => adapter.ProviderType.Equals("AzureDevOps", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// The URL, on the repository's own host, of an issue named by the host of another address the repository has; null
-    /// when it is not an issue of this repository (on Azure DevOps, of its project).
-    /// </summary>
-    private static Uri? OnOwnHost(Uri issue, Repository repository, IRemoteGitProviderAdapter adapter, ResolvedRemoteRepository home)
-    {
-        var azure = IsAzureDevOps(adapter);
-        var at = issue.AbsolutePath.LastIndexOf(azure ? "/_workitems/" : "/issues/", StringComparison.OrdinalIgnoreCase);
-        if (at < 0) return null;
-
-        // An Azure DevOps issue names no repository, so one is put in its place and only the project is compared.
-        (string Host, string Path) Place(string? address)
-        {
-            var (host, path) = address?.Split('/', 2) is [var h, var p] ? (h, p) : ("", "");
-            // An address from an SSH URL has the SSH port, which an issue URL never has.
-            var port = host.LastIndexOf(':');
-            if (port > host.LastIndexOf(']')) host = host[..port];
-            return (host, azure ? path[..Math.Max(0, path.LastIndexOf('/'))] : path);
-        }
-
-        var named = Place(RepositoryAddress.Normalize($"{issue.Scheme}://{issue.Authority}{issue.AbsolutePath[..at]}{(azure ? "/_git/any" : "")}"));
-        var own = Place(RepositoryAddress.Normalize(repository.CloneUrl));
-        if (named.Path.Length == 0
-            || !repository.OtherAddresses.Select(Place).Any(o => o.Host == named.Host && (named.Path == o.Path || named.Path == own.Path)))
-            return null;
-
-        var clone = new Uri(repository.CloneUrl);
-        var root = azure ? home.ApiBase : $"{clone.Scheme}://{clone.Authority}/{home.Owner}/{home.Repo}";
-        return new Uri(root + issue.AbsolutePath[at..]);
+        return adapter.TryParseIssueUrl(provider, uri, home) is { } issue ? new(issue, provider, adapter, null, home) : refused;
     }
 
     private async Task<(Repository? Repository, RemoteProvider? Provider, IRemoteGitProviderAdapter? Adapter, ResolvedRemoteRepository? Home)>

@@ -98,18 +98,19 @@ test(
 );
 
 test(
-  "confirming the repository on the Action tab takes the bullet off every card with that repository",
+  "choosing a repository for an unmatched address takes the bullet off every card that names it",
   { tag: "@phone" },
   async ({ server, page }) => {
     const address = "dev.azure.com/example-org/a-project-with-a-long-name/ild-web";
     const phone = page.viewportSize()!.width <= 390;
+    const former = "dev.azure.com/example-org/a-project-with-a-long-name/ild-web-before-its-rename";
     server.items = ["wi-1", "wi-2"].map((id) =>
       workItem({
         id,
         title: `Add the export button ${id}`,
         status: WorkItemStatus.Ready,
         repositoryId: null,
-        startBlock: { kind: "noRepositoryAddress", reason: "No repository address." },
+        startBlock: { kind: "missingRepository", name: former, reason: "No repository has it." },
         currentLoopRunId: null,
         latestLoopRunId: null,
       }),
@@ -119,7 +120,8 @@ test(
       "/workitems/*/repository-question",
       () =>
         ({
-          suggestedRepositoryId: "repo-1",
+          address: former,
+          suggestedRepositoryId: null,
           otherItems: 1,
           otherIlds: true,
           repositories: [
@@ -139,7 +141,7 @@ test(
     const column = page.getByRole("tab", { name: /Work queue/ });
     await expect(cards.or(column).first()).toBeVisible();
     if (await column.isVisible()) await column.click();
-    await expect(cards.getByText("Confirm repository")).toHaveCount(2);
+    await expect(cards.getByText("Missing repository")).toHaveCount(2);
 
     await cards.first().click();
     const dialog = page.getByRole("dialog", { name: "Work item details" });
@@ -150,12 +152,17 @@ test(
     await dialog.getByRole("tab", { name: "Action" }).click();
     const repository = dialog.getByRole("combobox", { name: /^Which repository/ });
     const confirm = dialog.getByRole("button", { name: "Confirm" });
-    await expect(repository).toHaveValue("repo-1");
+    await expect(dialog.getByRole("form").getByText(former)).toBeVisible();
+    await expect(repository).toHaveValue("");
+    const settings = dialog.getByRole("link", { name: /Settings → Repositories/ });
+    await repository.selectOption("repo-1");
     await expect(dialog.getByText("No action required.")).toHaveCount(0);
     await expectOnScreen(page, repository.or(confirm));
+    await settings.scrollIntoViewIfNeeded();
+    await expectOnScreen(page, settings);
     await expectNoSidewaysScroll(page, dialog);
     if (phone) {
-      for (const control of [repository, confirm])
+      for (const control of [repository, confirm, settings])
         expect((await box(control)).height).toBeGreaterThanOrEqual(44);
       await expectClearOfChat(page, repository.or(confirm));
       await expect(dialog.getByText(address, { exact: true })).toBeVisible();
@@ -165,10 +172,10 @@ test(
     await expect(repository).toHaveCount(0);
     expect(server.writes).toContainEqual({
       call: "POST /workitems/wi-1/repository-question",
-      body: { repositoryId: "repo-1" },
+      body: { repositoryId: "repo-1", replacedAddress: former },
     });
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(cards).toHaveCount(2);
-    await expect(cards.getByText("Confirm repository")).toHaveCount(0);
+    await expect(cards.getByText("Missing repository")).toHaveCount(0);
   },
 );

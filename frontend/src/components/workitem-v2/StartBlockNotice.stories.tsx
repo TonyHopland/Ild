@@ -29,7 +29,7 @@ export const WithThePageThatPutsItRight: Story = {
     block: {
       kind: "missingRepository",
       name: ADDRESS,
-      reason: `This ILD has no repository with the address ${ADDRESS}. Add it under Settings → Repositories, or add the address to a repository's other addresses.`,
+      reason: `This ILD has no repository with the address ${ADDRESS}. A person can choose a repository on the item's Action tab, or add it or correct its URL under Settings → Repositories.`,
     },
   },
 };

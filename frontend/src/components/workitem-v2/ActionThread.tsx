@@ -496,7 +496,7 @@ function RunThread({
     />,
     asksRepository && (
       <ConfirmRepository
-        key={`repository:${workItem.id}`}
+        key={`repository:${workItem.id}:${workItem.startBlock?.name ?? ""}`}
         workItemId={workItem.id}
         active={active}
         onConfirmed={detail.refetchWorkItem}

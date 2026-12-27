@@ -20,12 +20,12 @@ public class IssueTrackerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private IssueTracker Tracker(RoutingHttpHandler handler, string type, string providerUrl, string cloneUrl, params string[] otherAddresses)
+    private IssueTracker Tracker(RoutingHttpHandler handler, string type, string providerUrl, string cloneUrl)
     {
         var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = $"{type} provider", Type = type, Url = providerUrl, ApiKey = "k" };
         _db.Context.RemoteProviders.Add(provider);
         _repositoryId = Guid.NewGuid();
-        _db.Context.Repositories.Add(new Repository { Id = _repositoryId, Name = "main-repo", CloneUrl = cloneUrl, RemoteProviderId = provider.Id, OtherAddresses = [.. otherAddresses] });
+        _db.Context.Repositories.Add(new Repository { Id = _repositoryId, Name = "main-repo", CloneUrl = cloneUrl, RemoteProviderId = provider.Id });
         _db.Context.SaveChanges();
         return new IssueTracker(
             _db.Providers,
@@ -92,25 +92,6 @@ public class IssueTrackerTests : IDisposable
 
         Assert.Null(check.Url);
         Assert.Equal($"This issue is not on {type} provider, the provider of main-repo.", check.Error);
-    }
-
-    [Theory]
-    [InlineData("Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "old.test:2222/former/main-repo", "https://old.test/Former/Main-Repo/issues/12", "https://forge.test/o/main-repo/issues/12")]
-    [InlineData("Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "old.test/former/main-repo", "http://old.test:3000/o/main-repo/issues/12#c", "https://forge.test/o/main-repo/issues/12")]
-    [InlineData("Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "old.test/former/main-repo", "https://old.test/o/tracker/issues/12", null)]
-    [InlineData("Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "old.test/former/main-repo", "https://elsewhere.test/former/main-repo/issues/12", null)]
-    [InlineData("AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/fabrikam/proj/_git/main-repo", "dev.azure.com/contoso/old proj/main-repo", "https://contoso.visualstudio.com/Old%20Proj/_workitems/edit/42", "https://dev.azure.com/fabrikam/proj/_workitems/edit/42")]
-    [InlineData("AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/fabrikam/proj/_git/main-repo", "dev.azure.com/contoso/old proj/main-repo", "https://contoso.visualstudio.com/other/_workitems/edit/42", null)]
-    public async Task An_issue_of_the_repository_on_the_host_of_another_address_is_the_one_on_its_own_provider(
-        string type, string providerUrl, string cloneUrl, string otherAddress, string pasted, string? canonical)
-    {
-        var handler = Existing();
-        var tracker = Tracker(handler, type, providerUrl, cloneUrl, otherAddress);
-
-        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
-
-        Assert.Equal(canonical, check.Url);
-        Assert.All(handler.Urls, url => Assert.StartsWith(providerUrl, url));
     }
 
     [Fact]

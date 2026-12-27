@@ -453,6 +453,12 @@ public sealed class IldDefaultDto
 
     /// <summary>When given, the agent name of <see cref="Ild"/> is filled in only while this is the item's <c>AiProviderOverrideId</c>.</summary>
     public Guid? ExpectedAiProviderOverrideId { get; set; }
+
+    /// <summary>
+    /// When given, nothing is filled in: the address of <see cref="Ild"/> takes the place of this one, while the item still has it and
+    /// no other ILD holds the item.
+    /// </summary>
+    public string? ReplacedRepositoryAddress { get; set; }
 }
 
 public sealed class IldDefaultsResponse

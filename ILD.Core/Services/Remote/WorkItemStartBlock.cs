@@ -36,7 +36,7 @@ public sealed record WorkItemStartBlock(
     public string Reason => Kind switch
     {
         WorkItemStartBlockKind.MissingRepository =>
-            $"This ILD has no repository with the address {Name}. Add it under Settings → Repositories, or add the address to a repository's other addresses.",
+            $"This ILD has no repository with the address {Name}. A person can choose a repository on the item's Action tab, or add it or correct its URL under Settings → Repositories.",
         WorkItemStartBlockKind.NoRepositoryAddress =>
             "The work item has no repository address. A person must confirm its repository on the item's Action tab.",
         WorkItemStartBlockKind.SeveralRepositoriesMatch =>

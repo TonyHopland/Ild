@@ -271,9 +271,55 @@ public sealed class WorkItemService : IWorkItemService
             .ToDictionaryAsync(x => x.Id, x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId), ct);
         var written = 0;
         foreach (var item in defaults)
-            if (item.Ild != null && stored.TryGetValue(item.Id, out var seen) && await FillIldAsync(seen, item, item.Ild, ct))
-                written++;
+        {
+            if (item.Ild == null || !stored.TryGetValue(item.Id, out var seen)) continue;
+            var changed = item.ReplacedRepositoryAddress is { } replaced
+                ? item.Ild.RepositoryAddress is { } address && await ReplaceAddressAsync(item, replaced, address, ct)
+                : await FillIldAsync(seen, item, item.Ild, ct);
+            if (changed) written++;
+        }
         return written;
+    }
+
+    /// <summary>
+    /// Whether the item got <paramref name="address"/> in the place of <paramref name="replaced"/>. Unlike filling in, this goes into the
+    /// history, which keeps the address that is gone.
+    /// </summary>
+    private async Task<bool> ReplaceAddressAsync(IldDefaultDto item, string replaced, string address, CancellationToken ct)
+    {
+        while (true)
+        {
+            var seen = await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
+                .Select(x => new { x.IldJson, x.RepositoryId, x.ClaimInstanceId }).FirstOrDefaultAsync(ct);
+            if (seen == null || await _claims.OtherHolderAsync(seen.ClaimInstanceId, ct) != null) return false;
+            IldBlockDto? block;
+            try
+            {
+                block = WorkItemMapper.ReadIld(seen.IldJson);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            if (block?.RepositoryAddress != replaced || replaced == address) return false;
+            block.RepositoryAddress = address;
+            var json = WorkItemMapper.SerializeIld(block);
+            var repositoryId = item.RepositoryId ?? seen.RepositoryId;
+
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var rows = await _db.WorkItems
+                .Where(x => x.Id == item.Id && x.IldJson == seen.IldJson && x.RepositoryId == seen.RepositoryId
+                    && x.ClaimInstanceId == seen.ClaimInstanceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json).SetProperty(x => x.RepositoryId, repositoryId), ct);
+            if (rows == 0) continue;
+            List<(string, string?)> changes = [(WorkItemHistoryFields.Ild, json)];
+            if (repositoryId != seen.RepositoryId)
+                changes.Add((WorkItemHistoryFields.Repository, WorkItemHistoryFields.Encode(repositoryId)));
+            _db.AddHistorySave(item.Id, WorkItemHistoryKind.Changed, changes, reason: null);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        }
     }
 
     /// <summary>The block and what its address and names were worked out from.</summary>

@@ -24,7 +24,7 @@ public sealed class WorkItemMatchTests
         };
         LocalName[] agents = nameIsShared ? [new(Stored, "Max"), new(Guid.NewGuid(), "Max")] : [];
 
-        WorkItemMatch.Apply(item, new RepositoryAddresses([(Repository, "https://example.com/owner/repo.git", [])]), new LocalNames([EveryItemHasALoop.Loop], agents));
+        WorkItemMatch.Apply(item, new RepositoryAddresses([(Repository, "https://example.com/owner/repo.git")]), new LocalNames([EveryItemHasALoop.Loop], agents));
 
         Assert.Equal(new WorkItemStartBlock(kind, name), item.StartBlock);
     }

@@ -1099,8 +1099,6 @@ export interface Repository {
   cloneUrlHasCredentials?: boolean;
   /** What work items name the repository by, taken from its clone URL; null when that gives none. */
   address?: string | null;
-  /** Other addresses of the same repository, such as one it has moved from. */
-  otherAddresses?: string[];
   defaultBranch: string | null;
   worktreesPath: string | null;
   defaultIntakeStatus: WorkItemStatus;
@@ -1132,9 +1130,11 @@ export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
 
-/** Which repository a work item belongs to that stores only the id of one. */
+/** Which repository a work item belongs to that names none of this ILD's by address. */
 export interface RepositoryQuestion {
-  /** This ILD's repository with the stored id, when an item can name it. */
+  /** The item's address, which no repository here has and the answer replaces; null without one. */
+  address: string | null;
+  /** This ILD's repository with the stored id, for an item without an address, when an item can name it. */
   suggestedRepositoryId: string | null;
   /** How many other items get the same answer. */
   otherItems: number;

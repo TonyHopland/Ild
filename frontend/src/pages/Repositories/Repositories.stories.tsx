@@ -10,7 +10,6 @@ const repository = (id: string, name: string, extra: Partial<Repository>): Repos
   remoteProviderId: "p1",
   cloneUrl: `https://git.example.com/example/${name}.git`,
   address: `git.example.com/example/${name}`,
-  otherAddresses: [],
   defaultBranch: "main",
   worktreesPath: null,
   defaultIntakeStatus: WorkItemStatus.Backlog,
@@ -27,12 +26,7 @@ const meta = {
       { id: "p1", name: "Forge", type: "Forgejo", baseUrl: "https://git.example.com" },
     ] as RemoteProvider[]);
     spyOn(repositoryService, "getEvery").mockResolvedValue([
-      repository("r1", "ild-web", {
-        otherAddresses: [
-          "github.com/example/ild-web",
-          "dev.azure.com/example-org/a-project-with-a-long-name/ild-web",
-        ],
-      }),
+      repository("r1", "ild-web", {}),
       repository("r2", "local-copy", { cloneUrl: "/srv/git/local-copy", address: null }),
     ]);
     spyOn(repositoryService, "getPreviewEnv").mockResolvedValue("");
@@ -48,38 +42,25 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const moveTheRepository = async (canvasElement: HTMLElement) => {
-  const canvas = within(canvasElement);
-  await userEvent.click((await canvas.findAllByRole("button", { name: "Edit" }))[1]);
-  const url = canvas.getByLabelText("Clone URL");
-  await userEvent.clear(url);
-  await userEvent.type(url, "https://git.example.com/moved/ild-web.git");
-  await userEvent.click(canvas.getByRole("button", { name: "Update" }));
-  return canvas;
-};
-
 export const AddressRefused: Story = {
   play: async ({ canvasElement }) => {
     spyOn(console, "error").mockImplementation(() => {});
     spyOn(repositoryService, "update").mockRejectedValue({
       status: 409,
-      message: "The repository 'docs' already has the address git.example.com/moved/ild-web.",
+      message: "The repository 'docs' already has the address git.example.com/example/docs.",
     });
-    const canvas = await moveTheRepository(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Yes, the same" }));
+    const canvas = within(canvasElement);
+    await userEvent.click((await canvas.findAllByRole("button", { name: "Edit" }))[1]);
+    const url = canvas.getByLabelText("Clone URL");
+    await userEvent.clear(url);
+    await userEvent.type(url, "https://git.example.com/example/docs.git");
+    await userEvent.click(canvas.getByRole("button", { name: "Update" }));
     const refusal = await canvas.findByText(/already has the address/);
     await expect(refusal).toBeVisible();
     const update = canvas.getByRole("button", { name: "Update" }).getBoundingClientRect();
     await expect(refusal.getBoundingClientRect().bottom).toBeLessThanOrEqual(update.top);
     await expect(update.bottom).toBeLessThanOrEqual(
       canvasElement.querySelector(".modal-content")!.getBoundingClientRect().bottom,
-    );
-    await expect(canvas.getByLabelText("Other addresses")).toHaveValue(
-      [
-        "github.com/example/ild-web",
-        "dev.azure.com/example-org/a-project-with-a-long-name/ild-web",
-        "git.example.com/example/ild-web",
-      ].join("\n"),
     );
   },
 };

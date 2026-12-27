@@ -71,6 +71,33 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
             Ild = address == null ? null : new IldBlockDto { Version = 4, RepositoryAddress = address },
         }, Ct)).Id;
 
+    [Fact]
+    public async Task A_replaced_address_leaves_an_item_changed_meanwhile_and_one_another_ILD_holds()
+    {
+        const string renamed = "example.com/owner/renamed";
+        await BothSeenAsync();
+        var finished = await ItemAsync(WorkItemStatus.Done, address: Address);
+        var changed = await ItemAsync(address: "example.com/owner/other");
+        var held = await ItemAsync(address: Address);
+        await OkAsync(MoveAsync(_gaming, held, WorkItemStatus.Running));
+        var before = (await _cluster.GetAsync(finished, Ct))!.UpdatedAt;
+        _clock.Now = _clock.Now.AddMinutes(1);
+
+        var written = await _cluster.WriteIldDefaultsAsync(
+            new[] { finished, changed, held }.Select(id => new IldDefaultDto
+            {
+                Id = id, Ild = new IldBlockDto { Version = 4, RepositoryAddress = renamed }, ReplacedRepositoryAddress = Address,
+            }).ToList(), Ct);
+
+        Assert.Equal(1, written);
+        var replaced = (await _cluster.GetAsync(finished, Ct))!;
+        Assert.Equal((renamed, before), (replaced.Ild!.RepositoryAddress, replaced.UpdatedAt));
+        Assert.Contains(await _cluster.GetHistoryAsync(finished, Ct) ?? [],
+            e => e.Field == WorkItemHistoryFields.Ild && e.NewValue!.Contains(renamed) && e.OldValue!.Contains(Address));
+        Assert.Equal("example.com/owner/other", (await _cluster.GetAsync(changed, Ct))!.Ild!.RepositoryAddress);
+        Assert.Equal(Address, (await _cluster.GetAsync(held, Ct))!.Ild!.RepositoryAddress);
+    }
+
     private async Task<string> HeldByGamingAsync(WorkItemStatus status = WorkItemStatus.Running, string? reason = null)
     {
         if (!await _db.Instances.AnyAsync(Ct)) await BothSeenAsync();

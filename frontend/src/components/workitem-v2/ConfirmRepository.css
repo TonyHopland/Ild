@@ -41,6 +41,12 @@
   display: none;
 }
 
+.confirm-repository-settings {
+  align-self: flex-start;
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .confirm-repository .confirm-repository-error {
   color: var(--danger-text);
 }
@@ -51,8 +57,15 @@
     display: block;
   }
 
+  .confirm-repository-settings {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
   /* Clear of the column the chat button first sits in. */
-  .confirm-repository-answer {
+  .confirm-repository-answer,
+  .confirm-repository-settings {
     margin-right: 36px;
   }
 

@@ -1964,12 +1964,6 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
-                    b.PrimitiveCollection<List<string>>("OtherAddresses")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("text[]")
-                        .HasDefaultValueSql("'{}'");
-
                     b.Property<int>("Parallelism")
                         .HasColumnType("integer");
 

@@ -5,6 +5,7 @@ import type { RepositoryQuestion } from "../../types";
 import ConfirmRepository from "./ConfirmRepository";
 
 const question: RepositoryQuestion = {
+  address: null,
   suggestedRepositoryId: "repo-2",
   otherItems: 12,
   otherIlds: true,
@@ -71,6 +72,27 @@ export const NothingSuggested: Story = {
   },
 };
 
+export const AddressNotHere: Story = {
+  beforeEach: asks({
+    address: "git.example.com/example-org/a-repository-that-was-renamed-since/ild-web",
+    suggestedRepositoryId: null,
+    otherItems: 2,
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/renamed-since/)).toBeVisible();
+    await expect(canvas.getByRole("combobox")).toHaveDisplayValue("Choose a repository");
+    await expect(canvas.getByText(/changes the address of 2 other work items/)).toBeVisible();
+    await expect(canvas.getByText(/counts for the other ILDs too/)).toBeVisible();
+    await expect(canvas.getByRole("link", { name: /Settings → Repositories/ })).toHaveAttribute(
+      "href",
+      "/settings/repositories",
+    );
+    const form = canvas.getByRole("form");
+    await expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+  },
+};
+
 export const Refused: Story = {
   play: async ({ canvasElement, args }) => {
     const confirm = spyOn(workItemService, "confirmRepository").mockRejectedValue({
@@ -81,7 +103,7 @@ export const Refused: Story = {
     await userEvent.selectOptions(await canvas.findByRole("combobox"), "repo-1");
     await userEvent.click(canvas.getByRole("button", { name: "Confirm" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("WorkItem Server unreachable");
-    await expect(confirm).toHaveBeenCalledWith("wi-1", "repo-1");
+    await expect(confirm).toHaveBeenCalledWith("wi-1", "repo-1", null);
     await expect(canvas.getByRole("combobox")).toHaveValue("repo-1");
     await expect(args.onConfirmed).not.toHaveBeenCalled();
   },

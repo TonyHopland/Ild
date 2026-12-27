@@ -475,9 +475,16 @@ export const workItemService = {
     return api.get<RepositoryQuestion>(`/workitems/${id}/repository-question`);
   },
 
-  /** Answers it for every item that stores the same repository id, and says how many were written. */
-  confirmRepository: async (id: string, repositoryId: string): Promise<{ written: number }> => {
-    return api.post<{ written: number }>(`/workitems/${id}/repository-question`, { repositoryId });
+  /** Answers it for every item the question counted; `replacedAddress` is the one it named. */
+  confirmRepository: async (
+    id: string,
+    repositoryId: string,
+    replacedAddress: string | null,
+  ): Promise<{ written: number }> => {
+    return api.post<{ written: number }>(`/workitems/${id}/repository-question`, {
+      repositoryId,
+      replacedAddress,
+    });
   },
 
   /** Moves an item to a status and reads it back as the server now holds it. */

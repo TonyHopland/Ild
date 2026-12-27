@@ -37,7 +37,8 @@ export function asksWhichRepository(
   workItem: Pick<WorkItem, "status" | "startBlock" | "claim">,
 ): boolean {
   return (
-    workItem.startBlock?.kind === "noRepositoryAddress" &&
+    (workItem.startBlock?.kind === "noRepositoryAddress" ||
+      workItem.startBlock?.kind === "missingRepository") &&
     workItem.status !== WorkItemStatus.Done &&
     !holderElsewhere(workItem)
   );

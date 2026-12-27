@@ -6,17 +6,11 @@ public sealed class RepositoryAddresses
     private readonly Dictionary<Guid, string?> _own = new();
     private readonly ILookup<string, Guid> _byAddress;
 
-    public RepositoryAddresses(IEnumerable<(Guid Id, string CloneUrl, IReadOnlyList<string> OtherAddresses)> repositories)
+    public RepositoryAddresses(IEnumerable<(Guid Id, string CloneUrl)> repositories)
     {
-        var named = new HashSet<(string Address, Guid Id)>();
-        foreach (var (id, cloneUrl, others) in repositories)
-        {
-            var own = RepositoryAddress.Normalize(cloneUrl);
-            _own[id] = own;
-            if (own is not null) named.Add((own, id));
-            named.UnionWith(others.Select(other => (other, id)));
-        }
-        _byAddress = named.ToLookup(n => n.Address, n => n.Id, StringComparer.Ordinal);
+        foreach (var (id, cloneUrl) in repositories)
+            _own[id] = RepositoryAddress.Normalize(cloneUrl);
+        _byAddress = _own.Where(o => o.Value is not null).ToLookup(o => o.Value!, o => o.Key, StringComparer.Ordinal);
     }
 
     public IReadOnlyList<Guid> Matches(string? address)

@@ -15,12 +15,6 @@ public class RepositoryDto
     [StringLength(2048)]
     public string CloneUrl { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Other URLs or addresses this repository goes by; stored normalised. Null on update
-    /// keeps the stored ones.
-    /// </summary>
-    public List<string>? OtherAddresses { get; set; }
-
     [StringLength(256)]
     public string DefaultBranch { get; set; } = "main";
 

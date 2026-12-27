@@ -28,7 +28,7 @@ public class WorkItemServerBypassWriteGuardTests
         ["Services/WorkItemAttachmentService.cs"] = 1,
         ["Services/WorkItemClaims.cs"] = 10,
         ["Services/WorkItemRows.cs"] = 1,
-        ["Services/WorkItemService.cs"] = 4,
+        ["Services/WorkItemService.cs"] = 5,
     };
 
     private static readonly Regex BulkWrite =

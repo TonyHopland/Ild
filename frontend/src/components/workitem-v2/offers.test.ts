@@ -46,7 +46,7 @@ describe("asksWhichRepository: whether a person is asked for the item's reposito
     [
       "with an address no repository here has",
       { status: WorkItemStatus.Ready, startBlock: { kind: "missingRepository", reason: "" } },
-      false,
+      true,
     ],
   ])("%s", (_, item, asked) => {
     expect(asksWhichRepository(item)).toBe(asked);

@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 - **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
 - **Work items name their repository by its address, and a card says when this ILD does not have it.**
-- **A repository can list other addresses, so its work items still find it after a rename or move.**
+- **After a repository moves, answer once on a work item and all with its old address follow.**
 - **Several ILDs can work on one board: each work item shows which ILD claimed it and is read-only on the others.**
 - **Work items of an ILD that is off are free after 15 minutes, or wait for you if they have a pull request.**
 - **Name your ILD in Settings → General or with `ILD_INSTANCE_NAME`, so that other ILDs can show who has an item.**

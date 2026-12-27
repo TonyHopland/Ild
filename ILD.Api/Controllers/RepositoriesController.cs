@@ -33,8 +33,6 @@ public class RepositoriesController : ControllerBase
         _scheduler = scheduler;
     }
 
-    private static string?[] AddressesOf(Repository repo) => [RepositoryAddress.Normalize(repo.CloneUrl), .. repo.OtherAddresses];
-
     /// <summary>Which items this ILD can start may have changed: boards re-read their cards and the scheduler looks again.</summary>
     private async Task AnnounceAddressesChangedAsync()
     {
@@ -59,7 +57,6 @@ public class RepositoriesController : ControllerBase
         cloneUrl = RepositoryManager.WithoutUserInfo(r.CloneUrl),
         cloneUrlHasCredentials = RepositoryManager.WithoutUserInfo(r.CloneUrl) != r.CloneUrl,
         address = RepositoryAddress.Normalize(r.CloneUrl),
-        otherAddresses = r.OtherAddresses,
         defaultBranch = r.DefaultBranch,
         worktreesPath = r.WorktreesPath,
         defaultIntakeStatus = r.DefaultIntakeStatus,
@@ -145,7 +142,7 @@ public class RepositoriesController : ControllerBase
             Parallelism = request.Parallelism ?? 0,
             CreatedAt = DateTime.UtcNow,
         };
-        if (await SetAddressesAsync(repo, request.CloneUrl, request.OtherAddresses) is { } addressRefused)
+        if (await SetCloneUrlAsync(repo, request.CloneUrl) is { } addressRefused)
             return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
@@ -171,8 +168,8 @@ public class RepositoriesController : ControllerBase
             return BadRequest(new { error = CredentialsInUrlError });
         if (request.DefaultWorkItemPermissions is { } sent && sent.ToPermissions() is null)
             return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
-        var addressesBefore = AddressesOf(repo);
-        if (await SetAddressesAsync(repo, urlUnchanged ? repo.CloneUrl : request.CloneUrl, request.OtherAddresses) is { } addressRefused)
+        var addressBefore = RepositoryAddress.Normalize(repo.CloneUrl);
+        if (await SetCloneUrlAsync(repo, urlUnchanged ? repo.CloneUrl : request.CloneUrl) is { } addressRefused)
             return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
@@ -189,48 +186,27 @@ public class RepositoriesController : ControllerBase
         if (request.Parallelism is { } parallelism) repo.Parallelism = parallelism;
         repo.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        if (!addressesBefore.SequenceEqual(AddressesOf(repo))) await AnnounceAddressesChangedAsync();
+        if (addressBefore != RepositoryAddress.Normalize(repo.CloneUrl)) await AnnounceAddressesChangedAsync();
         return Ok(await ResponseAsync(repo));
     }
 
     /// <summary>
-    /// Give <paramref name="repo"/> its clone URL and other addresses (null keeps them). Only what is new is
-    /// checked, so a repository that broke a rule before the rule existed can still be saved. Returns the
-    /// refusal, or null once they are staged on <paramref name="repo"/>.
+    /// Give <paramref name="repo"/> its clone URL. Only a new one is checked, so a repository that broke a rule before the rule
+    /// existed can still be saved. Returns the refusal, or null once it is staged on <paramref name="repo"/>.
     /// </summary>
-    private async Task<IActionResult?> SetAddressesAsync(Repository repo, string cloneUrl, List<string>? requested)
+    private async Task<IActionResult?> SetCloneUrlAsync(Repository repo, string cloneUrl)
     {
-        var own = RepositoryAddress.Normalize(cloneUrl);
-        var claimed = new List<string>();
-        if (cloneUrl != repo.CloneUrl)
-        {
-            if (own is null)
-                return BadRequest(new { error = "The clone URL has no repository address. It needs a host and a path, as in https://example.com/owner/repo." });
-            claimed.Add(own);
-        }
+        if (cloneUrl == repo.CloneUrl) return null;
+        if (RepositoryAddress.Normalize(cloneUrl) is not { } address)
+            return BadRequest(new { error = "The clone URL has no repository address. It needs a host and a path, as in https://example.com/owner/repo." });
 
-        var others = new List<string>();
-        foreach (var entry in requested?.Where(e => !string.IsNullOrWhiteSpace(e)) ?? repo.OtherAddresses)
+        if ((await _addresses.ReadAsync()).Matches(address).FirstOrDefault(id => id != repo.Id) is var holder && holder != Guid.Empty)
         {
-            if (RepositoryAddress.Normalize(entry) is not { } other)
-                return BadRequest(new { error = $"'{entry}' is not a repository address. It needs a host and a path, as in example.com/owner/repo." });
-            if (other != own && !others.Contains(other)) others.Add(other);
-        }
-        claimed.AddRange(others.Except(repo.OtherAddresses));
-
-        if (claimed.Count > 0)
-        {
-            var book = await _addresses.ReadAsync();
-            foreach (var address in claimed)
-            {
-                if (book.Matches(address).FirstOrDefault(id => id != repo.Id) is var holder && holder == Guid.Empty) continue;
-                var name = await _db.Repositories.Where(r => r.Id == holder).Select(r => r.Name).FirstOrDefaultAsync();
-                return Conflict(new { error = $"The repository '{name}' already has the address {address}." });
-            }
+            var name = await _db.Repositories.Where(r => r.Id == holder).Select(r => r.Name).FirstOrDefaultAsync();
+            return Conflict(new { error = $"The repository '{name}' already has the address {address}." });
         }
 
         repo.CloneUrl = cloneUrl;
-        if (!others.SequenceEqual(repo.OtherAddresses)) repo.OtherAddresses = others;
         return null;
     }
 

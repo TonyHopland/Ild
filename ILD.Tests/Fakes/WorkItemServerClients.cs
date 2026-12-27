@@ -17,7 +17,7 @@ internal static class WorkItemServerClients
     private sealed class FixedAddressBook((Guid Id, string CloneUrl)[] repositories) : IRepositoryAddressBook
     {
         public Task<RepositoryAddresses> ReadAsync(CancellationToken ct = default)
-            => Task.FromResult(new RepositoryAddresses(repositories.Select(r => (r.Id, r.CloneUrl, (IReadOnlyList<string>)[]))));
+            => Task.FromResult(new RepositoryAddresses(repositories.Select(r => (r.Id, r.CloneUrl))));
     }
 }
 
@@ -28,5 +28,5 @@ internal sealed class AddressPerRepository(TestDb db) : IRepositoryAddressBook
 
     public Task<RepositoryAddresses> ReadAsync(CancellationToken ct = default)
         => Task.FromResult(new RepositoryAddresses(
-            db.Context.Repositories.Select(r => r.Id).ToList().Select(id => (id, "https://" + Of(id), (IReadOnlyList<string>)[]))));
+            db.Context.Repositories.Select(r => r.Id).ToList().Select(id => (id, "https://" + Of(id)))));
 }

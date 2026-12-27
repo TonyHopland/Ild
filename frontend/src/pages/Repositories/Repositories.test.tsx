@@ -140,14 +140,8 @@ describe("Repositories page", () => {
       storedRepo("repo-1", "alpha-app", {
         cloneUrl: "https://git.example.com/a/alpha.git",
         address: OLD,
-        otherAddresses: ["git.example.com/older/alpha"],
         ...extra,
       });
-    const typeUrl = (value: string) =>
-      fireEvent.change(screen.getByLabelText("Clone URL"), { target: { value } });
-    const moveQuestion = () =>
-      screen.queryByRole("dialog", { name: "Is this the same repository at a new address?" });
-
     test("an address that is not the clone URL's text is named beside it", async () => {
       const address = "git.example.com/b/alpha";
       const cloneUrl = "https://git.example.com:443/b/alpha.git";
@@ -162,56 +156,7 @@ describe("Repositories page", () => {
       renderPageOnly();
       await screen.findByText("beta-app");
       expect(within(repoRow("alpha-app")).queryByRole("alert")).toBeNull();
-      expect(within(repoRow("alpha-app")).getByText("git.example.com/older/alpha")).toBeTruthy();
       expect(within(repoRow("beta-app")).getByRole("alert").textContent).toContain("no address");
-    });
-
-    test.each([
-      ["Yes, the same", { otherAddresses: ["git.example.com/older/alpha", OLD] }],
-      ["No, another one", null],
-    ])("a moved clone URL answered %s saves accordingly", async (answer, others) => {
-      const { calls } = serve({ repos: [alpha()] });
-      renderPageOnly();
-      await openEditorOf("alpha-app");
-      typeUrl("https://git.example.com/b/alpha.git");
-      fireEvent.click(screen.getByText("Update"));
-      expect(requestsOf(calls, "PUT", "/repositories/repo-1")).toHaveLength(0);
-
-      fireEvent.click(screen.getByText(answer));
-      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
-      const { body } = requestsOf(calls, "PUT", "/repositories/repo-1")[0];
-      expect(body).toMatchObject({ cloneUrl: "https://git.example.com/b/alpha.git", ...others });
-      if (!others) expect(body).not.toHaveProperty("otherAddresses");
-    });
-
-    test("cancelling the question saves nothing and keeps the form as typed", async () => {
-      const { calls } = serve({ repos: [alpha()] });
-      renderPageOnly();
-      await openEditorOf("alpha-app");
-      typeUrl("https://git.example.com/b/alpha.git");
-      fireEvent.click(screen.getByText("Update"));
-      fireEvent.click(within(moveQuestion()!).getByText("Cancel"));
-
-      expect(moveQuestion()).toBeNull();
-      expect((screen.getByLabelText("Clone URL") as HTMLInputElement).value).toBe(
-        "https://git.example.com/b/alpha.git",
-      );
-      expect(requestsOf(calls, "PUT", "/repositories/repo-1")).toHaveLength(0);
-    });
-
-    test("the same place in another form is saved unasked, with the addresses typed", async () => {
-      const { calls } = serve({ repos: [alpha()] });
-      renderPageOnly();
-      await openEditorOf("alpha-app");
-      typeUrl("git@git.example.com:a/alpha.git");
-      fireEvent.change(screen.getByLabelText("Other addresses"), {
-        target: { value: "git.example.com/x/alpha\n\n git.example.com/y/alpha " },
-      });
-      fireEvent.click(screen.getByText("Update"));
-      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
-      expect(requestsOf(calls, "PUT", "/repositories/repo-1")[0].body).toMatchObject({
-        otherAddresses: ["git.example.com/x/alpha", "git.example.com/y/alpha"],
-      });
     });
   });
 

@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router";
 import { workItemService } from "../../services/auth";
 import type { RepositoryQuestion } from "../../types";
+import { ROUTES } from "../../utils/constants";
 import { errorMessage } from "../../utils/errorMessage";
 import "./ConfirmRepository.css";
 
@@ -12,14 +14,21 @@ interface Props {
   onConfirmed: () => Promise<unknown>;
 }
 
-function whatElseIsAnswered(otherItems: number): string {
-  if (otherItems === 0)
-    return "No other work item waits for this answer. If this one is queued, it can start right away.";
+function whatElseIsAnswered({ address, otherItems }: RepositoryQuestion): string {
+  if (otherItems === 0) {
+    const none = address
+      ? "No other work item changes with it."
+      : "No other work item waits for this answer.";
+    return `${none} If this one is queued, it can start right away.`;
+  }
   const others = otherItems === 1 ? "1 other work item" : `${otherItems} other work items`;
-  return `This also answers it for ${others} made for the same repository. Queued ones can start right away.`;
+  const what = address
+    ? `This also changes the address of ${others} that named it.`
+    : `This also answers it for ${others} made for the same repository.`;
+  return `${what} Queued ones can start right away.`;
 }
 
-/** Asks which repository an item belongs to that stores only the id of one, which can be another ILD's. */
+/** Asks which repository an item belongs to that names none of this ILD's by address. */
 export default function ConfirmRepository({ workItemId, active, onConfirmed }: Props) {
   const selectId = useId();
   const [question, setQuestion] = useState<RepositoryQuestion | null>(null);
@@ -53,7 +62,11 @@ export default function ConfirmRepository({ workItemId, active, onConfirmed }: P
     setConfirming(true);
     setError(null);
     try {
-      const { written } = await workItemService.confirmRepository(workItemId, repositoryId);
+      const { written } = await workItemService.confirmRepository(
+        workItemId,
+        repositoryId,
+        question?.address ?? null,
+      );
       if (written === 0)
         setError(
           "Nothing was written: the work item was changed meanwhile, or the WorkItem Server is older than this ILD and must be updated too.",
@@ -78,6 +91,12 @@ export default function ConfirmRepository({ workItemId, active, onConfirmed }: P
       <label htmlFor={selectId}>Which repository does this work item belong to?</label>
       {question && (
         <>
+          {question.address && (
+            <p>
+              This ILD has no repository with its address <code>{question.address}</code>. Your
+              choice replaces it.
+            </p>
+          )}
           <div className="confirm-repository-answer">
             <select
               id={selectId}
@@ -116,9 +135,18 @@ export default function ConfirmRepository({ workItemId, active, onConfirmed }: P
               Suggested by the ID the item stores. Check it: another ILD may have made the item.
             </p>
           )}
-          <p>{whatElseIsAnswered(question.otherItems)}</p>
+          <p>{whatElseIsAnswered(question)}</p>
           {question.otherIlds && (
-            <p>If its repository is not here, leave the item for the ILD that has it.</p>
+            <p>
+              {question.address
+                ? "The change counts for the other ILDs too. If its repository is only on another ILD, leave the item alone."
+                : "If its repository is not here, leave the item for the ILD that has it."}
+            </p>
+          )}
+          {question.address && (
+            <Link className="confirm-repository-settings" to={ROUTES.REPOSITORIES}>
+              Add the repository or correct its URL in Settings → Repositories
+            </Link>
           )}
         </>
       )}

@@ -12,27 +12,13 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
-import AddressMoveDialog from "./AddressMoveDialog";
-import { namesAnotherPlace, repeatsCloneUrl } from "./namesAnotherPlace";
+import { repeatsCloneUrl } from "./repeatsCloneUrl";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import { workItemStatusLabel } from "../../utils/labels";
 import "../../components/providerCards.css";
-
-const linesOf = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-/** So that the dialog is what scrolls, not a box inside it. Its ref is a new one on every render, so it runs on each. */
-function growToItsText(element: HTMLTextAreaElement | null) {
-  if (!element) return;
-  element.style.height = "auto";
-  element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
-}
 
 export default function Repositories() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -44,10 +30,6 @@ export default function Repositories() {
   const [editingRepo, setEditingRepo] = useState<Repository | null>(null);
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
-  // One address per line.
-  const [otherAddresses, setOtherAddresses] = useState("");
-  // Whether a changed clone URL is the same repository at a new address is being asked.
-  const [askingMove, setAskingMove] = useState(false);
   const [remoteProviderId, setRemoteProviderId] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
@@ -138,7 +120,6 @@ export default function Repositories() {
     setEditingRepo(repo);
     setName(repo.name);
     setCloneUrl(repo.cloneUrl);
-    setOtherAddresses(repo.otherAddresses?.join("\n") ?? "");
     setRemoteProviderId(repo.remoteProviderId);
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
@@ -161,7 +142,6 @@ export default function Repositories() {
     setEditingRepo(null);
     setName("");
     setCloneUrl("");
-    setOtherAddresses("");
     setRemoteProviderId(providerId);
     setDefaultBranch("main");
     setWorktreesPath("");
@@ -197,35 +177,11 @@ export default function Repositories() {
     }
   };
 
-  const requestSave = () => {
-    const known = linesOf(otherAddresses);
-    if (
-      editingRepo?.address &&
-      namesAnotherPlace(cloneUrl, editingRepo.cloneUrl, editingRepo.address) &&
-      !known.includes(editingRepo.address)
-    )
-      setAskingMove(true);
-    else void handleSave(known);
-  };
-
-  const answerMove = (sameRepository: boolean) => {
-    setAskingMove(false);
-    const known = linesOf(otherAddresses);
-    if (sameRepository) {
-      known.push(editingRepo!.address!);
-      // Shown in the form too, so a refused save does not ask again.
-      setOtherAddresses(known.join("\n"));
-    }
-    void handleSave(known);
-  };
-
-  const handleSave = async (others: string[]) => {
+  const handleSave = async () => {
     if (saving.current) return;
-    const stored = editingRepo?.otherAddresses ?? [];
     const data: RepositoryInput = {
       name,
       cloneUrl,
-      ...(others.join("\n") === stored.join("\n") ? {} : { otherAddresses: others }),
       remoteProviderId,
       defaultBranch,
       worktreesPath: worktreesPath || null,
@@ -328,12 +284,6 @@ export default function Repositories() {
                 <span className="repo-address">
                   <span className="repo-label">Address</span>
                   <span className="repo-value">{repo.address}</span>
-                </span>
-              )}
-              {repo.otherAddresses && repo.otherAddresses.length > 0 && (
-                <span className="repo-address">
-                  <span className="repo-label">Also</span>
-                  <span className="repo-value">{repo.otherAddresses.join(", ")}</span>
                 </span>
               )}
               {repo.address === null && (
@@ -553,24 +503,6 @@ export default function Repositories() {
                 {isInspecting && <span className="repo-hint">Fetching remote details…</span>}
               </div>
               <div className="form-group">
-                <label htmlFor="repoOtherAddresses">Other addresses</label>
-                <textarea
-                  id="repoOtherAddresses"
-                  ref={(element) => growToItsText(element)}
-                  className="repo-env-textarea"
-                  rows={3}
-                  value={otherAddresses}
-                  aria-describedby="repoOtherAddressesHint"
-                  onChange={(e) => setOtherAddresses(e.target.value)}
-                  placeholder="github.com/owner/repo"
-                  spellCheck={false}
-                />
-                <span className="repo-hint" id="repoOtherAddressesHint">
-                  One per line. Work items that name one of these run on this repository too, such
-                  as after it moved.
-                </span>
-              </div>
-              <div className="form-group">
                 <label htmlFor="repoProvider">Remote Provider</label>
                 <select
                   id="repoProvider"
@@ -753,20 +685,12 @@ export default function Repositories() {
               <button className="btn btn-secondary" disabled={isSaving} onClick={closeForm}>
                 Cancel
               </button>
-              <button className="btn btn-primary" disabled={isSaving} onClick={requestSave}>
+              <button className="btn btn-primary" disabled={isSaving} onClick={handleSave}>
                 {editingRepo ? "Update" : "Create"}
               </button>
             </div>
           </div>
         </div>
-      )}
-
-      {askingMove && editingRepo?.address && (
-        <AddressMoveDialog
-          oldAddress={editingRepo.address}
-          onAnswer={answerMove}
-          onCancel={() => setAskingMove(false)}
-        />
       )}
 
       <style>{`

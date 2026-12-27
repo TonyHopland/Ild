@@ -14,7 +14,7 @@ If the log says "The WorkItem Server is older than this ILD. Update it first.", 
 
 ILD finds an item's repository by address, and its loop and AI agent by name, and does not guess. Another ILD on the board that has them can still start the item. What the card says decides what to do:
 
-- **Missing repository**: no repository of this ILD has the item's address. Add the repository, or, if it was renamed or moved, add the old address to its other addresses.
+- **Missing repository**: no repository of this ILD has the item's address. Add the repository or correct its URL under Settings → Repositories, or choose one on the item's **Action** tab, which replaces the address on every item that names it. After a repository was renamed or moved, give each ILD the new URL. ILDs that share a board must reach a repository by the same host name; HTTPS and SSH URLs give the same address.
 - **Confirm repository**: the item is from before items stored the address of their repository, or an older ILD made or moved it. Say on its **Action** tab which repository it belongs to. One answer counts for every item made for that repository; see [Upgrading an existing stack](deployment.md#upgrading-an-existing-stack).
 - **Several repositories match**: more than one repository of this ILD has the address, and the item was made for none of them. Edit the item and choose one, or leave the address on one of them.
 - **No repository set**: every loop needs a repository. Edit the item and choose one.

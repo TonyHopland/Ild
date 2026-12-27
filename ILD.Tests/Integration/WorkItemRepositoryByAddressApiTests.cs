@@ -70,8 +70,8 @@ public sealed class WorkItemRepositoryByAddressApiTests
 
     private static string QuestionOf(string item) => $"/api/v1/workitems/{item}/repository-question";
 
-    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, string item, Guid repository)
-        => client.PostAsJsonAsync(QuestionOf(item), new { repositoryId = repository }, Ct);
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, string item, Guid repository, string? replaced = null)
+        => client.PostAsJsonAsync(QuestionOf(item), new { repositoryId = repository, replacedAddress = replaced }, Ct);
 
     private static async Task<string?> AddressAsync(SharedBoardHost host, string item)
         => (await host.GetAsync(item)).GetProperty("repositoryAddress").GetString();
@@ -158,6 +158,27 @@ public sealed class WorkItemRepositoryByAddressApiTests
 
         var item = await host.GetAsync(lost);
         Assert.Equal((second, OwnersAddress), (item.GetProperty("repositoryId").GetGuid(), item.GetProperty("repositoryAddress").GetString()));
+    }
+
+    [Fact]
+    public async Task Choosing_a_repository_for_an_address_not_here_gives_it_to_every_item_that_names_it()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        var first = await host.WrittenElsewhereAsync("first", host.OwnersId, "example.com/owner/old");
+        var second = await host.WrittenElsewhereAsync("second", Guid.NewGuid(), "example.com/owner/old", status: WorkItemStatus.Done);
+        var another = await host.WrittenElsewhereAsync("another", host.OwnersId, "example.com/not/here");
+
+        var question = await ReadAsync(await host.Human.GetAsync(QuestionOf(first), Ct));
+        Assert.Equal(("example.com/owner/old", JsonValueKind.Null, 1),
+            (question.GetProperty("address").GetString(), question.GetProperty("suggestedRepositoryId").ValueKind, question.GetProperty("otherItems").GetInt32()));
+
+        foreach (var stale in new[] { null, "example.com/owner/older" })
+            Assert.Equal(HttpStatusCode.Conflict, (await ConfirmAsync(host.Human, first, host.OwnersId, stale)).StatusCode);
+        var written = await ReadAsync(await ConfirmAsync(host.Human, first, host.OwnersId, "example.com/owner/old"));
+
+        Assert.Equal(2, written.GetProperty("written").GetInt32());
+        Assert.Equal((OwnersAddress, OwnersAddress, "example.com/not/here"),
+            (await AddressAsync(host, first), await AddressAsync(host, second), await AddressAsync(host, another)));
     }
 
     private static HttpClient AgentOf(ApiFactory ild)
