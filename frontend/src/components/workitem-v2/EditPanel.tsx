@@ -10,6 +10,7 @@ import {
   RunBranchRenameState,
 } from "../../types";
 import { workItemService, loopRunService } from "../../services/auth";
+import { NO_ISSUE_PROVIDER_HINT, useIssueUrlCheck } from "../../hooks/useIssueUrlCheck";
 import { agentLabel } from "../../utils/agentLabel";
 import { parseTags } from "../../utils/workItemJson";
 import TagAutocomplete from "../TagAutocomplete";
@@ -141,7 +142,6 @@ export default function EditPanel({
   const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
   const [baseBranchOverride, setBaseBranchOverride] = useState(base.baseBranchOverride);
   const [issueUrl, setIssueUrl] = useState(base.issueUrl);
-  const [issueUrlError, setIssueUrlError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Problems with the two required fields, said beside them when Create or
@@ -336,30 +336,12 @@ export default function EditPanel({
   const branchNameProblem = branchNameCheck?.error ?? branchNameCheck?.warning ?? null;
   const branchState = repositoryId && !branchNameProblem ? (branchNameCheck?.state ?? null) : null;
 
-  // A link must be on the provider of the repository's remote, so it is checked as it is typed and
-  // again when the repository changes. The server refuses it on save all the same.
-  useEffect(() => {
-    const url = issueUrl.trim();
-    if (!url || !repositoryId || url === base.issueUrl) {
-      setIssueUrlError(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      workItemService
-        .checkIssueUrl(url, repositoryId)
-        .then((result) => {
-          if (!cancelled) setIssueUrlError(result.error);
-        })
-        .catch(() => {
-          if (!cancelled) setIssueUrlError(null);
-        });
-    }, 400);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [issueUrl, repositoryId, base.issueUrl]);
+  // Checked as it is typed and again when the repository changes. The server refuses it on save all the same.
+  const { error: issueUrlError, uncovered: issueUrlUncovered } = useIssueUrlCheck(
+    issueUrl,
+    repositoryId,
+    issueUrl.trim() === base.issueUrl,
+  );
 
   // An empty value clears the field; one left out stays as it is, whatever it has become meanwhile.
   const changes: Partial<WorkItem> = {
@@ -770,7 +752,9 @@ export default function EditPanel({
                   role={issueUrlError ? "alert" : undefined}
                 >
                   {issueUrlError ??
-                    "Agents can read this issue. Whether they may comment on it is set under Permissions."}
+                    (issueUrlUncovered
+                      ? NO_ISSUE_PROVIDER_HINT
+                      : "Agents can read this issue. Whether they may comment on it is set under Permissions.")}
                 </small>
               </div>
 

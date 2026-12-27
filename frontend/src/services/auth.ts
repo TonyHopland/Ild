@@ -372,10 +372,21 @@ export const workItemService = {
     return api.get<BranchNameCheck>(`/workitems/branch-name-check?${params}`);
   },
 
-  /** Whether a pasted issue URL is on the provider of the repository's remote; `error` says why not. */
-  checkIssueUrl: async (url: string, repositoryId: string): Promise<{ error: string | null }> => {
-    const params = new URLSearchParams({ url, repositoryId });
-    return api.get<{ error: string | null }>(`/workitems/issue-url-check?${params}`);
+  /**
+   * Whether an issue URL can be saved (`error` says why not) and whether a provider covers it. With `linked`, the address
+   * the item already has, only the coverage is looked up.
+   */
+  checkIssueUrl: async (
+    url: string,
+    repositoryId: string | null | undefined,
+    linked = false,
+  ): Promise<{ error: string | null; covered: boolean }> => {
+    const params = new URLSearchParams({ url });
+    if (repositoryId) params.set("repositoryId", repositoryId);
+    if (linked) params.set("linked", "true");
+    return api.get<{ error: string | null; covered: boolean }>(
+      `/workitems/issue-url-check?${params}`,
+    );
   },
 
   getRuns: async (id: string, opts?: { skip?: number; take?: number }): Promise<LoopRun[]> => {

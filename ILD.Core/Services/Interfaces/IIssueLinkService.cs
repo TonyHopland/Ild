@@ -15,26 +15,26 @@ public sealed record ProposedIssueLink(string? Url, string? Error);
 /// <summary>
 /// The provider rules of the link between a work item and an issue (ADR-0046). The link itself lives on the WorkItem
 /// Server with the work item; this service decides whether an address may be set, wherever one is set, and makes the
-/// work item's pending issue comment proposals stale when the link changes.
+/// work item's pending issue comment proposals stale when the link changes. An agent may link only issues on the
+/// providers of the item's repository; <c>byPerson</c> says a person set the address, who may link any.
 /// </summary>
 public interface IIssueLinkService
 {
     /// <summary>The canonical address for a new work item's link, or null when none is given. Refuses with <see cref="IssueLinkRefusedException"/>.</summary>
-    Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default);
+    Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, bool byPerson = false, CancellationToken ct = default);
 
     /// <summary>
-    /// The link to send with a work item update, so the link it leaves is on the provider of the repository the item will
-    /// have: the canonical form of a given address, empty to remove it, or null to leave it alone. A given address is checked,
-    /// and so is the existing one when the item moves repository. Refuses with <see cref="IssueLinkRefusedException"/>.
+    /// The link to send with a work item update that gives an address: its canonical form, empty to remove the link, or null to leave
+    /// it alone because it is the address the item already has. Refuses with <see cref="IssueLinkRefusedException"/>.
     /// </summary>
     Task<string?> CheckUpdateAsync(
-        Guid? currentRepositoryId, string? currentUrl, Guid? newRepositoryId, string? issueUrl, CancellationToken ct = default);
+        Guid? repositoryId, string? currentUrl, string issueUrl, bool byPerson = false, CancellationToken ct = default);
 
     /// <summary>Checks the link an agent proposes now, rather than when a person approves it.</summary>
     Task<ProposedIssueLink> CheckProposedAsync(string? currentUrl, Guid? repositoryId, string issueUrl, CancellationToken ct = default);
 
     /// <summary>
-    /// Why an address a proposal would set is not valid any more on the repository's provider, or null when it still is
+    /// Why an address an agent's proposal would set is not valid any more, or null when it still is
     /// (an empty address, which removes the link, always is).
     /// </summary>
     Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default);

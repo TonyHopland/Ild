@@ -41,7 +41,7 @@ public class RepositoryAddressSaveTests : IDisposable
         await using var db = _db.Fresh();
         var controller = new RepositoriesController(
             Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db),
-            _notifier.Object, _scheduler.Object);
+            _notifier.Object, _scheduler.Object, Mock.Of<IIssueTracker>());
         var request = new RepositorySaveRequest { Name = name, CloneUrl = cloneUrl, RemoteProviderId = _provider.Id.ToString() };
         var result = Assert.IsAssignableFrom<ObjectResult>(
             existing is null ? await controller.Create(request) : await controller.Update(existing.Id.ToString(), request));
@@ -110,5 +110,32 @@ public class RepositoryAddressSaveTests : IDisposable
         Assert.Empty(addresses.Matches(null));
         Assert.Equal("forge.example/o/repo", addresses.AddressOf(twin.Id));
         Assert.Null(addresses.AddressOf(local.Id));
+    }
+
+    [Fact]
+    public async Task The_issue_provider_is_kept_by_a_save_that_does_not_name_it_cleared_by_an_empty_one_and_never_the_codes()
+    {
+        var backlog = new RemoteProvider { Id = Guid.NewGuid(), Name = "Backlog", Type = "AzureDevOps", Url = "https://dev.azure.com" };
+        _db.Context.RemoteProviders.Add(backlog);
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await using var db = _db.Fresh();
+        var issues = new Mock<IIssueTracker>();
+        var controller = new RepositoriesController(
+            Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db),
+            _notifier.Object, _scheduler.Object, issues.Object);
+        RepositorySaveRequest Save(Guid? provider, string? project, bool clear = false) => new()
+        {
+            Name = "repo", CloneUrl = "https://example.com/o/r.git", RemoteProviderId = _provider.Id.ToString(),
+            IssueProviderId = clear ? "" : provider?.ToString(), IssueProject = project,
+        };
+        await controller.Create(Save(backlog.Id, " contoso/Backlog "));
+        var id = db.Repositories.Single().Id.ToString();
+
+        await controller.Update(id, Save(null, null));
+        Assert.Equal((backlog.Id, "contoso/Backlog"), (db.Repositories.Single().IssueProviderId, db.Repositories.Single().IssueProject));
+
+        Assert.IsType<BadRequestObjectResult>(await controller.Update(id, Save(_provider.Id, "o/r")));
+        await controller.Update(id, Save(null, null, clear: true));
+        Assert.Equal((null, null), (db.Repositories.Single().IssueProviderId, db.Repositories.Single().IssueProject));
     }
 }

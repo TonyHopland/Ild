@@ -827,6 +827,13 @@ public class AppDbContext : DbContext
             .HasForeignKey(p => p.AiProviderId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // A provider that repositories keep their issues on is not deleted from under them.
+        modelBuilder.Entity<Repository>()
+            .HasOne<RemoteProvider>()
+            .WithMany()
+            .HasForeignKey(r => r.IssueProviderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<Repository>()
             .HasMany(r => r.PackageFeeds)
             .WithOne(s => s.Repository)

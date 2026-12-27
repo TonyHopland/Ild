@@ -93,7 +93,7 @@ public sealed class IssueLinkTests : IDisposable
     {
         var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(() => CreateAsync("https://elsewhere.test/o/r/issues/1"));
 
-        Assert.Equal("This issue is not on GitHub, the provider of main-repo.", error.Message);
+        Assert.StartsWith("https://elsewhere.test/o/r/issues/1 is not on a provider of main-repo", error.Message);
         Assert.Empty(await _manager.ListSummariesAsync(new WorkItemListQuery()));
     }
 
@@ -157,7 +157,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task Moving_a_linked_item_to_a_repository_on_another_provider_is_refused_until_the_link_is_changed()
+    public async Task Moving_a_linked_item_to_a_repository_on_another_provider_keeps_the_link()
     {
         var id = await CreateAsync(Linked);
         var otherProvider = new RemoteProvider { Id = Guid.NewGuid(), Name = "Forge", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
@@ -166,11 +166,21 @@ public sealed class IssueLinkTests : IDisposable
         _db.Context.Repositories.Add(new Repository { Id = otherRepository, Name = "forge-repo", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = otherProvider.Id });
         await _db.Context.SaveChangesAsync(Ct);
 
-        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
-            () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository));
 
-        Assert.Contains("not on Forge, the provider of forge-repo", error.Message);
-        Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
+        var view = await ReadAsync(id);
+        Assert.Equal((otherRepository, Linked), (view.RepositoryId, view.IssueUrl));
+    }
+
+    [Fact]
+    public async Task A_person_may_link_an_address_no_provider_covers_and_no_provider_is_called()
+    {
+        const string unknown = "https://jira.test/browse/ABC-1";
+
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, true, issueUrl: unknown, issueUrlByPerson: true);
+
+        Assert.Equal(unknown, (await ReadAsync(id)).IssueUrl);
+        Assert.Empty(_http.Calls);
     }
 
     [Fact]
@@ -507,7 +517,7 @@ public sealed class IssueLinkTests : IDisposable
         Assert.True(await manager.UpdateAsync(TestActors.Human, "WI-1", "Fix it", "body"));
 
         server.Verify(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
 
@@ -639,7 +649,7 @@ public sealed class IssueLinkTests : IDisposable
         var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
             () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository, issueUrl: Linked));
 
-        Assert.Contains("not on Forge", error.Message);
+        Assert.Contains("not on a provider of forge-repo", error.Message);
         Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
         Assert.Null((await ReadAsync(id)).IssueUrl);
     }

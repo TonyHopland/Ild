@@ -1094,6 +1094,10 @@ export interface Repository {
   id: string;
   name: string;
   remoteProviderId: string;
+  /** Where its issues are when not with the code; null (sent as "") means with the code. */
+  issueProviderId?: string | null;
+  /** `owner/repo`, or organisation and project, on the issue provider. */
+  issueProject?: string | null;
   cloneUrl: string;
   // True when the stored URL carries a credential; the URL itself arrives without it.
   cloneUrlHasCredentials?: boolean;

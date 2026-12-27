@@ -297,8 +297,8 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
     private async Task<string> CreateItemAskingAsync(string? issueUrl = null)
     {
-        host.Issues.Setup(i => i.CheckUrlAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid? _, string url, CancellationToken _) => new IssueUrlCheck(url, null));
+        host.Issues.Setup(i => i.CheckUrlAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<IssueReach>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid? _, string url, IssueReach _, CancellationToken _) => new IssueUrlCheck(url, null));
         var response = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
             new { title = "asking item", description = "", repositoryId = host.RepositoryId.ToString(), issueUrl }, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);

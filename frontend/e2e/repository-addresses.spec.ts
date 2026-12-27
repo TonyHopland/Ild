@@ -25,3 +25,34 @@ test(
     await expect(row.getByText(/git\.example\.com\/example\/ild-web/)).toHaveCount(1);
   },
 );
+
+test(
+  "a repository's issues can be on another provider, named by project",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    server.on("GET", "/repositories/*/preview-env", () => ({}));
+    server.on("GET", "/repositories", () => [repository]);
+    server.on("GET", "/remoteproviders", () => [
+      { id: repository.remoteProviderId, name: "Forge", type: "Forgejo" },
+      { id: "provider-2", name: "Backlog", type: "AzureDevOps" },
+    ]);
+    let saved: unknown;
+    server.on("PUT", `/repositories/${repository.id}`, ({ body }) => {
+      saved = body;
+      return repository;
+    });
+    await page.goto("/repositories");
+    await page.getByRole("button", { name: "Edit" }).last().click();
+    const dialog = page.getByRole("dialog");
+    const project = dialog.getByLabel("Issue project");
+    await expect(project).toHaveCount(0);
+
+    await dialog.getByLabel("Issues").selectOption("provider-2");
+    await project.fill("contoso/Backlog");
+    await expectNoSidewaysScroll(page, dialog.locator(".modal-body"));
+    await dialog.getByRole("button", { name: "Update" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    expect(saved).toMatchObject({ issueProviderId: "provider-2", issueProject: "contoso/Backlog" });
+  },
+);

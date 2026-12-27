@@ -24,6 +24,7 @@ const meta = {
     spyOn(packageFeedService, "list").mockResolvedValue([]);
     spyOn(remoteProviderService, "getEvery").mockResolvedValue([
       { id: "p1", name: "Forge", type: "Forgejo", baseUrl: "https://git.example.com" },
+      { id: "p2", name: "Backlog", type: "AzureDevOps", baseUrl: "https://dev.azure.com" },
     ] as RemoteProvider[]);
     spyOn(repositoryService, "getEvery").mockResolvedValue([
       repository("r1", "ild-web", {}),
@@ -61,6 +62,20 @@ export const AddressRefused: Story = {
     await expect(refusal.getBoundingClientRect().bottom).toBeLessThanOrEqual(update.top);
     await expect(update.bottom).toBeLessThanOrEqual(
       canvasElement.querySelector(".modal-content")!.getBoundingClientRect().bottom,
+    );
+  },
+};
+
+export const IssuesOnAnotherProvider: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click((await canvas.findAllByRole("button", { name: "Edit" }))[1]);
+    await expect(canvas.queryByLabelText("Issue project")).toBeNull();
+    await userEvent.selectOptions(canvas.getByLabelText("Issues"), "p2");
+    const project = canvas.getByLabelText("Issue project");
+    await expect(project).toHaveAttribute("placeholder", "organisation/project");
+    await expect(project.getBoundingClientRect().right).toBeLessThanOrEqual(
+      canvasElement.querySelector(".modal-content")!.getBoundingClientRect().right,
     );
   },
 };

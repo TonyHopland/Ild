@@ -34,7 +34,7 @@ public class WorkItemsControllerLinkIssueTests
     {
         var (controller, mgr, db) = Build();
         using var _ = db;
-        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "w", "https://x.test/o/r/issues/1")).ReturnsAsync(true);
+        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "w", "https://x.test/o/r/issues/1", true)).ReturnsAsync(true);
 
         var result = await controller.LinkIssue("w", new LinkIssueRequest { IssueUrl = "  https://x.test/o/r/issues/1 " });
 
@@ -47,7 +47,7 @@ public class WorkItemsControllerLinkIssueTests
     {
         var (controller, mgr, db) = Build();
         using var _ = db;
-        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "w", "https://elsewhere.test/i/1"))
+        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "w", "https://elsewhere.test/i/1", true))
             .ThrowsAsync(new IssueLinkRefusedException("This issue is not on GitHub."));
 
         var result = await controller.LinkIssue("w", new LinkIssueRequest { IssueUrl = "https://elsewhere.test/i/1" });
@@ -61,7 +61,7 @@ public class WorkItemsControllerLinkIssueTests
     {
         var (controller, mgr, db) = Build();
         using var _ = db;
-        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "nope", "")).ReturnsAsync(false);
+        mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "nope", "", true)).ReturnsAsync(false);
 
         Assert.IsType<NotFoundResult>(await controller.LinkIssue("nope", new LinkIssueRequest { IssueUrl = "" }));
     }

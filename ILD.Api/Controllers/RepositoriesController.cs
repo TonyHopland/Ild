@@ -20,11 +20,13 @@ public class RepositoriesController : ControllerBase
     private readonly IRepositoryAddressBook _addresses;
     private readonly IWorkItemNotifier _notifier;
     private readonly IWorkItemScheduler _scheduler;
+    private readonly IIssueTracker _issues;
 
     public RepositoriesController(
         IRepositoryManager repositoryManager, AppDbContext db, IConnectionTester connectionTester, IRepositoryAddressBook addresses,
-        IWorkItemNotifier notifier, IWorkItemScheduler scheduler)
+        IWorkItemNotifier notifier, IWorkItemScheduler scheduler, IIssueTracker issues)
     {
+        _issues = issues;
         _repositoryManager = repositoryManager;
         _db = db;
         _connectionTester = connectionTester;
@@ -54,6 +56,8 @@ public class RepositoriesController : ControllerBase
         id = r.Id,
         name = r.Name,
         remoteProviderId = r.RemoteProviderId,
+        issueProviderId = r.IssueProviderId,
+        issueProject = r.IssueProject,
         cloneUrl = RepositoryManager.WithoutUserInfo(r.CloneUrl),
         cloneUrlHasCredentials = RepositoryManager.WithoutUserInfo(r.CloneUrl) != r.CloneUrl,
         address = RepositoryAddress.Normalize(r.CloneUrl),
@@ -146,6 +150,8 @@ public class RepositoriesController : ControllerBase
             return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
+        if (await SetIssuesAsync(repo, request) is { } issuesError)
+            return BadRequest(new { error = issuesError });
         if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         _db.Repositories.Add(repo);
@@ -173,6 +179,8 @@ public class RepositoriesController : ControllerBase
             return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
+        if (await SetIssuesAsync(repo, request) is { } issuesError)
+            return BadRequest(new { error = issuesError });
         repo.Name = request.Name;
         if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
@@ -239,6 +247,33 @@ public class RepositoriesController : ControllerBase
 
         repo.PackageFeeds.RemoveAll(s => !selection.Contains(s));
         repo.PackageFeeds.AddRange(selection.Where(s => !repo.PackageFeeds.Contains(s)));
+        return null;
+    }
+
+    /// <summary>
+    /// Stage where <paramref name="repo"/>'s issues are. A null field keeps the stored value and an empty provider means with the
+    /// code. Returns why the choice is refused, or null once it is staged.
+    /// </summary>
+    private async Task<string?> SetIssuesAsync(Repository repo, RepositorySaveRequest request)
+    {
+        var providerId = repo.IssueProviderId;
+        if (request.IssueProviderId is { } sent)
+        {
+            if (string.IsNullOrWhiteSpace(sent))
+            {
+                (repo.IssueProviderId, repo.IssueProject) = (null, null);
+                return null;
+            }
+            if (!Guid.TryParse(sent, out var parsed)) return "Invalid IssueProviderId";
+            providerId = parsed;
+        }
+        var project = (request.IssueProject ?? repo.IssueProject)?.Trim();
+        if (providerId is not { } chosen) return null;
+        if (chosen == repo.IssueProviderId && project == repo.IssueProject) return null;
+        if (chosen == repo.RemoteProviderId)
+            return "The issue provider is the code provider. Leave the issues with the code, or pick another provider.";
+        if (await _issues.CheckProjectAsync(chosen, project ?? string.Empty) is { } refused) return refused;
+        (repo.IssueProviderId, repo.IssueProject) = (chosen, project);
         return null;
     }
 

@@ -383,6 +383,7 @@ describe("EditPanel linked issue", () => {
     checkBranch();
     vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
       error: "This issue is not on GitHub, the provider of alpha.",
+      covered: true,
     });
 
     render(
@@ -403,7 +404,10 @@ describe("EditPanel linked issue", () => {
 
   test("a valid address is saved with the item, and an untouched field sends nothing", async () => {
     checkBranch();
-    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
+      error: null,
+      covered: true,
+    });
     const update = vi
       .spyOn(authServices.workItemService, "update")
       .mockResolvedValue(makeWorkItem());
@@ -1444,7 +1448,10 @@ describe("EditPanel loop and tags", () => {
     });
 
     test("a cleared linked issue is unlinked", async () => {
-      vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+      vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
+        error: null,
+        covered: true,
+      });
       const link = (value: string) =>
         fireEvent.change(screen.getByLabelText("Linked issue (optional)"), { target: { value } });
       const { create, update, onDone } = await failToQueue(undefined, () =>

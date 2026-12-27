@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
+import { workItemService } from "../../services/auth";
 import { MetaPanel } from "./panels";
 import "./workitem-v2.css";
 import { WorkItemStatus, type WorkItem } from "../../types";
@@ -61,6 +62,20 @@ export const IssueLinked: Story = {
     await expect(canvas.getByRole("link", { name: /issues\/7/ })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Change" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Unlink" })).toBeVisible();
+  },
+};
+
+export const IssueOnAnUnknownServer: Story = {
+  args: {
+    workItem: { ...workItem, issueUrl: "https://jira.example.test/browse/ABC-1" } as WorkItem,
+  },
+  beforeEach: () => {
+    spyOn(workItemService, "checkIssueUrl").mockResolvedValue({ error: null, covered: false });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/ILD has no provider for this address/)).toBeVisible();
+    await expect(canvas.getByRole("link", { name: /ABC-1/ })).toBeVisible();
   },
 };
 

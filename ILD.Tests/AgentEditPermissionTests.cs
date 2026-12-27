@@ -109,7 +109,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     private Task<IActionResult> CreateAsync(string title = "Mine")
         => Agent().WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = title, RepositoryId = _repository.Id.ToString() },
-            new RequestAsker(_requests, _sessions, _db.LoopRuns));
+            new RequestAsker(_requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance);
 
     private async Task<string> RunCreatesAsync()
         => Json(Assert.IsType<CreatedAtActionResult>(await CreateAsync()).Value).GetProperty("id").GetString()!;

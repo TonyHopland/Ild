@@ -64,44 +64,141 @@ public class IssueTrackerTests : IDisposable
     {
         var tracker = Tracker(Existing(), type, providerUrl, cloneUrl);
 
-        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Repository, TestContext.Current.CancellationToken);
 
         Assert.Equal(canonical, check.Url);
         Assert.Null(check.Error);
     }
 
-    public static TheoryData<string, string, string, string> Refused => new()
+    public static TheoryData<string, string, string, string> Uncovered => new()
     {
         { "GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://elsewhere.test/o/tracker/issues/12" },
-        { "GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/o/tracker/pull/12" },
         { "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "https://other-forge.test/o/tracker/issues/12" },
         { "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "not a url" },
         { "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://dev.azure.com/fabrikam/proj/_workitems/edit/42" },
         { "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://github.com/o/tracker/issues/12" },
-        { "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://dev.azure.com/contoso/proj/_git/main-repo/pullrequest/3" },
     };
 
     [Theory]
-    [MemberData(nameof(Refused))]
-    public async Task An_issue_on_another_provider_host_or_organisation_is_refused_naming_the_provider_and_repository(
+    [MemberData(nameof(Uncovered))]
+    public async Task An_address_the_repositorys_providers_do_not_cover_is_refused_to_an_agent_without_a_call(
         string type, string providerUrl, string cloneUrl, string pasted)
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, type, providerUrl, cloneUrl);
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Repository, TestContext.Current.CancellationToken);
+
+        Assert.Null(check.Url);
+        Assert.StartsWith($"{pasted} is not on a provider of main-repo", check.Error);
+        Assert.Empty(handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/o/tracker/pull/12")]
+    [InlineData("AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://dev.azure.com/contoso/proj/_git/main-repo/pullrequest/3")]
+    public async Task A_covered_address_that_is_no_issue_is_refused_to_a_person_too(string type, string providerUrl, string cloneUrl, string pasted)
     {
         var tracker = Tracker(new RoutingHttpHandler(), type, providerUrl, cloneUrl);
 
-        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Any, TestContext.Current.CancellationToken);
 
         Assert.Null(check.Url);
-        Assert.Equal($"This issue is not on {type} provider, the provider of main-repo.", check.Error);
+        Assert.Equal($"This is not the address of an issue on {type} provider.", check.Error);
+    }
+
+    [Theory]
+    [InlineData("https://jira.test/browse/ABC-1", null)]
+    [InlineData("jira ABC-1", "http")]
+    [InlineData("https://ada:secret@jira.test/browse/ABC-1", "password")]
+    public async Task A_person_may_link_an_address_no_provider_covers_and_it_is_never_called(string pasted, string? refusal)
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+
+        var check = await tracker.CheckUrlAsync(null, $" {pasted} ", IssueReach.Any, TestContext.Current.CancellationToken);
+
+        Assert.False(check.Covered);
+        if (refusal is null) Assert.Equal((pasted, null), (check.Url, check.Error));
+        else Assert.Contains(refusal, check.Error);
+        Assert.Empty(handler.Calls);
     }
 
     [Fact]
-    public async Task A_work_item_without_a_repository_cannot_have_a_linked_issue()
+    public async Task A_work_item_without_a_repository_cannot_be_linked_by_an_agent()
     {
         var tracker = Tracker(new RoutingHttpHandler(), "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var check = await tracker.CheckUrlAsync(null, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(null, "https://github.com/o/tracker/issues/12", IssueReach.Repository, TestContext.Current.CancellationToken);
 
         Assert.Contains("no repository", check.Error);
+    }
+
+    // ---- which provider an address goes to ----
+
+    private Guid AddProvider(string name, string type, string url)
+    {
+        var id = Guid.NewGuid();
+        _db.Context.RemoteProviders.Add(new RemoteProvider { Id = id, Name = name, Type = type, Url = url, ApiKey = name });
+        _db.Context.SaveChanges();
+        return id;
+    }
+
+    private static string Basic(string key) => "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($":{key}"));
+
+    [Fact]
+    public async Task Each_address_goes_to_the_first_provider_that_covers_it_with_that_providers_login_only()
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+        // Sorts before the code provider by name, and still comes after it.
+        AddProvider("AAA", "GitHub", "https://github.com");
+        var backlog = AddProvider("Backlog", "AzureDevOps", "https://dev.azure.com");
+        AddProvider("Fabrikam", "AzureDevOps", "https://dev.azure.com/fabrikam");
+        var repository = _db.Context.Repositories.Single();
+        (repository.IssueProviderId, repository.IssueProject) = (backlog, "contoso/Old Backlog");
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        string[] addresses =
+        [
+            "https://github.com/o/tracker/issues/1",
+            "https://dev.azure.com/contoso/proj/_workitems/edit/2",
+            "https://dev.azure.com/fabrikam/proj/_workitems/edit/3",
+        ];
+
+        foreach (var address in addresses)
+            await tracker.GetAsync(_repositoryId, address, IssueReach.Any, ct: TestContext.Current.CancellationToken);
+        await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 30), ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                ("api.github.com", "Bearer k"),
+                ("dev.azure.com", Basic("Backlog")),
+                ("dev.azure.com", Basic("Fabrikam")),
+                ("dev.azure.com", Basic("Backlog")),
+            ],
+            handler.Logins);
+        Assert.Contains("/contoso/Old Backlog/_apis/wit/wiql", handler.Calls[^1].Url);
+    }
+
+    [Fact]
+    public async Task A_run_reaches_another_repository_only_through_a_provider_and_organisation_of_its_own()
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
+        var other = Guid.NewGuid();
+        _db.Context.Repositories.Add(new Repository
+        {
+            Id = other, Name = "theirs", CloneUrl = "https://dev.azure.com/fabrikam/proj/_git/theirs",
+            RemoteProviderId = _db.Context.RemoteProviders.Single().Id,
+        });
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var read = await tracker.GetAsync(other, "https://dev.azure.com/fabrikam/proj/_workitems/edit/2", IssueReach.Repository, _repositoryId, TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(other, null, new RemoteIssueQuery("open", [], null, 1, 30), _repositoryId, TestContext.Current.CancellationToken);
+
+        Assert.Contains("does not use", read.Error);
+        Assert.Contains("does not use", listed.Error);
+        Assert.Empty(handler.Calls);
     }
 
     // ---- GitHub ----
@@ -114,7 +211,7 @@ public class IssueTrackerTests : IDisposable
             .Map(u => u.EndsWith("/repos/o/tracker/issues/12", StringComparison.Ordinal), () => GitHubIssue);
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         var issue = read.Value!;
         Assert.Equal("Crash on save", issue.Title);
@@ -134,7 +231,7 @@ public class IssueTrackerTests : IDisposable
             () => GitHubIssue.Replace("\"labels\"", "\"pull_request\":{},\"labels\""));
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         Assert.False(read.Ok);
         Assert.Contains("pull request", read.Error);
@@ -149,7 +246,7 @@ public class IssueTrackerTests : IDisposable
             """);
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", ["bug"], null, 2, 50), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", ["bug"], null, 2, 50), ct: TestContext.Current.CancellationToken);
 
         var row = Assert.Single(listed.Value!.Issues);
         Assert.Equal(("3", "A", 2), (row.Number, row.Title, row.CommentCount));
@@ -169,7 +266,7 @@ public class IssueTrackerTests : IDisposable
             () => """{"items":[{"number":9,"title":"Login fails","state":"open","html_url":"https://github.com/o/tracker/issues/9","labels":[]}]}""");
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var listed = await tracker.ListAsync(_repositoryId, "o/tracker", new RemoteIssueQuery("open", [], "login", 1, 30), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, "o/tracker", new RemoteIssueQuery("open", [], "login", 1, 30), ct: TestContext.Current.CancellationToken);
 
         Assert.Equal("9", Assert.Single(listed.Value!.Issues).Number);
         var query = Uri.UnescapeDataString(Assert.Single(handler.Urls));
@@ -203,7 +300,7 @@ public class IssueTrackerTests : IDisposable
             [new GitHubRemoteGitProviderAdapter()],
             new HttpClient(new ThrowingHandler()));
 
-        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         Assert.False(read.Ok);
         Assert.Equal("The provider request failed.", read.Error);
@@ -228,8 +325,8 @@ public class IssueTrackerTests : IDisposable
                 () => """[{"number":5,"title":"B","state":"closed","html_url":"https://forge.test/o/main-repo/issues/5","comments":0,"labels":[]}]""");
         var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", TestContext.Current.CancellationToken);
-        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("closed", [], "crash", 1, 30), TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("closed", [], "crash", 1, 30), ct: TestContext.Current.CancellationToken);
         var posted = await tracker.CommentAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", "hi", TestContext.Current.CancellationToken);
 
         Assert.Equal("Crash on save", read.Value!.Title);
@@ -248,7 +345,7 @@ public class IssueTrackerTests : IDisposable
     {
         var tracker = Tracker(new RoutingHttpHandler(), "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
 
-        var listed = await tracker.ListAsync(_repositoryId, "../etc", new RemoteIssueQuery("open", [], null, 1, 30), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, "../etc", new RemoteIssueQuery("open", [], null, 1, 30), ct: TestContext.Current.CancellationToken);
 
         Assert.False(listed.Ok);
         Assert.Contains("not a tracker on Forgejo provider", listed.Error);
@@ -270,7 +367,7 @@ public class IssueTrackerTests : IDisposable
             .Map(u => u.Contains("/_apis/wit/workItems/42?", StringComparison.Ordinal), () => AzureWorkItem);
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://dev.azure.com/contoso/other/_workitems/edit/42", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://dev.azure.com/contoso/other/_workitems/edit/42", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         var issue = read.Value!;
         Assert.Equal(("Add export", "Active", "Carol"), (issue.Title, issue.State, issue.Author));
@@ -292,7 +389,7 @@ public class IssueTrackerTests : IDisposable
                 """);
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
 
-        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", ["ui"], "export", 1, 2), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", ["ui"], "export", 1, 2), ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(["42", "43"], listed.Value!.Issues.Select(i => i.Number));
         Assert.True(listed.Value.HasMore);
@@ -340,7 +437,7 @@ public class IssueTrackerTests : IDisposable
             .MapUrl(u => u.Contains("/issues/12/comments?", StringComparison.Ordinal) && u.EndsWith("page=2", StringComparison.Ordinal), _ => Page(CommentsJson(51, 7), next: false));
         var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(57, read.Value!.Comments.Count);
         Assert.Equal("c57", read.Value.Comments[^1].Body);
@@ -353,7 +450,7 @@ public class IssueTrackerTests : IDisposable
             .MapUrl(u => u.Contains("/issues/12/comments?", StringComparison.Ordinal), _ => Page(CommentsJson(1, 50), next: true));
         var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
 
-        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
 
         Assert.False(read.Ok);
         Assert.Contains("comments could not be read", read.Error);
@@ -367,7 +464,7 @@ public class IssueTrackerTests : IDisposable
                 _ => Page("""[{"number":5,"title":"B","state":"open","html_url":"https://forge.test/o/main-repo/issues/5","labels":[]}]""", next: true));
         var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
 
-        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 100), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 100), ct: TestContext.Current.CancellationToken);
 
         Assert.True(listed.Value!.HasMore);
     }
@@ -381,7 +478,7 @@ public class IssueTrackerTests : IDisposable
             .Map(u => u.EndsWith("/issues/12", StringComparison.Ordinal), () => """{"number":12,"state":"open","pull_request":{"url":"x"}}""");
         var tracker = Tracker(handler, type, providerUrl, cloneUrl);
 
-        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Repository, TestContext.Current.CancellationToken);
         var posted = await tracker.CommentAsync(_repositoryId, pasted, "hi", TestContext.Current.CancellationToken);
 
         Assert.Null(check.Url);
@@ -396,7 +493,7 @@ public class IssueTrackerTests : IDisposable
         var tracker = Tracker(new RoutingHttpHandler().MapUrl(_ => true, _ => new HttpResponseMessage(HttpStatusCode.NotFound)),
             "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var check = await tracker.CheckUrlAsync(_repositoryId, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Repository, TestContext.Current.CancellationToken);
 
         Assert.Null(check.Url);
         Assert.Contains("not found", check.Error);
@@ -410,8 +507,8 @@ public class IssueTrackerTests : IDisposable
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
         const string url = "https://dev.azure.com/contoso/proj/_workitems/edit/42";
 
-        var check = await tracker.CheckUrlAsync(_repositoryId, url, TestContext.Current.CancellationToken);
-        var read = await tracker.GetAsync(_repositoryId, url, TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(_repositoryId, url, IssueReach.Repository, TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, url, IssueReach.Repository, ct: TestContext.Current.CancellationToken);
         var posted = await tracker.CommentAsync(_repositoryId, url, "hi", TestContext.Current.CancellationToken);
 
         Assert.Equal("That work item is not a User Story or a Bug.", check.Error);
@@ -445,7 +542,7 @@ public class IssueTrackerTests : IDisposable
                 """);
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
 
-        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 30), TestContext.Current.CancellationToken);
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 30), ct: TestContext.Current.CancellationToken);
 
         Assert.Equal("42", Assert.Single(listed.Value!.Issues).Number);
     }
@@ -486,13 +583,16 @@ public class IssueTrackerTests : IDisposable
         Assert.Null(await tracker.DescribeAsync(_repositoryId, "  "));
     }
 
-    [Fact]
-    public async Task A_link_that_no_longer_parses_keeps_only_its_url()
+    [Theory]
+    [InlineData("https://dev.azure.com/contoso/proj/_workitems/edit/345", "345")]
+    [InlineData("https://jira.test/browse/ABC-1", "")]
+    public async Task An_issue_that_is_not_on_the_codes_provider_is_mentioned_by_its_full_address(string stored, string number)
     {
         var tracker = Tracker(new RoutingHttpHandler(), "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+        AddProvider("Backlog", "AzureDevOps", "https://dev.azure.com");
 
-        var described = await tracker.DescribeAsync(_repositoryId, "https://dev.azure.com/contoso/proj/_workitems/edit/345");
+        var described = await tracker.DescribeAsync(_repositoryId, stored);
 
-        Assert.Equal(new IssuePlaceholders("https://dev.azure.com/contoso/proj/_workitems/edit/345", "", ""), described);
+        Assert.Equal(new IssuePlaceholders(stored, number, stored), described);
     }
 }
