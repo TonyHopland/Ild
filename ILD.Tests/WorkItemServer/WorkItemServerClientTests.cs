@@ -43,13 +43,29 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     [Fact]
     public async Task A_delete_only_succeeds_when_the_item_is_gone()
     {
-        var answer = HttpStatusCode.NotFound;
-        var client = WorkItemServerClients.Over(new HttpClient(new StubHandler(_ => Task.FromResult(new HttpResponseMessage(answer)))));
-
-        await client.DeleteAsync(_opts, "WI-1", TestActors.Human, TestContext.Current.CancellationToken);
-        answer = HttpStatusCode.InternalServerError;
+        await WorkItemServerClients.Over(new HttpClient(new NotFoundHandler(ofTheServer: true)))
+            .DeleteAsync(_opts, "WI-1", TestActors.Human, TestContext.Current.CancellationToken);
+        var client = WorkItemServerClients.Over(new HttpClient(new StubHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)))));
 
         await Assert.ThrowsAsync<HttpRequestException>(() => client.DeleteAsync(_opts, "WI-1", TestActors.Human, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task The_servers_own_404_says_there_is_no_such_item()
+        => Assert.Null(await _client.GetAsync(_opts, "404", TestContext.Current.CancellationToken));
+
+    [Fact]
+    public async Task Any_other_404_is_no_answer_save_for_the_heartbeat_that_tells_an_older_server()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = WorkItemServerClients.Over(new HttpClient(new NotFoundHandler(ofTheServer: false)));
+        var actor = TestActors.Human;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(_opts, "1", ct));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.TransitionAsync(_opts, "1", new RemoteTransitionRequest(), actor, ct));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.DeleteAsync(_opts, "1", actor, ct));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetHistoryAsync(_opts, "1", ct));
+        Assert.Null(await client.HeartbeatAsync(_opts, [], actor, ct));
     }
 
     [Fact]

@@ -307,6 +307,8 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         var ready = await ItemAsync();
         await Service(null).SweepAsync(_db, _clock.Now, Ct);
         _clock.Now = _clock.Now.AddMinutes(20);
+        // Before the first sweep after the gap, as when the database was just restored.
+        Assert.False((await MoveAsync(_cluster, ready, WorkItemStatus.Running)).Success);
         // A real gap: the helper that fakes a recent sweep is not used.
         await Service(null).ReclaimStaleAsync(TimeSpan.FromMinutes(15), Ct);
 
@@ -314,6 +316,7 @@ public sealed class WorkItemClaimTests : IAsyncLifetime
         Assert.Equal("held", (await BeatAsync(_gaming, held, 1)).State);
 
         _clock.Now = _clock.Now.AddMinutes(3);
+        await Service(null).SweepAsync(_db, _clock.Now, Ct);
         await OkAsync(MoveAsync(_cluster, ready, WorkItemStatus.Running));
     }
 

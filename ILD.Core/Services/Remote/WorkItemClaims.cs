@@ -93,9 +93,8 @@ public sealed class WorkItemClaims(
                         ServerId = run.ServerId,
                         Branch = RunWorktreeNaming.ClaimedBranchOf(run),
                     }, _actor, t), ct);
-                    // A refusal may be a proxy's 404; the next answer says whether the item is still ours to move.
-                    if (!moved.Success) continue;
-                    await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, state.Status ?? moved.ActualStatus, moved.ActualStatus);
+                    if (moved.Success)
+                        await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, state.Status ?? moved.ActualStatus, moved.ActualStatus);
                 }
                 await sp.GetRequiredService<ILoopRunStore>().SetItemToMoveAsync(run.Id, false);
             }

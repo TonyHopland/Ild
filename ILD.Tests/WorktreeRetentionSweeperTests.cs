@@ -463,6 +463,29 @@ public class WorktreeRetentionSweeperTests
         Assert.Equal(kept ? 1 : 0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "/tmp/wt/kept")]
+    public async Task Only_a_404_of_the_WorkItem_Server_itself_lets_the_work_of_a_missing_item_go(bool ofTheServer, string? left)
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Failed, DateTime.UtcNow.AddDays(-40), "/tmp/wt/kept", "ild/wi-x-run-kept");
+        var client = new WorkItemServerClient(new HttpClient(new NotFoundHandler(ofTheServer)), null!);
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(x => x.GetWorkItemAsync("WI-1")).Returns(async () =>
+        {
+            Assert.Null(await client.GetAsync(new WorkItemServerOptions { BaseUrl = "http://server.test" }, "WI-1"));
+            return null;
+        });
+
+        var failure = await Record.ExceptionAsync(
+            () => BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None));
+
+        Assert.Equal(ofTheServer, failure is null);
+        Assert.Equal(left, (await ReadAsync(db, run.Id))?.WorktreePath);
+    }
+
     private static (LoopTemplateVersion version, LoopTemplate template) SeedTemplate(TestDb db)
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t", RecoveryPolicy = RecoveryPolicy.AutoResume };

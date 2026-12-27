@@ -146,18 +146,6 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cancel_whose_move_did_not_go_through_is_remembered()
-    {
-        _h.AddNode("ai", NodeType.AI);
-        var runId = _h.SeedRun("ai", LoopRunStatus.Running).Id;
-        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).ReturnsAsync(false);
-
-        await _h.Engine.CancelRunAsync(runId);
-
-        Assert.True(_h.ReloadRun().ItemToMove);
-    }
-
-    [Fact]
     public async Task A_run_driven_again_no_longer_says_it_waits()
     {
         _h.AddNode("ask", NodeType.Human);

@@ -196,8 +196,14 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     public async Task<bool> IsOfAnotherServerAsync(Guid? serverId, CancellationToken ct)
         => serverId != null && serverId != await ServerIdAsync(ct);
 
+    /// <summary>A gap no sweep has seen yet counts: after a restore of the database it is there before the next one.</summary>
     public async Task<bool> AreClaimsHeldBackAsync(CancellationToken ct)
-        => await db.SweepState.Select(s => s.NoNewClaimsBefore).FirstOrDefaultAsync(ct) > Now;
+    {
+        var state = await db.SweepState.Select(s => new { s.LastSweepAt, s.NoNewClaimsBefore }).FirstOrDefaultAsync(ct);
+        return state != null && (state.NoNewClaimsBefore > Now || (state.LastSweepAt is { } last && IsGap(Now, last)));
+    }
+
+    private static bool IsGap(DateTime now, DateTime lastSweep) => (now - lastSweep).Duration() > LongestSweepGap;
 
     public async Task<HeartbeatResponse> HeartbeatAsync(IReadOnlyList<HeldItemDto> held, CancellationToken ct)
     {
@@ -277,7 +283,7 @@ internal sealed class WorkItemClaims(WorkItemServerDbContext db, TimeProvider cl
     {
         var now = Now;
         var last = await db.SweepState.Select(s => s.LastSweepAt).FirstOrDefaultAsync(ct);
-        var wasAway = last == null || (now - last.Value).Duration() > LongestSweepGap;
+        var wasAway = last == null || IsGap(now, last.Value);
         if (wasAway)
         {
             var timed = db.WorkItems.Where(w => w.ClaimInstanceId != null || (w.LastHeartbeatAt != null

@@ -176,6 +176,25 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     }
 
     /// <summary>
+    /// The server's answer. A 404 it did not give itself, such as that of a proxy while the server is down, is no answer and
+    /// throws as an unreachable server does, so that no caller takes it for "no such item".
+    /// </summary>
+    /// <remarks>
+    /// Called around where a 404 may also come from a server that lacks the endpoint, and reading a proxy's as that does no
+    /// harm.
+    /// </remarks>
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg, CancellationToken ct)
+    {
+        var resp = await _http.SendAsync(msg, ct);
+        if (resp.StatusCode != HttpStatusCode.NotFound || resp.Headers.Contains("X-WorkItem-Server")) return resp;
+        resp.Dispose();
+        throw new HttpRequestException(
+            $"{msg.Method} {msg.RequestUri} got a 404 that is not the WorkItem Server's, so the server did not answer.",
+            inner: null,
+            statusCode: HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
     /// Same contract as <see cref="HttpResponseMessage.EnsureSuccessStatusCode"/>
     /// — an <see cref="HttpRequestException"/>, which every caller already treats
     /// as "server unreachable" — but naming the server that answered. Which
@@ -204,7 +223,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         if (req.IdempotencyKey is { } key)
             msg.Headers.Add("Idempotency-Key", key);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         return await LocatedAsync((await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!, ct);
     }
@@ -212,7 +231,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteWorkItem?> GetAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, $"/workitems/{id}");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
         return await LocatedAsync((await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct))!, ct);
@@ -222,7 +241,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         if (ids.Count == 0) return [];
         var msg = Build(opts, HttpMethod.Get, "/workitems/brief?ids=" + Uri.EscapeDataString(string.Join(',', ids)));
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         var briefs = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
         var addresses = await AddressesAsync(briefs.Select(b => b.RepositoryAddress), ct);
@@ -232,7 +251,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, $"/workitems/{id}/dependents");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemDependent>>(JsonOpts, ct))!;
     }
@@ -245,7 +264,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         var query = qs.Count == 0 ? string.Empty : "?" + string.Join('&', qs);
 
         var msg = Build(opts, HttpMethod.Get, $"/workitems{query}");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         var items = (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItem>>(JsonOpts, ct))!;
         return await LocatedAsync(items, items, ct);
@@ -255,7 +274,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Put, $"/workitems/{id}", actor);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         await ThrowIfClaimedAsync(resp, ct);
         if (resp.StatusCode == HttpStatusCode.Conflict && await ReadStringAsync(resp, "refusal", ct) == RemoteTransitionResponse.BranchInUse)
@@ -270,7 +289,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, "/workitems/ild/defaults", actor);
         msg.Content = JsonContent.Create(defaults, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<RemoteIldDefaultsResponse>(JsonOpts, ct))?.Written
             ?? throw new InvalidOperationException("The WorkItem Server answered the default permissions with nothing.");
@@ -279,7 +298,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Delete, $"/workitems/{id}", actor);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         await ThrowIfClaimedAsync(resp, ct);
         if (resp.StatusCode != HttpStatusCode.NotFound) EnsureSuccess(resp, msg);
     }
@@ -288,7 +307,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, $"/workitems/{id}/transition", actor);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound)
             return new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Backlog, Reason = "Not found" };
         EnsureSuccess(resp, msg);
@@ -299,7 +318,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, $"/workitems/{id}/reorder", actor);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         var placed = (await resp.Content.ReadFromJsonAsync<RemoteReorderWorkItemResponse>(JsonOpts, ct))!;
         return await LocatedAsync(placed, placed.Item is { } item ? [item] : [], ct);
@@ -309,7 +328,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, $"/workitems/{id}/dependencies", actor);
         msg.Content = JsonContent.Create(new { dependencyId }, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         await ThrowIfClaimedAsync(resp, ct);
         return resp.IsSuccessStatusCode;
     }
@@ -317,7 +336,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<bool> RemoveDependencyAsync(WorkItemServerOptions opts, string id, string dependencyId, WorkItemActor actor, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Delete, $"/workitems/{id}/dependencies/{dependencyId}", actor);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         await ThrowIfClaimedAsync(resp, ct);
         return resp.IsSuccessStatusCode;
     }
@@ -336,7 +355,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
             ? string.Empty
             : "?activeIds=" + Uri.EscapeDataString(string.Join(',', activeIds));
         var msg = Build(opts, HttpMethod.Get, $"/workitems/poll{query}", actor);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         var poll = (await resp.Content.ReadFromJsonAsync<RemotePollResponse>(JsonOpts, ct))!;
         return await LocatedAsync(poll, poll.ActiveItems.Concat(poll.ReadyItems), ct);
@@ -357,7 +376,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, $"/workitems/{id}/claim/resume", actor);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound)
             return new RemoteTransitionResponse { Success = false, ActualStatus = RemoteWorkItemStatus.Backlog, Reason = "Not found" };
         if (resp.StatusCode == HttpStatusCode.Conflict)
@@ -387,7 +406,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<IReadOnlyList<RemoteWorkItemHistoryEntry>?> GetHistoryAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, $"/workitems/{Uri.EscapeDataString(id)}/history");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemHistoryEntry>>(JsonOpts, ct))!;
@@ -396,7 +415,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<IReadOnlyList<RemoteWorkItemAttachment>?> ListAttachmentsAsync(WorkItemServerOptions opts, string workItemId, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, AttachmentsPath(workItemId));
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemAttachment>>(JsonOpts, ct))!;
@@ -418,7 +437,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         }
         msg.Content = body;
 
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound)
             return new AttachmentUploadResult(AttachmentUploadOutcome.NotFound, "No such work item.", Array.Empty<RemoteWorkItemAttachment>());
         await ThrowIfClaimedAsync(resp, ct);
@@ -436,7 +455,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<(byte[] Content, string ContentType, string FileName)?> GetAttachmentAsync(WorkItemServerOptions opts, string workItemId, Guid attachmentId, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, $"{AttachmentsPath(workItemId)}/{attachmentId}");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
 
@@ -451,7 +470,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<bool> DeleteAttachmentAsync(WorkItemServerOptions opts, string workItemId, Guid attachmentId, WorkItemActor actor, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Delete, $"{AttachmentsPath(workItemId)}/{attachmentId}", actor);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         // False means the attachment is not there. Anything else the server says
         // is a failure of the server, and reporting it as "already gone" would
         // tell a user their file was deleted when it is still sitting in a
@@ -465,7 +484,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<IReadOnlyList<RemoteEditRequestHandover>> ListEditRequestHandoverAsync(WorkItemServerOptions opts, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Get, "/handover/edit-requests");
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
         return (await resp.Content.ReadFromJsonAsync<List<RemoteEditRequestHandover>>(JsonOpts, ct))!;
     }
@@ -474,7 +493,7 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     {
         var msg = Build(opts, HttpMethod.Post, "/handover/edit-requests/ack", actor);
         msg.Content = JsonContent.Create(new { ids }, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
+        using var resp = await SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
     }
 

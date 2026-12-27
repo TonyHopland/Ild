@@ -143,12 +143,10 @@ public sealed partial class LoopEngine
         using var scope = _sp.CreateScope();
         try
         {
-            // Not moved is left to the heartbeat as no answer is: a proxy's 404 reads as a refusal.
-            if (!await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().TransitionAsync(
-                    RunActor(runId, workItemId), workItemId, RemoteWorkItemStatus.HumanFeedback,
-                    reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled,
-                    currentLoopRunId: runId))
-                return;
+            await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().TransitionAsync(
+                RunActor(runId, workItemId), workItemId, RemoteWorkItemStatus.HumanFeedback,
+                reason: HumanFeedbackReasons.RunCancelled, humanFeedbackReason: HumanFeedbackReasons.RunCancelled,
+                currentLoopRunId: runId);
         }
         catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, CancellationToken.None))
         {

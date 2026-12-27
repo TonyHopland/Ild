@@ -197,19 +197,15 @@ public sealed class WorkItemClaimsTests : IDisposable
             .ThrowsAsync(new HttpRequestException("down"));
         await Assert.ThrowsAsync<HttpRequestException>(() => _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken));
         Answers(cancelled, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
-        _client.SetupSequence(c => c.TransitionAsync(Opts, cancelled.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            // What the client makes of a proxy's 404.
-            .ReturnsAsync(new RemoteTransitionResponse { Success = false, Reason = "Not found" })
+        RemoteTransitionRequest? sent = null;
+        _client.Setup(c => c.TransitionAsync(Opts, cancelled.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) => sent = r)
             .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
         var restarted = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log, _clock);
 
         await restarted.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
-        Assert.Single(await _db.LoopRuns.GetRunsWithItemToMoveAsync());
-        await restarted.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
-        _client.Verify(c => c.TransitionAsync(Opts, cancelled.WorkItemId,
-            It.Is<RemoteTransitionRequest>(r => r.TargetStatus == RemoteWorkItemStatus.HumanFeedback && r.Release && r.ClaimNumber == 4),
-            It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.Equal((RemoteWorkItemStatus.HumanFeedback, true, 4L), (sent!.TargetStatus, sent.Release, sent.ClaimNumber));
         Assert.Empty(await _db.LoopRuns.GetRunsWithItemToMoveAsync());
     }
 
