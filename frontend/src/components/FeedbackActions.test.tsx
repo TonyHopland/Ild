@@ -1,6 +1,8 @@
 import { describe, expect, test, vi, afterEach } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import FeedbackActions from "./FeedbackActions";
+import { PR_MERGE, destinationOf } from "../utils/nodeOutputs";
+import { EdgeType, NodeType } from "../types";
 import ImageLightbox from "./ImageLightbox";
 
 afterEach(cleanup);
@@ -587,10 +589,11 @@ describe("FeedbackActions — order", () => {
 
 describe("FeedbackActions destinations and keys", () => {
   const destinations: Record<string, string> = {
+    [PR_MERGE]: "→ Cleanup",
     OnSuccess: "→ Develop",
     "Needs Work": "→ Plan",
   };
-  const destinationOf = (name: string) => destinations[name] ?? "→ run stops";
+  const stubDestinationOf = (name: string) => destinations[name] ?? "→ run stops";
 
   test("each button says where the run goes, with the output name as written", () => {
     render(
@@ -600,14 +603,50 @@ describe("FeedbackActions destinations and keys", () => {
         onReject={vi.fn()}
         onEdge={vi.fn()}
         onMerge={vi.fn()}
-        destinationOf={destinationOf}
+        destinationOf={stubDestinationOf}
       />,
     );
 
     expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("→ Develop");
     expect(screen.getByRole("button", { name: /^Needs Work/ }).textContent).toContain("→ Plan");
     expect(screen.getByRole("button", { name: /^Reject/ }).textContent).toContain("→ run stops");
-    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain("→ Develop");
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain("→ Cleanup");
+  });
+
+  test.each([
+    ["only on_merged is wired", ["on_merged"], "→ on_merged step"],
+    ["on_merged and OnSuccess are both wired", ["OnSuccess", "on_merged"], "→ on_merged step"],
+    ["only OnSuccess is wired", ["OnSuccess"], "→ OnSuccess step"],
+    ["neither is wired", [], "→ run stops"],
+  ])("Merge says where a merge leads when %s", (_, wired, expected) => {
+    const graph = {
+      nodes: wired.map((name) => ({
+        id: name,
+        label: `${name} step`,
+        type: NodeType.AI,
+        config: {},
+      })),
+      edges: wired.map((name) => ({
+        id: name,
+        sourceNodeId: "pr",
+        targetNodeId: name,
+        ...(name === "OnSuccess"
+          ? { edgeType: EdgeType.OnSuccess }
+          : { edgeType: EdgeType.Custom, name }),
+      })),
+    };
+    render(
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        destinationOf={destinationOf(graph, "pr")}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toBe(`Merge${expected}`);
   });
 
   test("a digit presses the button of that number, and a confirmation still applies", () => {

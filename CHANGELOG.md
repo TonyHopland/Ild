@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The first page load on a new instance no longer fails when several requests save a setting at once.**
+- **The Merge button names the step the run goes to after a merge, and says it stops only when it does.**
+- **The health check answers 503 and says the database is unhealthy when it cannot be reached.**
 - **A step waits for its agent CLI to be installed, and Retry works on a run that started without it.**
 - **Changing a repository's remote provider in its form is now saved.**
 - **A request to create a work item stays pending when its issue link is refused, so you can approve it again.**

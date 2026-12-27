@@ -34,3 +34,15 @@ export const ApproveOrReject: Story = {
     await expect(args.onReject).toHaveBeenCalled();
   },
 };
+
+/** A pull request waiting to be merged, each button saying where the run goes. */
+export const MergeWithDestinations: Story = {
+  args: {
+    onMerge: fn(),
+    destinationOf: (name: string) => (name === "OnFailure" ? "→ run stops" : "→ Cleanup"),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Merge" })).toHaveTextContent("→ Cleanup");
+  },
+};
