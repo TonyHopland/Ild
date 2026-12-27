@@ -253,12 +253,14 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task A_node_that_cannot_read_its_item_waits_for_the_server_instead_of_failing(int failures)
+    [InlineData(NodeType.Human, 1)]
+    [InlineData(NodeType.Human, 2)]
+    [InlineData(NodeType.SetVariable, 1)]
+    public async Task A_node_that_cannot_read_its_item_waits_for_the_server_instead_of_failing(NodeType type, int failures)
     {
-        _h.AddNode("ask", NodeType.Human);
+        _h.AddNode("ask", type);
         _h.Registry.Register(new HumanNodeExecutor());
+        _h.Registry.Register(new SetVariableNodeExecutor());
         _h.SeedRun("ask");
         var saidWhileItWentOn = "never read";
         var reads = 0;
@@ -273,8 +275,9 @@ public sealed class LoopEngineClaimTests : IDisposable
         await _h.LaunchAsync();
         await _h.WaitUntilIdleAsync();
 
-        Assert.Equal((1, HumanFeedbackReasons.HumanInputNeeded), (_claims.Waits, _h.ReloadRun().HumanFeedbackReason));
+        Assert.Equal(1, _claims.Waits);
         Assert.Null(saidWhileItWentOn);
+        Assert.Equal(type == NodeType.Human ? LoopRunNodeStatus.WaitingHuman : LoopRunNodeStatus.Succeeded, Assert.Single(_h.ReloadRunNodes()).Status);
     }
 
     [Fact]

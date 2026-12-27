@@ -61,7 +61,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
         var client = WorkItemServerClients.Over(new HttpClient(new NotFoundHandler(ofTheServer: false)));
         var actor = TestActors.Human;
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(_opts, "1", ct));
+        Assert.Null((await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(_opts, "1", ct))).StatusCode);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.TransitionAsync(_opts, "1", new RemoteTransitionRequest(), actor, ct));
         await Assert.ThrowsAsync<HttpRequestException>(() => client.DeleteAsync(_opts, "1", actor, ct));
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetHistoryAsync(_opts, "1", ct));

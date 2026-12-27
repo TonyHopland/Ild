@@ -188,10 +188,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         var resp = await _http.SendAsync(msg, ct);
         if (resp.StatusCode != HttpStatusCode.NotFound || resp.Headers.Contains("X-WorkItem-Server")) return resp;
         resp.Dispose();
-        throw new HttpRequestException(
-            $"{msg.Method} {msg.RequestUri} got a 404 that is not the WorkItem Server's, so the server did not answer.",
-            inner: null,
-            statusCode: HttpStatusCode.NotFound);
+        // Without a status code, as when nothing answers: a caller takes a 4xx for a refusal.
+        throw new HttpRequestException($"{msg.Method} {msg.RequestUri} got a 404 that is not the WorkItem Server's, so the server did not answer.");
     }
 
     /// <summary>
