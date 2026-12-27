@@ -196,10 +196,7 @@ public sealed partial class LoopEngine
         if (await store.GetByIdAsync(runId) is not { } run) return false;
         var ends = (await store.GetNodesForVersionAsync(run.LoopTemplateVersionId)).Where(n => n.NodeType == NodeType.Cleanup).Select(n => n.Id).ToHashSet();
         if (!await TryEndCompletedAsync(sp, store, run, r => IsAlive(r.Status) && r.CurrentNodeId is { } at && ends.Contains(at))) return false;
-        if (_runCts.TryGetValue(runId, out var cts))
-        {
-            try { cts.Cancel(); } catch { }
-        }
+        _drives.Cancel(runId);
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
         return true;
     }
@@ -325,11 +322,8 @@ public sealed partial class LoopEngine
             nodeId = (await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId))?.CurrentNodeId;
         await MarkRunCrashedAsync(runId, reason, ended);
         // The driving loop may be waiting on an exec that will never answer: it ends here, and finds the run parked.
-        if (_runCts.TryGetValue(runId, out var cts))
-        {
-            try { cts.Cancel(); } catch { }
-        }
-        if (_runTasks.TryGetValue(runId, out var task))
+        _drives.Cancel(runId);
+        if (_drives.TaskOf(runId) is { } task)
             await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30)));
         // Cutting the loop off marks its node Interrupted; the node failed because the pod was lost, which is what a retry should be told.
         if (nodeId is not { } node) return;

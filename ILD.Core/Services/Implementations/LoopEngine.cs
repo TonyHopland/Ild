@@ -32,8 +32,7 @@ public sealed partial class LoopEngine : ILoopEngine
     private readonly BootstrapCredentials _instance;
     private readonly ILogger<LoopEngine> _logger;
 
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
-    private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
+    private readonly RunDrives _drives;
     // The runs whose item is moving to Done. A pass that finds the item Done before its run is Completed must not cancel the run.
     private readonly ConcurrentDictionary<Guid, bool> _completing = new();
     private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
@@ -69,6 +68,8 @@ public sealed partial class LoopEngine : ILoopEngine
         // without one behaving exactly as it did before draining existed.
         _shutdown = shutdown ?? ShutdownState.NeverStopping;
         _maintenance = maintenance ?? MaintenanceState.Never;
+        // A run's worktree may go only once no loop owns it: a cancel that landed meanwhile left it to the owner.
+        _drives = new RunDrives(runId => TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId)));
     }
 
     /// <summary>A run as the actor of its work item's changes, named by its step when it is on one.</summary>
@@ -256,7 +257,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // the single-owner gate. This is what makes the periodic scheduler's
         // WaitingForIld resume calls — and the stuck-run watchdog — safe to
         // invoke against a run that may genuinely be mid-node.
-        if (_runCts.ContainsKey(runId))
+        if (_drives.IsDriven(runId))
         {
             _logger.LogDebug("ResumeRecoveredRunAsync skipped for run {RunId}: already owned", runId);
             return Task.CompletedTask;
@@ -280,7 +281,7 @@ public sealed partial class LoopEngine : ILoopEngine
         }
         // Owned like a drive, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it, and a cancel that lands
         // meanwhile has the worktree removed as the rename lets the run go.
-        var owned = TryOwnRun(runId, async ct =>
+        var owned = _drives.TryDrive(runId, async ct =>
         {
             using var scope = _sp.CreateScope();
             var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -293,45 +294,6 @@ public sealed partial class LoopEngine : ILoopEngine
         return owned is not null && await owned;
     }
 
-    /// <summary>
-    /// Claims the run's single-owner gate and runs <paramref name="work"/> in the background as the run's owner; null, with nothing
-    /// run, when another owner holds it. The <see cref="CancellationTokenSource"/> entry IS the ownership token: whoever wins the
-    /// atomic TryAdd owns the run until the task's finally removes it, so a concurrent caller can never start a second loop on
-    /// the same run. Two concurrent loops would otherwise produce duplicated LoopRunNode rows and corrupt visit counts. A prior
-    /// check-then-add on _runTasks left a TOCTOU window between the check and this add; folding both into the single atomic
-    /// TryAdd removes it. Pause, stop and a lost pod cancel the token passed to <paramref name="work"/>.
-    /// </summary>
-    private Task<T>? TryOwnRun<T>(Guid runId, Func<CancellationToken, Task<T>> work)
-    {
-        var cts = new CancellationTokenSource();
-        if (!_runCts.TryAdd(runId, cts))
-        {
-            cts.Dispose();
-            return null;
-        }
-        var task = Task.Run(async () =>
-        {
-            try
-            {
-                return await work(cts.Token);
-            }
-            finally
-            {
-                // Remove the task handle first, then release ownership: a
-                // relaunch awaiting this task (LaunchAfterAwaitAsync) only
-                // re-claims after the CTS entry is gone, so its new loop can
-                // never overlap this one.
-                _runTasks.TryRemove(runId, out _);
-                _runCts.TryRemove(runId, out _);
-                cts.Dispose();
-                // Only now that no loop owns the run may its worktree go: a cancel that landed meanwhile left it to the owner.
-                await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
-            }
-        });
-        _runTasks[runId] = task;
-        return task;
-    }
-
     public async Task<LoopRunStatus?> GetRunStatusAsync(Guid runId)
     {
         using var scope = _sp.CreateScope();
@@ -339,16 +301,8 @@ public sealed partial class LoopEngine : ILoopEngine
         return run?.Status;
     }
 
-    // Report liveness off _runCts, not _runTasks: the CTS entry is the
-    // ownership token (added before the driving task is scheduled, removed
-    // last in its finally), so "active" here means exactly "owned by a live
-    // loop". Keying off _runTasks instead would leave a window — between the
-    // ownership claim and the task handle being stored, and again between the
-    // two removals in finally — where a genuinely-driven run looks inactive.
-    // The stuck-run watchdog relies on this equivalence to never recover a run
-    // that a loop still owns.
     public Task<IEnumerable<Guid>> GetActiveRunIdsAsync() =>
-        Task.FromResult<IEnumerable<Guid>>(_runCts.Keys.ToArray());
+        Task.FromResult<IEnumerable<Guid>>(_drives.DrivenRuns());
 
     public async Task CleanupRunAsync(Guid runId)
     {
@@ -378,7 +332,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // a webhook firing on the trailing edge of a parked run), wait for it
         // to exit before starting a new one. This avoids duplicate LoopRunNode
         // rows when two loops would otherwise race on the same run.
-        if (_runTasks.TryGetValue(runId, out var existing) && !existing.IsCompleted)
+        if (_drives.TaskOf(runId) is { IsCompleted: false } existing)
         {
             try { await existing.ConfigureAwait(false); } catch { }
         }
@@ -386,7 +340,7 @@ public sealed partial class LoopEngine : ILoopEngine
     }
 
     /// <summary>The task driving the run in the background, or null when none is stored.</summary>
-    internal Task? DriveOf(Guid runId) => _runTasks.TryGetValue(runId, out var drive) ? drive : null;
+    internal Task? DriveOf(Guid runId) => _drives.TaskOf(runId);
 
     internal Task LaunchAsync(Guid runId)
     {
@@ -407,8 +361,7 @@ public sealed partial class LoopEngine : ILoopEngine
             return Task.CompletedTask;
         }
 
-        // Single-owner gate (TryOwnRun): the loop owns the run for its entire lifetime.
-        var drive = TryOwnRun(runId, async ct =>
+        var drive = _drives.TryDrive(runId, async ct =>
         {
             try { await RunUntilParkAsync(runId, ct); }
             catch (OperationCanceledException) { }

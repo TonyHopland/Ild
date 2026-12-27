@@ -39,10 +39,7 @@ public sealed partial class LoopEngine
         if (run is null) return;
         // Stopping work on this ILD disturbs no other, so it asks nobody.
         if (!await loopRunStore.TryChangeRunAsync(run, r => IsAlive(r.Status), r => (r.IsPaused, r.ServerWait) = (true, null))) return;
-        if (_runCts.TryGetValue(runId, out var cts))
-        {
-            try { cts.Cancel(); } catch { }
-        }
+        _drives.Cancel(runId);
         await _notifier.PausedAsync(runId);
     }
 
@@ -96,10 +93,7 @@ public sealed partial class LoopEngine
         // A node executing right now is cut off here; one between nodes stops at
         // its next boundary, where the engine reloads this row and finds it no
         // longer Running.
-        if (_runCts.TryGetValue(runId, out var cts))
-        {
-            try { cts.Cancel(); } catch { }
-        }
+        _drives.Cancel(runId);
         // A check the run started is its process too: it ends with the run, before the worktree goes.
         if (scope.ServiceProvider.GetService<IRunChecks>() is { } checks)
             await TrySafe(runId, () => checks.CancelRunAsync(runId));
@@ -197,10 +191,7 @@ public sealed partial class LoopEngine
         // executor surfaces the cancellation as a Fail/OperationCanceled the
         // engine's existing cancellation path records as an Interrupted node,
         // without routing or clobbering the WaitingHuman status set above.
-        if (_runCts.TryGetValue(runId, out var cts))
-        {
-            try { cts.Cancel(); } catch { }
-        }
+        _drives.Cancel(runId);
         if (sp.GetService<IEventLogService>() is { } eventLog)
         {
             if (haltedRunNodeId is not null)
@@ -224,9 +215,9 @@ public sealed partial class LoopEngine
     public async Task DrainForShutdownAsync(TimeSpan timeout)
     {
         // Snapshot the owned runs before touching any of them: the cancellations
-        // below make each driving loop remove itself from _runCts as it unwinds,
-        // so iterating the live keys would race the teardown being driven.
-        var owned = _runCts.Keys.ToArray();
+        // below end each driving loop's drive
+        // as it unwinds, so asking again would miss the ones already gone.
+        var owned = _drives.DrivenRuns();
         if (owned.Length == 0) return;
 
         _logger.LogInformation("Shutdown drain: stopping {Count} in-flight run(s)", owned.Length);
@@ -241,14 +232,11 @@ public sealed partial class LoopEngine
             // Cancel whether or not the park applied: a run on a non-AI node is
             // deliberately left Running for ordinary crash recovery, but its
             // in-flight work still has to stop.
-            if (_runCts.TryGetValue(runId, out var cts))
-            {
-                try { cts.Cancel(); } catch { }
-            }
+            _drives.Cancel(runId);
         }
 
         var drivers = owned
-            .Select(id => _runTasks.TryGetValue(id, out var t) ? t : null)
+            .Select(_drives.TaskOf)
             .OfType<Task>()
             .ToArray();
         if (drivers.Length == 0) return;
