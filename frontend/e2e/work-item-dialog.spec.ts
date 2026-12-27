@@ -175,9 +175,14 @@ test.describe("work item dialog, Overview", () => {
     expect(Math.abs(update.x + update.width - (content.x + content.width))).toBeLessThanOrEqual(1);
   });
 
-  test("nothing overflows horizontally", { tag: "@phone" }, async ({ page }) => {
+  test("nothing overflows horizontally", { tag: "@phone" }, async ({ server, page }) => {
+    const branch = `feature/${"export-every-row-of-the-table-".repeat(4)}`;
+    server.items[0].branchNameOverride = branch;
+    await page.reload();
+
     const dialog = page.getByRole("dialog", { name: "Work item details" });
     await expect(dialog.locator(".wiv2-description")).toBeVisible();
+    await expectInside(dialog.getByText(branch), dialog.locator(".wiv2-overview-aside:visible"));
     await expectNoSidewaysScroll(page, dialog);
   });
 });
