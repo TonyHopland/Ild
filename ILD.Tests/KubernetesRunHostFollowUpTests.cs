@@ -30,10 +30,17 @@ public sealed class KubernetesRunHostFollowUpTests
                 Id = ids[status], WorkItemId = "WI-" + status, LoopTemplateVersionId = version.Id, Status = status, RecoveryPolicy = RecoveryPolicy.AutoResume,
             });
         }
+        var lostItsItem = Guid.NewGuid();
+        db.Context.LoopRuns.Add(new LoopRun
+        {
+            Id = lostItsItem, WorkItemId = "WI-lost", LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Cancelled, RecoveryPolicy = RecoveryPolicy.AutoResume,
+            WorkKept = true, WorktreePath = "/work",
+        });
         db.Context.SaveChanges();
 
         var kept = await ILD.Api.Services.LiveRunIds.NotEndedAsync(db.Context, TestContext.Current.CancellationToken);
 
+        Assert.Contains(lostItsItem, kept);
         Assert.Contains(ids[LoopRunStatus.Failed], kept);
         Assert.Contains(ids[LoopRunStatus.Running], kept);
         Assert.Contains(ids[LoopRunStatus.WaitingHuman], kept);

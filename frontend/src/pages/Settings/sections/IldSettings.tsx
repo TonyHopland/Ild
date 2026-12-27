@@ -8,6 +8,7 @@ import { NumericSettingField, SettingRow, Switch, ToggleSettingField } from "../
 import { useSchedulerState } from "../../../hooks/useSchedulerState";
 import ChatRetentionSettings from "./ChatRetentionSettings";
 import ChatTitlesSettings from "./ChatTitlesSettings";
+import InstanceSettings from "./InstanceSettings";
 
 /**
  * The scheduler on or off, with on meaning running: the same switch, and the
@@ -81,6 +82,8 @@ export default function IldSettings() {
           </p>
         </section>
       )}
+
+      <InstanceSettings />
 
       <section className="settings-card">
         <div className="settings-card-header">

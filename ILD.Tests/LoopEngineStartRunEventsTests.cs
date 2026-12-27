@@ -1,4 +1,5 @@
 using System.Reflection;
+using ILD.Core.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -56,7 +57,7 @@ public class LoopEngineStartRunEventsTests
     {
         public TestDb Db { get; } = new();
         public IEventLogService Events { get; }
-        public Mock<ILoopTemplateResolver> Resolver { get; } = new();
+        public Mock<ILocalNameBook> Names { get; } = new();
         public Mock<IBranchNameOverrideService> Branches { get; } = new();
         public Mock<IRunChecks> Checks { get; } = new();
         public LoopEngine Engine { get; }
@@ -87,7 +88,7 @@ public class LoopEngineStartRunEventsTests
             services.AddSingleton(Db.Settings);
             services.AddSingleton<ISchedulerSettingsService>(new SchedulerSettingsService(Db.Settings));
             services.AddSingleton(_ => _workItems);
-            services.AddSingleton(Resolver.Object);
+            services.AddSingleton(Names.Object);
             services.AddSingleton(Branches.Object);
             services.AddSingleton(Checks.Object);
             services.AddSingleton<IRunNotifier, NoopRunNotifier>();
@@ -120,9 +121,10 @@ public class LoopEngineStartRunEventsTests
             return template.Id;
         }
 
-        public void Resolves(LoopTemplateResolutionKind kind, Guid? templateId, params string[] names)
-            => Resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(kind, templateId, names));
+        /// <summary>Has every one of the loops be named as the items of these tests name theirs.</summary>
+        public void Loops(params Guid[] ids)
+            => Names.Setup(n => n.ReadAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LocalNames(ids.Select(id => new LocalName(id, EveryItemHasALoop.Loop.Name)), []));
 
         public async Task DrainAsync()
         {
@@ -140,7 +142,7 @@ public class LoopEngineStartRunEventsTests
     {
         var loose = new Mock<IWorkItemManager>();
         loose.Setup(w => w.GetWorkItemAsync(workItemId))
-            .ReturnsAsync(new WorkItemView { Id = workItemId, Tags = new[] { "tag" } });
+            .ReturnsAsync(new WorkItemView { Id = workItemId, Tags = new[] { "tag" }, LoopName = EveryItemHasALoop.Loop.Name });
         return Intercepting<IWorkItemManager>.Wrap(loose.Object, (method, args) =>
             method.Name == nameof(IWorkItemManager.TransitionAsync) && hook is null
                 ? (true, Task.FromResult(true))
@@ -153,9 +155,9 @@ public class LoopEngineStartRunEventsTests
         using var rig = new Rig();
         var workItemId = "WI-" + Guid.NewGuid().ToString("N");
         rig.UseManager(ManagerSeeing(workItemId));
-        rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
+        rig.Loops(rig.Template());
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         var run = Assert.Single(rig.Runs(workItemId));
@@ -174,7 +176,7 @@ public class LoopEngineStartRunEventsTests
         var versionId = rig.Db.Context.LoopTemplateVersions.Single(v => v.LoopTemplateId == templateId).Id;
         var winner = Guid.NewGuid();
         // The competing start commits between this start's "is one active?" check and its own insert.
-        rig.Resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
+        rig.Names.Setup(n => n.ReadAsync(It.IsAny<CancellationToken>()))
             .Callback(() =>
             {
                 using var other = rig.Db.Fresh();
@@ -189,9 +191,9 @@ public class LoopEngineStartRunEventsTests
                 });
                 other.SaveChanges();
             })
-            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, templateId, new[] { "t" }));
+            .ReturnsAsync(new LocalNames([new LocalName(templateId, EveryItemHasALoop.Loop.Name)], []));
 
-        var thrown = await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken));
+        var thrown = await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken));
         await rig.DrainAsync();
 
         Assert.Null(thrown);
@@ -212,9 +214,9 @@ public class LoopEngineStartRunEventsTests
                     ? Task.FromException<bool>(new HttpRequestException(cause))
                     : Task.FromResult(true))
                 : (false, null)));
-        rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
+        rig.Loops(rig.Template());
 
-        await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken));
+        await Record.ExceptionAsync(() => rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken));
         await rig.DrainAsync();
 
         var run = Assert.Single(rig.Runs(workItemId));
@@ -229,8 +231,8 @@ public class LoopEngineStartRunEventsTests
     public enum PreRun { NoTemplate, AmbiguousTemplates, NoVersion, NoStartNode, BranchTaken }
 
     [Theory]
-    [InlineData(PreRun.NoTemplate, "No loop found for existing tags. Edit the work item and pick one loop.")]
-    [InlineData(PreRun.AmbiguousTemplates, "Multiple loop templates match tags: build, deploy. Edit the work item and pick one loop.")]
+    [InlineData(PreRun.NoTemplate, "This ILD has no loop named \"Any loop\".")]
+    [InlineData(PreRun.AmbiguousTemplates, "Several loops of this ILD are named \"Any loop\".")]
     [InlineData(PreRun.NoVersion, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again.")]
     [InlineData(PreRun.NoStartNode, "Matched loop template has no Start node")]
     [InlineData(PreRun.BranchTaken, "Branch `feature/taken` is already used locally by run 12 of this work item.")]
@@ -241,6 +243,7 @@ public class LoopEngineStartRunEventsTests
         var manager = rig.UseRealManager();
         var workItemId = await manager.CreateWorkItemAsync(TestActors.Human, "t", "d", rig.RepoId, null, false,
             tags: new[] { "build" }, branchNameOverride: failure == PreRun.BranchTaken ? "feature/taken" : null);
+        await manager.UpdateAsync(TestActors.Human, workItemId, tags: new[] { "build" });
 
         var earlier = RunTimeline.SeedRun(rig.Db, workItemId, RunTimeline.SeedVersion(rig.Db),
             LoopRunStatus.Failed, humanFeedbackReason: "Tests failed twice");
@@ -248,19 +251,19 @@ public class LoopEngineStartRunEventsTests
 
         switch (failure)
         {
-            case PreRun.NoTemplate: rig.Resolves(LoopTemplateResolutionKind.None, null); break;
-            case PreRun.AmbiguousTemplates: rig.Resolves(LoopTemplateResolutionKind.Ambiguous, null, "build", "deploy"); break;
-            case PreRun.NoVersion: rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(withVersion: false), "t"); break;
-            case PreRun.NoStartNode: rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(withStart: false), "t"); break;
+            case PreRun.NoTemplate: rig.Loops(); break;
+            case PreRun.AmbiguousTemplates: rig.Loops(rig.Template(), rig.Template()); break;
+            case PreRun.NoVersion: rig.Loops(rig.Template(withVersion: false)); break;
+            case PreRun.NoStartNode: rig.Loops(rig.Template(withStart: false)); break;
             case PreRun.BranchTaken:
-                rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
+                rig.Loops(rig.Template());
                 rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new BranchNameVerdict(null, reason));
                 break;
         }
         var before = DateTime.UtcNow.AddSeconds(-5);
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         Assert.Equal(earlier.Id, Assert.Single(rig.Runs(workItemId)).Id);
@@ -278,11 +281,12 @@ public class LoopEngineStartRunEventsTests
         Assert.Equal(view.StatusReason, listed.StatusReason);
         Assert.Equal(view.StatusReasonAt, listed.StatusReasonAt);
 
-        rig.Resolves(LoopTemplateResolutionKind.Single, rig.Template(), "t");
+        rig.Loops(rig.Template());
         rig.Branches.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BranchNameVerdict(null, null, RemoteBranchState.New));
+        await rig.Db.Server.PutFromBeforeClaimsAsync(workItemId, RemoteWorkItemStatus.Running);
 
-        await rig.Engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await rig.Engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await rig.DrainAsync();
 
         Assert.Equal(2, rig.Runs(workItemId).Count);

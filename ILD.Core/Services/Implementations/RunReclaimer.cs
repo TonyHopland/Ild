@@ -49,7 +49,7 @@ public sealed class RunReclaimer : IRunReclaimer
 
         // Decided before anything reaches the run: stopping its preview could start a stopped container again.
         var keptPreviewData = await KeptPreviewDataOfAsync(run);
-        await StopPreviewIfRunningAsync(run);
+        await StopPreviewAsync(run);
 
         // The ILD extension holds the API token and nothing else can find it once
         // the run row is gone, so failing to remove it keeps the run for a retry.
@@ -142,7 +142,7 @@ public sealed class RunReclaimer : IRunReclaimer
     /// Best-effort, like that one — a preview that will not stop must not
     /// strand the worktree and branch it is sitting on.
     /// </summary>
-    private async Task StopPreviewIfRunningAsync(LoopRun run)
+    public async Task StopPreviewAsync(LoopRun run)
     {
         if (string.IsNullOrEmpty(run.WorktreePath) || !_preview.IsPreviewRunning(run.WorktreePath))
             return;
@@ -154,7 +154,7 @@ public sealed class RunReclaimer : IRunReclaimer
         }
         catch (Exception ex)
         {
-            _log?.LogWarning(ex, "Failed to stop the preview on {Path} before reclaiming run {RunId}",
+            _log?.LogWarning(ex, "Failed to stop the preview on {Path} of ended run {RunId}",
                 run.WorktreePath, run.Id);
         }
     }

@@ -67,6 +67,7 @@ public sealed class WorkItemServerProgram
 
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ImportGate>();
+        builder.Services.AddSingleton(ClaimTimeout.From(builder.Configuration));
         builder.Services.AddScoped<IWorkItemService, WorkItemService>();
         builder.Services.AddScoped<IWorkItemAttachmentService, WorkItemAttachmentService>();
 
@@ -131,7 +132,14 @@ public sealed class WorkItemServerProgram
         var version = typeof(WorkItemServerProgram).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         app.MapGet("/health", () => Results.Ok(new { status = "ok", version }));
+        // A proxy answers 404 too while this server is down: ILD takes one for "no such item" only with this on it.
+        app.Use((ctx, next) =>
+        {
+            ctx.Response.Headers["X-WorkItem-Server"] = "1";
+            return next(ctx);
+        });
         app.UseMiddleware<ApiKeyMiddleware>();
+        app.UseMiddleware<InstanceMiddleware>();
         app.UseMiddleware<ActorMiddleware>();
         app.MapControllers();
 

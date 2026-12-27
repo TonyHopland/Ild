@@ -261,10 +261,10 @@ public class PackageFeedsApiTests
         return provider.Id.ToString();
     }
 
-    private static object RepoPayload(string providerId, string[]? packageFeeds) => new
+    private static object RepoPayload(string providerId, string[]? packageFeeds, string repo = "my-repo") => new
     {
         name = "my-repo",
-        cloneUrl = "https://git.example.com/my-repo.git",
+        cloneUrl = $"https://git.example.com/{repo}.git",
         defaultBranch = "main",
         remoteProviderId = providerId,
         defaultIntakeStatus = "Backlog",
@@ -296,7 +296,7 @@ public class PackageFeedsApiTests
         Assert.Empty(Selection(await Json(plain)));
 
         await AssertBadRequestWithReasonAsync(
-            await client.PostAsJsonAsync("/api/v1/repositories", RepoPayload(providerId, ["company", "nope"]), Ct),
+            await client.PostAsJsonAsync("/api/v1/repositories", RepoPayload(providerId, ["company", "nope"], "other-repo"), Ct),
             "create selecting an unknown feed");
         var repos = await (await client.GetAsync("/api/v1/repositories", Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Single(repos.EnumerateArray());

@@ -27,6 +27,7 @@
 
 .needs-you-error {
   color: #f87171;
+  overflow-wrap: anywhere;
 }
 
 .needs-you-undelivered {
@@ -63,6 +64,7 @@
   padding: 0.75rem;
 }
 
+.needs-you-empty + .needs-you-section,
 .needs-you-section + .needs-you-section {
   margin-top: 1rem;
 }
@@ -115,6 +117,12 @@
   gap: 0.25rem 0.5rem;
   font-size: 0.75rem;
   color: #a0a0b0;
+}
+
+.needs-you-row-meta .pill {
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .needs-you-row-title {
@@ -223,6 +231,12 @@
   overflow-wrap: anywhere;
 }
 
+.needs-you-waits-for {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .needs-you-chips {
   display: flex;
   flex-wrap: wrap;
@@ -306,5 +320,11 @@ a.needs-you-chip:hover {
   .needs-you .needs-you-keys,
   .needs-you kbd {
     display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .needs-you-detail-meta a {
+    padding-block: 14px;
   }
 }

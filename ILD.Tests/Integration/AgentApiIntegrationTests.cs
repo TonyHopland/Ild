@@ -375,6 +375,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
             });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
+        await factory.PutFromBeforeClaimsAsync(itemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
 
         var put = await client.PutAsJsonAsync($"/api/v1/workitems/{itemId}", new
         {
@@ -1518,7 +1519,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
             {
                 Id = Guid.NewGuid(),
                 Name = "secret-repo",
-                CloneUrl = "https://example.invalid/repo.git",
+                CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
                 RemoteProviderId = provider.Id,
                 PreviewEnv = secret,
                 CreatedAt = DateTime.UtcNow,
@@ -1564,7 +1565,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         {
             Id = Guid.NewGuid(),
             Name = "repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             DefaultIntakeStatus = intake,
             CreatedAt = DateTime.UtcNow,

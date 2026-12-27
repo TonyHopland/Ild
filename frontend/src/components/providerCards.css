@@ -126,6 +126,11 @@
   white-space: nowrap;
 }
 
+.repo-address {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .repo-url-warning {
   font-size: 0.75rem;
   color: #e0a84a;

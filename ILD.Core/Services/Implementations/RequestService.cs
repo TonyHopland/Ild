@@ -29,12 +29,14 @@ public sealed class RequestService : IRequestService
     private readonly IEventLogService? _eventLog;
     private readonly ILogger<RequestService>? _logger;
     private readonly IServiceProvider? _services;
+    private readonly IWorkItemClaims? _claims;
 
     public RequestService(
         IRequestStore requests, IRequestEvents events, IWorkItemManager workItems, IIssueTracker tracker,
         IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs,
-        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null, IServiceProvider? services = null)
+        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null, IServiceProvider? services = null, IWorkItemClaims? claims = null)
     {
+        _claims = claims;
         _logger = logger;
         _services = services;
         _queue = new PrWriteQueueEditor(runs, notifier);
@@ -120,6 +122,8 @@ public sealed class RequestService : IRequestService
         if (request.State != RequestStates.Pending)
             return new(RequestDecisionOutcome.NotPending, request);
 
+        await RequireNoOtherHolderAsync(request, ct);
+
         // Claimed before acting so that of two approvals only one acts; a refused or failed action gives the claim back.
         if (await _requests.ClaimApprovalAsync(id, DeciderName(decider), approvedPayload, ct, DeciderKind(decider)) == 0)
             return await RefusedAsync(id, ct);
@@ -129,6 +133,12 @@ public sealed class RequestService : IRequestService
         try
         {
             applied = await ApplyAsync(request, decider, releasedBy, input);
+        }
+        catch (Exception ex) when (ex is WorkItemClaimedException or WorkItemServerNoAnswerException)
+        {
+            await _requests.RevertToPendingAsync(id, ex.Message, CancellationToken.None);
+            await _events.DecidedAsync((await _requests.GetAsync(id, CancellationToken.None))!);
+            throw;
         }
         catch
         {
@@ -157,6 +167,15 @@ public sealed class RequestService : IRequestService
             after, applied.Error, applied.Code);
     }
 
+    /// <summary>
+    /// Another ILD holds the item, or the server does not say: the decision throws that and the request stays as it is. Asked before
+    /// the request is claimed, so that a run which is ended because it lost the item still takes its pending requests with it.
+    /// </summary>
+    private async Task RequireNoOtherHolderAsync(Request request, CancellationToken ct)
+    {
+        if (_claims is not null && request.WorkItemId is { } workItemId) await _claims.RequireUnlessGoneAsync(workItemId, ct: ct);
+    }
+
     public async Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct)
     {
         var found = await _requests.GetAsync(id, ct);
@@ -164,6 +183,8 @@ public sealed class RequestService : IRequestService
             return new(RequestDecisionOutcome.NotHuman, found);
         if (found is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
+        if (request.Kind == RequestKinds.OpenPr && request.State == RequestStates.Pending)
+            await RequireNoOtherHolderAsync(request, ct);
         if (await _requests.RejectAsync(id, reason, DeciderName(decider), ct, DeciderKind(decider)) == 0)
             return await RefusedAsync(id, ct);
 
@@ -287,7 +308,7 @@ public sealed class RequestService : IRequestService
         if (workItem.IssueUrl != payload.IssueUrl)
             return new(LinkChanged);
 
-        var posted = await _tracker.CommentAsync(workItem.RepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
+        var posted = await _tracker.CommentAsync(workItem.IssueRepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
         return posted.Ok ? new(null, posted.Url) : new(posted.Message ?? "The provider refused the comment.");
     }
 
@@ -543,6 +564,10 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (ex is IssueProviderUnreachableException or WorkItemCreateNotSentException)
         {
             return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
+        }
+        catch (RepositoryAddressException ex)
+        {
+            return new(ex.Message, KeepPending: true);
         }
         catch (InvalidOperationException ex)
         {

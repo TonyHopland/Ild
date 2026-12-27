@@ -1,4 +1,5 @@
 using ILD.Api.Contracts;
+using ILD.Core.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -16,12 +17,27 @@ public class RepositoriesController : ControllerBase
     private readonly IRepositoryManager _repositoryManager;
     private readonly AppDbContext _db;
     private readonly IConnectionTester _connectionTester;
+    private readonly IRepositoryAddressBook _addresses;
+    private readonly IWorkItemNotifier _notifier;
+    private readonly IWorkItemScheduler _scheduler;
 
-    public RepositoriesController(IRepositoryManager repositoryManager, AppDbContext db, IConnectionTester connectionTester)
+    public RepositoriesController(
+        IRepositoryManager repositoryManager, AppDbContext db, IConnectionTester connectionTester, IRepositoryAddressBook addresses,
+        IWorkItemNotifier notifier, IWorkItemScheduler scheduler)
     {
         _repositoryManager = repositoryManager;
         _db = db;
         _connectionTester = connectionTester;
+        _addresses = addresses;
+        _notifier = notifier;
+        _scheduler = scheduler;
+    }
+
+    /// <summary>Which items this ILD can start may have changed: boards re-read their cards and the scheduler looks again.</summary>
+    private async Task AnnounceAddressesChangedAsync()
+    {
+        await _notifier.WorkItemBoardReorderedAsync(null);
+        _scheduler.Pulse();
     }
 
     // The custom .env holds secrets, so it is never echoed back in plaintext by
@@ -40,6 +56,7 @@ public class RepositoriesController : ControllerBase
         remoteProviderId = r.RemoteProviderId,
         cloneUrl = RepositoryManager.WithoutUserInfo(r.CloneUrl),
         cloneUrlHasCredentials = RepositoryManager.WithoutUserInfo(r.CloneUrl) != r.CloneUrl,
+        address = RepositoryAddress.Normalize(r.CloneUrl),
         defaultBranch = r.DefaultBranch,
         worktreesPath = r.WorktreesPath,
         defaultIntakeStatus = r.DefaultIntakeStatus,
@@ -116,7 +133,6 @@ public class RepositoriesController : ControllerBase
         {
             Id = Guid.NewGuid(),
             Name = request.Name,
-            CloneUrl = request.CloneUrl,
             DefaultBranch = request.DefaultBranch,
             WorktreesPath = request.WorktreesPath,
             RemoteProviderId = providerId,
@@ -126,12 +142,15 @@ public class RepositoriesController : ControllerBase
             Parallelism = request.Parallelism ?? 0,
             CreatedAt = DateTime.UtcNow,
         };
+        if (await SetCloneUrlAsync(repo, request.CloneUrl) is { } addressRefused)
+            return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
         if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         _db.Repositories.Add(repo);
         await _db.SaveChangesAsync();
+        await AnnounceAddressesChangedAsync();
         return CreatedAtAction(nameof(GetById), new { id = repo.Id }, await ResponseAsync(repo));
     }
 
@@ -149,12 +168,14 @@ public class RepositoriesController : ControllerBase
             return BadRequest(new { error = CredentialsInUrlError });
         if (request.DefaultWorkItemPermissions is { } sent && sent.ToPermissions() is null)
             return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+        var addressBefore = RepositoryAddress.Normalize(repo.CloneUrl);
+        if (await SetCloneUrlAsync(repo, urlUnchanged ? repo.CloneUrl : request.CloneUrl) is { } addressRefused)
+            return addressRefused;
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
         repo.Name = request.Name;
         if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
-        if (!urlUnchanged) repo.CloneUrl = request.CloneUrl;
         repo.DefaultBranch = request.DefaultBranch;
         repo.WorktreesPath = request.WorktreesPath;
         repo.DefaultIntakeStatus = request.DefaultIntakeStatus;
@@ -165,7 +186,28 @@ public class RepositoriesController : ControllerBase
         if (request.Parallelism is { } parallelism) repo.Parallelism = parallelism;
         repo.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (addressBefore != RepositoryAddress.Normalize(repo.CloneUrl)) await AnnounceAddressesChangedAsync();
         return Ok(await ResponseAsync(repo));
+    }
+
+    /// <summary>
+    /// Give <paramref name="repo"/> its clone URL. Only a new one is checked, so a repository that broke a rule before the rule
+    /// existed can still be saved. Returns the refusal, or null once it is staged on <paramref name="repo"/>.
+    /// </summary>
+    private async Task<IActionResult?> SetCloneUrlAsync(Repository repo, string cloneUrl)
+    {
+        if (cloneUrl == repo.CloneUrl) return null;
+        if (RepositoryAddress.Normalize(cloneUrl) is not { } address)
+            return BadRequest(new { error = "The clone URL has no repository address. It needs a host and a path, as in https://example.com/owner/repo." });
+
+        if ((await _addresses.ReadAsync()).Matches(address).FirstOrDefault(id => id != repo.Id) is var holder && holder != Guid.Empty)
+        {
+            var name = await _db.Repositories.Where(r => r.Id == holder).Select(r => r.Name).FirstOrDefaultAsync();
+            return Conflict(new { error = $"The repository '{name}' already has the address {address}." });
+        }
+
+        repo.CloneUrl = cloneUrl;
+        return null;
     }
 
     /// <summary>
@@ -245,6 +287,7 @@ public class RepositoriesController : ControllerBase
         if (repo == null) return NotFound();
         _db.Repositories.Remove(repo);
         await _db.SaveChangesAsync();
+        await AnnounceAddressesChangedAsync();
         return NoContent();
     }
 

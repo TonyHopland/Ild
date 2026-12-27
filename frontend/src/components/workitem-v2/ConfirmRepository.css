@@ -1,0 +1,77 @@
+.confirm-repository {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--attention-border);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.confirm-repository label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm-repository p {
+  margin: 0;
+}
+
+.confirm-repository-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.confirm-repository-answer select {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-2);
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.confirm-repository-address {
+  display: none;
+}
+
+.confirm-repository-settings {
+  align-self: flex-start;
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.confirm-repository .confirm-repository-error {
+  color: var(--danger-text);
+}
+
+@media (max-width: 767px) {
+  /* The select cuts the address off here. */
+  .confirm-repository-address {
+    display: block;
+  }
+
+  .confirm-repository-settings {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* Clear of the column the chat button first sits in. */
+  .confirm-repository-answer,
+  .confirm-repository-settings {
+    margin-right: 36px;
+  }
+
+  .confirm-repository-answer select,
+  .confirm-repository-answer .btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}

@@ -36,7 +36,7 @@ public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, IWo
     public Task PreviewStateChangedAsync(string workItemId) => inner.PreviewStateChangedAsync(workItemId);
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent) => inner.SchedulerStateChangedAsync(isPaused, maxConcurrent);
     public Task PrStatusChangedAsync(string workItemId) => inner.PrStatusChangedAsync(workItemId);
-    public Task WorkItemBoardReorderedAsync(string workItemId) => inner.WorkItemBoardReorderedAsync(workItemId);
+    public Task WorkItemBoardReorderedAsync(string? workItemId) => inner.WorkItemBoardReorderedAsync(workItemId);
     public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => inner.RequestCreatedAsync(requestId, kind, workItemId);
     public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state)
     {

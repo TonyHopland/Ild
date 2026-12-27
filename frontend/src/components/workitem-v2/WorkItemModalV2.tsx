@@ -16,17 +16,26 @@ import EditPanel from "./EditPanel";
 import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
 import HistoryPanel from "./HistoryPanel";
+import StartBlockNotice from "./StartBlockNotice";
+import { HeldNotice, LapseNotice } from "./ClaimNotice";
 import Icon from "../Icon";
 import ContainerStats from "./ContainerStats";
 import { errorMessage } from "../../utils/errorMessage";
+import { holderElsewhere, lapseOf, runIsOn } from "../../utils/claim";
 import {
+  branchHoldLabel,
+  branchHoldOf,
   feedbackReasonLabel,
   feedbackReasonTone,
   pillClass,
   repositoryHoldLabel,
+  startBlockLabel,
+  startBlockOf,
+  startBlockTone,
   workItemStatusLabel,
   workItemStatusTone,
 } from "../../utils/labels";
+import { useLatest } from "../../hooks/useLatest";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
 import { repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
@@ -52,7 +61,8 @@ const OVERVIEW_STATUSES: ReadonlySet<WorkItemStatus> = new Set([
 /**
  * Items at rest open on Overview; every other status, including any added later,
  * has work in flight and opens on Action. A link to a suggestion opens Action,
- * where its card is, and a link can ask for Files or Preview.
+ * where its card is, and a link can ask for Files or Preview. An item another ILD
+ * works on has nothing to do here, so it opens on Overview too.
  */
 function openingTab(
   workItem: WorkItem | null,
@@ -61,7 +71,9 @@ function openingTab(
 ): TabId {
   if (workItem && (requestedTab === "files" || requestedTab === "preview")) return requestedTab;
   if (workItem && revealGlobalProposalId) return "action";
-  return !workItem || OVERVIEW_STATUSES.has(workItem.status) ? "overview" : "action";
+  return !workItem || OVERVIEW_STATUSES.has(workItem.status) || holderElsewhere(workItem)
+    ? "overview"
+    : "action";
 }
 
 interface WorkItemModalV2Props {
@@ -156,9 +168,14 @@ export default function WorkItemModalV2({
   // and a Ready item its repository's limit or a paused scheduler holds back started anyway.
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
+  const holder = workItem ? holderElsewhere(workItem) : null;
+  const lapse = workItem ? lapseOf(workItem) : null;
   // A refusal was about the item as it was: once it has moved or changed state,
-  // the message no longer applies.
-  useEffect(() => setMoveError(null), [workItem?.id, workItem?.status]);
+  // the message no longer applies, unless it moved because another ILD took it.
+  const taken = useLatest(holder !== null);
+  useEffect(() => {
+    if (!taken.current) setMoveError(null);
+  }, [workItem?.id, workItem?.status, taken]);
   const moveToWorkQueue = async () => {
     setMoving(true);
     setMoveError(null);
@@ -171,6 +188,8 @@ export default function WorkItemModalV2({
     }
   };
   const repositoryHold = workItem ? repositoryHoldOf(workItem) : null;
+  const branchHold = workItem ? branchHoldOf(workItem) : null;
+  const startBlock = workItem ? startBlockOf(workItem) : null;
   const startOffer = workItem ? startOfferOf(workItem, schedulerPaused) : null;
   const startAnyway = async () => {
     setMoving(true);
@@ -209,6 +228,7 @@ export default function WorkItemModalV2({
   const hasUnsavedChanges =
     ((editMode || isCreate) && editDirty) ||
     detail.replyFor(workItem?.latestLoopRunId ?? null).input.trim().length > 0 ||
+    (!!detail.movedOn?.claimedBy && detail.movedOn.text.trim().length > 0) ||
     detail.editAttachments.staged.length > 0;
 
   const requestClose = useCallback(() => {
@@ -252,7 +272,7 @@ export default function WorkItemModalV2({
   // The terminal connects to the run's worktree, so the tab only exists once a
   // run has created one. Gating on the worktree (not the status) keeps the tab —
   // and any live session — stable as the item moves between statuses.
-  const canUseContainer = Boolean(workItem?.currentLoopRunId && workItem?.worktreePath);
+  const canUseContainer = Boolean(!holder && workItem?.currentLoopRunId && workItem?.worktreePath);
 
   // If the worktree is reclaimed while the Container tab is open, the tab (and its
   // panel) disappear — fall back to Overview so the content area is never blank.
@@ -265,7 +285,7 @@ export default function WorkItemModalV2({
 
   // Files and Preview are disabled without a worktree; one reclaimed while either
   // is open sends the dialog back to Overview the same way.
-  const worktreeGone = !workItem?.worktreePath;
+  const worktreeGone = !!holder || !workItem?.worktreePath;
   useEffect(() => {
     if (worktreeGone && (activeTab === "files" || activeTab === "preview"))
       setActiveTab((tab) => (tab === "files" || tab === "preview" ? "overview" : tab));
@@ -346,20 +366,22 @@ export default function WorkItemModalV2({
   // "Action required" mirrors the FeedbackBanner's render condition: the item is
   // waiting on a human. The Action tab flags this with the same ● indicator the
   // Preview tab uses for a running preview.
-  const actionRequired = awaitingHumanAction(workItem);
-  const pendingRequests = workItem.pendingRequestCount ?? 0;
+  const actionRequired = !holder && awaitingHumanAction(workItem);
+  const pendingRequests = holder ? 0 : (workItem.pendingRequestCount ?? 0);
 
   // Files and Preview read the run's worktree; without one they stay in the
   // strip, disabled with a reason, instead of opening onto an empty panel.
-  const hasWorktree = Boolean(workItem.worktreePath);
+  const hasWorktree = !worktreeGone;
   const currentRunStatus = detail.runs.find((r) => r.id === workItem.currentLoopRunId)?.status;
   const currentRunFinished =
     currentRunStatus === LoopRunStatus.Completed ||
     currentRunStatus === LoopRunStatus.Cancelled ||
     currentRunStatus === LoopRunStatus.Failed;
-  const noWorktree = currentRunFinished
-    ? "No worktree: the item's run has finished"
-    : "No worktree yet: available once a run has started";
+  const noWorktree = holder
+    ? runIsOn(holder.name)
+    : currentRunFinished
+      ? "No worktree: the item's run has finished"
+      : "No worktree yet: available once a run has started";
   // A tab's dot says what is going on there; screen readers hear it in words.
   const tabs: { id: TabId; label: string; dot?: string | false; disabledReason?: string }[] = [
     { id: "overview", label: "Overview" },
@@ -390,17 +412,20 @@ export default function WorkItemModalV2({
   // A run that has ended (cancelled, say) answers nothing any more, whatever the
   // item was waiting for when it ended: cleaning up is all that is left to do.
   const showCleanupButtons =
+    !holder &&
+    !lapse &&
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished || !waitsForAnswer(workItem, currentRunDetail));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;
   const showFooter =
-    activeTab === "overview" ||
-    showCleanupButtons ||
     !!moveError ||
-    workItem.status === WorkItemStatus.Backlog ||
-    !!startOffer;
+    (!holder &&
+      (activeTab === "overview" ||
+        showCleanupButtons ||
+        workItem.status === WorkItemStatus.Backlog ||
+        !!startOffer));
   // Arrow keys move between the tabs that can be opened, skipping disabled ones.
   const handleTabKeyDown = (e: React.KeyboardEvent, id: TabId) => {
     const index = enabledTabs.findIndex((t) => t.id === id);
@@ -672,10 +697,36 @@ export default function WorkItemModalV2({
                     {feedbackReasonLabel(workItem.humanFeedbackReason)}
                   </span>
                 )}
+                {startBlock && (
+                  <span
+                    className={`${pillClass(startBlockTone(startBlock))} wiv2-start-block-pill`}
+                  >
+                    {startBlockLabel(startBlock)}
+                  </span>
+                )}
+                {branchHold && (
+                  <span className={`${pillClass("info")} wiv2-start-block-pill`}>
+                    {branchHoldLabel(workItem)}
+                  </span>
+                )}
                 {repositoryHold && (
                   <span className={pillClass("info")}>{repositoryHoldLabel(repositoryHold)}</span>
                 )}
               </div>
+              {startBlock && <StartBlockNotice block={startBlock} />}
+              {branchHold && <p className="wiv2-start-block">{branchHold.reason}</p>}
+              {holder && <HeldNotice holder={holder} itemId={workItem.id} />}
+              {lapse && (
+                <LapseNotice
+                  item={workItem}
+                  lapse={lapse}
+                  onMove={(status) =>
+                    detail.whileBusy(async () =>
+                      onSave(await workItemService.moveTo(workItem.id, status)),
+                    )
+                  }
+                />
+              )}
             </div>
             <div className="wiv2-header-actions">
               <button
@@ -736,7 +787,7 @@ export default function WorkItemModalV2({
                     </span>
                   )}
                   <span className="wiv2-footer-spacer" />
-                  {activeTab === "overview" && (
+                  {activeTab === "overview" && !holder && (
                     <button
                       type="button"
                       className="btn btn-secondary"
@@ -751,7 +802,7 @@ export default function WorkItemModalV2({
                       Edit
                     </button>
                   )}
-                  {workItem.status === WorkItemStatus.Backlog && (
+                  {workItem.status === WorkItemStatus.Backlog && !holder && (
                     <button
                       type="button"
                       className="btn btn-primary"

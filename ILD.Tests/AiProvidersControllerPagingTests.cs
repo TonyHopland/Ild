@@ -68,7 +68,7 @@ public class AiProvidersControllerPagingTests
             });
             await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        var controller = new AiAgentsController(Mock.Of<IAgentAdapterRegistry>().WithDeclaredTraits(), db.Context, new ProviderStore(db.Context), new AiUsageLeases());
+        var controller = new AiAgentsController(Mock.Of<IAgentAdapterRegistry>().WithDeclaredTraits(), db.Context, new ProviderStore(db.Context), new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
 
         var paged = new List<Guid>();
         for (var skip = 0; skip < 3; skip++)

@@ -93,6 +93,7 @@
 
 .taskboard-column-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-2);
@@ -159,6 +160,16 @@
   font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--text);
+}
+
+.taskboard-column-blocked {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.taskboard-column-header .taskboard-column-blocked {
+  flex: 1 1 100%;
 }
 
 /* On a phone there is no header to hover, so the order note is spelled out. */

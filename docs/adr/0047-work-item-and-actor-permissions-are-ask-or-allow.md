@@ -37,7 +37,7 @@ The same kind of decision ("may the AI do this without a person?") was made in m
 
 Later work items follow these and do not decide them again.
 
-- **Old tags.** On migration an item tagged `AutoMerge` gets `merge = allow`; an item tagged `HIL` gets `openPr = ask`. The tags then grant nothing and remain ordinary labels. Template resolution from tags ([ADR-0005](0005-template-resolved-per-run-from-tags.md)) is unchanged.
+- **Old tags.** On migration an item tagged `AutoMerge` gets `merge = allow`; an item tagged `HIL` gets `openPr = ask`. The tags then grant nothing and remain ordinary labels. Tags still choose an item's loop ([ADR-0058](0058-a-work-item-stores-the-name-of-its-loop.md)).
 - **Old chat settings.** Every level gets `actOnWorkItems` = `allow`. Level 1 (`CreateAndPropose`) → scope `own`, `createWorkItems` from `AllowCreateWorkItems` (true → `allow`, false → `off`), everything else `ask`. Level 2 → scope `selected`; level 3 → scope `all`; both with `controlRuns` and `answerRuns` = `allow`. At every level `createWorkItems` follows `AllowCreateWorkItems`; the other permissions not named are `ask`.
 - **Old grant scopes.** Read only → every actor permission `off`, scope `own`. Full → scope `own`, `actOnWorkItems` and `createWorkItems` = `allow`, the rest `ask`. Control → scope `all`, `actOnWorkItems` and `createWorkItems` = `allow`, `controlRuns` and `answerRuns` = `allow`, the rest `ask`.
 - **Outside scope.** An actor outside its scope can only create a request, whatever the item's permission is. Actor permission `off` wins over everything: no call and no request.

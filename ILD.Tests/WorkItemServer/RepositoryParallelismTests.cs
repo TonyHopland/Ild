@@ -18,8 +18,6 @@ namespace ILD.Tests.WorkItemServer;
 public sealed class RepositoryParallelismTests : IDisposable
 {
     private static readonly WorkItemServerOptions Opts = new() { BaseUrl = "http://x", ApiKey = "k" };
-    private const string NoLoopTag = "no-loop";
-    private const string TwoLoopsTag = "two-loops";
 
     private readonly TestDb _db = new();
     private readonly Mock<ILoopEngine> _engine = new();
@@ -35,15 +33,8 @@ public sealed class RepositoryParallelismTests : IDisposable
         _db.Context.SaveChanges();
         _remoteProviderId = remote.Id;
 
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns((IReadOnlyList<string> tags) => tags.Contains(NoLoopTag)
-                    ? new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>())
-                    : tags.Contains(TwoLoopsTag)
-                    ? new LoopTemplateResolution(LoopTemplateResolutionKind.Ambiguous, null, new[] { "Build", "Docs" })
-                    : new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
 
-        _sut = new RemoteWorkItemCoordinator(_db.ServerClient, resolver.Object, _engine.Object, _db.LoopRuns,
+        _sut = new RemoteWorkItemCoordinator(_db.ServerClient, _engine.Object, _db.LoopRuns,
             TestActors.Instance, providerStore: _db.Providers, workItemNotifier: _notifier.Object, repositoryHolds: _holds);
     }
 
@@ -111,6 +102,33 @@ public sealed class RepositoryParallelismTests : IDisposable
     }.Build();
 
     [Fact]
+    public async Task An_item_in_progress_holds_a_slot_of_the_repository_its_live_run_works_in_whatever_the_item_names()
+    {
+        var limited = AddRepo(parallelism: 1);
+        var elsewhere = AddRepo(parallelism: 1);
+        var unnamed = await AddItemAsync(null, RemoteWorkItemStatus.Running, "no address");
+        var moved = await AddItemAsync(elsewhere, RemoteWorkItemStatus.Running, "moved while it runs");
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        _db.Context.LoopTemplates.Add(template);
+        _db.Context.LoopTemplateVersions.Add(version);
+        _db.Context.LoopRuns.AddRange(new[] { unnamed, moved }.Select(id => new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = id, LoopTemplateVersionId = version.Id, RepositoryId = limited,
+            Status = LoopRunStatus.Running, StartedAt = DateTime.UtcNow,
+        }));
+        _db.Context.SaveChanges();
+        var held = await AddItemAsync(limited, RemoteWorkItemStatus.Ready, "held");
+        var free = await AddItemAsync(elsewhere, RemoteWorkItemStatus.Ready, "free");
+
+        var pass = await PassAsync();
+
+        Assert.Equal([held], Ids(pass.HeldByRepositoryLimit));
+        Assert.Equal([free], Ids(pass.Claimed));
+        Assert.Equal(new RepositoryParallelismHold(2, 1), _holds.Get(held));
+    }
+
+    [Fact]
     public async Task With_parallelism_one_items_run_one_after_another_and_the_rest_stay_in_ready_untouched()
     {
         var repo = AddRepo(parallelism: 1);
@@ -133,7 +151,7 @@ public sealed class RepositoryParallelismTests : IDisposable
             Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(id));
             Assert.Equal(historyBefore[id], await HistoryCountAsync(id));
             Assert.Null(await _db.LoopRuns.GetWorkItemStatusReasonAsync(id));
-            _engine.Verify(e => e.StartRunAsync(id, It.IsAny<CancellationToken>()), Times.Never);
+            _engine.Verify(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         // Every column that holds a slot keeps the next item waiting.
@@ -328,26 +346,6 @@ public sealed class RepositoryParallelismTests : IDisposable
     }
 
     [Fact]
-    public async Task A_ready_item_escalated_for_its_template_takes_the_slot_for_the_rest_of_the_pass()
-    {
-        var repo = AddRepo(parallelism: 1);
-        await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "x", tags: "tag-x");
-        await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "y", tags: "tag-y");
-        var order = await ServerReadyOrderAsync();
-        // Whichever the server hands over first is the one that fails to resolve.
-        var firstTags = (await _db.ServerClient.GetAsync(Opts, order[0], Ct))!.Tags.ToArray();
-        await _db.ServerClient.UpdateAsync(Opts, order[0],
-            new RemoteUpdateWorkItemRequest { Tags = firstTags.Append(NoLoopTag).ToList() }, TestActors.Human, Ct);
-
-        var result = await PassAsync();
-
-        Assert.Equal(new[] { order[0] }, Ids(result.EscalatedToHumanFeedback));
-        Assert.Empty(result.Claimed);
-        Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(order[1]));
-        Assert.Equal(new[] { order[1] }, Ids(result.HeldByRepositoryLimit));
-    }
-
-    [Fact]
     public async Task An_item_whose_run_fails_to_start_keeps_the_slot_in_needs_you()
     {
         var repo = AddRepo(parallelism: 1);
@@ -355,7 +353,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "B");
         await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "C");
         var order = await ServerReadyOrderAsync();
-        _engine.Setup(e => e.StartRunAsync(order[0], It.IsAny<CancellationToken>()))
+        _engine.Setup(e => e.StartRunAsync(order[0], It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                .ThrowsAsync(new InvalidOperationException("boom"));
 
         await PassAsync();
@@ -363,7 +361,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, await StatusOfAsync(order[0]));
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(order[1]));
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(order[2]));
-        _engine.Verify(e => e.StartRunAsync(It.Is<string>(id => id != order[0]), It.IsAny<CancellationToken>()), Times.Never);
+        _engine.Verify(e => e.StartRunAsync(It.Is<string>(id => id != order[0]), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
 
         Assert.Empty((await PassAsync()).Claimed);
     }
@@ -456,7 +454,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(a));
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(b));
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(c));
-        _engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+        _engine.Verify(e => e.EndLostRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus?>()), Times.Never);
 
         // One finishing still leaves the count at the new limit.
         await MoveAsync(a, RemoteWorkItemStatus.Done);
@@ -566,7 +564,7 @@ public sealed class RepositoryParallelismTests : IDisposable
 
     // ── Start anyway: a human starts one Ready item past its repository's limit ──
 
-    private Task<HandStartResult> StartAnywayAsync(string id, int maxConcurrent = 10)
+    private Task<HandStart> StartAnywayAsync(string id, int maxConcurrent = 10)
         => _sut.StartIgnoringRepositoryLimitAsync(Opts, id, maxConcurrent, TestActors.Human, Ct);
 
     private void SeedLiveRun(string workItemId)
@@ -588,7 +586,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(id));
         Assert.Equal(historyBefore, await HistoryCountAsync(id));
         Assert.Null(await _db.LoopRuns.GetWorkItemStatusReasonAsync(id));
-        _engine.Verify(e => e.StartRunAsync(id, It.IsAny<CancellationToken>()), Times.Never);
+        _engine.Verify(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -606,9 +604,9 @@ public sealed class RepositoryParallelismTests : IDisposable
 
         var result = await StartAnywayAsync(b);
 
-        Assert.Equal(HandStartResult.Started, result);
+        Assert.Equal(HandStartResult.Started, result.Result);
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(b));
-        _engine.Verify(e => e.StartRunAsync(b, It.IsAny<CancellationToken>()), Times.Once);
+        _engine.Verify(e => e.StartRunAsync(b, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
         _notifier.Verify(n => n.WorkItemStateChangedAsync(b, RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Running), Times.Once);
         var claim = (await _db.ServerClient.GetHistoryAsync(Opts, b, Ct))!
             .Last(e => e.Field == "status" && e.NewValue == nameof(RemoteWorkItemStatus.Running));
@@ -639,45 +637,19 @@ public sealed class RepositoryParallelismTests : IDisposable
         await AddItemAsync(repo, RemoteWorkItemStatus.Running, "busy");
         var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held");
         await PassAsync();
-        _engine.Setup(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()))
+        _engine.Setup(e => e.StartRunAsync(held, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                .ThrowsAsync(new InvalidOperationException("boom"));
 
         var result = await StartAnywayAsync(held);
 
-        Assert.Equal(HandStartResult.Started, result);
+        Assert.Equal(HandStartResult.Started, result.Result);
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, await StatusOfAsync(held));
         Assert.Equal(reason, (await _db.LoopRuns.GetWorkItemStatusReasonAsync(held))!.Text);
         var parked = (await _db.ServerClient.GetHistoryAsync(Opts, held, Ct))!
             .First(e => e.Field == "status");
         Assert.Equal(nameof(RemoteWorkItemStatus.HumanFeedback), parked.NewValue);
         Assert.Equal(reason, parked.Reason);
-        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task Start_anyway_hands_an_item_two_loops_match_to_needs_you()
-    {
-        const string reason = "Multiple loop templates match tags: Build, Docs. Edit the work item and pick one loop.";
-        var repo = AddRepo(parallelism: 1);
-        var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held", tags: TwoLoopsTag);
-
-        await StartAnywayAsync(held);
-
-        Assert.Equal(RemoteWorkItemStatus.HumanFeedback, await StatusOfAsync(held));
-        Assert.Equal(reason, (await _db.LoopRuns.GetWorkItemStatusReasonAsync(held))!.Text);
-        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Start_anyway_leaves_an_item_without_a_loop_ready()
-    {
-        var repo = AddRepo(parallelism: 1);
-        var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held", tags: NoLoopTag);
-
-        Assert.Equal(HandStartResult.NoLoop, await StartAnywayAsync(held));
-
-        Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(held));
-        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Never);
+        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -690,10 +662,10 @@ public sealed class RepositoryParallelismTests : IDisposable
         await PassAsync(maxConcurrent: 1);
         var history = await HistoryCountAsync(held);
 
-        Assert.Equal(HandStartResult.AtConcurrencyLimit, await StartAnywayAsync(held, maxConcurrent: 1));
+        Assert.Equal(HandStartResult.AtConcurrencyLimit, (await StartAnywayAsync(held, maxConcurrent: 1)).Result);
         await AssertUntouchedAsync(held, history);
 
-        Assert.Equal(HandStartResult.Started, await StartAnywayAsync(held, maxConcurrent: 2));
+        Assert.Equal(HandStartResult.Started, (await StartAnywayAsync(held, maxConcurrent: 2)).Result);
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(held));
     }
 
@@ -710,31 +682,28 @@ public sealed class RepositoryParallelismTests : IDisposable
         var item = await AddItemAsync(repo, status, "not ready");
         var history = await HistoryCountAsync(item);
 
-        Assert.Equal(HandStartResult.NotReady, await StartAnywayAsync(item));
+        Assert.Equal(HandStartResult.NotReady, (await StartAnywayAsync(item)).Result);
 
         Assert.Equal(status, await StatusOfAsync(item));
         Assert.Equal(history, await HistoryCountAsync(item));
-        _engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task Start_anyway_answers_not_found_for_an_unknown_item_and_starts_a_ready_item_nothing_holds_back()
     {
-        Assert.Equal(HandStartResult.NotFound, await StartAnywayAsync("does-not-exist"));
+        Assert.Equal(HandStartResult.NotFound, (await StartAnywayAsync("does-not-exist")).Result);
 
         var free = await AddItemAsync(null, RemoteWorkItemStatus.Ready, "free");
 
-        Assert.Equal(HandStartResult.Started, await StartAnywayAsync(free));
+        Assert.Equal(HandStartResult.Started, (await StartAnywayAsync(free)).Result);
         Assert.Equal(RemoteWorkItemStatus.Running, await StatusOfAsync(free));
-        _engine.Verify(e => e.StartRunAsync(free, It.IsAny<CancellationToken>()), Times.Once);
+        _engine.Verify(e => e.StartRunAsync(free, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private RemoteWorkItemCoordinator CoordinatorSharing(ReadyClaimGate gate)
     {
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
-        return new RemoteWorkItemCoordinator(_db.ServerClient, resolver.Object, _engine.Object, _db.LoopRuns,
+        return new RemoteWorkItemCoordinator(_db.ServerClient, _engine.Object, _db.LoopRuns,
             TestActors.Instance, providerStore: _db.Providers, workItemNotifier: _notifier.Object,
             repositoryHolds: _holds, claimGate: gate);
     }
@@ -744,7 +713,7 @@ public sealed class RepositoryParallelismTests : IDisposable
     {
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _engine.Setup(e => e.StartRunAsync(workItemId, It.IsAny<CancellationToken>()))
+        _engine.Setup(e => e.StartRunAsync(workItemId, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                .Returns(async () => { reached.TrySetResult(); await release.Task; });
         return (reached.Task, release);
     }
@@ -766,13 +735,13 @@ public sealed class RepositoryParallelismTests : IDisposable
 
         SeedLiveRun(started);
         release.SetResult();
-        Assert.Equal(HandStartResult.Started, await start);
+        Assert.Equal(HandStartResult.Started, (await start).Result);
         var result = await pass;
 
         Assert.Empty(result.Claimed);
         Assert.True(result.BlockedByCap);
         Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(other));
-        _engine.Verify(e => e.StartRunAsync(other, It.IsAny<CancellationToken>()), Times.Never);
+        _engine.Verify(e => e.StartRunAsync(other, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -795,7 +764,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         release.SetResult();
         Assert.Equal(new[] { claimedByPass }, Ids((await pass).Claimed));
 
-        Assert.Equal(HandStartResult.AtConcurrencyLimit, await start);
+        Assert.Equal(HandStartResult.AtConcurrencyLimit, (await start).Result);
         await AssertUntouchedAsync(byHand, history);
     }
 
@@ -805,10 +774,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         var gate = new ReadyClaimGate();
         var shutdown = new ShutdownState();
         var scheduler = CoordinatorSharing(gate);
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
-        var starter = new RemoteWorkItemCoordinator(_db.ServerClient, resolver.Object, _engine.Object, _db.LoopRuns,
+        var starter = new RemoteWorkItemCoordinator(_db.ServerClient, _engine.Object, _db.LoopRuns,
             TestActors.Instance, providerStore: _db.Providers, workItemNotifier: _notifier.Object,
             repositoryHolds: _holds, claimGate: gate, shutdown: shutdown);
         var claimedByPass = await AddItemAsync(null, RemoteWorkItemStatus.Ready, "claimed by the pass");
@@ -825,7 +791,7 @@ public sealed class RepositoryParallelismTests : IDisposable
         release.SetResult();
         await pass;
 
-        Assert.Equal(HandStartResult.ShuttingDown, await start);
+        Assert.Equal(HandStartResult.ShuttingDown, (await start).Result);
         await AssertUntouchedAsync(byHand, history);
     }
 }
@@ -847,15 +813,8 @@ public sealed class RepositoryParallelismScriptedServerTests
     {
         var store = new Mock<ILoopRunStore>();
         store.Setup(s => s.GetActiveWorkItemIdsAsync()).ReturnsAsync(Array.Empty<string>());
+        store.Setup(s => s.GetActiveRunRepositoriesAsync()).ReturnsAsync(new Dictionary<string, Guid>());
         return store;
-    }
-
-    private static Mock<ILoopTemplateResolver> ResolvesEverything()
-    {
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
-        return resolver;
     }
 
     private static Mock<IWorkItemServerClient> ServerWith(params RemoteWorkItem[] ready)
@@ -885,7 +844,7 @@ public sealed class RepositoryParallelismScriptedServerTests
         providers.Setup(p => p.GetRepositoryByIdAsync(unlimited.Id)).ReturnsAsync(unlimited);
         var engine = new Mock<ILoopEngine>();
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, ResolvesEverything().Object, engine.Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
             NoLiveRuns().Object, TestActors.Instance, providerStore: providers.Object);
         var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 2, ct: TestContext.Current.CancellationToken);
 
@@ -921,7 +880,7 @@ public sealed class RepositoryParallelismScriptedServerTests
         }
         var engine = new Mock<ILoopEngine>();
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, ResolvesEverything().Object, engine.Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
             NoLiveRuns().Object, TestActors.Instance, providerStore: providers.Object);
         try
         {
@@ -934,7 +893,7 @@ public sealed class RepositoryParallelismScriptedServerTests
 
         client.Verify(c => c.TransitionAsync(Opts, item.Id, It.IsAny<RemoteTransitionRequest>(),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
-        engine.Verify(e => e.StartRunAsync(item.Id, It.IsAny<CancellationToken>()), Times.Never);
+        engine.Verify(e => e.StartRunAsync(item.Id, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -949,13 +908,13 @@ public sealed class RepositoryParallelismScriptedServerTests
         var engine = new Mock<ILoopEngine>();
         var notifier = new Mock<IWorkItemNotifier>();
 
-        var sut = new RemoteWorkItemCoordinator(client.Object, ResolvesEverything().Object, engine.Object,
+        var sut = new RemoteWorkItemCoordinator(client.Object, engine.Object,
             NoLiveRuns().Object, TestActors.Instance, providerStore: new Mock<IProviderStore>().Object,
             workItemNotifier: notifier.Object);
         var result = await sut.StartIgnoringRepositoryLimitAsync(Opts, item.Id, 5, TestActors.Human, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HandStartResult.NotReady, result);
-        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Equal(HandStartResult.NotReady, result.Result);
+        engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
         notifier.Verify(n => n.WorkItemStateChangedAsync(It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
             It.IsAny<RemoteWorkItemStatus>()), Times.Never);
     }

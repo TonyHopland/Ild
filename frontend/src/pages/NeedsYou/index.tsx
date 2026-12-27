@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { RequestDrafts } from "../../components/requestDrafts";
-import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
+import { AnswerDrafts, notDelivered } from "../../components/workitem-v2/answerDrafts";
 import {
   RenderedPromptCacheContext,
   type RenderedPromptCache,
@@ -10,9 +10,11 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { useNeedsYou, useNeedsYouRefresh, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
+import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { isShortcutEvent } from "../../utils/keyboard";
+import { countNeedsYou, waitsElsewhere } from "../../utils/needsYou";
 import { parksItem, requestKindLabel } from "../../utils/requests";
-import { repositoryName } from "../../utils/repositoryName";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
@@ -61,9 +63,23 @@ export default function NeedsYou() {
 
   // Typed text whose run no longer waits is shown as not delivered. A request stands for the run it parks.
   useEffect(() => {
-    if (Array.isArray(entries))
-      drafts.keepWaiting(entries.flatMap((e) => e.item?.currentLoopRunId ?? []));
+    if (!Array.isArray(entries)) return;
+    const taken = entries.flatMap(({ item }): [string, string][] => {
+      const holder = item && holderElsewhere(item);
+      return holder ? [[item.id, holder.name]] : [];
+    });
+    drafts.keepWaiting(
+      entries.flatMap((e) => e.item?.currentLoopRunId ?? []),
+      new Map(taken),
+    );
   }, [drafts, entries]);
+
+  const someElsewhere = Array.isArray(entries) && entries.some(waitsElsewhere);
+  useEffect(() => {
+    if (!someElsewhere) return;
+    const timer = setInterval(() => void refresh(), CLAIM_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [someElsewhere, refresh]);
 
   useEffect(() => {
     let active = true;
@@ -82,12 +98,18 @@ export default function NeedsYou() {
     };
   }, []);
 
+  const unconfirmedOf = (e: NeedsYouEntry) =>
+    e.type === "request" ? e.request.unconfirmedRepositoryId : e.item.unconfirmedRepositoryId;
   const shown = (Array.isArray(entries) ? entries : []).filter(
-    (e) => repositoryId === ALL || e.repositoryId === repositoryId,
+    (e) => repositoryId === ALL || (e.repositoryId ?? unconfirmedOf(e)) === repositoryId,
   );
   const sections = [
-    { title: "Waiting for you", entries: shown.filter((e) => !isAgentRequest(e)) },
+    {
+      title: "Waiting for you",
+      entries: shown.filter((e) => !isAgentRequest(e) && !waitsElsewhere(e)),
+    },
     { title: "Agent requests", entries: shown.filter(isAgentRequest) },
+    { title: "On other ILDs", entries: shown.filter(waitsElsewhere), apart: true },
   ];
   const ordered = sections.flatMap((section) => section.entries);
 
@@ -165,9 +187,13 @@ export default function NeedsYou() {
   }, [orderedIds, selected?.id]);
 
   const repositoryNameOf = (entry: NeedsYouEntry) =>
-    entry.repositoryId
-      ? repositoryName(entry.repositoryId, repositories, repositoriesLoaded)
-      : null;
+    itemRepositoryName(
+      {
+        repositoryId: entry.repositoryId,
+        repositoryAddress: entry.item?.repositoryAddress,
+      },
+      (id) => repositoryName(id, repositories, repositoriesLoaded),
+    );
 
   const repositoryLookup = {
     repositories,
@@ -179,7 +205,7 @@ export default function NeedsYou() {
       ? null
       : entries === null
         ? "Loading..."
-        : entries.length > 0
+        : countNeedsYou(entries) > 0
           ? "Nothing for this repository needs you right now"
           : "Nothing needs you right now";
   // A link's item is not yet known to wait or not while the list loads.
@@ -243,8 +269,9 @@ export default function NeedsYou() {
       {undelivered.map((answer, i) => (
         <div key={i} className="needs-you-error" role="alert">
           <p>
-            #{answer.workItemId}: the run moved on before your feedback was sent, so it was not
-            delivered.
+            #{answer.workItemId}
+            {answer.claimedBy ? " " : ": "}
+            {notDelivered(answer).replace(/^./, (first) => first.toLowerCase())}
           </p>
           {answer.text && <blockquote className="needs-you-undelivered">{answer.text}</blockquote>}
           <button

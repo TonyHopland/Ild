@@ -38,7 +38,7 @@ public sealed class WorkItemsControllerBriefPageTests : IDisposable
 
         Assert.Equal(7, brief.GetProperty("total").GetInt32());
         var row = Assert.Single(brief.GetProperty("items").EnumerateArray());
-        Assert.Equal(["CreatedAt", "HumanFeedbackReason", "Id", "RepositoryId", "StatusReasonAt", "UpdatedAt"],
+        Assert.Equal(["Claim", "CreatedAt", "HumanFeedbackReason", "Id", "RepositoryId", "StatusReasonAt", "UpdatedAt"],
             row.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal("WI-1", row.GetProperty("Id").GetString());
         Assert.Equal(repository, row.GetProperty("RepositoryId").GetGuid());

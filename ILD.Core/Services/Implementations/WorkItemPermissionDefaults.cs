@@ -61,23 +61,26 @@ internal sealed class WorkItemPermissionDefaults
         return permissions;
     }
 
-    /// <summary>The permissions a view without a block shows, noted in <paramref name="defaults"/> to be written to the server afterwards.</summary>
+    /// <summary>
+    /// The permissions a view shows when its block has none, noted in <paramref name="defaults"/> to be written to the server
+    /// afterwards. Not when the item's repository is unknown here: an ILD that has it knows the defaults (ADR-0057).
+    /// </summary>
     internal async Task<RemoteWorkItemPermissions> ReadAsDefaultsAsync(RemoteWorkItem remote, PermissionDefaults defaults)
     {
         var permissions = await InitialPermissionsAsync(remote, defaults);
-        if (remote.Ild is null)
+        if (remote.Ild?.Permissions is null && remote.StartBlock is not { HidesRepository: true })
             defaults.Missing.Add(new RemoteIldDefault(remote.Id, new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions }));
         return permissions;
     }
 
-    /// <summary>Hands the items a read found without a block to the background writer: a read does not write (ADR-0047).</summary>
+    /// <summary>Hands the items a read found without permissions to the background writer: a read does not write (ADR-0047).</summary>
     internal void SendDefaults(WorkItemServerOptions opts, PermissionDefaults defaults)
     {
         if (defaults.Missing.Count > 0)
             _defaultsWriter.Enqueue(opts, WorkItemActor.System(_instance.Username, "default permissions"), defaults.Missing);
     }
 
-    /// <summary>What one read learns about permissions: each repository's defaults looked up once, and the items found without a block.</summary>
+    /// <summary>What one read learns about permissions: each repository's defaults looked up once, and the items found without any.</summary>
     internal sealed class PermissionDefaults
     {
         public Dictionary<Guid, WorkItemPermissions> ByRepository { get; } = [];
@@ -91,20 +94,16 @@ internal sealed class WorkItemPermissionDefaults
         if (remote == null) return null;
 
         var existing = remote.Ild;
+        var block = RemoteIldBlock.ToReplace(existing);
+        block.Permissions = new RemoteWorkItemPermissions
+        {
+            OpenPr = permissions.OpenPr, Merge = permissions.Merge, PrComments = permissions.PrComments,
+            IssueComments = permissions.IssueComments, CreateWorkItems = permissions.CreateWorkItems,
+            Extra = existing?.Permissions?.Extra,
+        };
         var written = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
-            Ild = new RemoteIldBlock
-            {
-                Version = Math.Max(existing?.Version ?? 0, RemoteIldBlock.CurrentVersion),
-                // The keys this version does not know stay, in the permissions as in the block (ADR-0049).
-                Permissions = new RemoteWorkItemPermissions
-                {
-                    OpenPr = permissions.OpenPr, Merge = permissions.Merge, PrComments = permissions.PrComments,
-                    IssueComments = permissions.IssueComments, CreateWorkItems = permissions.CreateWorkItems,
-                    Extra = existing?.Permissions?.Extra,
-                },
-                Extra = existing?.Extra,
-            },
+            Ild = block,
             ExpectedIld = existing,
             ExpectNoIld = existing == null,
         }, actor);

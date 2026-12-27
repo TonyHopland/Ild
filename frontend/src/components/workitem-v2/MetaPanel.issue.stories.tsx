@@ -63,6 +63,25 @@ export const IssueLinked: Story = {
   },
 };
 
+export const LoopAndRepositoryNotOnThisIld: Story = {
+  args: {
+    workItem: {
+      ...workItem,
+      status: WorkItemStatus.Ready,
+      repositoryId: null,
+      repositoryAddress: "dev.azure.com/example-org/a-project-with-a-long-name/example-web",
+      tags: ["Fast"],
+      loopName: "Fast",
+      startBlock: { kind: "missingLoop", name: "Fast", reason: "No such loop." },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByText("Loop").parentElement;
+    await expect(row).toHaveTextContent("Fast · not on this ILD");
+    await expect(within(canvasElement).getByText(/^dev\.azure\.com/)).toBeVisible();
+  },
+};
+
 export const FormOpen: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

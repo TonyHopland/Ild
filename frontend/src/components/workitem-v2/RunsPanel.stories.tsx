@@ -149,6 +149,20 @@ export const Failed: Story = {
   },
 };
 
+export const WaitingForTheServer: Story = {
+  args: {
+    workItem: workItem({}),
+    run: runOf({
+      currentNodeId: "build",
+      nodes: visits(["start", S.Succeeded], ["plan", S.Succeeded], ["build", S.Running]),
+      serverWait: "The WorkItem Server refused the API key. Check it under Settings.",
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/refused the API key/)).toBeVisible();
+  },
+};
+
 /** Tests failed twice and sent the run back to Build: Build and Run tests carry ×3, and a click scrolls to the latest. */
 export const WentThroughACycle: Story = {
   args: {

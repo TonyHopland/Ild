@@ -406,11 +406,9 @@ describe("Taskboard SignalR", () => {
     });
   });
 
-  test("normalizes numeric status from a WorkItemStateChanged event", async () => {
+  test("moves the card on a WorkItemStateChanged event alone", async () => {
     mockTaskboardServer([makeItem({ status: WorkItemStatus.HumanFeedback })]);
-    // SignalR delivers the enum as its numeric value, and the follow-up refetch
-    // is irrelevant to what the event itself writes into state — fail it so the
-    // assertion observes only the normalized event payload.
+    // The follow-up refetch would move the card too: fail it, so only the event can.
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue(new Error("offline"));
 
     renderTaskboard();
@@ -419,14 +417,10 @@ describe("Taskboard SignalR", () => {
       expect(screen.getByText("Test Item")).toBeTruthy();
     });
 
-    // 6 is the wire value for Done (RemoteWorkItemStatus.Done), mirroring an
-    // approve moving the item out of HumanFeedback. A raw number would crash
-    // status rendering and never match a column; the card should land in the
-    // Done column instead.
     await signalRHub.emit("WorkItemStateChanged", {
       workItemId: "wi-1",
-      oldStatus: 4,
-      newStatus: 6,
+      oldStatus: "HumanFeedback",
+      newStatus: "Done",
     });
 
     await waitFor(() => {

@@ -12,17 +12,21 @@ namespace ILD.Tests.WorkItemServer;
 /// </summary>
 public class WorkItemServerBypassWriteGuardTests
 {
-    // Each of these has been checked: the WorkItems writes among them (the Running
-    // claim and the PR record in WorkItemService) write their history explicitly; the board
-    // renumber and the Ild block compare-and-set lock in WorkItemService write only the priority and UpdatedAt, the batch of default Ild blocks writes a block that is no edit and so no history, and the heartbeat
-    // refresh after a backup import only LastHeartbeatAt, neither of which history
-    // tracks; WorkItemRows' claim is a row lock that changes nothing; the rest touch
-    // other tables (the handover rows among them).
+    // Each of these has been checked: the WorkItems writes among them (the promotion
+    // and the PR record in WorkItemService, the end of a silent claim in WorkItemClaims)
+    // write their history explicitly; the board renumber writes only the priority, the
+    // batch of default Ild blocks writes a block that is no edit and so no history, and
+    // the heartbeats (five in WorkItemClaims, with the adoption of an item from before
+    // claims and the branch its run works on, and one after a backup import) write nothing
+    // history tracks; WorkItemRows locks a row and changes nothing; the rest touch other
+    // tables (the sweep's row and the ILDs that called among them).
     private static readonly Dictionary<string, int> Pinned = new(StringComparer.Ordinal)
     {
+        ["Auth/InstanceMiddleware.cs"] = 1,
         ["Controllers/EditRequestHandoverController.cs"] = 1,
-        ["Controllers/MaintenanceBackupController.cs"] = 1,
+        ["Controllers/MaintenanceBackupController.cs"] = 2,
         ["Services/WorkItemAttachmentService.cs"] = 1,
+        ["Services/WorkItemClaims.cs"] = 10,
         ["Services/WorkItemRows.cs"] = 1,
         ["Services/WorkItemService.cs"] = 5,
     };

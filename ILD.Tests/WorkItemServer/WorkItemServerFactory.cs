@@ -25,6 +25,7 @@ public class WorkItemServerFactory : WebApplicationFactory<WorkItemServerProgram
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _apiKey;
     private readonly IInterceptor[] _interceptors;
+    private readonly string? _directory;
 
     /// <param name="interceptors">Added to every context on the server's database.</param>
     public WorkItemServerFactory(string apiKey, params IInterceptor[] interceptors)
@@ -34,6 +35,25 @@ public class WorkItemServerFactory : WebApplicationFactory<WorkItemServerProgram
         _connection.Open();
         Environment.SetEnvironmentVariable("WORKITEM_DB_CONNECTION_STRING", null);
     }
+
+    /// <summary>
+    /// With the database in a file and a connection per context, for a board several ILDs or their background work call at
+    /// the same time: one SqliteConnection does not survive that.
+    /// </summary>
+    public static WorkItemServerFactory ForParallelCalls(string apiKey)
+        => new(apiKey, Directory.CreateTempSubdirectory("ild-board-").FullName);
+
+    private WorkItemServerFactory(string apiKey, string directory) : this(apiKey)
+    {
+        _directory = directory;
+        using var file = new SqliteConnection(FileConnection);
+        file.Open();
+        using var wal = file.CreateCommand();
+        wal.CommandText = "PRAGMA journal_mode=WAL;";
+        wal.ExecuteNonQuery();
+    }
+
+    private string FileConnection => $"Data Source={Path.Combine(_directory!, "board.db")};Pooling=False";
 
     protected sealed override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -85,7 +105,8 @@ public class WorkItemServerFactory : WebApplicationFactory<WorkItemServerProgram
 
     private void UseDatabase(DbContextOptionsBuilder opt)
     {
-        opt.UseSqlite(_connection);
+        if (_directory is null) opt.UseSqlite(_connection);
+        else opt.UseSqlite(FileConnection);
         opt.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
         opt.AddInterceptors(_interceptors);
     }
@@ -93,6 +114,8 @@ public class WorkItemServerFactory : WebApplicationFactory<WorkItemServerProgram
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) _connection.Dispose();
+        if (!disposing) return;
+        _connection.Dispose();
+        if (_directory is not null) Directory.Delete(_directory, recursive: true);
     }
 }

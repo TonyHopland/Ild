@@ -48,6 +48,38 @@
   margin-top: 2px;
 }
 
+.wiv2-edit-address {
+  overflow-wrap: anywhere;
+}
+
+.wiv2-start-block {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wiv2-start-block p {
+  margin: 0;
+}
+
+.wiv2-start-block a {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .wiv2-start-block a {
+    min-height: 44px;
+  }
+}
+
+.wiv2-header-pills .wiv2-start-block-pill {
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .wiv2-header-title-row {
   display: flex;
   align-items: center;
@@ -967,6 +999,13 @@
   overflow-y: auto;
 }
 
+.wiv2-runs-elsewhere {
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 .wiv2-run-item {
   display: flex;
   flex-direction: column;
@@ -1290,6 +1329,7 @@
 
 .wiv2-run-ended-note {
   margin: 0.25rem 0 0.5rem;
+  overflow-wrap: anywhere;
   color: #a0a0b0;
   font-size: 0.8rem;
 }
@@ -1361,6 +1401,10 @@
 
 /* ---------- qa / misc ---------- */
 
+.wiv2-moved-on {
+  overflow-wrap: anywhere;
+}
+
 .wiv2-moved-on p {
   margin: 0;
 }
@@ -1375,6 +1419,7 @@
 }
 
 .wiv2-empty {
+  overflow-wrap: anywhere;
   color: #606070;
   font-style: italic;
   font-size: 0.85rem;

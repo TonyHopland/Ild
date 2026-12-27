@@ -34,6 +34,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
+    // The runs whose item is moving to Done. A pass that finds the item Done before its run is Completed must not cancel the run.
+    private readonly ConcurrentDictionary<Guid, bool> _completing = new();
     private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
     private int _changePublisherStarted;
 
@@ -76,7 +78,7 @@ public sealed partial class LoopEngine : ILoopEngine
     /// <summary>A start that never made a run: the scheduler asked for it, and nothing else acted.</summary>
     private WorkItemActor SchedulerActor => WorkItemActor.System(_instance.Username, "scheduler");
 
-    public async Task StartRunAsync(string workItemId, CancellationToken cancellationToken = default)
+    public async Task StartRunAsync(string workItemId, long? claimNumber = null, CancellationToken cancellationToken = default)
     {
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
@@ -106,21 +108,24 @@ public sealed partial class LoopEngine : ILoopEngine
         // A start that cannot make a run parks the item with a reason of its own:
         // there is no run to carry it, and an earlier run of the item is not
         // what the reason is about.
-        var resolver = sp.GetRequiredService<Remote.ILoopTemplateResolver>();
-        var resolution = resolver.Resolve(wi.Tags);
-        if (resolution.Kind != Remote.LoopTemplateResolutionKind.Single || resolution.TemplateId is null)
+        if (wi.StartBlock is { } block)
         {
-            var reason = resolution.Kind == Remote.LoopTemplateResolutionKind.None
-                ? "No loop found for existing tags. Edit the work item and pick one loop."
-                : $"Multiple loop templates match tags: {string.Join(", ", resolution.MatchingTemplateNames)}. Edit the work item and pick one loop.";
-            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, reason);
+            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, block.Reason);
+            return;
+        }
+        // By its stored name alone: a tag that happens to name another loop here never picks that one (ADR-0058).
+        var names = await sp.GetRequiredService<ILocalNameBook>().ReadAsync(cancellationToken);
+        var (loop, loopBlock) = WorkItemMatch.Loop(names, wi.LoopName, wi.Tags);
+        if (loop is null)
+        {
+            await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, loopBlock!.Reason);
             return;
         }
         // Park instead of throwing for a broken template: an exception here
         // leaves the work item claimed as Running on the server with no run
         // driving it — stuck and holding a concurrency slot forever.
-        var template = await templateStore.GetByIdAsync(resolution.TemplateId.Value);
-        var version = await templateStore.GetLatestVersionAsync(resolution.TemplateId.Value);
+        var template = await templateStore.GetByIdAsync(loop.Id);
+        var version = await templateStore.GetLatestVersionAsync(loop.Id);
         if (version is null)
         {
             await workItems.ParkWithoutRunAsync(SchedulerActor, workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again.");
@@ -167,6 +172,7 @@ public sealed partial class LoopEngine : ILoopEngine
             StartedAt = DateTime.UtcNow,
             CurrentNodeId = startNode.Id,
             RepositoryId = wi.RepositoryId,
+            ClaimNumber = claimNumber,
             // Pinned on the run, so a later edit to the work item's override
             // never renames the branch this run is already on.
             BranchName = branchOverride,
@@ -355,6 +361,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         var cleanup = nodes.FirstOrDefault(n => n.NodeType == NodeType.Cleanup);
         if (cleanup is null) return;
+        await RequireClaimAsync(sp, run);
         await loopRunStore.TryChangeRunAsync(run, _ => true, r => r.CurrentNodeId = cleanup.Id);
         await ExecuteSingleNodeAsync(run, cleanup, sp, CancellationToken.None);
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
@@ -468,6 +475,8 @@ public sealed partial class LoopEngine : ILoopEngine
         foreach (var stale in await loopRunStore.InterruptRunningNodesAsync(runId))
             await _notifier.NodeStateChangedAsync(runId, stale.LoopNodeId,
                 LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
+        // What an earlier drive waited for says nothing about this one.
+        await loopRunStore.SetServerWaitAsync(runId, null);
 
         while (!ct.IsCancellationRequested)
         {
@@ -480,6 +489,8 @@ public sealed partial class LoopEngine : ILoopEngine
             try { await loopRunStore.ReloadAsync(run); } catch { return; }
             if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
             if (run.CurrentNodeId is null) return;
+            // The item with this number on the server that answers now is not the run's, which is left as it is.
+            if (sp.GetService<IWorkItemClaims>() is { } claims && await claims.IsOfAnotherServerAsync(run, ct)) return;
 
             // A branch rename someone asked for while an agent could be at work waits for here: between nodes nothing is
             // running in the worktree. It is applied before the next node reads the branch name, and may drop itself
@@ -487,6 +498,7 @@ public sealed partial class LoopEngine : ILoopEngine
             // Required, not optional: a run holding a request with no service to apply it would otherwise go on under the old name.
             if (run.PendingBranchName is not null)
             {
+                await new RunClaim(sp, run, ct).WaitUntilHeldAsync();
                 await sp.GetRequiredService<IRunBranchRenameService>().ApplyPendingAsync(runId, ct);
                 await loopRunStore.ReloadAsync(run);
                 if (run.Status != LoopRunStatus.Running || run.IsPaused) return;

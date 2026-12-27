@@ -174,11 +174,15 @@ public class BackupApiTests(BackupApiTests.Shared shared) : IClassFixture<Backup
             host.WorkItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
                 .ReturnsAsync((string id) => new WorkItemView { Id = id, Status = RemoteWorkItemStatus.Running });
 
+            var claims = new Mock<IWorkItemClaims>();
+            claims.Setup(c => c.ConfirmAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ClaimCheck.Held());
+
             host.Factory = new ApiFactory(configureServices: services =>
             {
                 services.ConfigureAll<HttpClientFactoryOptions>(o =>
                     o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = host.Wi));
                 services.ReplaceSingleton(host.Engine.Object);
+                services.ReplaceSingleton(claims.Object);
                 services.ReplaceSingleton(host.Previews.Object);
                 services.ReplaceSingleton(host.Chats.Object);
                 services.RemoveAll<IRecoveryManager>();

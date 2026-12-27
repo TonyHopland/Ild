@@ -29,6 +29,8 @@ public sealed class PRNodeExecutor : INodeExecutor
         var sp = ctx.Services;
         var providerStore = sp.GetRequiredService<IProviderStore>();
         var workItems = sp.GetRequiredService<IWorkItemManager>();
+        var claim = new RunClaim(sp, ctx.Run, ctx.CancellationToken);
+        await claim.WaitUntilHeldAsync();
         var wi = await workItems.GetWorkItemAsync(ctx.Run.WorkItemId);
         if (wi is null)
         {
@@ -178,7 +180,14 @@ public sealed class PRNodeExecutor : INodeExecutor
         }
 
         var remoteProvider = await providerStore.GetRemoteProviderByIdAsync(repo.RemoteProviderId);
-        var gitAuth = new GitAuthOptions(repo.CloneUrl, remoteProvider?.ApiKey, remoteProvider?.Type);
+        var gitAuth = new GitAuthOptions(repo.CloneUrl, remoteProvider?.ApiKey, remoteProvider?.Type)
+        {
+            // Not waited for here: the push holds the repository's mirror, which other runs need.
+            BeforePush = async _ =>
+            {
+                if (!await claim.IsHeldAsync()) throw new WorkItemServerNoAnswerException();
+            },
+        };
         var repoManager = sp.GetRequiredService<IRepositoryManager>();
 
         if (!string.IsNullOrEmpty(ctx.Run.WorktreePath) && await sp.GetRunFiles().DirectoryExistsAsync(ctx.Run.WorktreePath, ctx.CancellationToken))
@@ -206,13 +215,18 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 string? pushError;
                 var transient = false;
+                await claim.WaitUntilHeldAsync();
                 try
                 {
                     var pushResult = await repoManager.PushAsync(ctx.Run.WorktreePath, branch, ctx.CancellationToken, gitAuth);
                     pushError = pushResult.Success ? null : RepositoryManager.RedactUserInfo(pushResult.Error ?? "unknown error");
                     transient = pushError is not null && RemoteFailureClassifier.IsTransient(pushError);
                 }
-                catch (Exception ex)
+                catch (WorkItemServerNoAnswerException)
+                {
+                    continue;
+                }
+                catch (Exception ex) when (ex is not RunLostItemException)
                 {
                     pushError = RepositoryManager.RedactUserInfo(ex.Message);
                     transient = RemoteFailureClassifier.IsTransient(ex, ctx.CancellationToken)
@@ -290,6 +304,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 prResult = null;
                 err = null;
                 var transient = false;
+                await claim.WaitUntilHeldAsync();
                 try
                 {
                     prResult = await remote.CreatePullRequestAsync(repo.CloneUrl, branch, target, title, body);
@@ -335,7 +350,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             }
 
             if (await HasQueuedWritesAsync(ctx, sp) && RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } createdNumber)
-                await DrainQueuedWritesAsync(ctx, sp, remote, repo.CloneUrl, createdNumber);
+                await DrainQueuedWritesAsync(ctx, sp, claim, remote, repo.CloneUrl, createdNumber);
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
         {
@@ -353,7 +368,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 yield break;
             }
 
-            await DrainQueuedWritesAsync(ctx, sp, remote, repo.CloneUrl, prNumber);
+            await DrainQueuedWritesAsync(ctx, sp, claim, remote, repo.CloneUrl, prNumber);
         }
 
         // Surface the rendered prompt template to the work item as the parked
@@ -608,12 +623,17 @@ public sealed class PRNodeExecutor : INodeExecutor
     /// it again — whereas failing here would park the run on something no human
     /// asked for. The claim happens either way, so a provider that keeps
     /// refusing cannot make the node retry for ever.
+    ///
+    /// A write that was not tried, because the run was stopped or lost its work
+    /// item first, goes back on the queue.
     /// </summary>
     private static async Task DrainQueuedWritesAsync(
-        NodeExecutionContext ctx, IServiceProvider sp, IRemoteProvider remote, string cloneUrl, string prNumber)
+        NodeExecutionContext ctx, IServiceProvider sp, RunClaim claim, IRemoteProvider remote, string cloneUrl, string prNumber)
     {
         if (sp.GetService<ILoopRunStore>() is not { } runs)
             return;
+
+        await claim.WaitUntilHeldAsync();
 
         // Read again here, not taken from the start of the node: the permission may have changed since.
         var asks = (await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(ctx.Run.WorkItemId))?.Permissions?.PrComments
@@ -648,7 +668,24 @@ public sealed class PRNodeExecutor : INodeExecutor
         // the pull request and nothing ever raises it again.
         var unanswered = new List<string>();
 
-        foreach (var write in queued)
+        var tried = 0;
+        try
+        {
+            foreach (var write in queued)
+            {
+                await claim.WaitUntilHeldAsync();
+                tried++;
+                await SendAsync(write);
+            }
+        }
+        finally
+        {
+            if (tried < queued.Count)
+                await PutBackAsync(runs, ctx.Run.Id, queued.Skip(tried).ToList());
+            await RecordSentAsync();
+        }
+
+        async Task SendAsync(PrQueuedWrite write)
         {
             try
             {
@@ -687,20 +724,33 @@ public sealed class PRNodeExecutor : INodeExecutor
             }
         }
 
-        if (posted.Count == 0 && unanswered.Count == 0)
-            return;
-
-        // Against the ledger as it stands: this node has been executing for the
-        // length of a round, and the heartbeat has been writing this column
-        // throughout it.
-        await PrCommentLedgerWriter.MutateAsync(runs, ctx.Run.Id, state =>
+        async Task RecordSentAsync()
         {
-            var ledger = state ?? PrCommentLedger.Empty with { WatchedFrom = DateTime.UtcNow };
-            foreach (var key in posted)
-                ledger = ledger.WithPosted(key);
-            foreach (var hash in unanswered)
-                ledger = ledger.ForgetDeliveredContent(hash);
-            return ledger;
-        });
+            if (posted.Count == 0 && unanswered.Count == 0)
+                return;
+
+            // Against the ledger as it stands: this node has been executing for the
+            // length of a round, and the heartbeat has been writing this column
+            // throughout it.
+            await PrCommentLedgerWriter.MutateAsync(runs, ctx.Run.Id, state =>
+            {
+                var ledger = state ?? PrCommentLedger.Empty with { WatchedFrom = DateTime.UtcNow };
+                foreach (var key in posted)
+                    ledger = ledger.WithPosted(key);
+                foreach (var hash in unanswered)
+                    ledger = ledger.ForgetDeliveredContent(hash);
+                return ledger;
+            });
+        }
+    }
+
+    private static async Task PutBackAsync(ILoopRunStore runs, Guid runId, IReadOnlyList<PrQueuedWrite> untried)
+    {
+        for (var attempt = 0; attempt < QueueClaimAttempts; attempt++)
+        {
+            var current = await runs.GetPrCommentQueueAsync(runId);
+            if (await runs.TrySetPrCommentQueueAsync(runId, current, PrCommentQueueJson.Serialize([.. untried, .. PrCommentQueueJson.TryParse(current)])))
+                return;
+        }
     }
 }

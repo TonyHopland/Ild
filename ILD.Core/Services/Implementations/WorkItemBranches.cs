@@ -15,20 +15,26 @@ internal sealed class WorkItemBranches
     private readonly IRepositoryManager _repoManager;
     private readonly ILogger _logger;
     private readonly WorkItemReader _reader;
+    private readonly IWorkItemClaims? _claims;
 
     public WorkItemBranches(
         IRunReclaim runHost,
         IProviderStore providerStore,
         IRepositoryManager repoManager,
         ILogger logger,
-        WorkItemReader reader)
+        WorkItemReader reader,
+        IWorkItemClaims? claims)
     {
+        _claims = claims;
         _runHost = runHost;
         _providerStore = providerStore;
         _repoManager = repoManager;
         _logger = logger;
         _reader = reader;
     }
+
+    private Task RequireClaimAsync(string workItemId, CancellationToken ct)
+        => _claims?.RequireAsync(workItemId, ct: ct) ?? Task.CompletedTask;
 
     /// <summary>
     /// The worktree, branch and repository credentials every orchestrator-run git
@@ -107,6 +113,7 @@ internal sealed class WorkItemBranches
         var (ctx, contextError) = await ResolveBranchContextAsync(workItemId);
         if (ctx is null)
             return (false, null, contextError);
+        await RequireClaimAsync(workItemId, CancellationToken.None);
 
         // Mirror the PR node's prep: commit only when there is something to
         // commit, then push the branch with the repository's credentials.
@@ -114,7 +121,8 @@ internal sealed class WorkItemBranches
         if (dirty && !await _repoManager.CommitAsync(ctx.WorktreePath, ctx.WorkItem.Title))
             return (false, null, "Failed to commit uncommitted changes.");
 
-        var pushResult = await _repoManager.PushAsync(ctx.WorktreePath, ctx.Branch, default, ctx.Auth);
+        var pushResult = await _repoManager.PushAsync(ctx.WorktreePath, ctx.Branch, default,
+            ctx.Auth is null ? null : ctx.Auth with { BeforePush = token => RequireClaimAsync(workItemId, token) });
         if (!pushResult.Success)
             return (false, null, $"Failed to push branch '{ctx.Branch}': {pushResult.Error ?? "unknown error"}");
 
@@ -142,6 +150,7 @@ internal sealed class WorkItemBranches
                 + "Commit or discard them first (the Push branch action commits and pushes everything).",
                 dirty);
 
+        await RequireClaimAsync(workItemId, cancellationToken);
         // The rebase below only ever touches local refs, so this fetch is the one
         // step that needs the repository's credentials — which is exactly what the
         // agent cannot supply for itself.

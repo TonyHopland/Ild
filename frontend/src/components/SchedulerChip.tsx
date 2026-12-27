@@ -6,7 +6,8 @@ import "./SchedulerChip.css";
 
 const ERROR_SHOWN_MS = 6000;
 
-function schedulerTitle(running: boolean, idle: boolean) {
+function schedulerTitle(running: boolean, idle: boolean, problem: string | null) {
+  if (problem) return `Nothing new starts. ${problem}`;
   if (idle) {
     return "Nothing can run yet: a repository, an AI provider and a loop are needed. The scheduler is on and starts Ready items once they exist. Click to pause it.";
   }
@@ -21,10 +22,11 @@ function schedulerTitle(running: boolean, idle: boolean) {
  * switch (on is running) and reads the same live state.
  */
 export default function SchedulerChip() {
-  const { running, busy, error, set, clearError } = useSchedulerState();
+  const { running, serverProblem, busy, error, set, clearError } = useSchedulerState();
   // Until a repository, an AI provider and a loop exist nothing can start, whatever the switch says.
   const { status: setup } = useSetupStatus();
   const idle = running === true && setup?.canRun === false;
+  const problem = running ? serverProblem : null;
   // The message is about the change just tried: it goes by itself after a while,
   // or at once with its Dismiss button.
   useEffect(() => {
@@ -41,14 +43,16 @@ export default function SchedulerChip() {
         role="switch"
         aria-checked={running}
         aria-label="Scheduler running"
-        className={`scheduler-chip${running ? "" : " is-paused"}${idle ? " is-idle" : ""}`}
+        className={`scheduler-chip${running ? "" : " is-paused"}${idle || problem ? " is-idle" : ""}`}
         disabled={busy}
-        title={schedulerTitle(running, idle)}
+        title={schedulerTitle(running, idle, problem)}
         onClick={() => void set(!running)}
       >
         <span className="scheduler-chip-dot" aria-hidden="true" />
         <span className="scheduler-chip-label">Scheduler:</span>
-        <strong>{idle ? "Needs setup" : running ? "Running" : "Paused"}</strong>
+        <strong>
+          {problem ? "Blocked" : idle ? "Needs setup" : running ? "Running" : "Paused"}
+        </strong>
       </button>
       {error && (
         <span className="scheduler-chip-error" role="alert">

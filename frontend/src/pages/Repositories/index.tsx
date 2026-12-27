@@ -12,6 +12,7 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
+import { repeatsCloneUrl } from "./repeatsCloneUrl";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
@@ -279,6 +280,18 @@ export default function Repositories() {
             <div className="repo-id">
               <span className="repo-name">{repo.name}</span>
               <span className="repo-url">{repo.cloneUrl}</span>
+              {repo.address && !repeatsCloneUrl(repo.cloneUrl, repo.address) && (
+                <span className="repo-address">
+                  <span className="repo-label">Address</span>
+                  <span className="repo-value">{repo.address}</span>
+                </span>
+              )}
+              {repo.address === null && (
+                <span className="repo-url-warning" role="alert">
+                  This clone URL gives no address, so work items cannot name this repository and do
+                  not start. Edit it and correct the clone URL.
+                </span>
+              )}
               {repo.cloneUrlHasCredentials && (
                 <span className="repo-url-warning" role="alert">
                   This clone URL contains a credential. Move it to the remote provider's API key and
@@ -663,7 +676,7 @@ export default function Repositories() {
                 </span>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer modal-footer--sticky">
               {saveError && (
                 <p role="alert" className="form-hint is-problem">
                   {saveError}

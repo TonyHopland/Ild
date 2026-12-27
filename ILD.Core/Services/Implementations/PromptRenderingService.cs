@@ -104,7 +104,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
         // quietly hand the node an empty reference.
         IssuePlaceholders? issue = null;
         if (_issues is not null && PromptPlaceholderRegistry.UsesIssue(template))
-            issue = await _issues.DescribeAsync(workItem.RepositoryId, workItem.IssueUrl);
+            issue = await _issues.DescribeAsync(workItem.IssueRepositoryId, workItem.IssueUrl);
 
         var workTreeFiles = await _resolver.ReadWorkTreeFilesAsync(template, workItem.WorktreePath);
 

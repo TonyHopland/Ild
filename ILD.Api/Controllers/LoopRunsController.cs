@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ILD.Api.Contracts;
+using ILD.Api.Filters;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
@@ -212,6 +213,8 @@ public class LoopRunsController : ControllerBase
             branchRenameNote = run.BranchRenameNote,
             branchRenameDropped = BranchRenameNotes.IsDropped(run.BranchRenameNote),
             hasLocalGitState = HasLocalGitState(run),
+            workKept = run.WorkKept,
+            serverWait = run.ServerWait,
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
             // on a MaxAiTraversals park so the person is told how far it got.
@@ -380,7 +383,7 @@ public class LoopRunsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } name)
             return Unauthorized();
 
-        var result = await rename.RequestAsync(guid, request.BranchName, HttpContext.RequestAborted);
+        var result = await rename.RequestAsync(guid, request.BranchName, WorkItemActor.Human(name), HttpContext.RequestAborted);
         switch (result.Outcome)
         {
             case BranchRenameOutcome.NotFound:
@@ -391,24 +394,12 @@ public class LoopRunsController : ControllerBase
                 return Conflict(new { error = result.Message });
         }
 
-        var run = await _loopRunStore.GetByIdAsync(guid);
-        if (run is not null)
-            await SetWorkItemBranchAsync(run.WorkItemId, string.IsNullOrWhiteSpace(request.BranchName) ? string.Empty : result.BranchName, WorkItemActor.Human(name));
         var view = new { branchName = result.BranchName, pending = result.Outcome == BranchRenameOutcome.Pending, note = result.Message };
         return result.Outcome == BranchRenameOutcome.Pending ? Accepted(view) : Ok(view);
     }
 
-    /// <summary>Keeps the work item in step with the run, so the next run uses the same name. Blank clears it back to the generated one.</summary>
-    private async Task SetWorkItemBranchAsync(string workItemId, string? branchName, WorkItemActor actor)
-    {
-        if (await _workItemManager.GetWorkItemAsync(workItemId) is not { } item
-            || string.Equals(item.BranchNameOverride ?? string.Empty, branchName ?? string.Empty, StringComparison.Ordinal))
-            return;
-        // Only the branch name is written, so an edit to another field made meanwhile is not overwritten with what was read here.
-        await _workItemManager.SetBranchNameOverrideAsync(actor, workItemId, branchName ?? string.Empty);
-    }
-
     [HttpPost("{id}/pause")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Pause(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -438,6 +429,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/cancel")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Cancel(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -448,6 +440,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/halt")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Halt(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -508,6 +501,7 @@ public class LoopRunsController : ControllerBase
         => ActOnParkedRunAsync(id, (guid, user) => _loopEngine.ResumeAfterFailureAsync(guid, request?.Note, user));
 
     [HttpDelete("{id}")]
+    [NeedsNoClaim("an ended run is only a record on this ILD", OnlyForAnEndedRun = true)]
     public async Task<IActionResult> Delete(string id, [FromServices] AgentTerminalHolds terminals, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -517,7 +511,7 @@ public class LoopRunsController : ControllerBase
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
             return BadRequest(new { error = "This run is still running. Cancel it before deleting it." });
-        if (User.Identity?.Name is not { Length: > 0 })
+        if (User.Identity?.Name is not { Length: > 0 } user)
             return Unauthorized();
 
         // Held until the row is gone: nothing may advance a parked run whose files are being removed.
@@ -532,8 +526,24 @@ public class LoopRunsController : ControllerBase
         // Its pending edit requests go with it, or nothing would ever decide them.
         await _workItemManager.WithdrawPendingRequestsOfRunAsync(guid, cancellationToken);
 
-        var deleted = await _workItemManager.DeleteRunAsync(guid);
-        return deleted ? NoContent() : NotFound();
+        var waited = run.Status == LoopRunStatus.WaitingHuman;
+        if (!await _workItemManager.DeleteRunAsync(guid)) return NotFound();
+        if (waited) await GiveUpItemAsync(run.WorkItemId, WorkItemActor.Human(user));
+        return NoContent();
+    }
+
+    /// <summary>The item of a deleted parked run still waits for a person, but no longer on this ILD.</summary>
+    private async Task GiveUpItemAsync(string workItemId, WorkItemActor actor)
+    {
+        try
+        {
+            if (await _workItemManager.GetWorkItemAsync(workItemId) is { Status: RemoteWorkItemStatus.HumanFeedback })
+                await _workItemManager.TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback);
+        }
+        catch (HttpRequestException)
+        {
+            // Without a heartbeat the claim ends by itself.
+        }
     }
 
     /// <summary>
@@ -545,6 +555,7 @@ public class LoopRunsController : ControllerBase
     /// reclaiming one.
     /// </summary>
     [HttpPost("{id}/cleanup")]
+    [NeedsNoClaim("only the leftovers of an ended run on this ILD are removed")]
     public async Task<IActionResult> Cleanup(string id, [FromServices] AgentTerminalHolds terminals)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -618,6 +629,7 @@ public class LoopRunsController : ControllerBase
     /// until the mark is cleared. The next sweep after that removes its leftovers.
     /// </summary>
     [HttpPut("{id}/retain")]
+    [NeedsNoClaim("how long this ILD keeps a run is its own business")]
     public async Task<IActionResult> SetRetain(string id, [FromBody] RetainRequest request)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -839,6 +851,7 @@ public class LoopRunsController : ControllerBase
     /// needs to attach.
     /// </summary>
     [HttpPost("{id}/editor")]
+    [NeedsNoClaim("it only finds the container on this ILD that an editor attaches to")]
     public async Task<IActionResult> OpenInEditor(string id)
     {
         if (!Guid.TryParse(id, out var guid))

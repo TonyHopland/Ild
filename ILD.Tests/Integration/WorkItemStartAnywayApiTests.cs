@@ -31,15 +31,12 @@ public class WorkItemStartAnywayApiTests
 
         public Host()
         {
-            var resolver = new Mock<ILoopTemplateResolver>();
-            resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-                    .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()));
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
                 services.ReplaceSingleton(new Mock<IChatNotifier>().Object);
                 services.ReplaceSingleton(Engine.Object);
-                services.ReplaceSingleton(resolver.Object);
+                services.ReplaceSingleton<ILocalNameBook>(new EveryItemHasALoop());
             });
         }
 
@@ -146,11 +143,11 @@ public class WorkItemStartAnywayApiTests
         Assert.Equal(ready, view.GetProperty("id").GetString());
         Assert.Equal("Running", view.GetProperty("status").GetString());
         Assert.Equal("Running", await host.StatusOfAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<CancellationToken>()), Times.Once);
+        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
 
         await AssertRefusedAsync(await host.StartAnywayAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<CancellationToken>()), Times.Once);
-        host.Engine.Verify(e => e.StartRunAsync(backlog, It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(ready, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Once);
+        host.Engine.Verify(e => e.StartRunAsync(backlog, It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -169,7 +166,7 @@ public class WorkItemStartAnywayApiTests
 
         await AssertRefusedAsync(await host.StartAnywayAsync(ready));
         Assert.Equal("Ready", await host.StatusOfAsync(ready));
-        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>
@@ -183,7 +180,7 @@ public class WorkItemStartAnywayApiTests
         var claimedByPass = await host.CreateAsync("claimed by the pass", "Ready");
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.Engine.Setup(e => e.StartRunAsync(claimedByPass, It.IsAny<CancellationToken>()))
+        host.Engine.Setup(e => e.StartRunAsync(claimedByPass, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
                    .Returns(async () => { reached.TrySetResult(); await release.Task; });
         var opts = await host.Factory.Services.GetRequiredService<IWorkItemServerOptionsResolver>()
             .ResolveForRepositoryAsync(null, Ct);
@@ -201,6 +198,6 @@ public class WorkItemStartAnywayApiTests
 
         release.SetResult();
         Assert.Contains(claimedByPass, (await pass).Claimed.Select(w => w.Id));
-        Assert.Equal(HandStartResult.Started, await start);
+        Assert.Equal(HandStartResult.Started, (await start).Result);
     }
 }

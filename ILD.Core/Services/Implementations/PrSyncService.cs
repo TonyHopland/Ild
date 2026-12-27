@@ -24,6 +24,7 @@ public class PrSyncService : IPrSyncService
 
     private readonly AgentTerminalHolds _holds;
     private readonly IServiceScopeFactory _scopes;
+    private readonly IWorkItemClaims? _claims;
 
     public PrSyncService(
         ILoopRunStore loopRunStore,
@@ -34,8 +35,10 @@ public class PrSyncService : IPrSyncService
         BootstrapCredentials instance,
         AgentTerminalHolds holds,
         IServiceScopeFactory scopes,
-        ILogger<PrSyncService>? logger = null)
+        ILogger<PrSyncService>? logger = null,
+        IWorkItemClaims? claims = null)
     {
+        _claims = claims;
         _holds = holds;
         _scopes = scopes;
         _loopRunStore = loopRunStore;
@@ -84,7 +87,7 @@ public class PrSyncService : IPrSyncService
             if (run.Status is LoopRunStatus.Failed or LoopRunStatus.Cancelled || run.IsParkedOnFailure)
             {
                 var latest = await _loopRunStore.GetLatestByWorkItemAsync(run.WorkItemId);
-                if (latest?.Id == run.Id)
+                if (latest?.Id == run.Id && await MayFinishAsync(run))
                 {
                     var reason = $"PR {run.PrUrl} merged";
                     if (run.IsParkedOnFailure)
@@ -112,6 +115,14 @@ public class PrSyncService : IPrSyncService
         // none of them here.
         if (!string.IsNullOrEmpty(payload.Comment))
             _poller.Pulse();
+    }
+
+    /// <summary>False when the item is another ILD's to finish. Throws when the server does not answer, so that the sender of the webhook sees it failed.</summary>
+    private async Task<bool> MayFinishAsync(LoopRun run)
+    {
+        if (_claims is null) return true;
+        var check = await _claims.ConfirmAsync(run.WorkItemId, run.Id);
+        return check is ClaimCheck.NoAnswer ? throw new WorkItemServerNoAnswerException() : check is ClaimCheck.Held;
     }
 
     /// <summary>A webhook that arrived while the run's agent terminal was open, handled now that it has closed. Lost if ILD stops first.</summary>

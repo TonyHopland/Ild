@@ -73,6 +73,16 @@
   color: #e0e0e0;
 }
 
+.taskboard-problem {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--attention);
+  border-radius: var(--radius);
+  background-color: var(--attention-soft);
+  color: var(--attention-text);
+  font-size: var(--fs-sm);
+}
+
 .taskboard-live-region {
   position: absolute;
   width: 1px;

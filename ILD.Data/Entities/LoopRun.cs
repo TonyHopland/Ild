@@ -132,6 +132,32 @@ public class LoopRun : IHasUpdatedAt
     /// </summary>
     public bool Retain { get; set; }
 
+    /// <summary>
+    /// True when the run was ended because it lost its work item, or cancelled while its item is on another server.
+    /// Nobody decided about its work, which may exist nowhere
+    /// else, so its worktree, branch and sessions stay for as long as finished runs are kept, or until a person cleans up.
+    /// </summary>
+    public bool WorkKept { get; set; }
+
+    /// <summary>The app setting that holds the id of the WorkItem server this ILD uses.</summary>
+    public const string ServerIdSetting = "workItemServer.serverId";
+
+    /// <summary>
+    /// The WorkItem server the run's item is on. Item numbers are each server's own, so on another server the run is left
+    /// alone. Null until a server has said which it is.
+    /// </summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>
+    /// The run was cancelled and its item is still to be moved to Needs you: the server did not answer then. The item's
+    /// claim is kept until the move is made.
+    /// </summary>
+    public bool ItemToMove { get; set; }
+
+    /// <summary>Why the run waits for the WorkItem server, for a person to read; null when it does not.</summary>
+    [MaxLength(512)]
+    public string? ServerWait { get; set; }
+
     public int NodeExecutionCount { get; set; }
 
     /// <summary>
@@ -216,6 +242,12 @@ public class LoopRun : IHasUpdatedAt
     public bool IsPrMerged { get; set; }
 
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>
+    /// The number of the claim on the work item this run was started under. The run may go on only while that is still
+    /// the item's number. Null on a run from before claims, which the server knows as 0.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
 
     public Guid? CreatedByLoopRunId { get; set; }
 

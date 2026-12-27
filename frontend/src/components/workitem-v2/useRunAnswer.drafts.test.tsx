@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { workItemService } from "../../services/auth";
 import type { WorkItem } from "../../types";
-import { AnswerDrafts } from "./answerDrafts";
+import { AnswerDrafts, notDelivered } from "./answerDrafts";
 import { useRunAnswer } from "./useRunAnswer";
 
 afterEach(() => {
@@ -127,5 +127,14 @@ describe("a kept reply", () => {
 
     expect(drafts.movedOn()).toEqual([{ workItemId: "1", text: "text" }]);
     expect(drafts.read("run").input).toBe("");
+  });
+
+  test("is handed to the page with the ILD that took the item", async () => {
+    const drafts = new AnswerDrafts();
+    const { refuse } = sendAndLeave(drafts);
+
+    await refuse({ status: 409, claimedBy: "Gaming PC" });
+
+    expect(drafts.movedOn().map(notDelivered)).toEqual(["Not delivered: claimed by Gaming PC"]);
   });
 });

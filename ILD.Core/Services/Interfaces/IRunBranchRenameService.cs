@@ -1,3 +1,5 @@
+using ILD.Core.Services.Remote;
+
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>Why a live run's branch can no longer (or not yet) be renamed. <see cref="Code"/> is stable for the UI; <see cref="Message"/> is for a person.</summary>
@@ -66,13 +68,22 @@ public interface IRunBranchRenameService
     /// <summary>Whether the run's branch can be renamed now, read fresh (origin is asked).</summary>
     Task<BranchRenameState?> StateAsync(Guid runId, CancellationToken ct = default);
 
-    /// <summary>Ask for the run's branch to become <paramref name="branchName"/>; blank asks for the generated name.</summary>
-    Task<BranchRenameResult> RequestAsync(Guid runId, string? branchName, CancellationToken ct = default);
+    /// <summary>
+    /// Ask for the run's branch to become <paramref name="branchName"/>; blank asks for the generated name. The work item gets the
+    /// name first, so the next run uses it too and a name another claimed item works on is refused before anything changes.
+    /// </summary>
+    Task<BranchRenameResult> RequestAsync(Guid runId, string? branchName, WorkItemActor actor, CancellationToken ct = default);
 
     /// <summary>
     /// Apply the run's pending rename, if it has one. Under the repository's lock the run is checked again: a branch pushed meanwhile,
-    /// a name taken meanwhile, or a refusal from git or the host drops the request with the reason noted on the run and in its event log.
-    /// Never throws for those.
+    /// a name taken meanwhile, or a refusal from git or the host drops the request with the reason noted on the run and in its event log,
+    /// and gives the work item back the name the run has. Never throws for those.
     /// </summary>
     Task ApplyPendingAsync(Guid runId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives the branch of an ended run whose work is kept (<c>LoopRun.WorkKept</c>) its generated name, when it has a custom one, so
+    /// another run can use that. Does nothing for any other run.
+    /// </summary>
+    Task FreeCustomNameAsync(Guid runId, CancellationToken ct = default);
 }

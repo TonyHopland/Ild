@@ -1,5 +1,6 @@
 using ILD.Api.Contracts;
 using ILD.Api.Filters;
+using ILD.Core.Services;
 using ILD.Core.Services.Attachments;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -141,20 +142,27 @@ public class WorkItemsController : ControllerBase
         {
             var page = await _workItemManager.ListPageAsync(query);
             if (brief)
-                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId }).ToList(), total = page.Total };
+                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId, i.Claim }).ToList(), total = page.Total };
             return new { items = page.Items, total = page.Total };
         });
     }
 
-    /// <summary>The taskboard's per-status totals under the same filter as <see cref="GetPage"/>.</summary>
+    /// <summary>The taskboard's totals under the same filter as <see cref="GetPage"/>: one per status, and <c>cannotStart</c> and <c>waitingElsewhere</c>, which are part of them.</summary>
     [HttpGet("counts")]
     public async Task<IActionResult> GetCounts([FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null)
     {
         if (!TryBoardQuery(repositoryId, search, tags, out var filter))
             return BadRequest(new { error = "repositoryId must be a GUID." });
 
-        return await ListFromServerAsync(nameof(IWorkItemManager.CountByStatusAsync), async () =>
-            (await _workItemManager.CountByStatusAsync(filter)).ToDictionary(c => c.Key.ToString(), c => c.Value));
+        return await ListFromServerAsync(nameof(IWorkItemManager.CountAsync), async () =>
+        {
+            var counts = await _workItemManager.CountAsync(filter);
+            return new Dictionary<string, int>(counts.ByStatus.Select(c => KeyValuePair.Create(c.Key.ToString(), c.Value)))
+            {
+                ["cannotStart"] = counts.CannotStart,
+                ["waitingElsewhere"] = counts.WaitingElsewhere,
+            };
+        });
     }
 
     [HttpGet("tags")]
@@ -234,11 +242,10 @@ public class WorkItemsController : ControllerBase
         if (SignedInUser is not { } user)
             return Unauthorized();
 
-        // RepositoryId is a required FK on the WorkItem entity. Surface a
-        // clean 400 instead of letting EF translate this into an opaque
-        // "FOREIGN KEY constraint failed" database error.
         if (!Guid.TryParse(request.RepositoryId, out var rGuid))
             return BadRequest(new { error = "repositoryId is required." });
+        if (await _providerStore.GetRepositoryByIdAsync(rGuid) is null)
+            return BadRequest(new { error = "repositoryId does not name a known repository." });
         var repositoryId = (Guid?)rGuid;
 
         // A custom branch name is used verbatim as a branch and a worktree
@@ -261,6 +268,9 @@ public class WorkItemsController : ControllerBase
                 return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
         }
 
+        RemoteAiProviderOverrideMode? overrideMode =
+            Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode) ? parsedMode : null;
+
         string id;
         try
         {
@@ -273,19 +283,13 @@ public class WorkItemsController : ControllerBase
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
                 issueUrl: request.IssueUrl,
-                permissions: permissions);
+                permissions: permissions,
+                aiProviderOverride: overrideMode,
+                aiProviderOverrideId: ParseGuid(request.AiProviderOverrideId));
         }
-        catch (IssueLinkRefusedException ex)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException or AiAgentNameException)
         {
             return BadRequest(new { error = ex.Message });
-        }
-
-        if (Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var overrideMode)
-            && overrideMode != RemoteAiProviderOverrideMode.None)
-        {
-            await _workItemManager.UpdateAsync(
-                user, id, request.Title, request.Description, request.Tags, overrideMode,
-                Guid.TryParse(request.AiProviderOverrideId, out var overrideProviderId) ? overrideProviderId : null);
         }
 
         // Creation broadcasts over SignalR from WorkItemManager.CreateWorkItemAsync,
@@ -295,22 +299,24 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    public async Task<IActionResult> Update(string id, [FromBody] WorkItemCreateRequest request)
+    public async Task<IActionResult> Update(string id, [FromBody] WorkItemUpdateRequest request)
     {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
         if (SignedInUser is not { } user)
             return Unauthorized();
 
-        // A supplied (parseable) override mode replaces the work item's override;
-        // the target id travels with it. An unset/unparseable mode leaves the
-        // existing override untouched.
-        RemoteAiProviderOverrideMode? overrideMode = null;
-        Guid? overrideProviderId = null;
-        if (!string.IsNullOrWhiteSpace(request.AiProviderOverride)
-            && Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode))
+        RemoteAiProviderOverrideMode? overrideMode =
+            Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var parsedMode) ? parsedMode : null;
+        Guid? overrideAgentId = null;
+        if (request.AiProviderOverrideId is { } sentAgentId)
         {
-            overrideMode = parsedMode;
-            if (Guid.TryParse(request.AiProviderOverrideId, out var parsedProviderId))
-                overrideProviderId = parsedProviderId;
+            if (string.IsNullOrWhiteSpace(sentAgentId))
+                overrideAgentId = Guid.Empty;
+            else if (Guid.TryParse(sentAgentId, out var parsedAgentId))
+                overrideAgentId = parsedAgentId;
+            else
+                return BadRequest(new { error = "aiProviderOverrideId does not name an AI agent." });
         }
 
         // Same rules as create, and the same reason they must be enforced here:
@@ -338,12 +344,16 @@ public class WorkItemsController : ControllerBase
         try
         {
             ok = await _workItemManager.UpdateAsync(
-                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
+                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideAgentId,
                 request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl);
         }
-        catch (IssueLinkRefusedException ex)
+        catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException or AiAgentNameException)
         {
             return BadRequest(new { error = ex.Message });
+        }
+        catch (WorkItemIldConflictException)
+        {
+            return Conflict(new { error = "The work item changed meanwhile. Try again." });
         }
         if (!ok) return NotFound();
         var wi = await _workItemManager.GetWorkItemAsync(id);
@@ -363,7 +373,7 @@ public class WorkItemsController : ControllerBase
         RemoteWorkItemStatus? target = null;
         if (request.TargetStatus is not null)
         {
-            if (ParseTargetStatus(request.TargetStatus) is not { } parsed)
+            if (ParseStatus(request.TargetStatus) is not { } parsed)
                 return BadRequest(new { error = "Invalid target status" });
             target = parsed;
         }
@@ -434,6 +444,7 @@ public class WorkItemsController : ControllerBase
     /// of the state it is parked in (ADR-0040).
     /// </summary>
     [HttpPost("{id}/restore-pod")]
+    [NeedsNoClaim("the pod of a run on this ILD is made again and nothing runs in it")]
     public async Task<IActionResult> RestorePod(string id, [FromServices] IRunPodRestorer pods, CancellationToken ct)
     {
         var (workItem, error) = await GetPreviewableWorkItemAsync(id);
@@ -453,18 +464,22 @@ public class WorkItemsController : ControllerBase
         => (await _preview.GetStatusAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
         => (await _preview.StartAsync(id, request, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreview(string id)
         => (await _preview.StopAsync(id)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/start")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
         => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult(forPerson: true);
 
     [HttpPost("{id}/preview/services/{service}/stop")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> StopPreviewService(string id, string service)
         => (await _preview.StopServiceAsync(id, service)).ToActionResult(forPerson: true);
 
@@ -473,6 +488,7 @@ public class WorkItemsController : ControllerBase
         => (await _preview.GetServiceConfigAsync(id, service)).ToActionResult(forPerson: true);
 
     [HttpPut("{id}/preview/services/{service}/config")]
+    [NeedsNoClaim("a preview runs from the worktree on this ILD and leaves the item as it is")]
     public async Task<IActionResult> UpdatePreviewServiceConfig(string id, string service, [FromBody] WorktreePreviewServiceConfigUpdateRequest? request)
         => (await _preview.UpdateServiceConfigAsync(id, service, request)).ToActionResult(forPerson: true);
 
@@ -829,13 +845,10 @@ public class WorkItemsController : ControllerBase
         });
 
 
-    private static RemoteWorkItemStatus? ParseTargetStatus(string? value)
-        => Enum.TryParse<WorkItemStatus>(value, true, out var parsed) ? (RemoteWorkItemStatus)(int)parsed : null;
-
     [HttpPost("{id}/transition")]
     public async Task<IActionResult> Transition(string id, [FromBody] WorkItemTransitionRequest request)
     {
-        if (ParseTargetStatus(request.TargetStatus) is not { } target)
+        if (ParseStatus(request.TargetStatus) is not { } target)
             return BadRequest(new { error = "Invalid target status" });
         if (SignedInUser is not { } actor)
             return Unauthorized();

@@ -148,7 +148,7 @@ public sealed class AgentTerminalService(
         if (last.AiProvider is { } name) return agents.FirstOrDefault(a => a.Name == name)?.Id;
         if (await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(run.WorkItemId) is not { } workItem) return null;
         var agent = await AiNodeProviderResolver.AgentOfNodeAsync(
-            sp.GetRequiredService<IProviderStore>(), nodes[last.LoopNodeId].Config, workItem.AiProviderOverride, workItem.AiProviderOverrideId);
+            sp.GetRequiredService<IProviderStore>(), nodes[last.LoopNodeId].Config, workItem.AgentOverride);
         return agent?.Id;
     }
 

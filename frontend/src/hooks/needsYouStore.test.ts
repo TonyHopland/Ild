@@ -5,7 +5,8 @@ import {
   NeedsYouStore,
   type NeedsYouRead,
 } from "./needsYouStore";
-import { needsYouEntries } from "../utils/needsYou";
+import { needsYouEntries, type NeedsYouEntry } from "../utils/needsYou";
+import { heldBy, lapsedFrom } from "../test-fixtures/claims";
 import { makeRequest } from "../test-support.requests";
 import { WorkItemStatus, type WorkItem } from "../types";
 
@@ -41,6 +42,28 @@ function storeOf(answer: (full: boolean) => NeedsYouRead | Promise<NeedsYouRead>
   const read = vi.fn(async (full: boolean) => answer(full));
   return { store: new NeedsYouStore(read), read };
 }
+
+describe("an item another ILD holds", () => {
+  test("is listed, but neither it nor a request on it is counted; a lapsed one is", async () => {
+    const held = { ...parked("held"), claim: heldBy("Gaming PC") };
+    const lapsed = { ...parked("lapsed"), claim: lapsedFrom("Gaming PC") };
+    const { store } = storeOf(() => ({
+      form: "full",
+      requests: [makeRequest({ id: "r-1", kind: "merge", workItemId: "held" })],
+      parked: [held, lapsed],
+    }));
+
+    store.watchPage();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { entries, count } = store.getSnapshot();
+    expect(count).toBe(1);
+    expect((entries as NeedsYouEntry[]).map((e) => e.id).sort()).toEqual([
+      "parked:held",
+      "parked:lapsed",
+    ]);
+  });
+});
 
 const briefOf = (n: number): NeedsYouRead => ({
   form: "brief",

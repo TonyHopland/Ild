@@ -145,6 +145,26 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_issue_is_linked_through_the_repository_of_the_run_while_the_items_own_is_unknown_here()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", null, null, true);
+        await PointRunAtAsync(_runId, id);
+        _db.Context.LoopRuns.Single(r => r.Id == _runId).RepositoryId = _repositoryId;
+        await _db.Context.SaveChangesAsync(Ct);
+        const string other = "https://github.com/o/tracker/issues/13";
+
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, Issue));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: other));
+        var asked = await _editRequests.AskAsync(
+            id, new AgentWorkItemEditRequest { IssueUrl = Issue, Rationale = "the right one" }, new AgentRequester(_runId, null, null), Ct);
+        Assert.Null(asked.Error);
+        var decision = await _requests.ApproveAsync(Assert.Single(await _requestStore.ListAsync(new RequestQuery(id), Ct)).Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
+    }
+
+    [Fact]
     public async Task A_run_may_propose_a_comment_only_for_its_own_work_item()
     {
         var own = await MakeItemAsync(Issue);

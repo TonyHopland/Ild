@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { SchedulerSettingKeys, settingsService } from "../services/auth";
+import { SCHEDULER_PROBLEM, SchedulerSettingKeys, settingsService } from "../services/auth";
 import type { TypedSignalRMessage } from "../types/signalr";
 import { errorMessage } from "../utils/errorMessage";
 import { useJoinThenRefresh } from "./useJoinThenRefresh";
@@ -14,6 +14,8 @@ import { useSharedWorkItemHub } from "./useWorkItemHub";
 export function useSchedulerState() {
   // null until the server has said, so nothing claims a state it has not read.
   const [running, setRunning] = useState<boolean | null>(null);
+  // Why nothing new starts whatever the switch says; null when it can, or that is not known.
+  const [serverProblem, setServerProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connection = useSharedWorkItemHub();
@@ -27,7 +29,18 @@ export function useSchedulerState() {
       // Keep the last-known state if the read fails.
     }
   }, []);
-  const refresh = useCallback(() => void load(), [load]);
+  const loadProblem = useCallback(async () => {
+    try {
+      const settings = await settingsService.getAll();
+      setServerProblem(settings.find(({ key }) => key === SCHEDULER_PROBLEM)?.value ?? null);
+    } catch {
+      // As above.
+    }
+  }, []);
+  const refresh = useCallback(() => {
+    void load();
+    void loadProblem();
+  }, [load, loadProblem]);
 
   // Read once at once, so the state shows even while the hub is still connecting.
   useEffect(() => refresh(), [refresh]);
@@ -39,6 +52,7 @@ export function useSchedulerState() {
   useEffect(() => {
     const onChanged = (message: TypedSignalRMessage<"SchedulerStateChanged">) => {
       setRunning(!message.payload.isPaused);
+      setServerProblem(message.payload.serverProblem ?? null);
     };
     on("SchedulerStateChanged", onChanged);
     return () => off("SchedulerStateChanged", onChanged);
@@ -58,5 +72,5 @@ export function useSchedulerState() {
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
-  return { running, busy, error, set, clearError };
+  return { running, serverProblem, busy, error, set, clearError };
 }

@@ -20,6 +20,8 @@ interface PermissionsPanelProps {
    * disabled, so keyboard focus stays where it is.
    */
   busy?: boolean;
+  /** Shows what is chosen, with nothing to change it. */
+  readOnly?: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export default function PermissionsPanel({
   defaults,
   onChange,
   busy = false,
+  readOnly = false,
 }: PermissionsPanelProps) {
   const change = (next: WorkItemPermissions) => {
     if (!busy) onChange(next);
@@ -67,6 +70,7 @@ export default function PermissionsPanel({
                   name={`${id}-${permission.key}`}
                   value={option}
                   checked={state === option}
+                  disabled={readOnly}
                   aria-disabled={busy || undefined}
                   onChange={() => change({ ...value, [permission.key]: option })}
                 />
@@ -81,15 +85,17 @@ export default function PermissionsPanel({
         {differs && (
           <p className="permissions-differs">
             <span>differs from repository default ({permissionStateLabel(defaultState)})</span>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              aria-label={`Reset ${permission.label} to ${permissionStateLabel(defaultState)}`}
-              aria-disabled={busy || undefined}
-              onClick={() => change({ ...value, [permission.key]: defaultState })}
-            >
-              Reset
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                aria-label={`Reset ${permission.label} to ${permissionStateLabel(defaultState)}`}
+                aria-disabled={busy || undefined}
+                onClick={() => change({ ...value, [permission.key]: defaultState })}
+              >
+                Reset
+              </button>
+            )}
           </p>
         )}
       </li>
@@ -99,7 +105,7 @@ export default function PermissionsPanel({
   return (
     <div className="permissions-panel">
       <ul className="permissions-list">{PERMISSIONS.map(row)}</ul>
-      {defaults && differing.length > 0 && (
+      {defaults && differing.length > 0 && !readOnly && (
         <button
           type="button"
           className="btn btn-sm btn-secondary permissions-reset-all"

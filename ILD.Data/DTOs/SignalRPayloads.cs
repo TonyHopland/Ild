@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Data.Enums;
 
 namespace ILD.Data.DTOs.SignalRPayloads;
@@ -10,7 +11,11 @@ public record EventLoggedPayload(Guid RunId, long Id, string EventType, Guid? No
 
 public record RunHaltedPayload(Guid RunId);
 
-public record WorkItemStateChangedPayload(string WorkItemId, WorkItemStatus OldStatus, WorkItemStatus NewStatus);
+/// <summary>The statuses go out by name, as the REST API sends them; the hub would send their numbers.</summary>
+public record WorkItemStateChangedPayload(
+    string WorkItemId,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<WorkItemStatus>))] WorkItemStatus OldStatus,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<WorkItemStatus>))] WorkItemStatus NewStatus);
 
 public record HumanFeedbackRequiredPayload(string WorkItemId, string Reason);
 
@@ -21,7 +26,7 @@ public record WorkItemRunProgressedPayload(string WorkItemId);
 public record WorkItemPrStatusChangedPayload(string WorkItemId);
 
 /// <summary>Dropping <paramref name="WorkItemId"/> renumbered every item of the board, in the same order.</summary>
-public record WorkItemBoardReorderedPayload(string WorkItemId);
+public record WorkItemBoardReorderedPayload(string? WorkItemId);
 
 /// <summary>Work item <paramref name="WorkItemId"/> was deleted; <paramref name="AffectedIds"/> had it as a dependency or dependent.</summary>
 public record WorkItemDeletedPayload(string WorkItemId, IReadOnlyList<string> AffectedIds);
@@ -41,7 +46,8 @@ public record PrSnapshotChangedPayload(Guid RunId);
 
 public record PrQueueChangedPayload(Guid RunId);
 
-public record SchedulerStateChangedPayload(bool IsPaused, int MaxConcurrent);
+/// <param name="ServerProblem">Why this ILD takes no new work from its WorkItem Server, or null when it does.</param>
+public record SchedulerStateChangedPayload(bool IsPaused, int MaxConcurrent, string? ServerProblem);
 
 /// <summary>
 /// <paramref name="TurnId"/> is the turn that produced the message, so a reply

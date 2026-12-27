@@ -37,6 +37,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly WorkItemAnswers _answers;
     private readonly WorkItemMerges _merges;
     private readonly WorkItemEdits _edits;
+    private readonly WorkItemNaming _naming;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -64,11 +65,14 @@ public class WorkItemManager : IWorkItemManager
         IRequestEvents requestEvents,
         IWorkItemDefaultsWriter defaultsWriter,
         WorkItemPermissionCutoff carryOverCutoff,
-        ILoopTemplateResolver loopResolver,
+        ILocalNameBook names,
         ILoopTemplateStore templates,
         AgentTerminalHolds terminals,
+        IRepositoryAddressBook addresses,
         // Optional: diagnostics only, no rule depends on it.
-        ILogger<WorkItemManager>? logger = null)
+        ILogger<WorkItemManager>? logger = null,
+        IWorkItemClaims? claims = null,
+        BranchHolds? branchHolds = null)
     {
         _issueLinks = issueLinks;
         _requestEvents = requestEvents;
@@ -83,14 +87,15 @@ public class WorkItemManager : IWorkItemManager
         _notifier = notifier;
         _runReclaimer = runReclaimer;
         var log = logger ?? NullLogger<WorkItemManager>.Instance;
+        _naming = new WorkItemNaming(server, options, providerStore, addresses, names);
         _permissions = new WorkItemPermissionDefaults(server, options, providerStore, carryOverCutoff, defaultsWriter, instance, notifier);
-        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions);
+        _reader = new WorkItemReader(server, options, loopRunStore, previewService, agentAttachments, requests, templates, instance, repositoryHolds, runPreparations, _permissions, branchHolds);
         _dependencies = new WorkItemDependencies(server, options, loopRunStore, previewService, log, _reader, _permissions, notifier);
-        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, loopResolver, log, _reader, _dependencies);
-        _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader);
+        _transitions = new WorkItemTransitions(server, options, loopRunStore, eventLog, notifier, changeFeed, scheduler, engine, previewService, finishedRunCleaner, terminals, _naming, log, _reader, _dependencies, claims);
+        _branches = new WorkItemBranches(runHost, providerStore, repoManager, log, _reader, claims);
         _answers = new WorkItemAnswers(loopRunStore, engine, _reader);
-        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance);
-        _edits = new WorkItemEdits(server, options, notifier, issueLinks, _dependencies);
+        _merges = new WorkItemMerges(server, options, loopRunStore, providerStore, remoteProvider, eventLog, requestEvents, terminals, log, _reader, _answers, instance, claims);
+        _edits = new WorkItemEdits(server, options, notifier, issueLinks, _reader, _dependencies, _naming);
     }
 
     // ──────────────────────────────────────────────────────────────────
@@ -115,9 +120,14 @@ public class WorkItemManager : IWorkItemManager
         string? issueUrl = null,
         RemoteWorkItemPermissions? permissions = null,
         string? idempotencyKey = null,
-        bool issueLinkChecked = false)
+        bool issueLinkChecked = false,
+        RemoteAiProviderOverrideMode? aiProviderOverride = null,
+        Guid? aiProviderOverrideId = null)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
+        var address = repositoryId is { } chosen ? await _naming.AddressOfAsync(chosen) : null;
+        if (aiProviderOverride is not (null or RemoteAiProviderOverrideMode.None) && aiProviderOverrideId is { } agentId && agentId != Guid.Empty)
+            await _naming.CheckAgentAsync(agentId);
         string? issueLink;
         if (issueLinkChecked)
             issueLink = string.IsNullOrWhiteSpace(issueUrl) ? null : issueUrl.Trim();
@@ -138,9 +148,13 @@ public class WorkItemManager : IWorkItemManager
         {
             var repo = await _providerStore.GetRepositoryByIdAsync(repositoryId.Value)
                 ?? throw new InvalidOperationException("Repository not found");
-            forceStatus = MapToRemote(repo.DefaultIntakeStatus);
-            if (forceStatus == RemoteWorkItemStatus.WorkQueue && !_transitions.HasLoop(tags?.ToList() ?? []))
-                forceStatus = RemoteWorkItemStatus.Backlog;
+            forceStatus = repo.DefaultIntakeStatus.ToRemote();
+        }
+        string? loopName = null;
+        if (forceStatus is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready)
+        {
+            (var canQueue, loopName) = await _naming.LoopToQueueWithAsync(tags?.ToList() ?? []);
+            if (!canQueue) forceStatus = RemoteWorkItemStatus.Backlog;
         }
 
         var createdBy = createdByLoopRunId.HasValue ? $"Agent-{createdByLoopRunId.Value}"
@@ -162,7 +176,13 @@ public class WorkItemManager : IWorkItemManager
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
             LinkedIssueUrl = issueLink,
-            Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId) },
+            Ild = new RemoteIldBlock
+            {
+                Version = RemoteIldBlock.CurrentVersion,
+                Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId),
+                RepositoryAddress = address,
+                LoopName = loopName,
+            },
             IdempotencyKey = idempotencyKey,
         };
         RemoteWorkItem serverWi;
@@ -188,6 +208,9 @@ public class WorkItemManager : IWorkItemManager
         // no prior status, so old and new are the landing status. Covers every
         // creation path — UI and agent/MCP alike — since both flow through here.
         await _notifier.WorkItemStateChangedAsync(serverWi.Id, serverWi.Status, serverWi.Status);
+
+        if (aiProviderOverride is { } mode && mode != RemoteAiProviderOverrideMode.None)
+            await UpdateAsync(actor, serverWi.Id, aiProviderOverride: mode, aiProviderOverrideId: aiProviderOverrideId);
 
         return serverWi.Id;
     }
@@ -215,8 +238,11 @@ public class WorkItemManager : IWorkItemManager
     public Task<WorkItemPage> ListPageAsync(WorkItemListQuery query)
         => _reader.ListPageAsync(query);
 
-    public Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
-        => _reader.CountByStatusAsync(query);
+    public Task<WorkItemCounts> CountAsync(WorkItemListQuery query)
+        => _reader.CountAsync(query);
+
+    public Task<IReadOnlySet<string>> ListHeldElsewhereAsync()
+        => _reader.ListHeldElsewhereAsync();
 
     public Task<IReadOnlyList<string>> ListTagsAsync()
         => _reader.ListTagsAsync();
@@ -233,8 +259,8 @@ public class WorkItemManager : IWorkItemManager
     public async Task<bool> UpdateAsync(
         WorkItemActor actor,
         string workItemId,
-        string title,
-        string description,
+        string? title = null,
+        string? description = null,
         IEnumerable<string>? tags = null,
         RemoteAiProviderOverrideMode? aiProviderOverride = null,
         Guid? aiProviderOverrideId = null,
@@ -244,24 +270,32 @@ public class WorkItemManager : IWorkItemManager
         string? issueUrl = null)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        string? linkedIssueUrl = null;
-        if (issueUrl is not null || repositoryId is not null)
-        {
-            if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-            linkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
-        }
-        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
+        var request = new RemoteUpdateWorkItemRequest
         {
             Title = title,
             Description = description,
-            Tags = tags?.ToList(),
-            AiProviderOverride = aiProviderOverride,
-            AiProviderOverrideId = aiProviderOverrideId,
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
-            RepositoryId = repositoryId,
-            LinkedIssueUrl = linkedIssueUrl,
-        }, actor);
+        };
+        var changes = new WorkItemNamedChanges(tags?.ToList(), aiProviderOverride, aiProviderOverrideId, repositoryId);
+        RemoteWorkItem? updated;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (issueUrl is not null || changes.Any)
+            {
+                if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
+                var issueRepositoryId = issueUrl is null ? current.RepositoryId : await _reader.IssueRepositoryIdAsync(current);
+                request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(issueRepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
+                await _naming.CompleteAsync(request, current, changes);
+            }
+            if (request.ChangesNothing) return changes.Any || issueUrl is not null || await _server.GetAsync(opts, workItemId) is not null;
+            try
+            {
+                updated = await _server.UpdateAsync(opts, workItemId, request, actor);
+                break;
+            }
+            catch (WorkItemIldConflictException) when (attempt < WorkItemNaming.MaxAttempts) { }
+        }
         if (updated == null) return false;
         if (issueUrl is not null) await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl);
 
@@ -280,7 +314,7 @@ public class WorkItemManager : IWorkItemManager
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, null, issueUrl);
+        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, null, issueUrl);
         var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
             LinkedIssueUrl = linkedIssueUrl,
@@ -467,7 +501,8 @@ public class WorkItemManager : IWorkItemManager
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
 
-        // Neighbours whose dependency lists change, read before the item is gone.
+        // Neighbours whose dependency lists change, read before the item is gone. A delete the server fails or refuses throws,
+        // and the item's runs stay with it.
         IReadOnlyList<string> affectedIds = Array.Empty<string>();
         try
         {
@@ -557,20 +592,4 @@ public class WorkItemManager : IWorkItemManager
                 await _requestEvents.DecidedAsync((await _requests.GetAsync(request.Id, ct))!);
         }
     }
-
-    // ──────────────────────────────────────────────────────────────────
-    // Mapping helpers
-    // ──────────────────────────────────────────────────────────────────
-
-    internal static RemoteWorkItemStatus MapToRemote(WorkItemStatus s) => s switch
-    {
-        WorkItemStatus.Backlog => RemoteWorkItemStatus.Backlog,
-        WorkItemStatus.WorkQueue => RemoteWorkItemStatus.WorkQueue,
-        WorkItemStatus.Ready => RemoteWorkItemStatus.Ready,
-        WorkItemStatus.Running => RemoteWorkItemStatus.Running,
-        WorkItemStatus.HumanFeedback => RemoteWorkItemStatus.HumanFeedback,
-        WorkItemStatus.WaitingForIld => RemoteWorkItemStatus.WaitingForIld,
-        WorkItemStatus.Done => RemoteWorkItemStatus.Done,
-        _ => RemoteWorkItemStatus.Backlog,
-    };
 }

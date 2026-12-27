@@ -1,7 +1,7 @@
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// A work item was not queued or started because none of its tags names a loop.
+/// A work item was not queued because it names no loop and none of its tags does.
 /// Nothing was written. The message is for the person or agent who asked.
 /// </summary>
 public sealed class LoopRequiredException : InvalidOperationException

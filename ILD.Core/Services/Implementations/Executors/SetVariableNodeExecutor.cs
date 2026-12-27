@@ -25,14 +25,14 @@ public sealed class SetVariableNodeExecutor : INodeExecutor
     {
         var cfg = NodeConfig.Parse<NodeConfig.SetVariable>(ctx.Node.Config);
         var input = ctx.Run.PreviousNodeOutput;
-        yield return new NodeOutcome.NodeStarting(input);
-
         var wi = await ctx.Services.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(ctx.Run.WorkItemId);
         if (wi is null)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, "WorkItem not found");
             yield break;
         }
+
+        yield return new NodeOutcome.NodeStarting(input);
 
         var rendering = ctx.Services.GetService<IPromptRenderingService>();
         var assignments = new List<VariableAssignment>();

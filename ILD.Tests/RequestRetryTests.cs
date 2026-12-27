@@ -41,6 +41,16 @@ public sealed class RequestRetryTests : IDisposable
     private async Task<string> SeedAsync(string title)
         => (await _db.Server.Service.CreateAsync(new CreateWorkItemRequest { Title = title, Description = "" }, Ct)).Id;
 
+    private Guid SeedRepository()
+    {
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example.com" };
+        var repository = new Repository { Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.com/owner/repo.git", RemoteProviderId = provider.Id };
+        _db.Context.RemoteProviders.Add(provider);
+        _db.Context.Repositories.Add(repository);
+        _db.Context.SaveChanges();
+        return repository.Id;
+    }
+
     private async Task<Request> AskAsync(RequestService service, string kind, string? workItem, string payload, string? snapshot = null)
         => (await service.CreateAsync(new NewRequest(
             kind, workItem, $"{kind}:{Guid.NewGuid()}", payload, snapshot, RequesterKinds.Chat, Guid.NewGuid(), null), Ct)).Request!;
@@ -51,7 +61,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync)));
         var dependency = await SeedAsync("Dependency");
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, [dependency], null, null, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", SeedRepository(), null, [dependency], null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
@@ -76,7 +86,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync),
             () => new HttpRequestException($"POST /workitems was refused: {(int)status}.", null, status), reaches: false));
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", SeedRepository(), null, null, null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 

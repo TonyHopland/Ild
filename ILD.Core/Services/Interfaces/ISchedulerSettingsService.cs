@@ -1,3 +1,4 @@
+using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
@@ -7,6 +8,9 @@ public static class AppSettingKeys
 {
     public const string SchedulerMaxConcurrent = "scheduler.maxConcurrent";
     public const string SchedulerIsPaused = "scheduler.isPaused";
+
+    /// <summary>The name this ILD shows on every ILD of its board; unset or blank is the default (<see cref="IInstanceIdentity.Name"/>).</summary>
+    public const string InstanceName = "instance.name";
 
     /// <summary>
     /// Where the first-run "Set up ILD" checklist is: empty before it is first read, <c>started</c> once it has been shown,
@@ -39,6 +43,10 @@ public static class AppSettingKeys
 
     public const string WorkItemServerUrl = "workItemServer.url";
     public const string WorkItemServerApiKey = "workItemServer.apiKey";
+    /// <summary>What the server last answered as itself; runs of another server's items are left alone.</summary>
+    public const string WorkItemServerId = LoopRun.ServerIdSetting;
+    /// <summary>The address that answer came from, which an older server or a proxy's 404 cannot take back.</summary>
+    public const string WorkItemServerAnsweredUrl = "workItemServer.answeredUrl";
     public const string WorkItemServerPollIntervalSeconds = "workItemServer.pollIntervalSeconds";
     public const string WorkItemServerGraceIntervalSeconds = "workItemServer.graceIntervalSeconds";
 

@@ -51,7 +51,7 @@ public sealed class RequestViewer
                 _ => new RequesterInfo(null, null, grants.GetValueOrDefault(request.RequesterId), false),
             };
             var brief = request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
-            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title));
+            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title, brief?.UnconfirmedRepositoryId));
         }
         return views;
     }

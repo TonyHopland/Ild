@@ -51,6 +51,14 @@ function sameMembership(a: ColumnState, b: ColumnState): boolean {
   );
 }
 
+/** The server's counts of the items a column marks, whatever is loaded of it. */
+export interface ColumnCounts {
+  /** Queued items this ILD cannot start. */
+  cannotStart?: number;
+  /** Items waiting for a person that another ILD holds. */
+  waitingElsewhere?: number;
+}
+
 interface ColumnFetch {
   skip: number;
   take: number;
@@ -90,6 +98,8 @@ export function useTaskboardColumns(
   enabled = true,
 ) {
   const [columns, setColumns] = useState<TaskboardColumns>(emptyColumns);
+  // What the server counts beyond each status, once read; absent from one that does not.
+  const [counted, setCounted] = useState<ColumnCounts>({});
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const boardRef = useRef(columns);
   const filterRef = useRef(filter);
@@ -186,6 +196,12 @@ export function useTaskboardColumns(
         .getCounts(listFilter(filterRef.current))
         .then((totals) => {
           if (generation !== generationRef.current) return;
+          const { cannotStart, waitingElsewhere } = totals;
+          setCounted((had) =>
+            had.cannotStart === cannotStart && had.waitingElsewhere === waitingElsewhere
+              ? had
+              : { cannotStart, waitingElsewhere },
+          );
           const board = boardRef.current;
           const next = { ...board };
           for (const key of COLUMNS) {
@@ -301,8 +317,9 @@ export function useTaskboardColumns(
           refill: false,
         });
       }
+      requestCountsRefresh();
     },
-    [show, fetchColumn],
+    [show, fetchColumn, requestCountsRefresh],
   );
 
   const loadMore = useCallback(
@@ -357,6 +374,7 @@ export function useTaskboardColumns(
 
   return {
     columns,
+    counted,
     isInitialLoading,
     reloadAll,
     loadMore,

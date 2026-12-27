@@ -458,6 +458,7 @@ public class WorkItemRunEventsTests
         Assert.Contains(rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason,
             new[] { "Node Failed", null });
 
+        await rig.Db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.HumanFeedback);
         await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "About this run",
             humanFeedbackReason: "About this run", currentLoopRunId: previous.Id);
 
@@ -466,13 +467,12 @@ public class WorkItemRunEventsTests
 
     private static readonly WorkItemServerOptions Opts = new() { BaseUrl = "http://workitems.example.test", ApiKey = "k" };
 
-    [Theory]
-    [InlineData(false, "Failed to start run: Matched template t has a broken graph")]
-    [InlineData(true, "No loop found for existing tags. Edit the work item and pick one loop.")]
-    public async Task The_poll_cycle_gives_an_item_it_could_not_start_a_reason_of_its_own(bool noTemplate, string reason)
+    [Fact]
+    public async Task The_poll_cycle_gives_an_item_it_could_not_start_a_reason_of_its_own()
     {
         using var rig = new Rig();
         var id = await rig.WorkItemAsync();
+        await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Ready);
         var previous = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Failed, humanFeedbackReason: "Node Failed");
 
         var client = new Mock<IWorkItemServerClient>();
@@ -482,21 +482,15 @@ public class WorkItemRunEventsTests
                 ReadyItems = new[] { new RemoteWorkItem { Id = id, Title = "item", Status = RemoteWorkItemStatus.Ready, Tags = new[] { "build" } } },
             });
         client.Setup(c => c.TransitionAsync(Opts, id, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) =>
-                new RemoteTransitionResponse { Success = true, ActualStatus = r.TargetStatus });
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-            .Returns(noTemplate
-                ? new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>())
-                : new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), new[] { "t" }));
-        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<CancellationToken>()))
+            .Returns(rig.Db.ServerClient.TransitionAsync);
+        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Matched template t has a broken graph"));
 
-        await new RemoteWorkItemCoordinator(client.Object, resolver.Object, rig.Engine.Object, rig.Db.LoopRuns, TestActors.Instance)
+        await new RemoteWorkItemCoordinator(client.Object, rig.Engine.Object, rig.Db.LoopRuns, TestActors.Instance)
             .RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         var view = await rig.Manager.GetWorkItemAsync(id);
-        Assert.Contains(reason, view!.StatusReason);
+        Assert.Contains("Failed to start run: Matched template t has a broken graph", view!.StatusReason);
         Assert.NotNull(view.StatusReasonAt);
         Assert.Equal("Node Failed", rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason);
     }
