@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -123,7 +124,7 @@ public class RunBranchRenameServiceTests : IDisposable
 
         var after = Reload(run.Id);
         Assert.Equal((Old, null, BranchRenameNotes.Dropped($"another claimed work item works on {New}")), (after.BranchName, after.PendingBranchName, after.BranchRenameNote));
-        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", Old), Times.Once);
+        _workItems.Verify(ItemName(Old), Times.Once);
         _git.Verify(g => g.RenameBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -231,10 +232,14 @@ public class RunBranchRenameServiceTests : IDisposable
 
     // -- The work item's name ----------------------------------------------------
 
+    private static Expression<Func<IWorkItemManager, Task<bool>>> ItemName(string? name = null, WorkItemActor? actor = null)
+        => w => w.UpdateAsync(It.Is<WorkItemActor>(a => actor == null || a == actor), "WI-1", null, null, null, null, null,
+            It.Is<string>(n => name == null ? n != null : n == name), null, null, null, false);
+
     private Moq.Language.Flow.ISetup<IWorkItemManager, Task<bool>> ItemHolds(string? name)
     {
         _workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ReturnsAsync(new WorkItemView { Id = "WI-1", BranchNameOverride = name });
-        return _workItems.Setup(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", It.IsAny<string>()));
+        return _workItems.Setup(ItemName());
     }
 
     [Theory]
@@ -246,7 +251,7 @@ public class RunBranchRenameServiceTests : IDisposable
 
         await _svc.RequestAsync(Seed().Id, asked, TestActors.Human, TestContext.Current.CancellationToken);
 
-        _workItems.Verify(w => w.SetBranchNameOverrideAsync(TestActors.Human, "WI-1", written), Times.Once);
+        _workItems.Verify(ItemName(written, TestActors.Human), Times.Once);
     }
 
     [Fact]
@@ -273,9 +278,9 @@ public class RunBranchRenameServiceTests : IDisposable
         await _svc.ApplyPendingAsync(run.Id, TestContext.Current.CancellationToken);
 
         Assert.Null(Reload(run.Id).PendingBranchName);
-        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", It.IsAny<string>()), Times.Exactly(written is null ? 0 : 1));
+        _workItems.Verify(ItemName(), Times.Exactly(written is null ? 0 : 1));
         if (written is not null)
-            _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", written), Times.Once);
+            _workItems.Verify(ItemName(written), Times.Once);
     }
 
     [Fact]

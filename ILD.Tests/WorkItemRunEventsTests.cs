@@ -371,7 +371,7 @@ public class WorkItemRunEventsTests
         var id = await rig.WorkItemAsync();
         var (run, _) = ParkedAtHuman(rig, id);
 
-        await rig.Manager.TransitionToDoneAsync(TestActors.Human, id);
+        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
 
         var ended = Assert.Single(RunTimeline.EndingEvents(rig.Db, run.Id));
         Assert.Equal(EventType.LoopRunCancelled, ended.EventType);
@@ -387,7 +387,7 @@ public class WorkItemRunEventsTests
         var id = await rig.WorkItemAsync();
         var (run, _) = ParkedAtHuman(rig, id);
 
-        await rig.Manager.TransitionToDoneAsync(TestActors.Human, id);
+        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
 
         Assert.Equal(LoopRunStatus.Cancelled, rig.Db.Fresh().LoopRuns.Single(r => r.Id == run.Id).Status);
         Assert.Equal(EventType.LoopRunCancelled, Assert.Single(RunTimeline.EndingEvents(rig.Db, run.Id)).EventType);
@@ -402,9 +402,9 @@ public class WorkItemRunEventsTests
             humanFeedbackReason: "earlier", startedAt: DateTime.UtcNow.AddHours(-2));
         var live = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Running);
 
-        await rig.Manager.TransitionToHumanFeedbackAsync(TestActors.Human, id, "Needs a product decision before going further");
+        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
-        Assert.Contains("Needs a product decision before going further",
+        Assert.Contains("manual",
             Assert.Single(RunTimeline.Events(rig.Db, live.Id, EventType.RunParked)).Data);
         Assert.Empty(RunTimeline.Events(rig.Db, older.Id));
     }
@@ -416,11 +416,11 @@ public class WorkItemRunEventsTests
         var id = await rig.WorkItemAsync();
         var previous = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Cancelled, humanFeedbackReason: "Run Cancelled");
 
-        await rig.Manager.TransitionToHumanFeedbackAsync(TestActors.Human, id, "Needs a product decision before going further");
+        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
         var view = await rig.Manager.GetWorkItemAsync(id);
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, view!.Status);
-        Assert.Contains("Needs a product decision before going further", view.StatusReason);
+        Assert.Contains("manual", view.StatusReason);
         Assert.NotNull(view.StatusReasonAt);
         Assert.Equal("Run Cancelled", rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason);
         Assert.Empty(RunTimeline.Events(rig.Db, previous.Id));
@@ -434,7 +434,7 @@ public class WorkItemRunEventsTests
     {
         using var rig = new Rig();
         var id = await rig.WorkItemAsync();
-        await rig.Manager.TransitionToHumanFeedbackAsync(TestActors.Human, id, "Needs a product decision before going further");
+        await rig.Manager.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
         await rig.Manager.TransitionAsync(TestActors.Human, id, next);
 

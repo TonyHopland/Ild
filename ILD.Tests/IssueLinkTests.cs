@@ -113,34 +113,20 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkIssue_replaces_the_link_and_removes_it_with_an_empty_string_leaving_the_rest_alone()
-    {
-        var id = await CreateAsync(Linked);
-
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, Other));
-        var view = await ReadAsync(id);
-        Assert.Equal(Other, view.IssueUrl);
-        Assert.Equal("Fix it", view.Title);
-
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, ""));
-        Assert.Null((await ReadAsync(id)).IssueUrl);
-    }
-
-    [Fact]
-    public async Task LinkIssue_with_a_covered_address_that_is_no_issue_is_refused_and_keeps_the_link()
+    public async Task Linking_a_covered_address_that_is_no_issue_is_refused_and_keeps_the_link()
     {
         var id = await CreateAsync(Linked);
 
         await Assert.ThrowsAsync<IssueLinkRefusedException>(
-            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://github.com/o/tracker/pull/12"));
+            () => _manager.UpdateAsync(TestActors.Human, id, issueUrl: "https://github.com/o/tracker/pull/12", issueUrlByPerson: true));
 
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
 
     [Fact]
-    public async Task LinkIssue_for_an_unknown_work_item_is_false()
+    public async Task Linking_an_issue_to_an_unknown_work_item_is_false()
     {
-        Assert.False(await _manager.LinkIssueAsync(TestActors.Human, "no-such-item", Linked));
+        Assert.False(await _manager.UpdateAsync(TestActors.Human, "no-such-item", issueUrl: Linked, issueUrlByPerson: true));
     }
 
     [Fact]

@@ -232,9 +232,6 @@ internal sealed class WorkItemTransitions
     /// guards against. Stopping that run and resetting the item is
     /// <see cref="CleanupToBacklogAsync"/>, reached from the work-item modal.
     /// </summary>
-    public Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId)
-        => TransitionToBacklogAsync(actor, workItemId, spot: null);
-
     private async Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
         var wi = await _reader.GetWorkItemAsync(workItemId);
@@ -246,9 +243,6 @@ internal sealed class WorkItemTransitions
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) != null) return false;
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Backlog, spot: spot);
     }
-
-    public Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId)
-        => TransitionToWorkQueueAsync(actor, workItemId, spot: null);
 
     private async Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
@@ -270,9 +264,6 @@ internal sealed class WorkItemTransitions
         return true;
     }
 
-    public Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId)
-        => TransitionToReadyAsync(actor, workItemId, spot: null);
-
     private async Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId, DropSpot? spot,
         bool requireLoop = true)
     {
@@ -284,9 +275,6 @@ internal sealed class WorkItemTransitions
         if (requireLoop) await _naming.RequireLoopAsync(actor, workItemId);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
     }
-
-    public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)
-        => TransitionToRunningAsync(actor, workItemId, spot: null);
 
     private async Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
@@ -306,11 +294,9 @@ internal sealed class WorkItemTransitions
     /// live run when there is one, and is the item's own status reason when
     /// there is not — never onto a run that has already ended.
     /// </summary>
-    public Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, string reason)
-        => TransitionToHumanFeedbackAsync(actor, workItemId, reason, spot: null);
-
-    private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, string reason, DropSpot? spot)
+    private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
+        const string reason = "manual";
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not { } active)
             return await ParkWithoutRunAsync(actor, workItemId, reason, spot);
 
@@ -343,9 +329,6 @@ internal sealed class WorkItemTransitions
     /// The engine's own completion path is unaffected — it marks its run
     /// Completed and calls <see cref="TransitionAsync"/> directly.
     /// </summary>
-    public Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId)
-        => TransitionToDoneAsync(actor, workItemId, spot: null);
-
     private async Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
         const string reason = "Work item marked Done";
@@ -393,7 +376,7 @@ internal sealed class WorkItemTransitions
             RemoteWorkItemStatus.WorkQueue => TransitionToWorkQueueAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.Ready => TransitionToReadyAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.Running => TransitionToRunningAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, "manual", spot),
+            RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.Done => TransitionToDoneAsync(actor, workItemId, spot),
             _ => Task.FromResult(false),
         };

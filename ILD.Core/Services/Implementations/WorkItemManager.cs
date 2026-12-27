@@ -308,35 +308,6 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-    public async Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl)
-    {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(
-            await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, issueUrl, byPerson: true);
-        if (linkedIssueUrl is null) return true;
-        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
-        {
-            LinkedIssueUrl = linkedIssueUrl,
-        }, actor);
-        if (updated == null) return false;
-        await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl);
-        await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
-        return true;
-    }
-
-    public async Task<bool> SetBranchNameOverrideAsync(WorkItemActor actor, string workItemId, string branchName)
-    {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
-        {
-            BranchNameOverride = branchName,
-        }, actor);
-        if (updated == null) return false;
-        await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
-        return true;
-    }
-
     public Task<ReorderOutcome> ReorderAsync(
         WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
         => _transitions.ReorderAsync(actor, workItemId, aboveId, belowId, targetStatus);
@@ -345,26 +316,8 @@ public class WorkItemManager : IWorkItemManager
     // Transitions
     // ──────────────────────────────────────────────────────────────────
 
-    public Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId)
-        => _transitions.TransitionToBacklogAsync(actor, workItemId);
-
-    public Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId)
-        => _transitions.TransitionToWorkQueueAsync(actor, workItemId);
-
-    public Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId)
-        => _transitions.TransitionToReadyAsync(actor, workItemId);
-
-    public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)
-        => _transitions.TransitionToRunningAsync(actor, workItemId);
-
-    public Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, string reason)
-        => _transitions.TransitionToHumanFeedbackAsync(actor, workItemId, reason);
-
     public Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
         => _transitions.ParkWithoutRunAsync(actor, workItemId, reason);
-
-    public Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId)
-        => _transitions.TransitionToDoneAsync(actor, workItemId);
 
     public Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus)
         => _transitions.MoveAsync(actor, workItemId, targetStatus);
@@ -418,9 +371,6 @@ public class WorkItemManager : IWorkItemManager
 
     public Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId)
         => _dependencies.GetDependentBriefsAsync(workItemId);
-
-    public Task<bool> IsReadyAsync(string workItemId)
-        => _dependencies.IsReadyAsync(workItemId);
 
     // ──────────────────────────────────────────────────────────────────
     // PR / cleanup (engine-only fields on LoopRun)
