@@ -50,6 +50,10 @@ test(
 
     await dialog.getByLabel("Issues").selectOption("provider-2");
     await project.fill("contoso/Backlog");
+    // Saving keeps the stored code provider, so picking another here takes nothing from "Issues".
+    await dialog.getByLabel("Remote Provider").selectOption("provider-2");
+    await expect(dialog.getByLabel("Issues")).toHaveValue("provider-2");
+    await expect(project).toHaveValue("contoso/Backlog");
     await expectNoSidewaysScroll(page, dialog.locator(".modal-body"));
     await dialog.getByRole("button", { name: "Update" }).click();
 

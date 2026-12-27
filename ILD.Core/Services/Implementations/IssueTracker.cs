@@ -11,11 +11,10 @@ namespace ILD.Core.Services.Implementations;
 public sealed class IssueTracker : IIssueTracker
 {
     private const string ProviderFailed = "The provider request failed.";
-
-    private readonly IProviderStore _providers;
     private const int MaxUrlLength = 2048;
     private const string PersonCan = "A person can link the issue on the work item, or set the repository's \"Issues\".";
 
+    private readonly IProviderStore _providers;
     private readonly IReadOnlyList<IRemoteGitProviderAdapter> _adapters;
     private readonly HttpClient _http;
     private readonly ILogger<IssueTracker> _log;
@@ -193,12 +192,18 @@ public sealed class IssueTracker : IIssueTracker
         if (repository is not null)
         {
             var (issues, code) = await OwnProvidersAsync(repository);
-            foreach (var own in new[] { issues, code })
+            foreach (var (providerId, own) in new[] { (repository.IssueProviderId, issues), ((Guid?)repository.RemoteProviderId, code) })
+            {
                 if (own is not null) candidates.Add((own.Provider, own.Adapter, own.Home.Owner));
+                // A person's link keeps the repository's order even where no project, and so no organisation, can be worked out.
+                else if (reach == IssueReach.Any && providerId is { } named
+                    && await _providers.GetRemoteProviderByIdAsync(named) is { } provider && AdapterOf(provider) is { } adapter)
+                    candidates.Add((provider, adapter, null));
+            }
         }
         if (reach == IssueReach.Any)
         {
-            // A repository's provider is left out only where it was tried above, held to the repository's organisation.
+            // A repository's provider that was tried above is not tried again without the repository's organisation.
             var tried = candidates.Select(c => c.Provider.Id).ToHashSet();
             foreach (var other in (await _providers.GetAllRemoteProvidersAsync())
                          .Where(p => !tried.Contains(p.Id))

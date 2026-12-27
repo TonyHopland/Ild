@@ -138,29 +138,32 @@ public class IssueTrackerTests : IDisposable
     [Fact]
     public async Task A_provider_whose_clone_URL_gives_no_project_still_covers_a_persons_link()
     {
-        var tracker = Tracker(Existing(), "GitHub", "https://github.com", "git@github.com:o/main-repo.git");
+        var handler = Existing();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "git@github.com:o/main-repo.git");
+        // Sorts before the code provider by name, and still comes after it.
+        AddProvider("AAA", "GitHub", "https://github.com");
 
         var check = await tracker.CheckUrlAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Any, TestContext.Current.CancellationToken);
 
         Assert.True(check.Covered);
         Assert.Equal("https://github.com/o/tracker/issues/12", check.Url);
+        Assert.Equal([("api.github.com", "Bearer k")], handler.Logins);
     }
 
     [Theory]
-    // Another collection of a Server, and ways of naming another organisation past the check.
-    [InlineData("https://ado.test/tfs/CollA", "https://ado.test/tfs/CollB/P/_workitems/edit/5", false)]
-    [InlineData("https://ado.test/tfs/CollA", "https://ado.test/tfs/CollA/..%2FCollB/_workitems/edit/5", true)]
-    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/..%2FOrgB/P/_workitems/edit/5", true)]
-    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/P/more/_workitems/edit/5", true)]
-    public async Task Azure_DevOps_login_stays_in_the_organisation_or_collection_of_its_provider(string providerUrl, string pasted, bool covered)
+    // Ways of naming another organisation past the check.
+    [InlineData("https://ado.test/tfs/CollA", "https://ado.test/tfs/CollA/..%2FCollB/_workitems/edit/5")]
+    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/..%2FOrgB/P/_workitems/edit/5")]
+    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/P/more/_workitems/edit/5")]
+    public async Task Azure_DevOps_login_stays_in_the_organisation_or_collection_of_its_provider(string providerUrl, string pasted)
     {
         var handler = new RoutingHttpHandler();
         var tracker = Tracker(handler, "AzureDevOps", providerUrl, $"{providerUrl}/P/_git/main-repo");
 
         var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Any, TestContext.Current.CancellationToken);
 
-        Assert.Equal(covered, check.Covered);
-        Assert.Equal(covered, check.Error is not null);
+        Assert.True(check.Covered);
+        Assert.NotNull(check.Error);
         Assert.Empty(handler.Calls);
     }
 
@@ -223,6 +226,19 @@ public class IssueTrackerTests : IDisposable
             ],
             handler.Logins);
         Assert.Contains("/contoso/Old Backlog/_apis/wit/wiql", handler.Calls[^1].Url);
+    }
+
+    [Fact]
+    public async Task Each_collection_of_an_Azure_DevOps_server_gets_its_own_providers_login()
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+        AddProvider("CollA", "AzureDevOps", "https://ado.test/tfs/CollA");
+        AddProvider("CollB", "AzureDevOps", "https://ado.test/tfs/CollB");
+
+        await tracker.GetAsync(_repositoryId, "https://ado.test/tfs/CollB/P/_workitems/edit/5", IssueReach.Any, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal([("ado.test", Basic("CollB"))], handler.Logins);
     }
 
     [Fact]
