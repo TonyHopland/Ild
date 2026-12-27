@@ -8,7 +8,7 @@ A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `P
 
 ## What ILD does
 
-- **A shared board.** Work items from Backlog to Done, with dependencies, tags and linked pull requests, on a WorkItem Server that lets several ILD instances claim work without stepping on each other. Each card shows which one has the item.
+- **A shared board.** Work items from Backlog to Done, with dependencies, tags and linked pull requests, on a WorkItem Server that lets several ILD instances claim work without stepping on each other. A card says when another ILD has the item.
 - **Loops you design.** Versioned templates with retries, failure routing, human gates and pull request handling, built by hand or with the AI chat. A run survives a crash or restart.
 - **The agents you choose.** Each AI node picks its agent by tag, so one loop can plan with one model and review with another.
 - **A container per run.** Every run gets its own container (a pod on Kubernetes) and its own branch against a GitHub, Forgejo or Azure DevOps repository, and a live preview of the project's own services to test before merging.
