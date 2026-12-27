@@ -313,12 +313,12 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-    public async Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl, bool issueUrlByPerson = false)
+    public async Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
         var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(
-            await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, issueUrl, issueUrlByPerson);
+            await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, issueUrl, byPerson: true);
         if (linkedIssueUrl is null) return true;
         var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {

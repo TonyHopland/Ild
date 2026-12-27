@@ -172,3 +172,20 @@ export const ExistingBranchWithFoldsOpen: Story = {
     }
   },
 };
+
+/** The address is kept, and the hint says that agents cannot reach it. */
+export const IssueOnAnUnknownServer: Story = {
+  args: { workItem: { ...workItem, issueUrl: "https://jira.example.test/browse/ABC-1" } },
+  beforeEach: () => {
+    spyOn(workItemService, "getTagSuggestions").mockResolvedValue([]);
+    spyOn(workItemService, "getPage").mockResolvedValue({ items: [], total: 0 });
+    spyOn(workItemService, "checkIssueUrl").mockResolvedValue({ error: null, covered: false });
+  },
+  play: async ({ canvasElement }) => {
+    const hint = await within(canvasElement).findByText(/ILD has no provider for this address/);
+    await expect(within(canvasElement).getByLabelText("Linked issue (optional)")).toBeValid();
+    await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(
+      canvasElement.querySelector(".wiv2-overview-aside")!.getBoundingClientRect().right,
+    );
+  },
+};

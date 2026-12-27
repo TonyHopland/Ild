@@ -98,7 +98,7 @@ public sealed class WorkItemView
     }
     private Guid? _runRepositoryId;
 
-    /// <summary>The repository through whose provider the linked issue is reached: the item's, or its run's while this ILD cannot tell the item's.</summary>
+    /// <summary>The repository whose providers the linked issue is matched against first: the item's, or its run's while this ILD cannot tell the item's.</summary>
     [JsonIgnore]
     public Guid? IssueRepositoryId => RepositoryId ?? RunRepositoryId;
 

@@ -61,6 +61,9 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
             return legacy.Equals(organization, StringComparison.OrdinalIgnoreCase) ? new IssueHome(server, legacy, parts[1]) : null;
         if (!OrganizationAllowed(providerUri, providerUri, organization))
             return null;
+        // The shared host has nothing above the organisation, whatever else the provider's URL names.
+        if (IsShared(providerUri))
+            return new IssueHome($"{server}/{Uri.EscapeDataString(organization)}", organization, parts[1]);
 
         // A Server's address may be configured with or without the collection.
         var above = configured.Length > 0 && Uri.UnescapeDataString(configured[^1]).Equals(organization, StringComparison.OrdinalIgnoreCase)
@@ -73,17 +76,32 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
     public override bool Covers(RemoteProvider provider, Uri issueUri, string? organization)
     {
         if (!base.Covers(provider, issueUri, organization)) return false;
+        var providerUri = new Uri(provider.Url);
+        // A Server's provider URL may name a virtual directory and a collection, which its login is for.
+        if (!IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null && !IsBelow(providerUri, issueUri))
+            return false;
         // Only a page below a project says which collection it is in on a Server.
         if (UrlOrganization(issueUri) is not { } named) return true;
-        return OrganizationAllowed(new Uri(provider.Url), issueUri, named)
+        return OrganizationAllowed(providerUri, issueUri, named)
             && (organization is null || organization.Equals(named, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsShared(Uri uri) => uri.Host.Equals(SharedHost, StringComparison.OrdinalIgnoreCase);
+
+    private static string[] Segments(Uri uri)
+        => uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+
+    private static bool IsBelow(Uri providerUri, Uri issueUri)
+    {
+        var above = Segments(providerUri);
+        return Segments(issueUri).Take(above.Length).SequenceEqual(above, StringComparer.OrdinalIgnoreCase);
     }
 
     private static string? UrlOrganization(Uri uri)
     {
         if (LegacyOrganization(uri.Host) is { } legacy) return legacy;
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (uri.Host.Equals(SharedHost, StringComparison.OrdinalIgnoreCase))
+        if (IsShared(uri))
             return segments.Length > 0 ? Uri.UnescapeDataString(segments[0]) : null;
         var at = Array.FindIndex(segments, s => s.Equals(WorkItemsPathSegment, StringComparison.OrdinalIgnoreCase)
             || s.Equals(GitPathSegment, StringComparison.OrdinalIgnoreCase));
@@ -103,7 +121,10 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
             return null;
 
         var scope = segments[..at];
-        if (scope.Length < (LegacyOrganization(issueUri.Host) is null ? 2 : 1))
+        if (scope.Length < (LegacyOrganization(issueUri.Host) is null ? 2 : 1)
+            // Exactly organisation and project, so the organisation checked is the one called.
+            || (IsShared(issueUri) && scope.Length != 2)
+            || Segments(issueUri).Any(s => s is "." or ".." || s.Contains('/') || s.Contains('\\')))
             return null;
 
         var organizationRoot = $"{issueUri.Scheme}://{issueUri.Authority}"

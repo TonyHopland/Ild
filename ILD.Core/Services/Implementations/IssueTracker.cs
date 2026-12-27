@@ -32,6 +32,8 @@ public sealed class IssueTracker : IIssueTracker
     public async Task<IssueUrlCheck> CheckUrlAsync(Guid? repositoryId, string url, IssueReach reach, CancellationToken ct = default)
     {
         url = url.Trim();
+        if (TryWebAddress(url, out var address) && address.UserInfo.Length > 0)
+            return new(null, "The address cannot contain a user name or password.");
         var (target, refusal) = await ResolveAsync(repositoryId, url, reach);
         if (refusal is not null) return new(null, refusal);
         if (target is null)
@@ -53,7 +55,7 @@ public sealed class IssueTracker : IIssueTracker
         if (target is null)
             return RemoteIssueResult<RemoteIssue>.Failure(
                 refusal ?? (reach == IssueReach.Any ? NoProvider(issueUrl) : await RefusedAsync(repositoryId, issueUrl)));
-        if (runRepositoryId is { } own && !await UsesAsync(own, target.Provider, issueUrl))
+        if (runRepositoryId is { } own && !await UsesAsync(own, target.Provider, mine => Covers(mine, issueUrl)))
             return RemoteIssueResult<RemoteIssue>.Failure(NotTheRuns(target.Provider));
         return await GuardedAsync(
             () => target.Adapter.GetIssueAsync(_http, target.Provider, target.Issue, ct),
@@ -68,7 +70,8 @@ public sealed class IssueTracker : IIssueTracker
         var (issues, code) = await OwnProvidersAsync(repository);
         if ((repository.IssueProviderId is null ? code : issues) is not { } tracker)
             return RemoteIssueResult<RemoteIssuePage>.Failure("No remote provider is configured for this repository's issues.");
-        if (runRepositoryId is { } own && !await UsesAsync(own, tracker))
+        if (runRepositoryId is { } own && !await UsesAsync(own, tracker.Provider, mine =>
+                !tracker.Adapter.HasOrganizations || mine.Home.Owner.Equals(tracker.Home.Owner, StringComparison.OrdinalIgnoreCase)))
             return RemoteIssueResult<RemoteIssuePage>.Failure(NotTheRuns(tracker.Provider));
         if (tracker.Adapter.TryResolveIssueScope(tracker.Home, scope) is not { } listed)
             return RemoteIssueResult<RemoteIssuePage>.Failure(
@@ -195,8 +198,10 @@ public sealed class IssueTracker : IIssueTracker
         }
         if (reach == IssueReach.Any)
         {
+            // A repository's provider is left out only where it was tried above, held to the repository's organisation.
+            var tried = candidates.Select(c => c.Provider.Id).ToHashSet();
             foreach (var other in (await _providers.GetAllRemoteProvidersAsync())
-                         .Where(p => p.Id != repository?.IssueProviderId && p.Id != repository?.RemoteProviderId)
+                         .Where(p => !tried.Contains(p.Id))
                          .OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Id))
                 if (AdapterOf(other) is { } adapter) candidates.Add((other, adapter, null));
         }
@@ -211,20 +216,12 @@ public sealed class IssueTracker : IIssueTracker
         return (null, null);
     }
 
-    /// <summary>Whether the run's repository reaches this provider, in this organisation, itself.</summary>
-    private async Task<bool> UsesAsync(Guid repositoryId, RemoteProvider provider, string url)
+    /// <summary>Whether the run's repository reaches this provider itself, by one of its own two that <paramref name="within"/> accepts.</summary>
+    private async Task<bool> UsesAsync(Guid runRepositoryId, RemoteProvider provider, Func<Own, bool> within)
     {
-        if (await _providers.GetRepositoryByIdAsync(repositoryId) is not { } repository) return false;
+        if (await _providers.GetRepositoryByIdAsync(runRepositoryId) is not { } repository) return false;
         var (issues, code) = await OwnProvidersAsync(repository);
-        return new[] { issues, code }.Any(own => own?.Provider.Id == provider.Id && Covers(own, url));
-    }
-
-    private async Task<bool> UsesAsync(Guid repositoryId, Own tracker)
-    {
-        if (await _providers.GetRepositoryByIdAsync(repositoryId) is not { } repository) return false;
-        var (issues, code) = await OwnProvidersAsync(repository);
-        return new[] { issues, code }.Any(own => own?.Provider.Id == tracker.Provider.Id
-            && (!tracker.Adapter.HasOrganizations || own.Home.Owner.Equals(tracker.Home.Owner, StringComparison.OrdinalIgnoreCase)));
+        return new[] { issues, code }.Any(own => own is not null && own.Provider.Id == provider.Id && within(own));
     }
 
     private async Task<string> RefusedAsync(Guid? repositoryId, string url)
@@ -239,8 +236,7 @@ public sealed class IssueTracker : IIssueTracker
 
     private static string? UnusableAddress(string url)
     {
-        if (!TryWebAddress(url, out var uri)) return "Give the issue's web address, starting with http:// or https://.";
-        if (uri.UserInfo.Length > 0) return "The address cannot contain a user name or password.";
+        if (!TryWebAddress(url, out _)) return "Give the issue's web address, starting with http:// or https://.";
         return url.Length > MaxUrlLength ? $"The address is longer than {MaxUrlLength} characters." : null;
     }
 }

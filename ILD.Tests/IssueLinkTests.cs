@@ -127,12 +127,12 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkIssue_with_a_url_on_another_provider_is_refused_and_keeps_the_link()
+    public async Task LinkIssue_with_a_covered_address_that_is_no_issue_is_refused_and_keeps_the_link()
     {
         var id = await CreateAsync(Linked);
 
         await Assert.ThrowsAsync<IssueLinkRefusedException>(
-            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://elsewhere.test/o/r/issues/1"));
+            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://github.com/o/tracker/pull/12"));
 
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }

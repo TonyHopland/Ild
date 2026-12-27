@@ -184,7 +184,7 @@ public interface IWorkItemManager
     /// Set the work item's linked issue by hand, leaving every other field alone; an empty address unlinks.
     /// False when there is no such work item. Refuses with <see cref="IssueLinkRefusedException"/>.
     /// </summary>
-    Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl, bool issueUrlByPerson = false);
+    Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl);
 
     /// <summary>
     /// Set the work item's branch name for its next runs, leaving every other field alone; blank clears it back to the generated

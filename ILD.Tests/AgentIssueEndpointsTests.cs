@@ -318,7 +318,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Empty(_http.Calls);
 
         var id = await MakeItemAsync();
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, theirs, issueUrlByPerson: true));
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, theirs));
         await PointRunAtAsync(_runId, id);
         _http.Calls.Clear();
 
@@ -328,7 +328,17 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         Assert.NotEmpty(_http.Calls);
         Assert.All(_http.Calls, c => Assert.StartsWith("https://forge.test/api/v1/repos/o/tracker/issues/5", c.Url));
-        Assert.IsNotType<BadRequestObjectResult>(resent);
+        // The run did not create the item, so its new title is asked for.
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(resent).StatusCode);
+
+        var commented = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(commented).StatusCode);
+
+        // Once no provider covers the link there is nothing a person could approve.
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, "https://jira.test/browse/ABC-1"));
+        var uncovered = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(uncovered).StatusCode);
+        Assert.Contains("no provider", ErrorOf(uncovered));
     }
 
     [Fact]

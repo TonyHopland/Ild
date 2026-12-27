@@ -110,7 +110,9 @@ export const FormOpen: Story = {
 
 export const RefusalShown: Story = {
   args: {
-    detail: detailOf(() => Promise.reject({ message: "This issue is not on GitHub." })),
+    detail: detailOf(() =>
+      Promise.reject({ message: "This is not the address of an issue on GitHub." }),
+    ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -118,7 +120,7 @@ export const RefusalShown: Story = {
     await userEvent.type(canvas.getByLabelText("Issue URL"), "https://elsewhere.test/i/1");
     await userEvent.click(canvas.getByRole("button", { name: "Link" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "This issue is not on GitHub.",
+      "This is not the address of an issue on GitHub.",
     );
     await expect(canvas.getByLabelText("Issue URL")).toBeVisible();
   },

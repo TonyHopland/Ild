@@ -107,20 +107,60 @@ public class IssueTrackerTests : IDisposable
         Assert.Equal($"This is not the address of an issue on {type} provider.", check.Error);
     }
 
-    [Theory]
-    [InlineData("https://jira.test/browse/ABC-1", null)]
-    [InlineData("jira ABC-1", "http")]
-    [InlineData("https://ada:secret@jira.test/browse/ABC-1", "password")]
-    public async Task A_person_may_link_an_address_no_provider_covers_and_it_is_never_called(string pasted, string? refusal)
+    [Fact]
+    public async Task A_person_may_link_an_address_no_provider_covers_and_it_is_never_called()
     {
         var handler = new RoutingHttpHandler();
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
 
-        var check = await tracker.CheckUrlAsync(null, $" {pasted} ", IssueReach.Any, TestContext.Current.CancellationToken);
+        var check = await tracker.CheckUrlAsync(null, " https://jira.test/browse/ABC-1 ", IssueReach.Any, TestContext.Current.CancellationToken);
 
-        Assert.False(check.Covered);
-        if (refusal is null) Assert.Equal((pasted, null), (check.Url, check.Error));
-        else Assert.Contains(refusal, check.Error);
+        Assert.Equal(("https://jira.test/browse/ABC-1", null, false), (check.Url, check.Error, check.Covered));
+        Assert.Empty(handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("jira ABC-1", "http")]
+    [InlineData("https://ada:secret@jira.test/browse/ABC-1", "password")]
+    [InlineData("https://ada:secret@github.com/o/main-repo/issues/1", "password")]
+    public async Task An_address_that_cannot_be_stored_is_refused_covered_or_not(string pasted, string refusal)
+    {
+        var handler = Existing();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Any, TestContext.Current.CancellationToken);
+
+        Assert.Null(check.Url);
+        Assert.Contains(refusal, check.Error);
+        Assert.Empty(handler.Calls);
+    }
+
+    [Fact]
+    public async Task A_provider_whose_clone_URL_gives_no_project_still_covers_a_persons_link()
+    {
+        var tracker = Tracker(Existing(), "GitHub", "https://github.com", "git@github.com:o/main-repo.git");
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, "https://github.com/o/tracker/issues/12", IssueReach.Any, TestContext.Current.CancellationToken);
+
+        Assert.True(check.Covered);
+        Assert.Equal("https://github.com/o/tracker/issues/12", check.Url);
+    }
+
+    [Theory]
+    // Another collection of a Server, and ways of naming another organisation past the check.
+    [InlineData("https://ado.test/tfs/CollA", "https://ado.test/tfs/CollB/P/_workitems/edit/5", false)]
+    [InlineData("https://ado.test/tfs/CollA", "https://ado.test/tfs/CollA/..%2FCollB/_workitems/edit/5", true)]
+    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/..%2FOrgB/P/_workitems/edit/5", true)]
+    [InlineData("https://dev.azure.com/OrgA", "https://dev.azure.com/OrgA/P/more/_workitems/edit/5", true)]
+    public async Task Azure_DevOps_login_stays_in_the_organisation_or_collection_of_its_provider(string providerUrl, string pasted, bool covered)
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "AzureDevOps", providerUrl, $"{providerUrl}/P/_git/main-repo");
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, IssueReach.Any, TestContext.Current.CancellationToken);
+
+        Assert.Equal(covered, check.Covered);
+        Assert.Equal(covered, check.Error is not null);
         Assert.Empty(handler.Calls);
     }
 
@@ -153,6 +193,9 @@ public class IssueTrackerTests : IDisposable
         var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
         // Sorts before the code provider by name, and still comes after it.
         AddProvider("AAA", "GitHub", "https://github.com");
+        // Two others cover one server, and the first by name is used.
+        AddProvider("Zulu", "Forgejo", "https://forge.test");
+        AddProvider("Alpha", "Forgejo", "https://forge.test");
         var backlog = AddProvider("Backlog", "AzureDevOps", "https://dev.azure.com");
         AddProvider("Fabrikam", "AzureDevOps", "https://dev.azure.com/fabrikam");
         var repository = _db.Context.Repositories.Single();
@@ -163,6 +206,7 @@ public class IssueTrackerTests : IDisposable
             "https://github.com/o/tracker/issues/1",
             "https://dev.azure.com/contoso/proj/_workitems/edit/2",
             "https://dev.azure.com/fabrikam/proj/_workitems/edit/3",
+            "https://forge.test/o/tracker/issues/4",
         ];
 
         foreach (var address in addresses)
@@ -174,6 +218,7 @@ public class IssueTrackerTests : IDisposable
                 ("api.github.com", "Bearer k"),
                 ("dev.azure.com", Basic("Backlog")),
                 ("dev.azure.com", Basic("Fabrikam")),
+                ("forge.test", "token Alpha"),
                 ("dev.azure.com", Basic("Backlog")),
             ],
             handler.Logins);
@@ -181,7 +226,21 @@ public class IssueTrackerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_reaches_another_repository_only_through_a_provider_and_organisation_of_its_own()
+    public async Task The_issue_provider_comes_before_a_code_provider_on_the_same_server()
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+        var repository = _db.Context.Repositories.Single();
+        (repository.IssueProviderId, repository.IssueProject) = (AddProvider("Issues", "GitHub", "https://github.com"), "o/tracker");
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await tracker.GetAsync(_repositoryId, "https://github.com/o/tracker/issues/1", IssueReach.Repository, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal([("api.github.com", "Bearer Issues")], handler.Logins);
+    }
+
+    [Fact]
+    public async Task A_run_is_refused_another_organisation_through_the_provider_it_shares()
     {
         var handler = new RoutingHttpHandler();
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");

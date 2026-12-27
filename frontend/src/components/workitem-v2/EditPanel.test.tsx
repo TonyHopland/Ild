@@ -382,7 +382,7 @@ describe("EditPanel linked issue", () => {
   test("a pasted address is checked as typed and its refusal is shown beside the field", async () => {
     checkBranch();
     vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
-      error: "This issue is not on GitHub, the provider of alpha.",
+      error: "This is not the address of an issue on GitHub.",
       covered: true,
     });
 
@@ -398,7 +398,7 @@ describe("EditPanel linked issue", () => {
     fireEvent.change(field, { target: { value: "https://other.test/o/r/issues/1" } });
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("not on GitHub");
+    expect(alert.textContent).toContain("not the address of an issue");
     expect(field.getAttribute("aria-invalid")).toBe("true");
   });
 
