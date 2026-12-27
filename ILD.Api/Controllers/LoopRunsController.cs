@@ -29,6 +29,7 @@ public class LoopRunsController : ControllerBase
     private readonly IAdapterSessionSnapshotStore _sessionSnapshotStore;
     private readonly InteractiveShellSessionService _shellSessions;
     private readonly IRunReclaimer _runReclaimer;
+    private readonly IRunDeleter _runDeleter;
     private readonly IWorkItemManager _workItemManager;
     private readonly IPackageFeedResolver _packageFeeds;
     private readonly IRunConversationService _conversation;
@@ -45,6 +46,7 @@ public class LoopRunsController : ControllerBase
         IAdapterSessionSnapshotStore sessionSnapshotStore,
         InteractiveShellSessionService shellSessions,
         IRunReclaimer runReclaimer,
+        IRunDeleter runDeleter,
         IWorkItemManager workItemManager,
         IPackageFeedResolver packageFeeds,
         IRunConversationService conversation,
@@ -61,6 +63,7 @@ public class LoopRunsController : ControllerBase
         _sessionSnapshotStore = sessionSnapshotStore;
         _shellSessions = shellSessions;
         _runReclaimer = runReclaimer;
+        _runDeleter = runDeleter;
         _workItemManager = workItemManager;
         _packageFeeds = packageFeeds;
         _conversation = conversation;
@@ -517,17 +520,14 @@ public class LoopRunsController : ControllerBase
         // Held until the row is gone: nothing may advance a parked run whose files are being removed.
         using var removing = await terminals.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
-        // The row may only go once the git state it names is verifiably gone —
-        // a deleted row would leave the leftovers orphaned with nothing
-        // pointing at them.
-        if (!await _runReclaimer.ReclaimLocalStateAsync(run))
-            return Conflict(new { error = "Could not reclaim the run's worktree/branch; the run was not deleted. Retry, or check server logs." });
-
-        // Its pending edit requests go with it, or nothing would ever decide them.
-        await _workItemManager.WithdrawPendingRequestsOfRunAsync(guid, cancellationToken);
-
         var waited = run.Status == LoopRunStatus.WaitingHuman;
-        if (!await _workItemManager.DeleteRunAsync(guid)) return NotFound();
+        switch (await _runDeleter.DeleteAsync(run, cancellationToken))
+        {
+            case RunDeletion.FilesLeft:
+                return Conflict(new { error = "Could not reclaim the run's worktree/branch; the run was not deleted. Retry, or check server logs." });
+            case RunDeletion.NotFound:
+                return NotFound();
+        }
         if (waited) await GiveUpItemAsync(run.WorkItemId, WorkItemActor.Human(user));
         return NoContent();
     }

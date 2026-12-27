@@ -185,7 +185,6 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
         var sp = scope.ServiceProvider;
         var runStore = sp.GetRequiredService<ILoopRunStore>();
         var workItems = sp.GetRequiredService<IWorkItemManager>();
-        var reclaimer = sp.GetRequiredService<IRunReclaimer>();
 
         // Re-read the run just before touching it: between the candidate
         // query and now the user may have pinned it or retried it back to
@@ -203,16 +202,9 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
             && await IsInPlayAsync(workItems, run.WorkItemId, itemInPlay)) return false;
         if (await RunCleanup.IsDrivenByEngineAsync(sp, run.Id)) return false;
 
-        // Only drop the run row once its local git state is verified gone;
-        // otherwise keep the row so the next sweep can retry — a deleted
-        // row makes the leftover worktree/branch permanently invisible.
-        if (!await reclaimer.ReclaimLocalStateAsync(run))
-        {
+        var deletion = await sp.GetRequiredService<IRunDeleter>().DeleteAsync(run, ct);
+        if (deletion == RunDeletion.FilesLeft)
             _log.LogWarning("Run {RunId} reclaim incomplete; keeping run row for retry next sweep", run.Id);
-            return false;
-        }
-
-        await workItems.WithdrawPendingRequestsOfRunAsync(run.Id, ct);
-        return await workItems.DeleteRunAsync(run.Id);
+        return deletion == RunDeletion.Deleted;
     }
 }

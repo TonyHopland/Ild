@@ -40,7 +40,7 @@ public class LoopRunsControllerBranchRenameTests : IDisposable
 
         _controller = new LoopRunsController(Mock.Of<ILoopEngine>(), Mock.Of<IEventLogService>(), _db.LoopRuns,
             new AdapterSessionSnapshotStore(_db.Context), new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
-            Mock.Of<IRunReclaimer>(), Mock.Of<IWorkItemManager>(), NoPackageFeeds.Resolver, Mock.Of<IRunConversationService>(),
+            Mock.Of<IRunReclaimer>(), Mock.Of<IRunDeleter>(), Mock.Of<IWorkItemManager>(), NoPackageFeeds.Resolver, Mock.Of<IRunConversationService>(),
             Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(), Mock.Of<ISchedulerSettingsService>(), null!)
         {
             ControllerContext = new ControllerContext

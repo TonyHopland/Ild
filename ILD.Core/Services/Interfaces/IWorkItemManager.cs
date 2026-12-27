@@ -324,18 +324,6 @@ public interface IWorkItemManager
     Task<bool> DeleteAttachmentAsync(WorkItemActor actor, string workItemId, Guid attachmentId, CancellationToken ct = default);
 
     /// <summary>
-    /// Delete the run row, as <see cref="ILD.Data.Stores.Interfaces.ILoopRunStore.DeleteAsync"/> does, and
-    /// make the pending answers to its questions stale. False when the run is not deleted.
-    /// </summary>
-    Task<bool> DeleteRunAsync(Guid runId);
-
-    /// <summary>
-    /// Withdraw the loop run's still-pending edit requests because the run is being deleted; decided ones stay as
-    /// they are.
-    /// </summary>
-    Task WithdrawPendingRequestsOfRunAsync(Guid runId, CancellationToken ct = default);
-
-    /// <summary>
     /// Applies a work item edit request exactly as asked if the item's fields (and, for an edit that changes them, its
     /// dependencies) still equal <paramref name="expected"/>, atomically on the WorkItem server; otherwise nothing changes and
     /// the outcome is <see cref="WorkItemEditOutcome.Conflict"/>. An edit whose item still matches but whose additions
