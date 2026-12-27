@@ -87,6 +87,16 @@ public interface ILoopRunStore
     /// </summary>
     Task<IReadOnlyList<LoopRun>> GetActiveRunsAsync();
 
+    /// <summary>Puts the server on the runs that name none: those given, or all of them.</summary>
+    Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null);
+
+    /// <summary>The cancelled runs whose item is still to be moved (<see cref="LoopRun.ItemToMove"/>).</summary>
+    Task<IReadOnlyList<LoopRun>> GetRunsWithItemToMoveAsync();
+
+    Task SetItemToMoveAsync(Guid runId, bool toMove);
+
+    Task SetServerWaitAsync(Guid runId, string? waitsFor);
+
     /// <summary>
     /// Runs that need a driver again and nobody else is coming for
     /// (<see cref="LoopRun.Recoverable"/>): a crash left them Running, or the
@@ -125,6 +135,9 @@ public interface ILoopRunStore
     /// snapshot instead of the database.
     /// </summary>
     Task<IReadOnlyList<string>> GetActiveWorkItemIdsAsync();
+
+    /// <summary>The repository each live run is pinned to, by work item id. A run that pinned none is left out.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync();
 
     /// <summary>
     /// Terminal runs (Completed/Failed/Cancelled) that completed before
@@ -219,6 +232,7 @@ public interface ILoopRunStore
     Task<IReadOnlyList<TurnVariableChange>> GetTurnVariableChangesForWorkItemAsync(string workItemId);
     Task<LoopRunNode?> GetRunNodeAsync(Guid runId, Guid nodeId);
     Task<LoopRunNode?> GetRunNodeByIdAsync(Guid runNodeId);
+    /// <summary>A run that does not name its server gets the one in use.</summary>
     Task CreateRunAsync(LoopRun run);
     Task UpdateRunAsync(LoopRun run);
 

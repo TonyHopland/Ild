@@ -47,6 +47,7 @@ import {
   runOffersRetry,
   runTakesRetryNow,
 } from "./retry";
+import { holderElsewhere, runElsewhere } from "../../utils/claim";
 import { runHasEnded } from "../../utils/runEnded";
 
 interface EffectiveInput {
@@ -384,13 +385,32 @@ interface RunsPanelProps {
   runLock?: RunActionLock;
 }
 
+const asDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Where the work of a run that lost its work item is, while it is there. */
+function KeptWorkNote({ run }: { run: LoopRun }) {
+  return (
+    <p className="wiv2-run-ended-note">
+      This run lost its work item. Its work is kept{" "}
+      {run.historyKeptUntil
+        ? `until ${asDate(run.historyKeptUntil)}`
+        : "for as long as the run is pinned"}
+      : worktree <code>{run.worktreePath}</code>, branch <code>{run.branchName}</code>. Clean up
+      worktree under Run actions removes it now.
+    </p>
+  );
+}
+
 /**
  * Where an ended run's worktree went and until when its history is kept. The
  * date is the server's: the run ended plus the retention days. Retention also
  * waits for the work item to be Done, so until it is the date is a lower bound.
  */
 function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boolean }) {
-  if (!runHasEnded(run.status) || run.hasLocalGitState !== false) return null;
+  if (!runHasEnded(run.status)) return null;
+  if (run.workKept && run.worktreePath) return <KeptWorkNote run={run} />;
+  if (run.hasLocalGitState !== false) return null;
   if (run.retain)
     return (
       <p className="wiv2-run-ended-note">
@@ -398,9 +418,7 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
       </p>
     );
   if (!run.historyKeptUntil) return null;
-  const until = new Date(run.historyKeptUntil).toLocaleDateString(undefined, {
-    dateStyle: "medium",
-  });
+  const until = asDate(run.historyKeptUntil);
   return (
     <p className="wiv2-run-ended-note">
       Worktree removed when the run ended.{" "}
@@ -448,6 +466,7 @@ function RunDetail({
   runLock,
   onDeleted,
 }: RunDetailProps) {
+  const readOnly = holderElsewhere(workItem) !== null;
   const [runDetail, setRunDetail] = useState<LoopRun | null>(null);
   const [loading, setLoading] = useState(true);
   // How many reads in a row have failed. While any has, the run shown is as an
@@ -608,7 +627,7 @@ function RunDetail({
   // A live run offers a retry; it takes one only when parked or paused, and
   // not while another action on it is in flight.
   const retryDisabled = busy || !runTakesRetryNow(runDetail);
-  const canRetry = runOffersRetry(runDetail);
+  const canRetry = !readOnly && runOffersRetry(runDetail);
   // Retry and Resume belong to the one attempt a run can go on from, not to every completed node.
   const retryNodeId = canRetry ? retryableRunNodeId(runDetail) : undefined;
 
@@ -756,26 +775,28 @@ function RunDetail({
                   Pause run
                 </button>
               ))}
-        <button
-          type="button"
-          className={`btn btn-sm ${runDetail.retain ? "btn-secondary" : "btn-ghost"}`}
-          aria-pressed={!!runDetail.retain}
-          disabled={busy}
-          onClick={() =>
-            void actOnRun(
-              "retain",
-              (id) => loopRunService.setRetain(id, !runDetail.retain),
-              "Failed to pin or unpin the run.",
-            )
-          }
-          title={
-            runDetail.retain
-              ? "Its worktree, branch, AI sessions and history are not auto-deleted. Click to unpin."
-              : "Keep this run's worktree, branch, AI sessions and history from being auto-deleted."
-          }
-        >
-          {runDetail.retain ? "📌 Pinned" : "Pin"}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className={`btn btn-sm ${runDetail.retain ? "btn-secondary" : "btn-ghost"}`}
+            aria-pressed={!!runDetail.retain}
+            disabled={busy}
+            onClick={() =>
+              void actOnRun(
+                "retain",
+                (id) => loopRunService.setRetain(id, !runDetail.retain),
+                "Failed to pin or unpin the run.",
+              )
+            }
+            title={
+              runDetail.retain
+                ? "Its worktree, branch, AI sessions and history are not auto-deleted. Click to unpin."
+                : "Keep this run's worktree, branch, AI sessions and history from being auto-deleted."
+            }
+          >
+            {runDetail.retain ? "📌 Pinned" : "Pin"}
+          </button>
+        )}
         <MenuButton label="Run actions" items={runMenu} placement="down" small />
       </div>
       {confirmingReclaim && onReclaimRun && (
@@ -858,6 +879,11 @@ function RunDetail({
           onSelectNode={scrollToNode}
         />
       )}
+      {runDetail.serverWait && !runHasEnded(runDetail.status) && (
+        <p className="wiv2-run-ended-note" role="status">
+          This run is waiting. {runDetail.serverWait}
+        </p>
+      )}
       <EndedRunNote run={runDetail} workItemDone={workItem.status === WorkItemStatus.Done} />
       <RunCostSummary run={runDetail} />
       <RunVariables variables={runDetail.availableVariables ?? []} />
@@ -868,17 +894,19 @@ function RunDetail({
         progress={runProgress(runDetail)}
       />
       {runDetail.id !== workItem.latestLoopRunId && <RunConversationHistory runId={runDetail.id} />}
-      <HaltSteerControls
-        run={runDetail}
-        workItemStatus={workItem.status}
-        onHalt={holdingCurrentRun("halt", onHalt)}
-        onResumeSteer={holdingCurrentRun("steer", onResumeSteer)}
-        onRetryFailed={holdingCurrentRun("steer", onRetryFailed)}
-        onResumeFailed={holdingCurrentRun("steer", onResumeFailed)}
-        onCleanupDone={holdingCurrentRun("abandon", onCleanupDone)}
-        onCleanupBacklog={holdingCurrentRun("abandon", onCleanupBacklog)}
-        blocked={busy || runLock.pendingOf(currentRunId) !== null}
-      />
+      {!readOnly && (
+        <HaltSteerControls
+          run={runDetail}
+          workItemStatus={workItem.status}
+          onHalt={holdingCurrentRun("halt", onHalt)}
+          onResumeSteer={holdingCurrentRun("steer", onResumeSteer)}
+          onRetryFailed={holdingCurrentRun("steer", onRetryFailed)}
+          onResumeFailed={holdingCurrentRun("steer", onResumeFailed)}
+          onCleanupDone={holdingCurrentRun("abandon", onCleanupDone)}
+          onCleanupBacklog={holdingCurrentRun("abandon", onCleanupBacklog)}
+          blocked={busy || runLock.pendingOf(currentRunId) !== null}
+        />
+      )}
       <div className="wiv2-node-list">
         {runDetail.nodes.length === 0 && <div className="wiv2-empty">No nodes executed yet.</div>}
         {runDetail.nodes.map((node, i) => {
@@ -927,8 +955,13 @@ function RunDetail({
  * actions, variables, AI sessions and node timeline with each node's events.
  * The only place runs are shown and managed.
  */
-export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }: RunsPanelProps) {
-  const { workItem } = detailProps;
+export default function RunsPanel({ runs, runsUnknown, runLock, ...allProps }: RunsPanelProps) {
+  const { workItem, progressText, readVersionGraph } = allProps;
+  const elsewhere = runElsewhere(workItem);
+  // Without its handlers the detail offers none of the actions they stand for.
+  const detailProps = holderElsewhere(workItem)
+    ? { workItem, progressText, readVersionGraph }
+    : allProps;
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const ownRunLock = useRunActionLock();
   // Hides a deleted run until the parent's refetched `runs` drop it, and keeps
@@ -947,7 +980,11 @@ export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }
   }, []);
 
   if (visibleRuns.length === 0) {
-    return <div className="wiv2-empty">{runsUnknown ?? "No runs yet for this work item."}</div>;
+    return (
+      <div className="wiv2-empty">
+        {elsewhere ?? runsUnknown ?? "No runs yet for this work item."}
+      </div>
+    );
   }
 
   return (
@@ -958,6 +995,7 @@ export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }
             {runsUnknown}
           </div>
         )}
+
         {visibleRuns.map((run) => {
           const status = normalizeRunStatus(run.status);
           return (
@@ -981,6 +1019,9 @@ export default function RunsPanel({ runs, runsUnknown, runLock, ...detailProps }
         })}
       </div>
       <div className="wiv2-runs-detail">
+        {elsewhere && (
+          <p className="wiv2-runs-elsewhere">{elsewhere}. These are earlier runs on this ILD.</p>
+        )}
         {effectiveRunId ? (
           <RunDetail
             key={effectiveRunId}

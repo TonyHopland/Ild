@@ -28,6 +28,12 @@ public sealed class WorkItemDto
     /// </summary>
     public IReadOnlyList<WorkItemAttachmentDto> Attachments { get; set; } = Array.Empty<WorkItemAttachmentDto>();
     public string? HumanFeedbackActions { get; set; }
+
+    /// <summary>Why the item waits for a person. Null in every status but HumanFeedback, and when no reason was given.</summary>
+    public string? StatusReason { get; set; }
+
+    /// <summary>Which ILD holds the item, as the ILD that asks may know it.</summary>
+    public WorkItemClaimDto Claim { get; set; } = WorkItemClaimDto.None;
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
     public Guid? CreatedByExternalGrantId { get; set; }
@@ -58,6 +64,26 @@ public sealed class IldBlockDto
 
     /// <summary>Null when the block carries no permissions yet.</summary>
     public WorkItemPermissionsDto? Permissions { get; set; }
+
+    public const int RepositoryAddressMaxLength = 512;
+
+    /// <summary>
+    /// The repository the item belongs to, as an address such as <c>github.com/owner/repo</c>. The client normalises it;
+    /// the server keeps the text as it is given. Left out of the JSON when there is none, so a block from before
+    /// addresses keeps its stored form.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepositoryAddress { get; set; }
+
+    public const int NameMaxLength = 256;
+
+    /// <summary>The name of the loop the item runs. Trimmed by the client and stored as given; null when none is chosen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoopName { get; set; }
+
+    /// <summary>The name of the AI agent <c>AiProviderOverrideId</c> stands for, whose id means something only to the ILD that set it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentName { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -150,7 +176,11 @@ public sealed class UpdateWorkItemRequest
     /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>Replaces the item's whole Ild block. Null leaves it untouched; a block cannot be removed once set.</summary>
+    /// <summary>
+    /// Replaces the item's whole Ild block. Null leaves it untouched, apart from what a new <see cref="RepositoryId"/>
+    /// clears, new <see cref="Tags"/> (the loop name) and a new AI provider override (the agent name): an ILD that knows
+    /// those names sends the block with them. A block cannot be removed once set.
+    /// </summary>
     public IldBlockDto? Ild { get; set; }
 
     /// <summary>
@@ -182,7 +212,9 @@ public sealed class UpdateWorkItemRequest
     /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it
     /// untouched. Only the item's next run sees the change: a run already
-    /// started keeps the repository it was created with.
+    /// started keeps the repository it was created with. A new value sent without
+    /// an address in <see cref="Ild"/> clears the stored address, which named
+    /// the old repository.
     /// </summary>
     public Guid? RepositoryId { get; set; }
 
@@ -205,6 +237,21 @@ public sealed class TransitionRequest
     /// none, and a long one is cut to fit rather than refused.
     /// </summary>
     public string? Reason { get; set; }
+
+    /// <summary>With HumanFeedback, ends the holder's claim: no live run is behind the item any more. No other move needs it.</summary>
+    public bool Release { get; set; }
+
+    /// <summary>
+    /// Given when the run that has this claim makes the move. It is refused once the item was moved or claimed since; after a
+    /// timeout nobody followed up on, the caller takes the claim back with the move. Not for a new claim.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>For the move of a run, as <see cref="HeldItemDto.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="ResumeClaimRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public sealed class TransitionResponse
@@ -212,6 +259,18 @@ public sealed class TransitionResponse
     public bool Success { get; set; }
     public WorkItemStatus ActualStatus { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>The number of the claim the caller holds on the item after the move, or null when it holds none.</summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>The name of the other ILD that holds the item, when that is why the move was refused.</summary>
+    public string? ClaimedBy { get; set; }
+
+    /// <summary>The kind of refusal, for those a caller tells from the rest; else null. <see cref="Reason"/> is for people.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Another claimed item works on the item's branch.</summary>
+    public const string BranchInUse = "branchInUse";
 }
 
 /// <summary>
@@ -229,9 +288,16 @@ public sealed class ReorderWorkItemRequest
     public string? BelowId { get; set; }
     public WorkItemStatus? TargetStatus { get; set; }
 
-    /// <summary>As on a transition: the feedback actions, and why the item moves.</summary>
+    /// <summary>As on a transition: the feedback actions, why the item moves, that no run is behind it any more, and the claim of the run that moves it and when that began.</summary>
     public string? Actions { get; set; }
     public string? Reason { get; set; }
+    public bool Release { get; set; }
+    public long? ClaimNumber { get; set; }
+    /// <summary>As <see cref="TransitionRequest.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>As <see cref="TransitionRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public enum ReorderWorkItemOutcome
@@ -244,7 +310,7 @@ public enum ReorderWorkItemOutcome
     /// <summary>No neighbour was given, or one is the item itself or does not exist.</summary>
     InvalidNeighbour = 2,
 
-    /// <summary>The move to the target status was refused; <see cref="ReorderWorkItemResponse.Reason"/> says why.</summary>
+    /// <summary>The move was refused, or another ILD holds the item; <see cref="ReorderWorkItemResponse.Reason"/> says why.</summary>
     TransitionRefused = 3,
 }
 
@@ -262,6 +328,9 @@ public sealed class ReorderWorkItemResponse
     public bool Renumbered { get; set; }
 
     public string? Reason { get; set; }
+
+    /// <summary>The name of the other ILD that holds the item, when that is why it did not move.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
 /// <summary>
@@ -313,8 +382,8 @@ public sealed class AddDependencyRequest
     public string DependencyId { get; set; } = string.Empty;
 }
 
-/// <summary>The little of an item a list of requests needs to name it and place it: its title and repository.</summary>
-public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId);
+/// <summary>The little of an item a list of requests needs to name it and place it: its title and repository, by id and by the address its Ild block holds.</summary>
+public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress);
 
 public sealed record WorkItemDependentDto(string Id, string Title);
 
@@ -367,11 +436,29 @@ public sealed class ExpectedWorkItemDto
     public IReadOnlyList<string>? Dependencies { get; set; }
 }
 
-/// <summary>The block to give one item that has none (see <c>POST /workitems/ild/defaults</c>).</summary>
+/// <summary>The block one item takes what it lacks from (see <c>POST /workitems/ild/defaults</c>).</summary>
 public sealed class IldDefaultDto
 {
     public string Id { get; set; } = "";
     public IldBlockDto? Ild { get; set; }
+
+    /// <summary>When given, it becomes the item's <c>RepositoryId</c> together with the address of <see cref="Ild"/>.</summary>
+    public Guid? RepositoryId { get; set; }
+
+    /// <summary>When given, the address of <see cref="Ild"/> is filled in only while this is the item's <c>RepositoryId</c>.</summary>
+    public Guid? ExpectedRepositoryId { get; set; }
+
+    /// <summary>When given, the loop name of <see cref="Ild"/> is filled in only while these are the item's tags.</summary>
+    public IReadOnlyList<string>? ExpectedTags { get; set; }
+
+    /// <summary>When given, the agent name of <see cref="Ild"/> is filled in only while this is the item's <c>AiProviderOverrideId</c>.</summary>
+    public Guid? ExpectedAiProviderOverrideId { get; set; }
+
+    /// <summary>
+    /// When given, nothing is filled in: the address of <see cref="Ild"/> takes the place of this one, while the item still has it and
+    /// no other ILD holds the item.
+    /// </summary>
+    public string? ReplacedRepositoryAddress { get; set; }
 }
 
 public sealed class IldDefaultsResponse

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 
@@ -27,6 +28,18 @@ public sealed class WorkItemView
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
 
+    /// <summary>The name of the agent the override targets, which is what says which one it is (ADR-0058): <see cref="AiProviderOverrideId"/> is null when this ILD lacks it.</summary>
+    public string? AgentName { get; set; }
+
+    /// <summary>The override targets an agent this ILD lacks or, on an item from before names, cannot name.</summary>
+    public bool AgentIsMissing { get; set; }
+
+    [JsonIgnore]
+    public AiAgentOverride AgentOverride => new(AiProviderOverride, AiProviderOverrideId, AgentIsMissing);
+
+    /// <summary>The name of the loop the item runs (ADR-0058); null until the item is queued or its tags change.</summary>
+    public string? LoopName { get; set; }
+
     /// <summary>
     /// The branch every run of this item checks out, used verbatim with no
     /// per-run suffix. Null/blank means the generated <c>ild/wi-&lt;id&gt;-run-&lt;n&gt;</c>
@@ -45,7 +58,7 @@ public sealed class WorkItemView
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue this work item is linked to, on the provider of its repository, or null. Stored with the work item on the WorkItem server
+    /// The issue this work item is linked to, or null. Stored with the work item on the WorkItem server
     /// (ADR-0046).
     /// </summary>
     public string? IssueUrl { get; set; }
@@ -58,6 +71,15 @@ public sealed class WorkItemView
     /// branch overrides never retroactive: see <see cref="RunRepositoryId"/>.
     /// </summary>
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>The repository an item from before addresses names by id, until a person confirms it; only filters go by it.</summary>
+    public Guid? UnconfirmedRepositoryId { get; set; }
+
+    /// <summary>The address of the item's repository, which is what says which one it is (ADR-0057); null when it has none.</summary>
+    public string? RepositoryAddress { get; set; }
+
+    /// <summary>Why this ILD cannot start the item, or null: it cannot tell the item's repository, which leaves <see cref="RepositoryId"/> null, or lacks its loop or AI agent.</summary>
+    public WorkItemStartBlock? StartBlock { get; set; }
 
     // Engine-only fields (from LoopRun)
 
@@ -75,6 +97,10 @@ public sealed class WorkItemView
         set => _runRepositoryId = value;
     }
     private Guid? _runRepositoryId;
+
+    /// <summary>The repository whose providers the linked issue is matched against first: the item's, or its run's while this ILD cannot tell the item's.</summary>
+    [JsonIgnore]
+    public Guid? IssueRepositoryId => RepositoryId ?? RunRepositoryId;
 
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
@@ -98,12 +124,20 @@ public sealed class WorkItemView
     public string? HumanFeedbackReason { get; set; }
 
     /// <summary>
-    /// Why the item waits on a person when no run says so: a start that failed
-    /// before its run existed, or a manual move to HumanFeedback with no live
-    /// run. Null once a run starts. Kept on this ILD instance, not the server.
+    /// Why the item waits on a person when no run here says so: a start that failed
+    /// before its run existed, a manual move to HumanFeedback with no live run, or what
+    /// another ILD's run waits for. Null once a run starts here.
     /// </summary>
     public string? StatusReason { get; set; }
+
+    /// <summary>When this ILD gave <see cref="StatusReason"/>; null when another did.</summary>
     public DateTime? StatusReasonAt { get; set; }
+
+    /// <summary>
+    /// Which ILD works on the item; null from a server without claims. While another one holds it, and after it stopped
+    /// answering, everything this view takes from a run of this ILD is left out.
+    /// </summary>
+    public WorkItemClaimView? Claim { get; set; }
 
     public Guid? CurrentLoopRunId { get; set; }
 
@@ -163,6 +197,9 @@ public sealed class WorkItemView
     /// repository had reached its parallelism limit; null for every other item.
     /// </summary>
     public RepositoryParallelismHold? RepositoryParallelismHold { get; set; }
+
+    /// <summary>Set on a Ready item that could not be claimed because another claimed item works on its branch; null for every other item.</summary>
+    public BranchHold? BranchHold { get; set; }
 
     /// <summary>
     /// True while the run host is making the run's container or pod, before the

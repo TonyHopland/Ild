@@ -17,35 +17,29 @@ public sealed class IssueLinkService : IIssueLinkService
         _events = events;
     }
 
-    public async Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
-        => string.IsNullOrWhiteSpace(issueUrl) ? null : await RequireValidAsync(repositoryId, issueUrl, ct);
+    public async Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, bool byPerson = false, CancellationToken ct = default)
+        => string.IsNullOrWhiteSpace(issueUrl) ? null : await RequireValidAsync(repositoryId, issueUrl, byPerson, ct);
 
     public async Task<string?> CheckUpdateAsync(
-        Guid? currentRepositoryId, string? currentUrl, Guid? newRepositoryId, string? issueUrl, CancellationToken ct = default)
-    {
-        if (issueUrl is not null)
-            return await ValidateNewAsync(newRepositoryId ?? currentRepositoryId, issueUrl, ct) ?? string.Empty;
-
-        if (newRepositoryId is null || newRepositoryId == currentRepositoryId) return null;
-        if (currentUrl is not null && (await _tracker.CheckUrlAsync(newRepositoryId, currentUrl, ct)).Error is { } error)
-            throw new IssueLinkRefusedException($"{error} Change or remove the issue link before moving the work item to this repository.");
-        return null;
-    }
+        Guid? repositoryId, string? currentUrl, string issueUrl, bool byPerson = false, CancellationToken ct = default)
+        => issueUrl.Trim() == currentUrl ? null : await ValidateNewAsync(repositoryId, issueUrl, byPerson, ct) ?? string.Empty;
 
     public async Task<ProposedIssueLink> CheckProposedAsync(string? currentUrl, Guid? repositoryId, string issueUrl, CancellationToken ct = default)
     {
+        const string alreadyLinked = "This work item is already linked to that issue.";
         if (string.IsNullOrWhiteSpace(issueUrl))
             return currentUrl is null
                 ? new(null, "This work item has no linked issue, so there is nothing to remove.")
                 : new(string.Empty, null);
+        if (issueUrl.Trim() == currentUrl) return new(null, alreadyLinked);
 
-        var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, ct);
+        var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, IssueReach.Repository, ct);
         if (check.Error is { } error) return new(null, error);
-        return check.Url == currentUrl ? new(null, "This work item is already linked to that issue.") : new(check.Url, null);
+        return check.Url == currentUrl ? new(null, alreadyLinked) : new(check.Url, null);
     }
 
     public async Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default)
-        => proposedUrl.Length == 0 ? null : (await _tracker.CheckUrlAsync(repositoryId, proposedUrl, ct)).Error;
+        => proposedUrl.Length == 0 ? null : (await _tracker.CheckUrlAsync(repositoryId, proposedUrl, IssueReach.Repository, ct)).Error;
 
     public Task StaleCommentRequestsAsync(string workItemId, string? currentUrl, CancellationToken ct = default)
         => _events.StaleAsync(
@@ -53,9 +47,9 @@ public sealed class IssueLinkService : IIssueLinkService
             r => RequestPayloads.IssueComment.Read(r.Payload).IssueUrl != currentUrl,
             "The work item's linked issue changed.", ct);
 
-    private async Task<string> RequireValidAsync(Guid? repositoryId, string issueUrl, CancellationToken ct)
+    private async Task<string> RequireValidAsync(Guid? repositoryId, string issueUrl, bool byPerson, CancellationToken ct)
     {
-        var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, ct);
+        var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, byPerson ? IssueReach.Any : IssueReach.Repository, ct);
         if (check.Unreachable) throw new IssueProviderUnreachableException(check.Error!);
         return check.Url ?? throw new IssueLinkRefusedException(check.Error!);
     }

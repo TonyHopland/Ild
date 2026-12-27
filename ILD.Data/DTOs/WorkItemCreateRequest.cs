@@ -13,14 +13,13 @@ public class WorkItemCreateRequest
     public string RepositoryId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Tags for loop-template matching and user categorisation. Sent to
-    /// the WorkItemServer; the server is authoritative.
+    /// Labels, and the name of the loop that runs the item (ADR-0058).
     /// </summary>
     public List<string> Tags { get; set; } = new();
 
     /// <summary>
     /// AI provider override mode as its enum name ("None", "OverrideDefault",
-    /// "OverrideAll"). Null leaves the existing override unchanged on update.
+    /// "OverrideAll"). Null means none.
     /// </summary>
     [StringLength(32)]
     public string? AiProviderOverride { get; set; }
@@ -33,23 +32,21 @@ public class WorkItemCreateRequest
 
     /// <summary>
     /// Custom branch name for every run of this work item, used verbatim with no
-    /// per-run suffix. Null leaves it unchanged on update; an empty string
-    /// clears it back to the generated per-run name.
+    /// per-run suffix. Null or empty means the generated per-run name.
     /// </summary>
     [StringLength(256)]
     public string? BranchNameOverride { get; set; }
 
     /// <summary>
     /// Ref every run of this work item branches from — fetched, reset to, and
-    /// rebased onto, and the branch its PR targets. Null leaves it unchanged on
-    /// update; an empty string clears it back to the repository's default branch.
+    /// rebased onto, and the branch its PR targets. Null or empty means
+    /// the repository's default branch.
     /// </summary>
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue the work item is linked to, on the provider of its repository. Null leaves the link unchanged on
-    /// update; an empty string removes it.
+    /// The issue the work item is linked to, on any server. Null or empty means none.
     /// </summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }

@@ -52,7 +52,7 @@ public class WorkItemPageApiTests
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(Server.Client);
-                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
                 services.ReplaceSingleton<ILD.Core.Services.Implementations.IWorkItemDefaultsWriter>(Defaults);
             });
         }
@@ -327,6 +327,25 @@ public class WorkItemPageApiTests
     }
 
     [Fact]
+    public async Task A_person_marks_an_item_done_from_the_menu_or_by_a_drop_and_cannot_make_one_wait_for_ILD()
+    {
+        await using var host = await StartHostAsync();
+        var picked = await host.SeedAsync("picked");
+        var dropped = await host.SeedAsync("dropped");
+        var other = await host.SeedAsync("other");
+        Task<HttpResponseMessage> PickAsync(string id, string targetStatus) => host.Human.PostAsync($"/api/v1/workitems/{id}/transition",
+            System.Net.Http.Json.JsonContent.Create(new { targetStatus }), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await PickAsync(picked, "Done")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ReorderAsync(host.Human, dropped, new { aboveId = picked, targetStatus = "Done" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PickAsync(other, "WaitingForIld")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ReorderAsync(host.Human, other, new { aboveId = picked, targetStatus = "WaitingForIld" })).StatusCode);
+
+        Assert.Equal([dropped, picked], (await GetPageAsync(host.Human, "status=Done")).Ids);
+        Assert.Equal([other], (await GetPageAsync(host.Human, "status=Backlog")).Ids);
+    }
+
+    [Fact]
     public async Task Reorder_places_the_card_between_its_drop_neighbours_and_refuses_what_it_cannot_place()
     {
         await using var host = await StartHostAsync();
@@ -483,7 +502,7 @@ public class WorkItemPageApiTests
         var counts = await GetJsonAsync(host.Human, $"/api/v1/workitems/counts?{filter}");
 
         Assert.Equal(
-            StatusNames.OrderBy(n => n, StringComparer.Ordinal),
+            StatusNames.Append("cannotStart").Append("waitingElsewhere").OrderBy(n => n, StringComparer.Ordinal),
             counts.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         foreach (var status in StatusNames)
         {

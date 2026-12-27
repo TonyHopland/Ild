@@ -42,6 +42,11 @@ describe("matchesTaskboardFilter", () => {
     expect(kept(items, EMPTY_TASKBOARD_FILTER)).toEqual(["a", "b"]);
   });
 
+  test("an item whose repository nobody confirmed is listed under the one it stores", () => {
+    const items = [makeItem({ id: "a", repositoryId: null, unconfirmedRepositoryId: "repo-1" })];
+    expect(kept(items, { ...EMPTY_TASKBOARD_FILTER, repositoryId: "repo-1" })).toEqual(["a"]);
+  });
+
   test("matches search against title, description and id, case-insensitively", () => {
     const items = [
       makeItem({ id: "a", title: "Add login page" }),

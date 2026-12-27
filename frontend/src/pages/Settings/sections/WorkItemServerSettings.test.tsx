@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import WorkItemServerSettings from "./WorkItemServerSettings";
 import * as services from "../../../services/auth";
+import { WorkItemHubProvider } from "../../../hooks/useWorkItemHub";
 import type { WorkItemServerConfig } from "../../../types";
 import { deferred } from "../../../test-support";
 
@@ -20,7 +21,7 @@ const graceField = () => field(/check while waiting for you every/i);
 
 async function renderLoaded(config: WorkItemServerConfig = stored) {
   vi.spyOn(services.workItemServerService, "get").mockResolvedValue(config);
-  render(<WorkItemServerSettings />);
+  render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
   await screen.findByLabelText(/url/i);
 }
 
@@ -57,7 +58,7 @@ describe("WorkItemServerSettings loading", () => {
   test("shows a loading indicator instead of the form until the config arrives", async () => {
     const load = deferred<WorkItemServerConfig>();
     vi.spyOn(services.workItemServerService, "get").mockReturnValue(load.promise);
-    render(<WorkItemServerSettings />);
+    render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
 
     expect(screen.getByText(/loading/i)).toBeTruthy();
     expect(screen.queryByLabelText(/url/i)).toBeNull();
@@ -72,7 +73,7 @@ describe("WorkItemServerSettings loading", () => {
   test("still renders the form with defaults when loading fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(services.workItemServerService, "get").mockRejectedValue(new Error("boom"));
-    render(<WorkItemServerSettings />);
+    render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
 
     await screen.findByLabelText(/url/i);
     expect(urlField().value).toBe("");
@@ -141,7 +142,7 @@ describe("WorkItemServerSettings saving", () => {
 
   test.each([
     ["an Error", new Error("Server said no"), "Server said no"],
-    ["not an Error", "nope", "Failed to save settings."],
+    ["a refusal of the API", { status: 409, message: "Runs are live" }, "Runs are live"],
   ])(
     "on failure (%s) shows the error, keeps the entered values and re-enables Save",
     async (_, thrown, message) => {

@@ -34,7 +34,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
             Factory = new(configureServices: services =>
             {
                 SettlingFinishedRunCleaner.Register(services);
-                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
                 services.Replace(ServiceDescriptor.Scoped<IPrReviewService>(sp => new GateRecordingReviews(sp.GetRequiredService<PrReviewService>(), CommentGates)));
                 services.Replace(ServiceDescriptor.Singleton(Issues.Object));
             });
@@ -185,6 +185,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync(Ct);
+        if (status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman) await host.Factory.PutFromBeforeClaimsAsync(workItemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 
@@ -296,8 +297,8 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
     private async Task<string> CreateItemAskingAsync(string? issueUrl = null)
     {
-        host.Issues.Setup(i => i.CheckUrlAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid? _, string url, CancellationToken _) => new IssueUrlCheck(url, null));
+        host.Issues.Setup(i => i.CheckUrlAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<IssueReach>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid? _, string url, IssueReach _, CancellationToken _) => new IssueUrlCheck(url, null));
         var response = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
             new { title = "asking item", description = "", repositoryId = host.RepositoryId.ToString(), issueUrl }, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);

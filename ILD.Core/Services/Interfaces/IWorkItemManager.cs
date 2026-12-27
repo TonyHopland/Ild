@@ -4,7 +4,7 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>An item's title and repository, without the rest of it.</summary>
-public sealed record WorkItemBrief(string Title, Guid? RepositoryId);
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId, Guid? UnconfirmedRepositoryId = null);
 
 public interface IWorkItemManager
 {
@@ -14,17 +14,17 @@ public interface IWorkItemManager
     /// before its answer was lost: it goes as given, so a create
     /// the server already made is finished whether or not the issue's provider answers now.
     /// </param>
-    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false);
+    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, bool issueUrlByPerson = false);
 
     /// <summary>
-    /// Edit the server-held fields of a work item. <paramref name="branchNameOverride"/>
-    /// and <paramref name="baseBranchOverride"/> follow the server's convention:
-    /// null leaves the stored value alone, blank clears it back to the default
-    /// (generated per-run naming, and the repository's default branch
-    /// respectively). Either way they only affect the item's next run, as does
-    /// <paramref name="repositoryId"/>, which null leaves alone.
+    /// Edit the server-held fields of a work item; null leaves a field alone, and an edit that changes nothing writes nothing. Blank clears <paramref name="branchNameOverride"/>
+    /// and <paramref name="baseBranchOverride"/> back to the default (generated per-run naming, and the repository's default
+    /// branch respectively), and <see cref="Guid.Empty"/> takes the agent off the override. The branches and
+    /// <paramref name="repositoryId"/> only affect the item's next run. New <paramref name="tags"/> also choose its loop
+    /// again (ADR-0058). Throws <see cref="RepositoryAddressException"/> or
+    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name.
     /// </summary>
-    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null);
+    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null, bool issueUrlByPerson = false);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
     /// <summary>
@@ -84,11 +84,14 @@ public interface IWorkItemManager
     Task<WorkItemPage> ListPageAsync(WorkItemListQuery query);
 
     /// <summary>
-    /// The number of items in every status, zero included, under the
+    /// The number of items in every status, and of those that cannot start here, under the
     /// repository, search and tag filters of <paramref name="query"/>. Its
     /// status, ordering and paging are ignored.
     /// </summary>
-    Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query);
+    Task<WorkItemCounts> CountAsync(WorkItemListQuery query);
+
+    /// <summary>The items another ILD holds, whose requests here nobody can decide now.</summary>
+    Task<IReadOnlySet<string>> ListHeldElsewhereAsync();
 
     /// <summary>Every distinct tag carried by any work item, sorted case-insensitively.</summary>
     Task<IReadOnlyList<string>> ListTagsAsync();

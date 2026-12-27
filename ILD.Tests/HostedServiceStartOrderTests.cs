@@ -41,6 +41,10 @@ public class HostedServiceStartOrderTests
         Assert.True(scheduler >= 0, Unidentified("WorkItemScheduler", hosted));
         Assert.True(reconciler < scheduler,
             $"The reconciler must start before the scheduler, but is registered at {reconciler} and the scheduler at {scheduler}");
+
+        // A recovery of many runs can outlast a claim that nobody keeps alive.
+        var keeper = hosted.IndexOf(typeof(WorkItemClaimKeeper));
+        Assert.True(keeper >= 0 && keeper < reconciler, "The claim keeper must start before the reconciler");
     }
 
     private static string Unidentified(string name, IReadOnlyList<Type?> hosted)

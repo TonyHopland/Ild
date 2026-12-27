@@ -250,7 +250,7 @@ public class WorkItemServiceTests : IAsyncLifetime
         Assert.True((await _svc.TransitionAsync(a.Id, new TransitionRequest { TargetStatus = WorkItemStatus.Running }, ct)).Success);
         await AssertKeptAsync();
         _clock.Now = _clock.Now.AddMinutes(20);
-        Assert.Equal(1, await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), ct));
+        Assert.Equal(1, await _svc.SweepAsync(_db, _clock.Now, ct));
         await AssertKeptAsync();
 
         await _svc.TransitionAsync(doneDep.Id, new TransitionRequest { TargetStatus = WorkItemStatus.Done }, ct);
@@ -650,7 +650,7 @@ public class WorkItemServiceTests : IAsyncLifetime
 
         // advance time past timeout
         _clock.Now = _clock.Now.AddMinutes(20);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);
@@ -667,7 +667,7 @@ public class WorkItemServiceTests : IAsyncLifetime
         await _svc.PollAsync(new[] { dto.Id }, TestContext.Current.CancellationToken);
 
         _clock.Now = _clock.Now.AddMinutes(5);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);
@@ -686,7 +686,7 @@ public class WorkItemServiceTests : IAsyncLifetime
 
         // advance time far past timeout
         _clock.Now = _clock.Now.AddMinutes(30);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);

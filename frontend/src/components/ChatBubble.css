@@ -32,6 +32,49 @@
   border: 2px solid #1e1e30;
 }
 
+/* Shown only during a drag, over the dragged icon, centred on the spot where letting go removes it. */
+.chat-remove-target {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 9rem;
+  height: 4rem;
+  padding: 0 var(--space-3);
+  border: 2px dashed var(--danger-border);
+  border-radius: 2rem;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--danger-text);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: calc(var(--z-chat) + 1);
+}
+
+.chat-remove-target.is-armed {
+  border-style: solid;
+  border-color: #fff;
+  background: #b91c1c;
+  color: #fff;
+}
+
+.chat-removed-notice {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + var(--space-3));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: center;
+  z-index: var(--z-chat);
+}
+
 .chat-panel {
   position: fixed;
   /* Position and size are driven by inline left/top/width/height so the panel
@@ -606,24 +649,6 @@
   flex-basis: 100%;
   color: #f87171;
   font-size: 0.78rem;
-}
-
-/* On a phone the dialog fills the screen and the icon sits over the bottom of
-   its content, so the content scrolls on past its last controls to clear it. */
-@media (max-width: 767px) {
-  body:has(.chat-bubble-fab) .wiv2-tabpanel {
-    padding-bottom: 88px;
-  }
-
-  /* The inbox's panes scroll on their own, so they end above the icon. */
-  body:has(.chat-bubble-fab) .needs-you {
-    box-sizing: border-box;
-    padding-bottom: 4rem;
-  }
-
-  body:has(.chat-bubble-fab) .setup-checklist {
-    margin-bottom: 88px;
-  }
 }
 
 /* Who wrote a message, and when. */

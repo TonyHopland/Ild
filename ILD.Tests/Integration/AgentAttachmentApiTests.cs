@@ -39,7 +39,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         {
             Id = Guid.NewGuid(),
             Name = "agent-attachments-repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             CreatedAt = DateTime.UtcNow,
         };
@@ -158,6 +158,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync(Ct);
+        await factory.PutFromBeforeClaimsAsync(ownItem, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 

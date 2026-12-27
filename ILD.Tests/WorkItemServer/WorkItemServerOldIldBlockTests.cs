@@ -1,4 +1,5 @@
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 using ILD.WorkItemServer;
 using ILD.WorkItemServer.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +42,7 @@ public sealed class WorkItemServerOldIldBlockTests : IClassFixture<WorkItemServe
     public WorkItemServerOldIldBlockTests(Server server)
     {
         _server = server;
-        _client = new WorkItemServerClient(server.CreateClient());
+        _client = WorkItemServerClients.Over(server.CreateClient());
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public sealed class WorkItemServerOldIldBlockTests : IClassFixture<WorkItemServe
     [InlineData("""{"openPr":null,"merge":null,"prComments":"ask","issueComments":null}""")]
     public async Task A_block_answered_with_createWorkItems_null_or_absent_reads_as_Allow_on_the_client(string answered)
     {
-        var client = new WorkItemServerClient(new HttpClient(new Answers(
+        var client = WorkItemServerClients.Over(new HttpClient(new Answers(
             """{"id":"wi-1","title":"old","status":0,"tags":[],"dependencies":[],"ild":{"version":1,"permissions":""" + answered + "}}")));
 
         var permissions = (await client.GetAsync(_opts, "wi-1", Ct))!.Ild!.Permissions!;

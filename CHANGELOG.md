@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**
 - **AI providers now hold agents, listed under each provider in Settings → AI Providers, and you pick an agent wherever you choose what to run on.** An agent can be moved to another provider of its type, and agents and providers that have none can be deleted.
 - **Configure in CLI opens a provider's or agent's own CLI, where you change its settings in its menus, then review each old and new value and save.** OpenCode and Pi providers can now be saved without a model.
 - **MCP servers can be reached by a web address with headers, and Pi takes MCP servers too.**
@@ -23,9 +24,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 - **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
+- **Work items name their repository by its address, and a card says when this ILD does not have it.**
+- **After a repository moves, answer once on a work item and all with its old address follow.**
+- **Several ILDs can work on one board: each work item shows which ILD claimed it and is read-only on the others.**
+- **Work items of an ILD that is off are free after 15 minutes, or wait for you if they have a pull request.**
+- **Name your ILD in Settings → General or with `ILD_INSTANCE_NAME`, so that other ILDs can show who has an item.**
+- **The board updates by itself when another ILD changes a work item.**
+- **Needs you lists what waits on another ILD separately and does not count it.**
 
 ### Changed
 
+- **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**
+- **A work item's Overview always shows its branch, under Base branch, also before its first run.**
+- **On a phone, a waiting work item shows more of what you answer, and answers just name the next step.**
+- **The chat button can now be dragged on a phone, and dropping it on Remove turns it off on any screen.**
 - **Texts and error messages are corrected and much shorter, and use one word for one thing.**
 - **An agent's direct calls to its AI provider follow the network mode and lists, and appear in the Network Log, like any other call.**
 - **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
@@ -45,6 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opening a work item shows its run's checks faster.**
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
+- **A new or changed repository URL must name a host and a path that no other repository has.**
+- **Pause, Halt and Cancel work while the WorkItem Server does not answer, and a waiting run says why.**
+- **A new WorkItem Server address is refused while runs are live, unless it is the same server moved.**
+- **A card shows the loop its work item will run, no longer every tag that matches a loop.**
+- **A work item whose loop is missing stays in the Work queue and says so, instead of going to Needs you.**
+- **Renaming a loop or an AI agent also renames it on the unfinished work items that use it.**
+- **Two work items with the same custom branch no longer run at the same time.**
+- **An answer, merge, retry or clean-up changes nothing when the WorkItem Server refuses it or does not answer.**
+- **Saving a work item changes only the fields you edited.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
 
 ### Removed
@@ -53,8 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Changing a repository's remote provider in its form is now saved.**
+- **A request to create a work item stays pending when its issue link is refused, so you can approve it again.**
+- **A run survives ILD or the WorkItem Server being off for long, unless its work item was moved or claimed.**
+- **Rows of the Traffic log in Settings → Network have one straight line, and their text lines up.**
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
 - **A refused move says why.**
+- **Mark as Done and dropping a card in the Done column work again instead of saying "Transition not allowed".**
 - **A lost connection, a killed check or a failed restore no longer counts as a result or loses a run's work, and a preview can be stopped whatever its config file holds.**
 - **A pull request's merge or new state is no longer missed after someone else's push or an interruption, a merge is recorded however it was made, and Azure DevOps is not merged when its policies or checks cannot be read or a check result belongs to an earlier push.**
 - **Cancel, Pause and Halt hold, and a run no longer gets stuck after a restart, a card moved on the board or running out of memory.**
@@ -89,8 +115,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and update ILD and the WorkItem Server together.
+- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
+- **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.
+- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their cards say "Confirm repository".
+- **Work items cannot use a repository whose URL is a local path or a `file://` URL.**
+- **ILD keeps its identity in its data folder and does not start when it cannot write there.** Keep that folder on a volume.
 - **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
 
 ## [0.32.0] - 2026-12-19

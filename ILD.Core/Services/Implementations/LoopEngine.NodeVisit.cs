@@ -94,6 +94,8 @@ public sealed partial class LoopEngine
         }
 
         IAsyncEnumerator<NodeOutcome>? enumerator = null;
+        var begun = false;
+        var heldWhenItFailed = false;
         try
         {
             enumerator = executor.ExecuteAsync(ctx).GetAsyncEnumerator(ct);
@@ -104,6 +106,24 @@ public sealed partial class LoopEngine
                 {
                     if (!await enumerator.MoveNextAsync()) break;
                     outcome = enumerator.Current;
+                    begun = true;
+                }
+                // A node reads its work item before it does anything, and waits for an answer as every other step does. When the
+                // server does answer now, the node is tried once more, as the failure may as well be another service's.
+                catch (Exception ex) when (!begun && !heldWhenItFailed && WorkItemClaims.IsNoAnswer(ex, ct))
+                {
+                    _logger.LogWarning(ex, "Run {RunId}: node {NodeId} could not start; trying again", run.Id, node.Id);
+                    var claim = new RunClaim(sp, run, ct);
+                    heldWhenItFailed = await claim.IsHeldAsync();
+                    if (!heldWhenItFailed)
+                    {
+                        await claim.WaitAsync();
+                        // Also takes back what the run says it waits for: the node may now run for hours.
+                        await claim.WaitUntilHeldAsync();
+                    }
+                    await enumerator.DisposeAsync();
+                    enumerator = executor.ExecuteAsync(ctx).GetAsyncEnumerator(ct);
+                    continue;
                 }
                 catch (OperationCanceledException)
                 {
@@ -358,22 +378,17 @@ public sealed partial class LoopEngine
         // Read after the checkpoint above, so a run stopped during it does not have its item moved.
         if (!await ReloadRunStillCurrentAsync(visit.Store, visit.Run, visit.EntryStatus))
             return ParkResult.Stop;
-        var outEdges = await visit.Store.GetEdgesForNodeIdsAsync(new[] { visit.Node.Id });
         // Custom edges surface by their name (the Human node's button
         // labels); default/fallback edges surface by their role name.
-        var versionNodes = await visit.Store.GetNodesForVersionAsync(visit.Run.LoopTemplateVersionId);
-        var connected = ParkedNode.AnswersFor(wa.Reason, visit.Node.Id, outEdges, versionNodes);
+        var connected = await ParkedNode.AnswersAtAsync(visit.Store, visit.Run, visit.Node.Id, wa.Reason);
         // A fixed list of actions (the ask to open the pull request) only offers what is connected.
         var fixedActions = wa.Actions?.Split(',');
         var offered = fixedActions is { Length: > 0 } ? connected.Where(a => fixedActions.Contains(a.Output)).ToList() : connected;
-        var actions = string.Join(",", offered.Select(a => a.Output));
         var listedOutputs = offered.Select(a => a.ToString()).ToList();
         // The item waits on a person before the run will take an
         // answer, so an answer's move back to Running always lands
         // after this one.
-        await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            reason: wa.Reason, actions: string.IsNullOrEmpty(actions) ? null : actions,
-            humanFeedbackReason: wa.Reason, currentLoopRunId: visit.Run.Id);
+        await MoveToNeedsYouAsync(visit.WorkItems, visit.Run, visit.Node.Label, wa.Reason, wa.Reason, ParkedNode.Actions(offered), visit.Token);
         var oldStatus = visit.Run.Status;
         if (!await ParkAtQuestionAsync(visit.Run, visit.EntryStatus, wa, visit.Node.Id, visit.RunNodeId, visit.Store, visit.EventLog))
             return ParkResult.Stop;
@@ -387,16 +402,24 @@ public sealed partial class LoopEngine
     private async Task<ParkResult?> OnWaitingIldAsync(NodeVisit visit, NodeOutcome.WaitingIld wi)
     {
         // Engine has not created a LoopRunNode yet (capacity gate fires before NodeStarting).
-        var transitioned = await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.WaitingForIld,
-            reason: wi.Reason, humanFeedbackReason: HumanFeedbackReasons.AiProviderThrottled);
+        var transitioned = false;
+        try
+        {
+            transitioned = await visit.WorkItems.TransitionAsync(RunActor(visit.Run.Id, visit.Run.WorkItemId, visit.Node.Label), visit.Run.WorkItemId, RemoteWorkItemStatus.WaitingForIld,
+                reason: wi.Reason, humanFeedbackReason: HumanFeedbackReasons.AiProviderThrottled);
+        }
+        catch (Exception ex) when (WorkItemClaims.IsNoAnswer(ex, visit.Token))
+        {
+            _logger.LogWarning(ex, "The WorkItem server did not answer the move of {WorkItemId}", visit.Run.WorkItemId);
+        }
         if (transitioned && visit.EventLog is not null)
             await TrySafe(visit.Run.Id, () => visit.EventLog.AppendAsync(visit.Run.Id, EventType.RunParked, wi.Reason, visit.Node.Id));
         else if (!transitioned)
             // The scheduler only auto-resumes items the server reports as
             // WaitingForIld; with the transition lost this run stays parked
-            // until the next restart's reconciliation.
+            // until the stuck-run watchdog finds that nobody drives it.
             _logger.LogWarning(
-                "Failed to mark work item {WorkItemId} WaitingForIld for run {RunId}; run stays parked until restart",
+                "Failed to mark work item {WorkItemId} WaitingForIld for run {RunId}; run stays parked until the watchdog resumes it",
                 visit.Run.WorkItemId, visit.Run.Id);
         return ParkResult.Stop;
     }
@@ -405,7 +428,7 @@ public sealed partial class LoopEngine
     {
         await CompleteRunNodeAsync(visit.Store, visit.RunNodeId, LoopRunNodeStatus.Succeeded, t.Output, null);
         await _notifier.NodeStateChangedAsync(visit.Run.Id, visit.Node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.Succeeded);
-        await CompleteRunAsync(visit.Run, visit.EntryStatus, visit.Store, visit.WorkItems, visit.EventLog);
+        await CompleteRunAsync(visit);
         return ParkResult.Stop;
     }
 

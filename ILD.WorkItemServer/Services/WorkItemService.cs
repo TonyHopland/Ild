@@ -2,6 +2,8 @@ using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using System.Linq.Expressions;
+using System.Text.Json;
 
 namespace ILD.WorkItemServer.Services;
 
@@ -16,7 +18,7 @@ public interface IWorkItemService
     Task<(WorkItemDto Item, bool Created)> CreateOnceAsync(CreateWorkItemRequest req, string idempotencyKey, CancellationToken ct = default);
     Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default);
 
-    /// <summary>The title and repository of each given item that exists, in one query; an id that does not exist is left out.</summary>
+    /// <summary>The title, repository and repository address of each given item that exists, in one query; an id that does not exist is left out.</summary>
     Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
@@ -28,8 +30,10 @@ public interface IWorkItemService
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives each item that has no Ild block the one given, in one transaction, and skips every other. Nothing changes
-    /// the item's <c>UpdatedAt</c> and no history row is written: this is housekeeping, not an edit. Returns how many it wrote.
+    /// Gives each item what its Ild block lacks of the one given: the whole block, the permissions, the repository address or a
+    /// name. Nothing an item has is overwritten, and an item whose block cannot be read is skipped. Each item is
+    /// written on its own, atomically. Nothing changes the item's <c>UpdatedAt</c> and no history row is written: this is
+    /// housekeeping, not an edit. Returns how many it wrote.
     /// </summary>
     Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default);
 
@@ -65,8 +69,33 @@ public interface IWorkItemService
     /// </returns>
     Task<RecordPullRequestOutcome> RecordPullRequestAsync(string id, RecordPullRequestRequest req, CancellationToken ct = default);
 
+    /// <summary>
+    /// The items asked for and every Ready one, having heartbeated those the caller holds. An ILD without an identity
+    /// heartbeats unclaimed ones; it gets an <see cref="IldTooOldException"/> once one with an identity was seen.
+    /// </summary>
     Task<PollResponse> PollAsync(IReadOnlyList<string> activeIds, CancellationToken ct = default);
+
+    /// <summary>Heartbeats the claims of the caller's live runs and says of each whether the run may go on.</summary>
+    Task<HeartbeatResponse> HeartbeatAsync(HeartbeatRequest req, CancellationToken ct = default);
+
+    /// <summary>Takes back an item the caller held; see <see cref="ResumeClaimRequest"/>. Null when it does not exist.</summary>
+    Task<TransitionResponse?> ResumeClaimAsync(string id, ResumeClaimRequest req, CancellationToken ct = default);
+
+    /// <summary>
+    /// End every claim whose holder was silent for <paramref name="timeout"/>, and hand back the Running and WaitingForIld
+    /// items of an ILD without an identity. The items go to Ready, or to HumanFeedback when the claim had one or the item
+    /// has a pull request. After a time without sweeps every claim gets fresh time instead.
+    /// </summary>
     Task<int> ReclaimStaleAsync(TimeSpan timeout, CancellationToken ct = default);
+
+    /// <summary>Every ILD that ever called, the one seen last first.</summary>
+    Task<IReadOnlyList<InstanceDto>> GetInstancesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The items whose history grew after <paramref name="after"/> by anyone but the caller, the server itself included; none
+    /// when it is null. An item's place on the board, its attachments and default block writes are not in the history.
+    /// </summary>
+    Task<WorkItemChangesDto> GetChangesAsync(long? after, CancellationToken ct = default);
 
     /// <summary>
     /// Promote every <see cref="WorkItemStatus.WorkQueue"/> item whose
@@ -90,11 +119,15 @@ public sealed class WorkItemService : IWorkItemService
 {
     private readonly WorkItemServerDbContext _db;
     private readonly TimeProvider _clock;
+    private readonly WorkItemClaims _claims;
+    private readonly TimeSpan _timeout;
 
-    public WorkItemService(WorkItemServerDbContext db, TimeProvider clock)
+    public WorkItemService(WorkItemServerDbContext db, TimeProvider clock, ClaimTimeout? timeout = null)
     {
         _db = db;
         _clock = clock;
+        _claims = new WorkItemClaims(db, clock);
+        _timeout = (timeout ?? ClaimTimeout.Default).Value;
     }
 
     public Task<WorkItemDto> CreateAsync(CreateWorkItemRequest req, CancellationToken ct = default) => InsertAsync(req, null, ct);
@@ -155,14 +188,16 @@ public sealed class WorkItemService : IWorkItemService
         _db.AddHistorySave(w.Id, WorkItemHistoryKind.Created, WorkItemHistoryFields.Of(_db.Entry(w).CurrentValues), reason: null);
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return WorkItemMapper.ToDto(w);
+        return WorkItemMapper.ToDto(w, WorkItemClaimDto.None);
     }
 
     public async Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
-        => ids.Count == 0
-            ? []
-            : await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
-                .Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId)).ToListAsync(ct);
+    {
+        if (ids.Count == 0) return [];
+        var found = await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
+            .Select(w => new { w.Id, w.Title, w.RepositoryId, w.IldJson }).ToListAsync(ct);
+        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, WorkItemMapper.ReadRepositoryAddress(w.IldJson))).ToList();
+    }
 
     public async Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default)
     {
@@ -176,13 +211,13 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default)
     {
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
+        var w = await _db.WorkItems.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         return w == null ? null : (await WithDetailsAsync(new[] { w }, ct))[0];
     }
 
     /// <summary>
-    /// The items as a read answers them: one extra projected query for any
-    /// number of items, for the attachment metadata (never the bytes). Deliberately not used by
+    /// The items as a read answers them: two extra projected queries for any
+    /// number of items, for the attachment metadata (never the bytes) and the claims' ILDs. Deliberately not used by
     /// <see cref="PollAsync"/>, whose heartbeat carries every active and ready
     /// item and must stay bodiless.
     /// </summary>
@@ -190,12 +225,13 @@ public sealed class WorkItemService : IWorkItemService
     {
         var keys = items.Select(w => w.InternalId).ToList();
         var attachments = await AttachmentMetadata.ReadAsync(_db, keys, ct);
-        return items.Select(w => WorkItemMapper.ToDto(w, attachments[w.InternalId].ToList())).ToList();
+        var claimOf = await _claims.DescriberAsync(items, _timeout, ct);
+        return items.Select(w => WorkItemMapper.ToDto(w, claimOf(w), attachments[w.InternalId].ToList())).ToList();
     }
 
     public async Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default)
     {
-        IQueryable<WorkItem> q = _db.WorkItems;
+        IQueryable<WorkItem> q = _db.WorkItems.AsNoTracking();
         if (status.HasValue) q = q.Where(w => w.Status == status.Value);
         var items = await InBoardOrder(q).ToListAsync(ct);
 
@@ -230,53 +266,149 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        var ids = defaults.Select(d => d.Id).Distinct().ToList();
+        var stored = await _db.WorkItems.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId), ct);
         var written = 0;
         foreach (var item in defaults)
         {
-            if (WorkItemMapper.SerializeIld(item.Ild) is not { } json) continue;
-            written += await _db.WorkItems
-                .Where(x => x.Id == item.Id && (x.IldJson == null || x.IldJson == ""))
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
+            if (item.Ild == null || !stored.TryGetValue(item.Id, out var seen)) continue;
+            var changed = item.ReplacedRepositoryAddress is { } replaced
+                ? item.Ild.RepositoryAddress is { } address && await ReplaceAddressAsync(item, replaced, address, ct)
+                : await FillIldAsync(seen, item, item.Ild, ct);
+            if (changed) written++;
         }
-        await transaction.CommitAsync(ct);
         return written;
     }
 
+    /// <summary>
+    /// Whether the item got <paramref name="address"/> in the place of <paramref name="replaced"/>. Unlike filling in, this goes into the
+    /// history, which keeps the address that is gone.
+    /// </summary>
+    private async Task<bool> ReplaceAddressAsync(IldDefaultDto item, string replaced, string address, CancellationToken ct)
+    {
+        while (true)
+        {
+            var seen = await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
+                .Select(x => new { x.IldJson, x.RepositoryId, x.ClaimInstanceId }).FirstOrDefaultAsync(ct);
+            if (seen == null || await _claims.OtherHolderAsync(seen.ClaimInstanceId, ct) != null) return false;
+            IldBlockDto? block;
+            try
+            {
+                block = WorkItemMapper.ReadIld(seen.IldJson);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            if (block?.RepositoryAddress != replaced || replaced == address) return false;
+            block.RepositoryAddress = address;
+            var json = WorkItemMapper.SerializeIld(block);
+            var repositoryId = item.RepositoryId ?? seen.RepositoryId;
+
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var rows = await _db.WorkItems
+                .Where(x => x.Id == item.Id && x.IldJson == seen.IldJson && x.RepositoryId == seen.RepositoryId
+                    && x.ClaimInstanceId == seen.ClaimInstanceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json).SetProperty(x => x.RepositoryId, repositoryId), ct);
+            if (rows == 0) continue;
+            List<(string, string?)> changes = [(WorkItemHistoryFields.Ild, json)];
+            if (repositoryId != seen.RepositoryId)
+                changes.Add((WorkItemHistoryFields.Repository, WorkItemHistoryFields.Encode(repositoryId)));
+            _db.AddHistorySave(item.Id, WorkItemHistoryKind.Changed, changes, reason: null);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        }
+    }
+
+    /// <summary>The block and what its address and names were worked out from.</summary>
+    private sealed record StoredFacts(string? IldJson, Guid? RepositoryId, string TagsJson, Guid? AiProviderOverrideId);
+
+    /// <summary>
+    /// Whether the item lacked something and got it. The write is conditional on the facts it was worked out from, and
+    /// worked out again when another writer was first.
+    /// </summary>
+    private async Task<bool> FillIldAsync(StoredFacts seen, IldDefaultDto item, IldBlockDto defaults, CancellationToken ct)
+    {
+        while (true)
+        {
+            string? json;
+            var stillTrue = StillTrueOf(seen, item, defaults);
+            try
+            {
+                json = WorkItemMapper.FillIld(seen.IldJson, stillTrue);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            if (json == null) return false;
+            var (seenJson, seenRepositoryId, seenTags, seenOverrideId) = seen;
+            var repositoryId = stillTrue.RepositoryAddress == null ? seenRepositoryId : item.RepositoryId ?? seenRepositoryId;
+            var rows = await _db.WorkItems
+                .Where(x => x.Id == item.Id && x.IldJson == seenJson && x.RepositoryId == seenRepositoryId
+                    && x.TagsJson == seenTags && x.AiProviderOverrideId == seenOverrideId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json).SetProperty(x => x.RepositoryId, repositoryId), ct);
+            if (rows > 0) return true;
+            if (await _db.WorkItems.AsNoTracking().Where(x => x.Id == item.Id)
+                    .Select(x => new StoredFacts(x.IldJson, x.RepositoryId, x.TagsJson, x.AiProviderOverrideId))
+                    .FirstOrDefaultAsync(ct) is not { } now) return false;
+            seen = now;
+        }
+    }
+
+    /// <summary>The defaults without the parts whose expectation the item no longer meets.</summary>
+    private static IldBlockDto StillTrueOf(StoredFacts seen, IldDefaultDto item, IldBlockDto defaults) => new()
+    {
+        Version = defaults.Version,
+        Permissions = defaults.Permissions,
+        RepositoryAddress = item.ExpectedRepositoryId is { } repository && repository != seen.RepositoryId ? null : defaults.RepositoryAddress,
+        LoopName = item.ExpectedTags is { } tags && !SameTags(tags, WorkItemMapper.DeserializeTags(seen.TagsJson)) ? null : defaults.LoopName,
+        AgentName = item.ExpectedAiProviderOverrideId is { } agent && agent != seen.AiProviderOverrideId ? null : defaults.AgentName,
+        Extra = defaults.Extra,
+    };
+
+    private static bool SameTags(IReadOnlyList<string> a, IReadOnlyList<string> b) => a.ToHashSet().SetEquals(b);
+
     public async Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default)
     {
-        // A compare-and-set on the Ild block (ADR-0049): the row is written first, conditional on the stored
-        // block being the expected one, so the write lock is held from the check until the commit and nothing
-        // can change the block between them. Nothing else is written, nor any history, when it does not match.
-        // The same holds for the editable fields the request expects: they are compared in memory under that lock.
-        var conditional = req.ExpectedIld != null || req.ExpectNoIld;
-        await using var transaction = conditional || req.Expected != null
-            ? await _db.Database.BeginTransactionAsync(ct)
-            : null;
-        if (transaction != null)
+        // Everything the update expects (the holder, the Ild block of a compare-and-set (ADR-0049), the editable fields) is
+        // compared under the row lock, which is held until the commit, so nothing can change in between. Nothing is
+        // written, nor any history, when it does not match.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (req.BranchNameOverride != null) await _claims.TakeTurnAsync(ct);
+        if (await _claims.LockAsync(id, ct) is not { } w) return null;
+        await _claims.EnsureWritableAsync(w.ClaimInstanceId, ct);
+        if (req.ExpectedIld != null || req.ExpectNoIld)
         {
-            // The row is written first so the write lock is held from here to the commit; the block is then
-            // compared by what it means (the version, the permissions after defaults, the extra members), as a
-            // block stored in another shape (an old block, other key order or spacing) never equals re-serialized text.
-            var now = _clock.GetUtcNow().UtcDateTime;
-            var touched = await _db.WorkItems
-                .Where(x => x.Id == id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAt, now), ct);
-            if (touched == 0) return null;
-            if (conditional)
-            {
-                var stored = await _db.WorkItems.AsNoTracking().Where(x => x.Id == id).Select(x => x.IldJson).FirstAsync(ct);
-                var current = WorkItemMapper.ReadIld(new WorkItem { IldJson = stored });
-                var expected = req.ExpectNoIld ? null : WorkItemMapper.ReadingDefaults(req.ExpectedIld);
-                if (!WorkItemMapper.SameIld(current, expected)) throw new IldBlockConflictException(id);
-            }
+            var expected = req.ExpectNoIld ? null : WorkItemMapper.ReadingDefaults(req.ExpectedIld);
+            // Compared by what it means: a block stored in another shape (an old block, other key order or spacing) never
+            // equals re-serialized text.
+            if (!WorkItemMapper.SameIld(WorkItemMapper.ReadIld(w), expected)) throw new IldBlockConflictException(id);
         }
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null) return null;
-        if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(WorkItemMapper.ReadIld(w), req.Ild) is { } replaceError)
+        var changesRepository = req.RepositoryId != null && req.RepositoryId != w.RepositoryId;
+        // An ILD from before the names sends no block, and the loop its new tags choose or its new agent is another one.
+        var changesLoop = req.Ild == null && req.Tags != null && !SameTags(req.Tags, WorkItemMapper.ReadTags(w));
+        var changesAgent = req.Ild == null && req.AiProviderOverride is { } mode
+            && (mode != w.AiProviderOverride || req.AiProviderOverrideId != w.AiProviderOverrideId);
+        var storedIld = req.Ild != null || changesRepository || changesLoop || changesAgent ? WorkItemMapper.ReadIld(w) : null;
+        // The stored address names the repository the item leaves, and an ILD from before addresses does not send the new one.
+        var clearsAddress = changesRepository && storedIld?.RepositoryAddress != null;
+        var clearsLoop = changesLoop && storedIld?.LoopName != null;
+        var clearsAgent = changesAgent && storedIld?.AgentName != null;
+        if (clearsAddress) storedIld!.RepositoryAddress = null;
+        if (clearsLoop) storedIld!.LoopName = null;
+        if (clearsAgent) storedIld!.AgentName = null;
+        if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(storedIld, req.Ild) is { } replaceError)
             throw new InvalidIldBlockException(replaceError);
         if (req.Expected != null && !Holds(w, req.Expected))
             throw new WorkItemFieldsConflictException(id);
+        if (w.ClaimInstanceId != null && WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride) is { } newBranch && newBranch != w.BranchNameOverride)
+        {
+            var address = req.Ild != null ? req.Ild.RepositoryAddress : clearsAddress ? null : WorkItemMapper.ReadRepositoryAddress(w.IldJson);
+            if (await _claims.BranchInUseAsync(w, newBranch, address, ct) is { } inUse) throw new BranchInUseException(inUse);
+        }
 
         if (req.Title != null) w.Title = req.Title;
         if (req.Description != null) w.Description = req.Description;
@@ -305,6 +437,8 @@ public sealed class WorkItemService : IWorkItemService
             w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
         if (req.Ild != null)
             WorkItemMapper.WriteIld(w, req.Ild);
+        else if (clearsAddress || clearsLoop || clearsAgent)
+            WorkItemMapper.WriteIld(w, storedIld);
         // Not retroactive either: a run pins the repository it was created on.
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;
         if (req.AddDependencies != null || req.RemoveDependencies != null)
@@ -316,7 +450,7 @@ public sealed class WorkItemService : IWorkItemService
         if (req.Reason != null) _db.SetHistoryReason(w, req.Reason);
         w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(ct);
-        if (transaction != null) await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         return (await WithDetailsAsync(new[] { w }, ct))[0];
     }
 
@@ -333,80 +467,175 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
     {
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null) return false;
-        _db.WorkItems.Remove(w);
-        await _db.SaveChangesAsync(ct);
+        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+        {
+            if (await _claims.LockAsync(id, ct) is not { } w) return false;
+            await _claims.EnsureWritableAsync(w.ClaimInstanceId, ct);
+            _db.WorkItems.Remove(w);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
 
         // Scrub the deleted id from every other item's dependency list. A
         // dangling reference would otherwise wedge a dependent forever: a
-        // Running claim requires every dependency row to exist and be Done
-        // (ClaimRunningAsync), so a pointer to a now-missing item is permanently
-        // unsatisfiable and never gets cleaned up.
-        var dependents = (await _db.WorkItems.ToListAsync(ct))
+        // Running claim requires every dependency row to exist and be Done, so a
+        // pointer to a now-missing item is permanently unsatisfiable and never
+        // gets cleaned up. The server does this for items other ILDs hold too.
+        var reason = $"dependency {id} deleted";
+        var dependents = (await _db.WorkItems.AsNoTracking().OrderBy(x => x.InternalId).ToListAsync(ct))
             .Where(x => WorkItemMapper.ReadDependencies(x).Contains(id))
             .ToList();
-        if (dependents.Count > 0)
+        foreach (var dependent in dependents)
         {
-            var now = _clock.GetUtcNow().UtcDateTime;
-            foreach (var d in dependents)
-            {
-                var deps = WorkItemMapper.ReadDependencies(d).Where(depId => depId != id).ToList();
-                WorkItemMapper.WriteDependencies(d, deps);
-                d.UpdatedAt = now;
-                _db.SetHistoryReason(d, $"dependency {id} deleted");
-            }
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            if (await _claims.LockAsync(dependent.Id, ct) is not { } d) continue;
+            WorkItemMapper.WriteDependencies(d, WorkItemMapper.ReadDependencies(d).Where(depId => depId != id).ToList());
+            d.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
+            _db.SetHistoryReason(d, reason);
             await _db.SaveChangesAsync(ct);
-
-            // Dropping the dependency may have satisfied a WorkQueue dependent's
-            // last outstanding requirement; promote any that are now ready.
-            await PromoteWorkQueueItemsAsync(
-                dependents.Where(d => d.Status == WorkItemStatus.WorkQueue).ToList(), $"dependency {id} deleted", ct);
+            await transaction.CommitAsync(ct);
         }
 
+        // Dropping the dependency may have satisfied a WorkQueue dependent's
+        // last outstanding requirement; promote any that are now ready.
+        if (dependents.Count > 0)
+        {
+            var ids = dependents.Select(d => d.Id).ToList();
+            await PromoteWorkQueueItemsAsync(await QueuedAsync(w => ids.Contains(w.Id), ct), reason, ct);
+        }
         return true;
     }
 
     public async Task<TransitionResponse> TransitionAsync(string id, TransitionRequest req, CancellationToken ct = default)
     {
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null)
-            return new TransitionResponse { Success = false, ActualStatus = WorkItemStatus.Backlog, Reason = "Not found" };
-        return await ApplyTransitionAsync(w, req, ct);
+        TransitionResponse moved;
+        await using (var transaction = await _db.Database.BeginTransactionAsync(ct))
+        {
+            // Running, or a run's number, may end with the caller holding an item it did not hold.
+            if (req.TargetStatus == WorkItemStatus.Running || req.ClaimNumber != null) await _claims.TakeTurnAsync(ct);
+            if (await _claims.LockAsync(id, ct) is not { } w)
+                return new TransitionResponse { Success = false, ActualStatus = WorkItemStatus.Backlog, Reason = "Not found" };
+            moved = await ApplyTransitionAsync(w, req, ct);
+            if (!moved.Success) return moved;
+            await transaction.CommitAsync(ct);
+        }
+        if (req.TargetStatus == WorkItemStatus.Done)
+            await PromoteReadyDependentsAsync(id, ct);
+        return moved;
     }
 
+    public async Task<TransitionResponse?> ResumeClaimAsync(string id, ResumeClaimRequest req, CancellationToken ct = default)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await _claims.TakeTurnAsync(ct);
+        if (await _claims.LockAsync(id, ct) is not { } w) return null;
+        if (_db.CallerInstanceId == null) return Refused(w, WorkItemClaims.TooOld);
+        if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
+
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct)) return Refused(w, WorkItemClaims.AnotherServer);
+        if (!_claims.MayResume(w, req.Number)) return Refused(w, MovedSinceClaimed);
+
+        var wasHeld = _claims.IsHeldByCaller(w);
+        var branch = WorkItemClaims.BranchOfRun(w, req.Branch);
+        if (!wasHeld && await BranchInUseAsync(w, branch, ct) is { } inUse) return RefusedForBranch(w, inUse);
+
+        // The dependencies are not looked at: the run had started already.
+        _claims.TakeBack(w, branch);
+        await WriteStatusAsync(w, req.Status, req.Actions, req.Reason, claimChanged: !wasHeld, ct);
+        await transaction.CommitAsync(ct);
+        return Moved(w);
+    }
+
+    private Task<string?> BranchInUseAsync(WorkItem w, string? branch, CancellationToken ct)
+        => _claims.BranchInUseAsync(w, branch, WorkItemMapper.ReadRepositoryAddress(w.IldJson), ct);
+
+    private const string DependenciesNotSatisfied = "Dependencies not satisfied";
+
+    private const string MovedSinceClaimed = "The work item was moved since this ILD claimed it";
+
+    private static TransitionResponse Refused(WorkItem w, string reason) => new() { Success = false, ActualStatus = w.Status, Reason = reason };
+
+    private static TransitionResponse RefusedForBranch(WorkItem w, string reason)
+        => new() { Success = false, ActualStatus = w.Status, Reason = reason, Refusal = TransitionResponse.BranchInUse };
+
+    private static TransitionResponse RefusedAsClaimed(WorkItem w, string claimedBy)
+        => new() { Success = false, ActualStatus = w.Status, Reason = WorkItemClaimedException.MessageFor(claimedBy), ClaimedBy = claimedBy };
+
+    private TransitionResponse Moved(WorkItem w)
+        => new() { Success = true, ActualStatus = w.Status, ClaimNumber = _claims.IsHeldByCaller(w) ? w.ClaimNumber : null };
+
+    /// <summary>
+    /// Moves the item, whose row the caller has locked, or refuses to and changes nothing. A move to Done leaves the
+    /// promotion of its dependents to the caller, for after the commit: two dependencies finishing at once would each
+    /// miss the other while neither is committed.
+    /// </summary>
     private async Task<TransitionResponse> ApplyTransitionAsync(WorkItem w, TransitionRequest req, CancellationToken ct)
     {
-        // Running is the only validated transition: dependency check + atomic claim.
-        if (req.TargetStatus == WorkItemStatus.Running)
-            return await ClaimRunningAsync(w, req.Reason, ct);
+        if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other) return RefusedAsClaimed(w, other);
+        if (await _claims.IsTooOldAsync(ct)) return Refused(w, WorkItemClaims.TooOld);
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct)) return Refused(w, WorkItemClaims.AnotherServer);
+        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number)) return Refused(w, MovedSinceClaimed);
 
-        var now = _clock.GetUtcNow().UtcDateTime;
-        var entersDone = req.TargetStatus == WorkItemStatus.Done && w.Status != WorkItemStatus.Done;
-        w.Status = req.TargetStatus;
-        w.UpdatedAt = now;
-        if (entersDone) w.Priority = await PriorityAboveEveryItemAsync(ct);
+        var wasHeld = _claims.IsHeldByCaller(w);
+        var takesBack = req.ClaimNumber != null && !wasHeld;
+        // Running is the only validated target: it needs the dependencies done, and from an unclaimed item it is a claim.
+        // A run that takes its item back had started already.
+        if (req.TargetStatus == WorkItemStatus.Running && !takesBack && await WhyNotToRunningAsync(w, ct) is { } refused) return refused;
+        var branch = WorkItemClaims.BranchOfRun(w, req.Branch);
+        if (takesBack && WorkItemClaims.KeepsClaim(req.TargetStatus, req.Release) && await BranchInUseAsync(w, branch, ct) is { } inUse)
+            return RefusedForBranch(w, inUse);
 
-        if (req.TargetStatus == WorkItemStatus.HumanFeedback && req.Actions != null)
-            w.HumanFeedbackActions = req.Actions;
-        else if (req.TargetStatus != WorkItemStatus.HumanFeedback)
+        if (req.ClaimNumber != null) _claims.TakeBack(w, branch);
+        _claims.ApplyMove(w, req.TargetStatus, req.Release);
+        await WriteStatusAsync(w, req.TargetStatus, req.Actions, req.Reason, claimChanged: takesBack || wasHeld != _claims.IsHeldByCaller(w), ct);
+        return Moved(w);
+    }
+
+    private async Task<TransitionResponse?> WhyNotToRunningAsync(WorkItem w, CancellationToken ct)
+    {
+        if (w.Status == WorkItemStatus.Running) return Refused(w, "Already claimed");
+        if (_db.CallerInstanceId != null && !_claims.IsHeldByCaller(w))
+        {
+            if (w.Status != WorkItemStatus.Ready) return Refused(w, "Only a Ready item can be claimed");
+            if (await _claims.AreClaimsHeldBackAsync(ct)) return Refused(w, WorkItemClaims.ClaimsHeldBack);
+            if (await _claims.BranchInUseAsync(w, ct) is { } inUse) return RefusedForBranch(w, inUse);
+        }
+        // A dependency reopened since the run started is no reason to keep the holder from its own item.
+        return _claims.IsHeldByCaller(w) || await DependenciesDoneAsync(w, ct) ? null : Refused(w, DependenciesNotSatisfied);
+    }
+
+    private async Task<bool> DependenciesDoneAsync(WorkItem w, CancellationToken ct)
+    {
+        var depIds = WorkItemMapper.ReadDependencies(w);
+        return depIds.Count == 0
+            || await _db.WorkItems.CountAsync(x => depIds.Contains(x.Id) && x.Status == WorkItemStatus.Done, ct) == depIds.Count;
+    }
+
+    private async Task WriteStatusAsync(
+        WorkItem w, WorkItemStatus target, string? actions, string? reason, bool claimChanged, CancellationToken ct)
+    {
+        var sameStatus = w.Status == target;
+        if (target == WorkItemStatus.Done && !sameStatus) w.Priority = await PriorityAboveEveryItemAsync(ct);
+        w.Status = target;
+        w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
+
+        if (target != WorkItemStatus.HumanFeedback)
+        {
             w.HumanFeedbackActions = null;
+            w.StatusReason = null;
+        }
+        else
+        {
+            if (actions != null) w.HumanFeedbackActions = actions;
+            var given = WorkItemHistoryFields.NormalizeReason(reason);
+            if (given != null || !sameStatus) w.StatusReason = given;
+        }
 
-        if (req.TargetStatus == WorkItemStatus.Done || req.TargetStatus == WorkItemStatus.Ready)
-            w.LastHeartbeatAt = null;
-
-        _db.SetHistoryReason(w, req.Reason);
+        // History tracks no claims, so one that begins or ends in place leaves a row with the status it stays in.
+        if (sameStatus && claimChanged)
+            _db.AddHistorySave(w.Id, WorkItemHistoryKind.Changed, [(WorkItemHistoryFields.Status, WorkItemHistoryFields.Encode(target))], reason);
+        _db.SetHistoryReason(w, reason);
         await _db.SaveChangesAsync(ct);
-
-        // Once an item is Done, any WorkQueue item that was waiting on it may now
-        // have all its dependencies satisfied. Promote those to Ready so the
-        // scheduler picks them up on its next poll, instead of waiting for a
-        // human nudge or the stale-reclaim sweep. Done is persisted above first
-        // so the readiness check below reads the up-to-date dependency status.
-        if (req.TargetStatus == WorkItemStatus.Done)
-            await PromoteReadyDependentsAsync(w.Id, ct);
-
-        return new TransitionResponse { Success = true, ActualStatus = w.Status };
     }
 
     /// <summary>
@@ -414,34 +643,33 @@ public sealed class WorkItemService : IWorkItemService
     /// dependencies are now all <see cref="WorkItemStatus.Done"/> to
     /// <see cref="WorkItemStatus.Ready"/>. Called after a work item reaches Done
     /// so its dependents auto-flow into the run queue. Backlog dependents are
-    /// deliberately left untouched — they still require human approval to enter
+    /// deliberately left untouched: they still require human approval to enter
     /// the work queue.
     /// </summary>
     private async Task PromoteReadyDependentsAsync(string completedId, CancellationToken ct)
     {
-        var dependents = (await _db.WorkItems
-                .Where(w => w.Status == WorkItemStatus.WorkQueue)
-                .ToListAsync(ct))
-            .Where(w => WorkItemMapper.ReadDependencies(w).Contains(completedId))
-            .ToList();
+        var dependents = (await QueuedAsync(null, ct)).Where(w => WorkItemMapper.ReadDependencies(w).Contains(completedId)).ToList();
         await PromoteWorkQueueItemsAsync(dependents, $"dependency {completedId} done", ct);
     }
 
     /// <inheritdoc />
     public async Task<int> ReconcileWorkQueueAsync(CancellationToken ct = default)
+        => await PromoteWorkQueueItemsAsync(await QueuedAsync(null, ct), "dependencies done", ct);
+
+    private Task<List<WorkItem>> QueuedAsync(Expression<Func<WorkItem, bool>>? which, CancellationToken ct)
     {
-        var candidates = await _db.WorkItems
-            .Where(w => w.Status == WorkItemStatus.WorkQueue)
-            .ToListAsync(ct);
-        return await PromoteWorkQueueItemsAsync(candidates, "dependencies done", ct);
+        var queued = _db.WorkItems.AsNoTracking().Where(w => w.Status == WorkItemStatus.WorkQueue);
+        if (which != null) queued = queued.Where(which);
+        return queued.OrderBy(w => w.InternalId).ToListAsync(ct);
     }
 
     /// <summary>
     /// Promote each supplied <see cref="WorkItemStatus.WorkQueue"/> candidate
     /// whose dependencies are all <see cref="WorkItemStatus.Done"/> (an item
     /// with no dependencies is trivially satisfied) to
-    /// <see cref="WorkItemStatus.Ready"/>. Returns the number promoted.
-    /// Backlog dependents are never passed in by callers — they still require
+    /// <see cref="WorkItemStatus.Ready"/>. Returns the number promoted: one that
+    /// left the queue or got other dependencies since it was read is not.
+    /// Backlog dependents are never passed in by callers: they still require
     /// human approval to enter the work queue. <paramref name="reason"/> goes on
     /// each promotion's history.
     /// </summary>
@@ -458,98 +686,46 @@ public sealed class WorkItemService : IWorkItemService
             .Select(w => new { w.Id, w.Status })
             .ToDictionaryAsync(x => x.Id, x => x.Status, ct);
 
-        var now = _clock.GetUtcNow().UtcDateTime;
         var promoted = 0;
         foreach (var w in candidates)
         {
             var allDone = WorkItemMapper.ReadDependencies(w)
                 .All(id => statusById.TryGetValue(id, out var s) && s == WorkItemStatus.Done);
             if (!allDone) continue;
-            w.Status = WorkItemStatus.Ready;
-            w.UpdatedAt = now;
-            w.LastHeartbeatAt = null;
-            _db.SetHistoryReason(w, reason);
+            var now = _clock.GetUtcNow().UtcDateTime;
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var rows = await _db.WorkItems
+                .Where(x => x.InternalId == w.InternalId && x.Status == WorkItemStatus.WorkQueue && x.DependenciesJson == w.DependenciesJson)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Status, WorkItemStatus.Ready)
+                    .SetProperty(x => x.UpdatedAt, now)
+                    .SetProperty(x => x.LastHeartbeatAt, (DateTime?)null), ct);
+            if (rows == 0) continue;
+            _db.AddHistorySave(w.Id, WorkItemHistoryKind.Changed,
+                [(WorkItemHistoryFields.Status, WorkItemHistoryFields.Encode(WorkItemStatus.Ready))], reason);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             promoted++;
         }
-
-        if (promoted > 0)
-            await _db.SaveChangesAsync(ct);
         return promoted;
-    }
-
-    /// <summary>
-    /// Claim an item into <see cref="WorkItemStatus.Running"/> for exactly one
-    /// caller. The claim is a single conditional UPDATE (<c>WHERE Id == id AND
-    /// Status != Running</c>): when two clients read the same item as unclaimed
-    /// and both try to claim, the database serializes the writes so only the
-    /// first flips a row — every later attempt updates zero rows and is rejected
-    /// with "Already claimed". This is the atomicity the read-then-write guard
-    /// could not provide. A won claim writes its status history in the same
-    /// transaction; a lost one writes none.
-    /// </summary>
-    private async Task<TransitionResponse> ClaimRunningAsync(WorkItem w, string? reason, CancellationToken ct)
-    {
-        var depIds = WorkItemMapper.ReadDependencies(w);
-        if (depIds.Count > 0)
-        {
-            var deps = await _db.WorkItems
-                .Where(x => depIds.Contains(x.Id))
-                .Select(x => x.Status)
-                .ToListAsync(ct);
-            if (deps.Count != depIds.Count || deps.Any(s => s != WorkItemStatus.Done))
-            {
-                return new TransitionResponse
-                {
-                    Success = false,
-                    ActualStatus = w.Status,
-                    Reason = "Dependencies not satisfied",
-                };
-            }
-        }
-
-        // Running bumps the heartbeat so the stale detector treats the claim as
-        // fresh from the very first poll, and clears any prior HumanFeedback
-        // actions — mirroring the shared transition path for non-Running states.
-        var now = _clock.GetUtcNow().UtcDateTime;
-        // A claim made as part of a reorder joins the reorder's transaction.
-        await using var transaction = _db.Database.CurrentTransaction is null
-            ? await _db.Database.BeginTransactionAsync(ct)
-            : null;
-        var claimed = await _db.WorkItems
-            .Where(x => x.Id == w.Id && x.Status != WorkItemStatus.Running)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.Status, WorkItemStatus.Running)
-                .SetProperty(x => x.UpdatedAt, now)
-                .SetProperty(x => x.LastHeartbeatAt, now)
-                .SetProperty(x => x.HumanFeedbackActions, (string?)null), ct);
-
-        if (claimed == 0)
-        {
-            return new TransitionResponse
-            {
-                Success = false,
-                ActualStatus = WorkItemStatus.Running,
-                Reason = "Already claimed",
-            };
-        }
-
-        _db.AddHistorySave(w.Id, WorkItemHistoryKind.Changed,
-            [(WorkItemHistoryFields.Status, WorkItemHistoryFields.Encode(WorkItemStatus.Running))], reason);
-        await _db.SaveChangesAsync(ct);
-        if (transaction is not null) await transaction.CommitAsync(ct);
-
-        // The conditional UPDATE bypasses the change tracker, so the entity we
-        // loaded above still holds its pre-claim state. Reload it from the row
-        // we just wrote so any further use of this context sees the claim.
-        await _db.Entry(w).ReloadAsync(ct);
-        return new TransitionResponse { Success = true, ActualStatus = WorkItemStatus.Running };
     }
 
     public async Task<ReorderWorkItemResponse> ReorderAsync(string id, ReorderWorkItemRequest req, CancellationToken ct = default)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null) return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.NotFound };
+        await _claims.TakeTurnAsync(ct);
+        if (await _claims.LockAsync(id, ct) is not { } w) return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.NotFound };
+        if (await _claims.OtherHolderAsync(w.ClaimInstanceId, ct) is { } other)
+            return new ReorderWorkItemResponse
+            {
+                Outcome = ReorderWorkItemOutcome.TransitionRefused,
+                Reason = WorkItemClaimedException.MessageFor(other),
+                ClaimedBy = other,
+            };
+        if (await _claims.IsOfAnotherServerAsync(req.ServerId, ct))
+            return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = WorkItemClaims.AnotherServer };
+        if (req.ClaimNumber is { } number && !_claims.MayMoveAsRun(w, number))
+            return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = MovedSinceClaimed };
 
         var above = req.AboveId is null ? null : await BoardKeyOfAsync(req.AboveId, ct);
         var below = req.BelowId is null ? null : await BoardKeyOfAsync(req.BelowId, ct);
@@ -567,12 +743,17 @@ public sealed class WorkItemService : IWorkItemService
                 TargetStatus = target,
                 Actions = req.Actions,
                 Reason = req.Reason,
+                Release = req.Release,
+                ClaimNumber = req.ClaimNumber,
+                ServerId = req.ServerId,
+                Branch = req.Branch,
             }, ct);
             if (!moved.Success)
                 return new ReorderWorkItemResponse { Outcome = ReorderWorkItemOutcome.TransitionRefused, Reason = moved.Reason };
             if (entersDone)
             {
                 await transaction.CommitAsync(ct);
+                await PromoteReadyDependentsAsync(id, ct);
                 return new ReorderWorkItemResponse
                 {
                     Outcome = ReorderWorkItemOutcome.Moved,
@@ -658,8 +839,9 @@ public sealed class WorkItemService : IWorkItemService
     public async Task<bool> AddDependencyAsync(string id, string dependencyId, CancellationToken ct = default)
     {
         if (id == dependencyId) return false;
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null) return false;
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (await _claims.LockAsync(id, ct) is not { } w) return false;
+        await _claims.EnsureWritableAsync(w.ClaimInstanceId, ct);
         var depExists = await _db.WorkItems.AnyAsync(x => x.Id == dependencyId, ct);
         if (!depExists) return false;
 
@@ -669,24 +851,27 @@ public sealed class WorkItemService : IWorkItemService
         WorkItemMapper.WriteDependencies(w, deps);
         w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
 
     public async Task<bool> RemoveDependencyAsync(string id, string dependencyId, CancellationToken ct = default)
     {
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (w == null) return false;
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (await _claims.LockAsync(id, ct) is not { } w) return false;
+        await _claims.EnsureWritableAsync(w.ClaimInstanceId, ct);
         var deps = WorkItemMapper.ReadDependencies(w).ToList();
         if (!deps.Remove(dependencyId)) return false;
         WorkItemMapper.WriteDependencies(w, deps);
         w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
 
     public async Task<IReadOnlyList<string>?> GetDependenciesAsync(string id, CancellationToken ct = default)
     {
-        var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
+        var w = await _db.WorkItems.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         return w == null ? null : WorkItemMapper.ReadDependencies(w);
     }
 
@@ -777,50 +962,53 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<PollResponse> PollAsync(IReadOnlyList<string> activeIds, CancellationToken ct = default)
     {
-        var now = _clock.GetUtcNow().UtcDateTime;
-
-        var active = activeIds.Count == 0
-            ? new List<WorkItem>()
-            : await _db.WorkItems.Where(w => activeIds.Contains(w.Id)).ToListAsync(ct);
-
-        // Heartbeat: every active item the caller still considers theirs gets
-        // its LastHeartbeatAt refreshed.
-        foreach (var w in active)
-            w.LastHeartbeatAt = now;
-
-        var ready = await InBoardOrder(_db.WorkItems.Where(w => w.Status == WorkItemStatus.Ready))
+        var active = new List<WorkItem>();
+        if (activeIds.Count > 0)
+        {
+            if (await _claims.IsTooOldAsync(ct)) throw new IldTooOldException();
+            await _claims.BeatPolledAsync(activeIds, ct);
+            active = await _db.WorkItems.AsNoTracking().Where(w => activeIds.Contains(w.Id)).ToListAsync(ct);
+        }
+        var ready = await InBoardOrder(_db.WorkItems.AsNoTracking().Where(w => w.Status == WorkItemStatus.Ready))
             .ToListAsync(ct);
-
-        if (active.Count > 0)
-            await _db.SaveChangesAsync(ct);
+        var claimOf = await _claims.DescriberAsync([.. active, .. ready], _timeout, ct);
 
         return new PollResponse
         {
-            ActiveItems = active.Select(WorkItemMapper.ToDto).ToList(),
-            ReadyItems = ready.Select(WorkItemMapper.ToDto).ToList(),
+            ActiveItems = active.Select(w => WorkItemMapper.ToDto(w, claimOf(w))).ToList(),
+            ReadyItems = ready.Select(w => WorkItemMapper.ToDto(w, claimOf(w))).ToList(),
         };
     }
 
-    public async Task<int> ReclaimStaleAsync(TimeSpan timeout, CancellationToken ct = default)
-    {
-        var cutoff = _clock.GetUtcNow().UtcDateTime - timeout;
-        var stale = await _db.WorkItems
-            .Where(w => (w.Status == WorkItemStatus.Running
-                      || w.Status == WorkItemStatus.WaitingForIld)
-                    && w.LastHeartbeatAt != null
-                    && w.LastHeartbeatAt < cutoff)
-            .ToListAsync(ct);
+    public Task<int> ReclaimStaleAsync(TimeSpan timeout, CancellationToken ct = default) => _claims.EndSilentClaimsAsync(timeout, ct);
 
-        foreach (var w in stale)
-        {
-            _db.SetHistoryReason(w, $"no heartbeat since {w.LastHeartbeatAt:u}");
-            w.Status = WorkItemStatus.Ready;
-            w.LastHeartbeatAt = null;
-            w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
-        }
-        if (stale.Count > 0)
-            await _db.SaveChangesAsync(ct);
-        return stale.Count;
+    public async Task<HeartbeatResponse> HeartbeatAsync(HeartbeatRequest req, CancellationToken ct = default)
+    {
+        if (_db.CallerInstanceId == null) throw new IldTooOldException();
+        return await _claims.HeartbeatAsync(req.Held, ct);
+    }
+
+    public async Task<IReadOnlyList<InstanceDto>> GetInstancesAsync(CancellationToken ct = default)
+        => (await _db.Instances.AsNoTracking().OrderByDescending(i => i.LastSeenAt).ToListAsync(ct))
+            .Select(i => new InstanceDto(i.Name, i.Url, i.LastSeenAt, i.Id == _db.CallerInstanceId)).ToList();
+
+    /// <summary>
+    /// How old a history row must be to be answered as a change. Rows get their ids before they are committed, so a
+    /// younger row may still have a lower id missing in front of it, which a caller told to go on from it never sees.
+    /// </summary>
+    private static readonly TimeSpan ChangesSettleAfter = TimeSpan.FromSeconds(3);
+
+    public async Task<WorkItemChangesDto> GetChangesAsync(long? after, CancellationToken ct = default)
+    {
+        var settled = _clock.GetUtcNow().UtcDateTime - ChangesSettleAfter;
+        var latest = await _db.WorkItemHistoryEntries.Where(e => e.Timestamp <= settled)
+            .OrderByDescending(e => e.Id).Select(e => e.Id).FirstOrDefaultAsync(ct);
+        if (after == null || after >= latest) return new WorkItemChangesDto(latest, []);
+        var caller = _db.CallerInstanceId;
+        var ids = await _db.WorkItemHistoryEntries
+            .Where(e => e.Id > after && e.Id <= latest && (caller == null || e.InstanceId != caller))
+            .Select(e => e.WorkItemId).Distinct().ToListAsync(ct);
+        return new WorkItemChangesDto(latest, ids);
     }
 
     public async Task<IReadOnlyList<WorkItemHistoryEntryDto>?> GetHistoryAsync(string id, CancellationToken ct = default)
@@ -862,6 +1050,9 @@ public sealed class WorkItemService : IWorkItemService
         return history;
     }
 }
+
+/// <summary>An ILD without an identity asked for what only one with an identity may still do.</summary>
+public sealed class IldTooOldException() : Exception(WorkItemClaims.TooOld);
 
 /// <summary>An update expected the item's editable fields to be what they were and one was not, so nothing was written.</summary>
 public sealed class WorkItemFieldsConflictException(string workItemId)

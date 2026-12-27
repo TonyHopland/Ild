@@ -3,8 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.WorkItemServer.Services;
 
 /// <summary>
-/// Reads and locks on a work item's row for the services that hang rows off it
-/// (attachments) and address it by its textual id.
+/// Reads and locks on a work item's row, for the writers that decide something from what the row holds.
 /// </summary>
 internal static class WorkItemRows
 {
@@ -16,14 +15,14 @@ internal static class WorkItemRows
 
     /// <summary>
     /// Take the work item's row for the rest of the transaction, so a
-    /// read-then-write against its children cannot interleave with another one
+    /// read-then-write against it or its children cannot interleave with another one
     /// for the same item. Written as an update to the row's own value: it
     /// changes nothing, and Postgres holds the row for any update (FOR NO KEY
     /// UPDATE) until the transaction ends, while inserts that only reference the
     /// row through a foreign key still go ahead. Returns 0 when the item is gone,
     /// in the same round trip.
     /// </summary>
-    public static Task<int> ClaimAsync(WorkItemServerDbContext db, int workItemKey, CancellationToken ct)
+    public static Task<int> LockAsync(WorkItemServerDbContext db, int workItemKey, CancellationToken ct)
         => db.WorkItems
             .Where(w => w.InternalId == workItemKey)
             .ExecuteUpdateAsync(s => s.SetProperty(w => w.UpdatedAt, w => w.UpdatedAt), ct);

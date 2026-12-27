@@ -93,10 +93,22 @@ internal static class WorkItemMapper
     /// reading it as null would report "no permissions yet", the state in which ILD writes the repository defaults
     /// over whatever the item had. The column is only written from a validated block.
     /// </summary>
-    public static IldBlockDto? ReadIld(WorkItem w)
+    public static IldBlockDto? ReadIld(string? ildJson)
+        => string.IsNullOrEmpty(ildJson) ? null : ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(ildJson, JsonOpts));
+
+    public static IldBlockDto? ReadIld(WorkItem w) => ReadIld(w.IldJson);
+
+    /// <summary>The address in the block. Null as well for a block that cannot be read, so that one item does not take a read of several with it.</summary>
+    public static string? ReadRepositoryAddress(string? ildJson)
     {
-        if (string.IsNullOrEmpty(w.IldJson)) return null;
-        return ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts));
+        try
+        {
+            return ReadIld(ildJson)?.RepositoryAddress;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
@@ -117,12 +129,14 @@ internal static class WorkItemMapper
         return ild;
     }
 
-    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults and the extra members, whatever their text.</summary>
+    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults, the repository address, the loop and agent names and the extra members, whatever their text.</summary>
     public static bool SameIld(IldBlockDto? a, IldBlockDto? b)
     {
         if (a == null || b == null) return a == null && b == null;
         return a.Version == b.Version
             && SamePermissions(a.Permissions, b.Permissions)
+            && a.RepositoryAddress == b.RepositoryAddress
+            && a.LoopName == b.LoopName && a.AgentName == b.AgentName
             && SameMembers(a.Extra, b.Extra);
     }
 
@@ -148,8 +162,8 @@ internal static class WorkItemMapper
     public static void WriteIld(WorkItem w, IldBlockDto? ild) => w.IldJson = SerializeIld(ild);
 
     /// <summary>
-    /// Why a block cannot be stored, or null: its version is at least 1, and its permissions, when present, give
-    /// all five values (ADR-0049).
+    /// Why a block cannot be stored, or null: its version is at least 1, its permissions, when present, give
+    /// all five values (ADR-0049), and its repository address and names, when present, are not blank or too long.
     /// </summary>
     public static string? ValidateIld(IldBlockDto? ild)
     {
@@ -158,19 +172,44 @@ internal static class WorkItemMapper
         if (ild.Permissions is { } p
             && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.CreateWorkItems == null))
             return "Permissions must give all of openPr, merge, prComments, issueComments and createWorkItems as \"ask\" or \"allow\".";
+        if (ild.RepositoryAddress is { } address
+            && (string.IsNullOrWhiteSpace(address) || address.Length > IldBlockDto.RepositoryAddressMaxLength))
+            return $"The repository address must be 1 to {IldBlockDto.RepositoryAddressMaxLength} characters.";
+        foreach (var (what, name) in new[] { ("loop", ild.LoopName), ("AI agent", ild.AgentName) })
+            if (name != null && (string.IsNullOrWhiteSpace(name) || name.Length > IldBlockDto.NameMaxLength))
+                return $"The {what} name must be 1 to {IldBlockDto.NameMaxLength} characters.";
         return null;
     }
 
-    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions the stored one has, and its version is not lower (ADR-0049).</summary>
+    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions and the repository address the stored one has, and its version is not lower (ADR-0049).</summary>
     public static string? ValidateIldReplacement(IldBlockDto? stored, IldBlockDto next)
     {
         if (stored == null) return null;
         if (next.Version < stored.Version) return $"The ILD block's version cannot go down from {stored.Version} to {next.Version}.";
         if (stored.Permissions != null && next.Permissions == null) return "The ILD block cannot drop its permissions.";
+        if (stored.RepositoryAddress != null && next.RepositoryAddress == null) return "The ILD block cannot drop its repository address.";
         return null;
     }
 
-    public static WorkItemDto ToDto(WorkItem w) => new()
+    /// <summary>
+    /// The column value of the stored block with what it lacks taken from <paramref name="defaults"/>: the permissions, the
+    /// address and the loop and agent names. Null when there is nothing to take.
+    /// </summary>
+    public static string? FillIld(string? storedJson, IldBlockDto defaults)
+    {
+        if (ReadIld(storedJson) is not { } stored)
+            return defaults is { Permissions: null, RepositoryAddress: null, LoopName: null, AgentName: null } ? null : SerializeIld(defaults);
+        var before = (stored.Permissions, stored.RepositoryAddress, stored.LoopName, stored.AgentName);
+        stored.Permissions ??= defaults.Permissions;
+        stored.RepositoryAddress ??= defaults.RepositoryAddress;
+        stored.LoopName ??= defaults.LoopName;
+        stored.AgentName ??= defaults.AgentName;
+        if (before == (stored.Permissions, stored.RepositoryAddress, stored.LoopName, stored.AgentName)) return null;
+        stored.Version = Math.Max(stored.Version, defaults.Version);
+        return SerializeIld(stored);
+    }
+
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim) => new()
     {
         Id = w.Id,
         Title = w.Title,
@@ -184,6 +223,8 @@ internal static class WorkItemMapper
         Dependencies = ReadDependencies(w),
         PullRequests = ReadPullRequests(w),
         HumanFeedbackActions = w.HumanFeedbackActions,
+        StatusReason = w.StatusReason,
+        Claim = claim,
         CreatedByLoopRunId = w.CreatedByLoopRunId,
         CreatedByChatSessionId = w.CreatedByChatSessionId,
         CreatedByExternalGrantId = w.CreatedByExternalGrantId,
@@ -198,12 +239,12 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// The item with its attachment metadata, for the reads a human or an agent
-    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem)"/>
+    /// asks for. An overload rather than a parameter on <see cref="ToDto(WorkItem, WorkItemClaimDto)"/>
     /// so the poll heartbeat keeps answering without a second query per item.
     /// </summary>
-    public static WorkItemDto ToDto(WorkItem w, IReadOnlyList<WorkItemAttachmentDto> attachments)
+    public static WorkItemDto ToDto(WorkItem w, WorkItemClaimDto claim, IReadOnlyList<WorkItemAttachmentDto> attachments)
     {
-        var dto = ToDto(w);
+        var dto = ToDto(w, claim);
         dto.Attachments = attachments;
         return dto;
     }

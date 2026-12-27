@@ -16,7 +16,7 @@ public class AiNodeProviderResolverTests
         var tag = NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag;
 
         var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
-            db.Providers, tag, mode, overrideTargetSet ? seeded.Bravo.Id : null);
+            db.Providers, tag, new AiAgentOverride(mode, overrideTargetSet ? seeded.Bravo.Id : null));
 
         Assert.Null(error);
         Assert.Equal(expected, provider?.Name);
@@ -32,7 +32,7 @@ public class AiNodeProviderResolverTests
         var tag = NodeConfig.Parse<NodeConfig.Ai>(nodeConfig).AiProviderTag;
 
         var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
-            db.Providers, tag, mode, overrideTargetSet ? seeded.Bravo.Id : null);
+            db.Providers, tag, new AiAgentOverride(mode, overrideTargetSet ? seeded.Bravo.Id : null));
 
         Assert.Null(error);
         Assert.Equal(expected, provider?.Name);
@@ -48,7 +48,7 @@ public class AiNodeProviderResolverTests
         using var db = new TestDb();
         await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers, withDefault: false);
 
-        var (provider, error) = await AiNodeProviderResolver.ResolveAsync(db.Providers, tag, mode, null);
+        var (provider, error) = await AiNodeProviderResolver.ResolveAsync(db.Providers, tag, new AiAgentOverride(mode, null));
 
         Assert.Null(provider);
         Assert.NotNull(error);
@@ -58,16 +58,18 @@ public class AiNodeProviderResolverTests
     }
 
     [Theory]
-    [InlineData(true, RemoteAiProviderOverrideMode.OverrideDefault)]
-    [InlineData(false, RemoteAiProviderOverrideMode.OverrideAll)]
-    public async Task An_applicable_override_naming_no_provider_fails_saying_it_was_deleted(bool withDefault, RemoteAiProviderOverrideMode mode)
+    [InlineData(true, RemoteAiProviderOverrideMode.OverrideDefault, false)]
+    [InlineData(false, RemoteAiProviderOverrideMode.OverrideAll, false)]
+    [InlineData(true, RemoteAiProviderOverrideMode.OverrideAll, true)]
+    public async Task An_applicable_override_naming_no_provider_fails_saying_it_was_deleted(
+        bool withDefault, RemoteAiProviderOverrideMode mode, bool nameNotHere)
     {
         using var db = new TestDb();
         await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers, withDefault: withDefault);
-        var missingId = Guid.NewGuid();
+        var missing = nameNotHere ? new AiAgentOverride(mode, null, IsMissing: true) : new AiAgentOverride(mode, Guid.NewGuid());
 
         var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
-            db.Providers, "Nightly", mode, missingId);
+            db.Providers, "Nightly", missing);
 
         Assert.Null(provider);
         Assert.NotNull(error);

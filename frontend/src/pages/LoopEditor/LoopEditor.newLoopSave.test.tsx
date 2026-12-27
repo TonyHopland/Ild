@@ -777,12 +777,12 @@ describe("Loop Editor canvas, list and address", () => {
     chooseFromLoopMenu("Loop B", "Versions");
     fireEvent.click(await screen.findByText("v1", { selector: ".version-number" }));
     await screen.findByText(/read-only/i);
-    expect(path()).toBe(`/loop-editor/${NEW_ID}`);
+    await waitFor(() => expect(path()).toBe(`/loop-editor/${NEW_ID}`));
 
     await openLoop("Loop A", "Initialize");
 
     expect(screen.queryByText(/read-only/i)).toBeNull();
-    expect(path()).toBe("/loop-editor/a-id");
+    await waitFor(() => expect(path()).toBe("/loop-editor/a-id"));
   });
 
   test("navigating to the loop whose old version is shown opens its latest", async () => {

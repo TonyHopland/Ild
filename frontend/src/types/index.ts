@@ -63,7 +63,16 @@ export interface WorkItem {
    */
   loopTemplateId?: string;
   loopTemplateVersion?: string;
-  repositoryId: string;
+  /** This ILD's repository with the item's address; null when none has it, or several do and the item names none of them. */
+  repositoryId: string | null;
+  /** The repository an item from before addresses names by id, until a person confirms it; only filters go by it. */
+  unconfirmedRepositoryId?: string | null;
+  /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
+  repositoryAddress?: string | null;
+  /** The loop that runs the item, whether or not this ILD has it; null until it is chosen. */
+  loopName?: string | null;
+  /** Why this ILD cannot start the item, whatever its repository's limit or the scheduler says; null when it can. */
+  startBlock?: StartBlock | null;
   /**
    * Repository the current run was created on, which an edit to
    * {@link repositoryId} never moves. The item's own repository when there is
@@ -77,6 +86,10 @@ export interface WorkItem {
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
+  /** The agent the override targets, by name. With it, a null {@link aiProviderOverrideId} says this ILD has none, or several, of that name. */
+  agentName?: string | null;
+  /** The override targets an agent this ILD does not have or cannot tell, whether or not {@link agentName} names it. */
+  agentIsMissing?: boolean;
   /**
    * Custom branch name used verbatim by every run of this item, with no
    * `-run-<n>` suffix. Blank/null keeps the generated per-run name. Unlike
@@ -101,6 +114,8 @@ export interface WorkItem {
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;
+  /** Which ILD on this board works on the item; absent from a server without claims. */
+  claim?: WorkItemClaim | null;
   humanFeedbackActions: string | null;
   createdAt: string;
   /** When the WorkItem server last changed the item; moves with every change its history records. */
@@ -151,7 +166,7 @@ export interface WorkItem {
   agentUploadedAttachmentIds?: string[] | null;
   /** Requests of every kind on this item still waiting for a person. */
   pendingRequestCount?: number;
-  /** The issue this work item is linked to, on its repository's provider. */
+  /** The issue this work item is linked to, on any server. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;
@@ -160,6 +175,61 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+  /** Set on a Ready item that waits because another claimed item uses its custom branch. */
+  branchHold?: { reason: string } | null;
+}
+
+/** An ILD that holds a work item, by the name and address it gave itself. */
+export interface ClaimHolder {
+  name: string;
+  url: string | null;
+  /** Null when the server does not know it. */
+  lastSeenAt: string | null;
+  /** When the item becomes free unless the holder is heard from; null when that is not known. */
+  expiresAt: string | null;
+}
+
+/** The end of a claim whose holder stopped answering; kept until the item is claimed or moved. */
+export interface ClaimLapse {
+  name: string;
+  wasMine: boolean;
+  at: string;
+}
+
+export interface WorkItemClaim {
+  holder: ClaimHolder | null;
+  /** Whether the holder is this ILD. */
+  isMine: boolean;
+  lapsed: ClaimLapse | null;
+}
+
+/** How this ILD is known to the others on its board. */
+export interface InstanceInfo {
+  name: string;
+  /** The name comes from ILD_INSTANCE_NAME, so it cannot be changed here. */
+  nameFromEnvironment: boolean;
+  url: string | null;
+  /** The other ILDs that use the same name. */
+  sameName: { name: string; lastSeenAt: string }[];
+  /** Whether the WorkItem Server knows another ILD at all. */
+  hasOthers: boolean;
+}
+
+export interface StartBlock {
+  /** Why, as every screen and agent says it. */
+  reason: string;
+  kind:
+    | "missingRepository"
+    | "noRepositoryAddress"
+    | "severalRepositoriesMatch"
+    | "noRepositorySet"
+    | "missingLoop"
+    | "noLoopSet"
+    | "severalLoopsMatch"
+    | "missingAgent"
+    | "severalAgentsMatch";
+  /** The address, loop or AI agent it is about. */
+  name?: string | null;
 }
 
 /** A repository's slot count and limit as of the scheduler pass that held an item back. */
@@ -762,6 +832,10 @@ export interface LoopRun {
   branchRenameDropped?: boolean;
   /** Whether the run still owns a worktree or local branch to reclaim. */
   hasLocalGitState?: boolean;
+  /** Whether the run lost its work item, and so keeps its worktree and branch after its end until {@link historyKeptUntil}. */
+  workKept?: boolean;
+  /** Why a live run is not going on, while it waits for the WorkItem Server. */
+  serverWait?: string | null;
   nodeExecutionCount: number;
   /** AI nodes run since a human last touched the run; reset by every human interaction. */
   aiTraversalCount?: number;
@@ -1020,9 +1094,15 @@ export interface Repository {
   id: string;
   name: string;
   remoteProviderId: string;
+  /** Where its issues are when not with the code; null (sent as "") means with the code. */
+  issueProviderId?: string | null;
+  /** `owner/repo`, or organisation and project, on the issue provider. */
+  issueProject?: string | null;
   cloneUrl: string;
   // True when the stored URL carries a credential; the URL itself arrives without it.
   cloneUrlHasCredentials?: boolean;
+  /** What work items name the repository by, taken from its clone URL; null when that gives none. */
+  address?: string | null;
   defaultBranch: string | null;
   worktreesPath: string | null;
   defaultIntakeStatus: WorkItemStatus;
@@ -1053,6 +1133,19 @@ export interface RepositoryPackageFeed {
 export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
+
+/** Which repository a work item belongs to that names none of this ILD's by address. */
+export interface RepositoryQuestion {
+  /** The item's address, which no repository here has and the answer replaces; null without one. */
+  address: string | null;
+  /** This ILD's repository with the stored id, for an item without an address, when an item can name it. */
+  suggestedRepositoryId: string | null;
+  /** How many other items get the same answer. */
+  otherItems: number;
+  /** Another ILD works on this board, and may be the one that has the repository. */
+  otherIlds: boolean;
+  repositories: { id: string; name: string; address: string | null }[];
+}
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */
 export interface PackageFeed {
@@ -1091,6 +1184,8 @@ export interface AiRequest {
   workItemId: string | null;
   /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
   repositoryId: string | null;
+  /** The stored repository of its item while nobody has confirmed it, which filters go by. */
+  unconfirmedRepositoryId?: string | null;
   /** The current title of the work item it concerns; null when it concerns none or the item could not be read. */
   workItemTitle: string | null;
   requester: {
@@ -1516,6 +1611,8 @@ export interface ApiError {
   details?: unknown;
   /** The server's machine-readable reason, when it gave one (`run-pod-lost`). */
   code?: string;
+  /** The ILD that holds the work item, when that is why the change was refused. */
+  claimedBy?: string;
 }
 
 // SignalR payloads (mirror ILD.Data.DTOs.SignalRPayloads).
@@ -1659,6 +1756,8 @@ export interface DependentsChangedPayload {
 export interface SchedulerStateChangedPayload {
   isPaused: boolean;
   maxConcurrent: number;
+  /** Why this ILD takes no new work from its WorkItem Server; null when it does. */
+  serverProblem?: string | null;
 }
 
 // ---- Chat (ADR-0010) ----

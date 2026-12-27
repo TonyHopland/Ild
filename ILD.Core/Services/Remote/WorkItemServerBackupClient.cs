@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
 using ILD.Data.Backup;
 
 namespace ILD.Core.Services.Remote;
@@ -23,7 +25,7 @@ public interface IWorkItemServerBackupClient
     Task ImportAsync(WorkItemServerOptions opts, WorkItemActor actor, Stream archive, CancellationToken ct);
 }
 
-public sealed class WorkItemServerBackupClient(HttpClient http) : IWorkItemServerBackupClient
+public sealed class WorkItemServerBackupClient(HttpClient http, IInstanceIdentity? identity = null) : IWorkItemServerBackupClient
 {
     // The client has no timeout of its own: an export or an import runs as long as the data is large.
     // Asking what the server is has to answer, or the page that asks never loads.
@@ -68,13 +70,14 @@ public sealed class WorkItemServerBackupClient(HttpClient http) : IWorkItemServe
         await EnsureSuccessAsync(response, request, ct);
     }
 
-    private static HttpRequestMessage Build(WorkItemServerOptions opts, HttpMethod method, string path, WorkItemActor? actor = null)
+    private HttpRequestMessage Build(WorkItemServerOptions opts, HttpMethod method, string path, WorkItemActor? actor = null)
     {
         var request = new HttpRequestMessage(method, $"{opts.BaseUrl.TrimEnd('/')}/maintenance/backup{path}");
         if (!string.IsNullOrEmpty(opts.ApiKey))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.ApiKey);
         if (actor is not null)
             request.Headers.Add(WorkItemActor.HeaderName, actor.ToHeaderValue());
+        InstanceHeader.AddTo(request, identity);
         return request;
     }
 

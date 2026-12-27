@@ -1,6 +1,12 @@
 namespace ILD.Data.DTOs;
 
 /// <summary>
+/// A project on a provider that issues are listed in: <paramref name="Owner"/>/<paramref name="Project"/> is owner/repo on GitHub and
+/// Forgejo, and the organisation and project on Azure DevOps, where <paramref name="ApiBase"/> is the organisation's address.
+/// </summary>
+public sealed record IssueHome(string ApiBase, string Owner, string Project);
+
+/// <summary>
 /// Where an issue lives on a provider, with the API root to reach it. <paramref name="Owner"/> and <paramref name="Repo"/> name the
 /// repository on GitHub and Forgejo; on Azure DevOps <paramref name="Owner"/> is the project, <paramref name="Repo"/> is empty and
 /// <paramref name="ApiBase"/> is the organisation. An empty <paramref name="Number"/> names the tracker itself, for listing.

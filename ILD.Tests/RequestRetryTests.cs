@@ -41,6 +41,16 @@ public sealed class RequestRetryTests : IDisposable
     private async Task<string> SeedAsync(string title)
         => (await _db.Server.Service.CreateAsync(new CreateWorkItemRequest { Title = title, Description = "" }, Ct)).Id;
 
+    private Guid SeedRepository()
+    {
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example.com" };
+        var repository = new Repository { Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.com/owner/repo.git", RemoteProviderId = provider.Id };
+        _db.Context.RemoteProviders.Add(provider);
+        _db.Context.Repositories.Add(repository);
+        _db.Context.SaveChanges();
+        return repository.Id;
+    }
+
     private async Task<Request> AskAsync(RequestService service, string kind, string? workItem, string payload, string? snapshot = null)
         => (await service.CreateAsync(new NewRequest(
             kind, workItem, $"{kind}:{Guid.NewGuid()}", payload, snapshot, RequesterKinds.Chat, Guid.NewGuid(), null), Ct)).Request!;
@@ -51,7 +61,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync)));
         var dependency = await SeedAsync("Dependency");
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, [dependency], null, null, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", SeedRepository(), null, [dependency], null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
@@ -76,7 +86,7 @@ public sealed class RequestRetryTests : IDisposable
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync),
             () => new HttpRequestException($"POST /workitems was refused: {(int)status}.", null, status), reaches: false));
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", SeedRepository(), null, null, null, null, null).ToJson());
 
         var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
@@ -151,11 +161,13 @@ public sealed class RequestRetryTests : IDisposable
         Assert.Equal([dependency], made.Dependencies);
     }
 
-    [Fact]
-    public async Task A_create_whose_issues_provider_answers_503_stays_pending_and_says_nothing_was_created()
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, "nothing was created")]
+    [InlineData(System.Net.HttpStatusCode.NotFound, "was not found")]
+    public async Task A_create_whose_issue_link_is_not_accepted_stays_pending_and_makes_nothing(System.Net.HttpStatusCode answer, string why)
     {
         var (repository, links) = IssueLinks(new RoutingHttpHandler().MapUrl(
-            u => u.Contains("/issues/12", StringComparison.Ordinal), _ => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)));
+            u => u.Contains("/issues/12", StringComparison.Ordinal), _ => new HttpResponseMessage(answer)));
         var service = Service(_db.ServerClient, links);
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
             new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, Issue).ToJson());
@@ -163,7 +175,8 @@ public sealed class RequestRetryTests : IDisposable
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
-        Assert.Contains("nothing was created", decision.Error);
+        Assert.Contains(why, decision.Error);
+        Assert.Equal(RequestStates.Pending, (await _requests.GetAsync(asked.Id, Ct))!.State);
         Assert.Empty(await _db.Server.Service.ListAsync(null, null, Ct));
     }
 

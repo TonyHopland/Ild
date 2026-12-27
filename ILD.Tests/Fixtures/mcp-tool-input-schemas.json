@@ -258,7 +258,7 @@
         "default": null
       },
       "tags": {
-        "description": "Optional list of tags. Each tag determines which loop template executes the work item — a tag must match a loop template name on the ILD instance.",
+        "description": "Optional list of tags. Include the name of exactly one loop to choose what runs the item; other tags are labels.",
         "type": [
           "array",
           "null"
@@ -288,7 +288,7 @@
         "default": null
       },
       "issueUrl": {
-        "description": "Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.",
+        "description": "Optional web address of an issue to link the new item to. It must be an issue on the issue provider or code provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused: only a person can link an issue elsewhere. Read the issue first with get_issue. Omit for no link.",
         "type": [
           "string",
           "null"
@@ -501,7 +501,7 @@
         "default": null
       },
       "repositoryId": {
-        "description": "The repository GUID whose provider holds the issue (from list_repositories). Needed with issueUrl.",
+        "description": "The repository GUID whose issue or code provider holds the issue (from list_repositories). Needed with issueUrl.",
         "type": [
           "string",
           "null"
@@ -958,7 +958,7 @@
     "type": "object",
     "properties": {
       "repositoryId": {
-        "description": "The repository GUID (from list_repositories) whose provider and, by default, issues are listed.",
+        "description": "The repository GUID (from list_repositories) whose issues are listed.",
         "type": "string"
       },
       "scope": {
@@ -1677,7 +1677,7 @@
         "default": null
       },
       "issueUrl": {
-        "description": "Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.",
+        "description": "Optional web address of the issue the item is linked to, on the issue provider or code provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused, unless it is the link the item already has.",
         "type": [
           "string",
           "null"

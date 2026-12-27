@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
-import type { WorkItem } from "../../types";
+import type { ApiError, WorkItem } from "../../types";
+import { useLatest } from "../../hooks/useLatest";
 import { workItemService } from "../../services/auth";
-import { IDLE_REPLY, type AnswerDrafts, type DraftReply } from "./answerDrafts";
+import { holderElsewhere } from "../../utils/claim";
+import { IDLE_REPLY, type AnswerDrafts, type DraftReply, type Undelivered } from "./answerDrafts";
 
 /** A person's answer to one run: what they typed, whether it is on its way, and why it was refused. */
 export interface Reply extends DraftReply {
@@ -31,10 +33,26 @@ export function useRunAnswer(
   // once" must not depend on how soon React gets to re-render.
   const responding = useRef(new Set<string>());
 
+  // An answer the server refused because the run had moved on, or one still being typed when another ILD
+  // took the item. It belongs to the work item, not to a run: the refusal usually comes with a newer run.
+  const [movedOn, setMovedOn] = useState<Undelivered | null>(null);
+  const dismissMovedOn = () => setMovedOn(null);
+
   const latestRunId = workItem?.latestLoopRunId ?? null;
+  const takenBy = (workItem && holderElsewhere(workItem)?.name) ?? null;
+  const typed = useLatest(reply);
+  // The new status of an item can show before the claim that explains it, and clears the reply.
+  const cleared = useRef("");
   useEffect(() => {
+    const { input, loading } = typed.current;
+    // One on its way is settled by its own outcome.
+    if (input.trim() && !loading) cleared.current = input;
+    if (takenBy && cleared.current) {
+      setMovedOn({ text: cleared.current, claimedBy: takenBy });
+      cleared.current = "";
+    }
     setReply((r) => (r.forRun === latestRunId ? { ...r, input: "" } : idleReply(latestRunId)));
-  }, [workItem?.id, workItem?.status, latestRunId]);
+  }, [workItem?.id, workItem?.status, latestRunId, takenBy, typed]);
 
   // With `drafts` the replies are kept there instead, beyond this view's life.
   useSyncExternalStore(drafts?.subscribe ?? unchanging, drafts?.version ?? noVersion);
@@ -53,12 +71,18 @@ export function useRunAnswer(
     };
   };
 
-  const setReplyInput = (runId: string, input: string) => updaterOf(runId)({ input });
+  const setReplyInput = (runId: string, input: string) => {
+    cleared.current = "";
+    updaterOf(runId)({ input });
+  };
 
-  // An answer the server refused because the run had moved on. It belongs to
-  // the work item, not to a run: the refusal usually comes with a newer run.
-  const [movedOn, setMovedOn] = useState<{ text: string } | null>(null);
-  const dismissMovedOn = () => setMovedOn(null);
+  /** Passes a refused note's failure on, having set the note aside when its box goes with the item. */
+  const keepNote = (note: string | undefined) => (error: unknown) => {
+    const { claimedBy } = (error ?? {}) as Partial<ApiError>;
+    // With `drafts` the note is kept there, and reported once the run no longer waits.
+    if (claimedBy && note?.trim() && !drafts) setMovedOn({ text: note, claimedBy });
+    throw error;
+  };
 
   // Not runAction: a refused answer is shown beside the buttons for a retry,
   // where runAction's failure would reach no further than the console. Its
@@ -83,7 +107,7 @@ export function useRunAnswer(
         try {
           await submit(workItem.id, runId, input);
         } catch (error) {
-          const { status, code } = (error ?? {}) as { status?: number; code?: string };
+          const { status, code, claimedBy } = (error ?? {}) as Partial<ApiError>;
           // An open agent terminal refuses the answer too, but the question stays
           // open: the text is kept to be sent once the terminal is closed.
           if (status !== 409 || code === "agent-terminal-open") {
@@ -95,8 +119,9 @@ export function useRunAnswer(
           // Nothing was waiting for this answer. The text is set aside with a
           // notice rather than left in a box that may outlive the refusal, and
           // the controls stay held until the dialog shows where the run is now.
-          if (drafts) drafts.addMovedOn({ workItemId: workItem.id, text: input });
-          else setMovedOn({ text: input });
+          const undelivered = { text: input, ...(claimedBy && { claimedBy }) };
+          if (drafts) drafts.addMovedOn({ workItemId: workItem.id, ...undelivered });
+          else setMovedOn(undelivered);
           update({ input: "" });
           if (!(await refreshView())) {
             keepHeld = true;
@@ -156,10 +181,11 @@ export function useRunAnswer(
     setReplyInput,
     movedOn,
     dismissMovedOn,
+    keepNote,
     handleApprove,
     handleReject,
     handleEdge,
   };
 }
 
-export type RunAnswerAct = ReturnType<typeof useRunAnswer>;
+export type RunAnswerAct = Omit<ReturnType<typeof useRunAnswer>, "keepNote">;

@@ -61,6 +61,10 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
+        services.AddScoped<IRepositoryAddressBook, RepositoryAddressBook>();
+        services.AddScoped<ILocalNameBook, LocalNameBook>();
+        services.AddScoped<ILocalNameChanges, LocalNameChanges>();
+        services.AddScoped<RepositoryConfirmation>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IRequestEvents, RequestEvents>();
@@ -366,10 +370,21 @@ public static class ServiceCollectionExtensions
         // WorkItemServerUrl exists, at which point its options snapshot
         // refreshes the next time the host starts.
         services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>();
-        services.AddScoped<ILoopTemplateResolver, DbLoopTemplateResolver>();
         services.AddScoped<IWorkItemServerOptionsResolver, DbWorkItemServerOptionsResolver>();
+        services.AddSingleton<IInstanceIdentity>(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            return new InstanceIdentity(
+                InstanceIdentity.LoadId(configuration["App:DataPath"] ?? "data"),
+                Environment.GetEnvironmentVariable(InstanceIdentity.NameVariable) ?? configuration[InstanceIdentity.NameVariable],
+                PublicUrl.Configured(configuration),
+                sp.GetRequiredService<BootstrapCredentials>().Username,
+                sp.GetRequiredService<IServiceScopeFactory>());
+        });
+        services.AddSingleton<IWorkItemClaims, WorkItemClaims>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();
+        services.AddSingleton<BranchHolds>();
         services.AddSingleton<ReadyClaimGate>();
         services.AddSingleton<IConfigureOptions<WorkItemSchedulerOptions>, WorkItemSchedulerOptionsConfigurator>();
         services.AddSingleton(TimeProvider.System);
@@ -382,6 +397,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISchedulerSettingsService, SchedulerSettingsService>();
         services.AddSingleton<WorkItemScheduler>();
         services.AddSingleton<IWorkItemScheduler>(sp => sp.GetRequiredService<WorkItemScheduler>());
+        // Before the reconciler, whose recovery of many runs can take longer than a claim
+        // lives without a heartbeat; and so still running during the shutdown drain.
+        services.AddHostedService<WorkItemClaimKeeper>();
         // Order matters: hosted services start sequentially, and the reconciler
         // does its whole job inside StartAsync. Registering it first means the
         // scheduler's first pass derives its active set from runs the reconciler

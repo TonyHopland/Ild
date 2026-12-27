@@ -14,6 +14,7 @@ import {
   WorktreePreviewService,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
+import { NO_ISSUE_PROVIDER_HINT, useIssueUrlCheck } from "../../hooks/useIssueUrlCheck";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -29,11 +30,18 @@ import type { BranchSyncAct } from "./useBranchSync";
 import type { PullRequestMergeAct } from "./usePullRequestMerge";
 import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
-import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../../utils/labels";
+import {
+  feedbackReasonLabel,
+  pillClass,
+  startBlockOf,
+  type Tone,
+  FEEDBACK_REASON,
+} from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
-import { repositoryName } from "../../utils/repositoryName";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
 import { errorMessage } from "../../utils/errorMessage";
+import { holderElsewhere } from "../../utils/claim";
 import { waitsForAnswer } from "./offers";
 import FailedNodeActions from "./FailedNodeActions";
 import { RestorePod } from "./RestorePodButton";
@@ -1374,6 +1382,11 @@ export function MetaPanel({
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
+  const { uncovered: issueUncovered } = useIssueUrlCheck(
+    workItem.issueUrl ?? "",
+    workItem.repositoryId ?? workItem.runRepositoryId,
+    true,
+  );
   const [showLinkIssue, setShowLinkIssue] = useState(false);
   const [issueUrlInput, setIssueUrlInput] = useState("");
   const [issueError, setIssueError] = useState<string | null>(null);
@@ -1384,8 +1397,9 @@ export function MetaPanel({
   // The repository by name. An id that matches none of the loaded repositories
   // says so in words (the id is on hover), never as a bare GUID; until the list
   // has loaded nothing is claimed either way.
-  const repoName =
-    repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
+  const repoName = itemRepositoryName(workItem, (id) =>
+    repositoryName(id, detail.repositories, detail.repositoriesLoaded),
+  );
   const baseOverride = workItem.baseBranchOverride?.trim();
   const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
   const baseBranch = baseOverride
@@ -1393,8 +1407,12 @@ export function MetaPanel({
     : repository
       ? { name: repository.defaultBranch?.trim() || "main", isDefault: true }
       : null;
+  const branchOverride = workItem.branchNameOverride?.trim();
+  const readOnly = holderElsewhere(workItem) !== null;
   const tagList = parseTags(workItem);
-  const isLoopTag = makeLoopTagMatcher(detail.templates.map((t) => t.name));
+  const isLoopTag = makeLoopTagMatcher(
+    workItem.loopName ? [workItem.loopName] : detail.templates.map((t) => t.name),
+  );
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : "—");
 
   // Every PR ever opened against the item, newest first, and a superset of
@@ -1402,22 +1420,28 @@ export function MetaPanel({
   // moment the run finishes and could never show more than one (WI-203).
   const prHistory: WorkItemPullRequest[] = workItem.pullRequests ?? [];
 
-  // While the item is mid run, surface the pinned loop's name and the node the
-  // engine is currently on. Both come from the current run's detail.
+  // While the item is mid run, the loop is the one its run is pinned to, with the node the engine is on.
+  const isRunning = workItem.status === WorkItemStatus.Running;
   const { currentRun } = detail;
-  const loopName = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name ?? null;
+  const runLoop = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name;
+  const loopName = (isRunning ? runLoop : null) ?? workItem.loopName ?? null;
   const currentNodeLabel = workItem.preparingContainer
     ? "Preparing container"
     : (currentRun?.nodes.find((n) => n.nodeId === currentRun.currentNodeId)?.nodeLabel ?? null);
-  const isRunning = workItem.status === WorkItemStatus.Running;
 
   return (
     <div className="wiv2-meta">
       <div className="wiv2-meta-row">
         <span className="detail-label">Repository</span>
-        <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
-          {repoName}
-        </span>
+        {workItem.repositoryId ? (
+          <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
+            {repoName}
+          </span>
+        ) : (
+          <span className={repoName ? "detail-value wiv2-meta-mono" : "detail-value pr-none"}>
+            {repoName ?? "No repository address"}
+          </span>
+        )}
       </div>
       {baseBranch && (
         <div className="wiv2-meta-row">
@@ -1428,12 +1452,89 @@ export function MetaPanel({
           </span>
         </div>
       )}
-      {isRunning && loopName && (
+      <div className="wiv2-meta-row wiv2-meta-col">
+        <span className="detail-label">Branch</span>
+        {workItem.branchName ? (
+          <>
+            {detail.branchUrl ? (
+              <a
+                href={detail.branchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="detail-value wiv2-meta-mono pr-link"
+              >
+                {workItem.branchName}
+              </a>
+            ) : (
+              <span className="detail-value wiv2-meta-mono">{workItem.branchName}</span>
+            )}
+            {branchOverride && branchOverride !== workItem.branchName && (
+              <span className="detail-value">
+                Next run: <span className="wiv2-meta-mono">{branchOverride}</span>
+              </span>
+            )}
+            <BranchRenameStatus
+              pendingBranchName={detail.currentRun?.pendingBranchName}
+              note={detail.currentRun?.branchRenameNote}
+              dropped={detail.currentRun?.branchRenameDropped}
+            />
+            {detail.worktreeProblem && (
+              <span className="preview-message preview-error" role="alert">
+                {detail.worktreeProblem}
+              </span>
+            )}
+            {workItem.worktreePath && !readOnly && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary wiv2-meta-btn"
+                  onClick={() => void detail.handlePushBranch()}
+                  disabled={detail.pushBranchLoading}
+                  title="Commit all changes and push this branch to origin"
+                >
+                  {detail.pushBranchLoading ? "Pushing..." : "Push branch"}
+                </button>
+                {detail.pushBranchError && (
+                  <span className="preview-message preview-error">{detail.pushBranchError}</span>
+                )}
+                {!detail.pushBranchError && detail.pushBranchMessage && (
+                  <span className="preview-message">{detail.pushBranchMessage}</span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary wiv2-meta-btn"
+                  onClick={() => void detail.handlePullBranch()}
+                  disabled={detail.pullBranchLoading}
+                  title="Fetch origin and rebase this branch onto its remote counterpart"
+                >
+                  {detail.pullBranchLoading ? "Pulling..." : "Pull branch"}
+                </button>
+                {detail.pullBranchError && (
+                  <span className="preview-message preview-error">{detail.pullBranchError}</span>
+                )}
+                {!detail.pullBranchError && detail.pullBranchMessage && (
+                  <span className="preview-message">{detail.pullBranchMessage}</span>
+                )}
+              </>
+            )}
+          </>
+        ) : branchOverride ? (
+          <span className="detail-value wiv2-meta-mono">{branchOverride}</span>
+        ) : (
+          <span className="detail-value pr-none">Autogenerated</span>
+        )}
+      </div>
+      {loopName && (
         <div className="wiv2-meta-row">
           <span className="detail-label">Loop</span>
           <span className="detail-value">
             {loopName}
-            {currentNodeLabel && <span className="wiv2-meta-node"> · {currentNodeLabel}</span>}
+            {isRunning && currentNodeLabel && (
+              <span className="wiv2-meta-node"> · {currentNodeLabel}</span>
+            )}
+            {startBlockOf(workItem)?.kind === "missingLoop" && (
+              <span className="wiv2-meta-node"> · not on this ILD</span>
+            )}
           </span>
         </div>
       )}
@@ -1471,6 +1572,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No PR linked</span>
         )}
+        {/* A form already open stays when another ILD takes the item, with what was typed in it. */}
         {showLinkPr ? (
           <div className="link-pr-form">
             <input
@@ -1516,14 +1618,16 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowLinkPr(true)}
-          >
-            <Icon name="plus" size={14} />
-            Link PR
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowLinkPr(true)}
+            >
+              <Icon name="plus" size={14} />
+              Link PR
+            </button>
+          )
         )}
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
@@ -1540,6 +1644,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No issue linked</span>
         )}
+        {issueUncovered && <span className="form-hint">{NO_ISSUE_PROVIDER_HINT}</span>}
         {showLinkIssue ? (
           <div className="link-pr-form">
             <input
@@ -1589,35 +1694,37 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <div className="link-pr-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost wiv2-meta-btn"
-              onClick={() => {
-                setIssueUrlInput(workItem.issueUrl ?? "");
-                setShowLinkIssue(true);
-              }}
-            >
-              <Icon name="plus" size={14} />
-              {workItem.issueUrl ? "Change" : "Link issue"}
-            </button>
-            {workItem.issueUrl && (
+          !readOnly && (
+            <div className="link-pr-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-ghost wiv2-meta-btn"
                 onClick={() => {
-                  setIssueError(null);
-                  detail.handleLinkIssue("").catch((error: unknown) => {
-                    setIssueError(
-                      (error as { message?: string })?.message ?? "Could not unlink the issue",
-                    );
-                  });
+                  setIssueUrlInput(workItem.issueUrl ?? "");
+                  setShowLinkIssue(true);
                 }}
               >
-                Unlink
+                <Icon name="plus" size={14} />
+                {workItem.issueUrl ? "Change" : "Link issue"}
               </button>
-            )}
-          </div>
+              {workItem.issueUrl && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost wiv2-meta-btn"
+                  onClick={() => {
+                    setIssueError(null);
+                    detail.handleLinkIssue("").catch((error: unknown) => {
+                      setIssueError(
+                        (error as { message?: string })?.message ?? "Could not unlink the issue",
+                      );
+                    });
+                  }}
+                >
+                  Unlink
+                </button>
+              )}
+            </div>
+          )
         )}
         {!showLinkIssue && issueError && (
           <span className="detail-value" role="alert">
@@ -1629,6 +1736,7 @@ export function MetaPanel({
         <span className="detail-label">Attachments</span>
         <AttachmentList
           workItem={workItem}
+          readOnly={readOnly}
           onRemoved={(attachmentId) => {
             detail.editAttachments.forgetUploaded(attachmentId);
             void detail.refetchWorkItem();
@@ -1646,22 +1754,24 @@ export function MetaPanel({
                 {shown.map((dep) => (
                   <li key={dep.id} className="wiv2-dep-row">
                     <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
-                    <div className="wiv2-attach-actions">
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-sm btn-secondary"
-                        onClick={() => {
-                          setDepError(null);
-                          detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
-                            setDepError(errorMessage(error, "Could not remove the dependency"));
-                          });
-                        }}
-                        aria-label={`Remove dependency ${dep.title}`}
-                        title="Remove"
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </div>
+                    {!readOnly && (
+                      <div className="wiv2-attach-actions">
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-sm btn-secondary"
+                          onClick={() => {
+                            setDepError(null);
+                            detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
+                              setDepError(errorMessage(error, "Could not remove the dependency"));
+                            });
+                          }}
+                          aria-label={`Remove dependency ${dep.title}`}
+                          title="Remove"
+                        >
+                          <Icon name="close" />
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1718,14 +1828,16 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowAddDep(true)}
-          >
-            <Icon name="plus" size={14} />
-            Add Dependency
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowAddDep(true)}
+            >
+              <Icon name="plus" size={14} />
+              Add Dependency
+            </button>
+          )
         )}
         {depError && (
           <span className="detail-value" role="alert">
@@ -1761,67 +1873,6 @@ export function MetaPanel({
         <span className="detail-label">Completed</span>
         <span className="detail-value wiv2-meta-date">{fmt(workItem.completedAt)}</span>
       </div>
-      {workItem.branchName && (
-        <div className="wiv2-meta-row wiv2-meta-col">
-          <span className="detail-label">Branch</span>
-          {detail.branchUrl ? (
-            <a
-              href={detail.branchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="detail-value wiv2-meta-mono pr-link"
-            >
-              {workItem.branchName}
-            </a>
-          ) : (
-            <span className="detail-value wiv2-meta-mono">{workItem.branchName}</span>
-          )}
-          <BranchRenameStatus
-            pendingBranchName={detail.currentRun?.pendingBranchName}
-            note={detail.currentRun?.branchRenameNote}
-            dropped={detail.currentRun?.branchRenameDropped}
-          />
-          {detail.worktreeProblem && (
-            <span className="preview-message preview-error" role="alert">
-              {detail.worktreeProblem}
-            </span>
-          )}
-          {workItem.worktreePath && (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary wiv2-meta-btn"
-                onClick={() => void detail.handlePushBranch()}
-                disabled={detail.pushBranchLoading}
-                title="Commit all changes and push this branch to origin"
-              >
-                {detail.pushBranchLoading ? "Pushing..." : "Push branch"}
-              </button>
-              {detail.pushBranchError && (
-                <span className="preview-message preview-error">{detail.pushBranchError}</span>
-              )}
-              {!detail.pushBranchError && detail.pushBranchMessage && (
-                <span className="preview-message">{detail.pushBranchMessage}</span>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary wiv2-meta-btn"
-                onClick={() => void detail.handlePullBranch()}
-                disabled={detail.pullBranchLoading}
-                title="Fetch origin and rebase this branch onto its remote counterpart"
-              >
-                {detail.pullBranchLoading ? "Pulling..." : "Pull branch"}
-              </button>
-              {detail.pullBranchError && (
-                <span className="preview-message preview-error">{detail.pullBranchError}</span>
-              )}
-              {!detail.pullBranchError && detail.pullBranchMessage && (
-                <span className="preview-message">{detail.pullBranchMessage}</span>
-              )}
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

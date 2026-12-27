@@ -44,7 +44,7 @@ public sealed class WorkItemEditRequestService : IWorkItemEditRequestService
         string? issueUrl = null;
         if (edit.IssueUrl is not null)
         {
-            var check = await _issueLinks.CheckProposedAsync(item.IssueUrl, item.RepositoryId, edit.IssueUrl, ct);
+            var check = await _issueLinks.CheckProposedAsync(item.IssueUrl, item.IssueRepositoryId, edit.IssueUrl, ct);
             if (check.Error is { } linkError)
                 return Invalid(linkError);
             issueUrl = check.Url;

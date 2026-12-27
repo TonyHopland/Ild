@@ -1226,6 +1226,9 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
+                    b.Property<long?>("ClaimNumber")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1271,6 +1274,9 @@ namespace ILD.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsPrMerged")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ItemToMove")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("LoopTemplateVersionId")
@@ -1333,6 +1339,13 @@ namespace ILD.Data.Migrations
                     b.Property<bool>("Retain")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServerWait")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1358,6 +1371,9 @@ namespace ILD.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("WorkKept")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("WorktreePath")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
@@ -1374,7 +1390,11 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex(new[] { "WorkItemId" }, "IX_LoopRuns_WorkItemId_Active")
                         .IsUnique()
-                        .HasFilter("\"Status\" IN (0, 4)");
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "WorkItemId", "ServerId" }, "IX_LoopRuns_WorkItemId_Server_Active")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NOT NULL");
 
                     b.ToTable("LoopRuns");
                 });
@@ -1946,6 +1966,13 @@ namespace ILD.Data.Migrations
                     b.Property<int>("DefaultIntakeStatus")
                         .HasColumnType("integer");
 
+                    b.Property<string>("IssueProject")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<Guid?>("IssueProviderId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("KeepPreviewData")
                         .HasColumnType("boolean");
 
@@ -1972,6 +1999,8 @@ namespace ILD.Data.Migrations
                         .HasColumnType("character varying(1024)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IssueProviderId");
 
                     b.HasIndex("Name");
 
@@ -2654,6 +2683,11 @@ namespace ILD.Data.Migrations
 
             modelBuilder.Entity("ILD.Data.Entities.Repository", b =>
                 {
+                    b.HasOne("ILD.Data.Entities.RemoteProvider", null)
+                        .WithMany()
+                        .HasForeignKey("IssueProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ILD.Data.Entities.RemoteProvider", "RemoteProvider")
                         .WithMany("Repositories")
                         .HasForeignKey("RemoteProviderId")

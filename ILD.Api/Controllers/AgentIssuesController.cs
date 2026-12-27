@@ -37,22 +37,25 @@ public class AgentIssuesController : AgentControllerBase
 
         Guid? repository;
         string url;
+        var reach = IssueReach.Repository;
+        var ownItem = false;
         if (!string.IsNullOrWhiteSpace(workItemId))
         {
             if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return NotFound();
             if (await CallerMayReadAsync(workItemId) is { } unreachable) return unreachable;
             if (workItem.IssueUrl is not { } linked)
                 return Conflict(new { error = $"Work item {workItemId} has no linked issue. Pass an issueUrl and a repositoryId to read an issue that is not linked." });
-            (repository, url) = (workItem.RepositoryId, linked);
+            (repository, url, reach) = (workItem.IssueRepositoryId, linked, IssueReach.Any);
+            ownItem = Caller.RunId is { } runId && await _sessions.RunWorksOnAsync(runId, workItemId);
         }
         else
         {
             if (!Guid.TryParse(repositoryId, out var parsed))
-                return BadRequest(new { error = "repositoryId is required with an issueUrl: the issue is read through that repository's provider. Call list_repositories to find it." });
+                return BadRequest(new { error = "repositoryId is required with an issueUrl: the issue is read through that repository's providers. Call list_repositories to find it." });
             (repository, url) = (parsed, issueUrl!);
         }
 
-        var read = await tracker.GetAsync(repository, url, cancellationToken);
+        var read = await tracker.GetAsync(repository, url, reach, ownItem ? null : await RunRepositoryIdAsync(), cancellationToken);
         if (!read.Ok) return UnprocessableEntity(new { error = read.Error });
         var issue = read.Value!;
         return Ok(new
@@ -95,6 +98,7 @@ public class AgentIssuesController : AgentControllerBase
             new RemoteIssueQuery(
                 state.ToLowerInvariant(), (labels ?? []).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).ToList(),
                 text, page, pageSize),
+            await RunRepositoryIdAsync(),
             cancellationToken);
         if (!listed.Ok) return UnprocessableEntity(new { error = listed.Error });
         return Ok(new
@@ -155,10 +159,13 @@ public class AgentIssuesController : AgentControllerBase
         if (workItem.IssueUrl is not { } issueUrl)
             return Conflict(new { error = $"Work item {id} has no linked issue, so there is nothing to comment on." });
 
+        if (await tracker.UnreachableReasonAsync(workItem.IssueRepositoryId, issueUrl) is { } unreadable)
+            return UnprocessableEntity(new { error = unreadable });
+
         var post = decision.Kind == ActorDecisionKind.NotAnActor ? workItem.Permissions?.IssueComments == RemoteWorkItemPermissionState.Allow : decision.Kind == ActorDecisionKind.Act;
         if (post)
         {
-            var posted = await tracker.CommentAsync(workItem.RepositoryId, issueUrl, body, cancellationToken);
+            var posted = await tracker.CommentAsync(workItem.IssueRepositoryId, issueUrl, body, cancellationToken);
             return posted.Ok
                 ? Ok(new { posted = true, workItemId = id, issueUrl, url = posted.Url })
                 : UnprocessableEntity(new { error = posted.Message ?? "The provider refused the comment." });
@@ -177,6 +184,15 @@ public class AgentIssuesController : AgentControllerBase
                 note = "request created: nothing was posted, a person approves or rejects this comment.",
             })
             : TooManyRequests(id);
+    }
+
+    /// <summary>The repository a calling run is held to, or null for a caller that is not a run. A run whose repository cannot be told reaches no provider.</summary>
+    private async Task<Guid?> RunRepositoryIdAsync()
+    {
+        if (Caller.RunId is not { } runId) return null;
+        if (await _runs.GetByIdAsync(runId) is not { } run || await _workItems.GetWorkItemAsync(run.WorkItemId) is not { } own)
+            return Guid.Empty;
+        return own.IssueRepositoryId ?? Guid.Empty;
     }
 
     private const int MaxIssueCommentLength = 8192;

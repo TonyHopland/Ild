@@ -5,20 +5,8 @@
   min-height: 0;
 }
 
-.needs-you-filter {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  align-self: flex-start;
-  max-width: 100%;
+.needs-you-filters {
   margin-bottom: 1rem;
-  font-size: 0.875rem;
-  color: #a0a0b0;
-}
-
-.needs-you-filter select {
-  min-width: 0;
-  text-overflow: ellipsis;
 }
 
 .needs-you-empty {
@@ -27,6 +15,7 @@
 
 .needs-you-error {
   color: #f87171;
+  overflow-wrap: anywhere;
 }
 
 .needs-you-undelivered {
@@ -63,6 +52,7 @@
   padding: 0.75rem;
 }
 
+.needs-you-empty + .needs-you-section,
 .needs-you-section + .needs-you-section {
   margin-top: 1rem;
 }
@@ -115,6 +105,12 @@
   gap: 0.25rem 0.5rem;
   font-size: 0.75rem;
   color: #a0a0b0;
+}
+
+.needs-you-row-meta .pill {
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .needs-you-row-title {
@@ -223,6 +219,12 @@
   overflow-wrap: anywhere;
 }
 
+.needs-you-waits-for {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .needs-you-chips {
   display: flex;
   flex-wrap: wrap;
@@ -267,13 +269,58 @@ a.needs-you-chip:hover {
     display: none;
   }
 
+  .needs-you-filters {
+    margin-bottom: 12px;
+  }
+
+  /* Outside the scroll box, so it stays put while the item scrolls under it. */
   .needs-you .needs-you-back {
     display: inline-flex;
+    flex: none;
+    min-height: 44px;
+  }
+
+  /* The page's padding is the only one between the screen and the content. */
+  .needs-you-detail {
+    background: none;
+    border: none;
+    border-radius: 0;
+  }
+
+  /* Room for a focus ring, which the scroll box would clip, taken back outside it: not
+     above, where it would lie over Back. */
+  .needs-you-detail > .needs-you-scroll {
+    margin: 0 -4px -4px;
+    padding: 4px;
+  }
+
+  /* The detail scrolls as one: a box of its own would leave the question and answers very little. */
+  .needs-you-answer .wiv2-feedback {
+    margin: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .needs-you-answer .feedback-scroll {
+    border-left: none;
+    background: none;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .needs-you-detail .edit-proposal-diff {
+    max-height: none;
   }
 
   /* No keyboard to hint at. */
   .needs-you .needs-you-keys,
   .needs-you kbd {
     display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .needs-you-detail-meta a {
+    padding-block: 14px;
   }
 }

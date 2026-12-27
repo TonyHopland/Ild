@@ -1,6 +1,7 @@
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Data.Enums;
@@ -99,6 +100,21 @@ public class PromptRenderingServiceTests
         var result = await run.RenderAsync("{{WorkItem.IssueUrl}}|{{WorkItem.IssueNumber}}|Closes {{WorkItem.IssueRef}}", Linked);
 
         Assert.Equal("https://github.com/o/r/issues/12|12|Closes #12", result);
+    }
+
+    [Fact]
+    public async Task The_issue_of_an_item_whose_repository_is_unknown_here_is_read_through_the_repository_of_its_run()
+    {
+        var item = new WorkItemView
+        {
+            Id = "WI-1", IssueUrl = "https://example.com/o/r/issues/12", RunRepositoryId = Guid.NewGuid(),
+            StartBlock = new WorkItemStartBlock(WorkItemStartBlockKind.NoRepositoryAddress),
+        };
+        var tracker = new Mock<IIssueTracker>();
+        tracker.Setup(t => t.DescribeAsync(item.RunRepositoryId, item.IssueUrl)).ReturnsAsync(new IssuePlaceholders(item.IssueUrl, "12", "#12"));
+        using var run = new Run(issues: tracker.Object);
+
+        Assert.Equal("Closes #12", await run.RenderAsync("Closes {{WorkItem.IssueRef}}", item));
     }
 
     [Fact]

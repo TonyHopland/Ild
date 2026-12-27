@@ -678,14 +678,11 @@ describe("destinationOf", () => {
       },
     ],
   };
-  const destination = destinationOf(graph, "review", ["plan", "review"]);
+  const destination = destinationOf(graph, "review");
 
-  test("names the node an output continues to", () => {
-    expect(destination("OnSuccess")).toBe("\u2192 continues to Develop");
-  });
-
-  test("says back to when the target is already on the path, keeping the output name's case", () => {
-    expect(destination("Revise")).toBe("\u2192 back to Plan");
+  test("names the node an output leads to, keeping the output name's case", () => {
+    expect(destination("OnSuccess")).toBe("\u2192 Develop");
+    expect(destination("Revise")).toBe("\u2192 Plan");
   });
 
   test("says the run stops for an output without an edge", () => {

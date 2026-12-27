@@ -12,6 +12,7 @@ namespace ILD.WorkItemServer.Controllers;
 /// </summary>
 [ApiController]
 [Route("workitems/{id}/attachments")]
+[ClaimRefusalFilter]
 public sealed class WorkItemAttachmentsController : ControllerBase
 {
     /// <summary>The form field every attachment upload arrives under.</summary>

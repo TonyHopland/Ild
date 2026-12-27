@@ -17,7 +17,7 @@ public class AgentWorkItemCreateRequest
     public string Description { get; set; } = string.Empty;
 
     /// <summary>
-    /// Deprecated: template is resolved from tags at run start (PRD §3.7).
+    /// Deprecated: the tags choose the item's loop (ADR-0058).
     /// Retained on the wire so older MCP clients don't 400; ignored.
     /// </summary>
     public string? LoopTemplateId { get; set; }
@@ -38,8 +38,8 @@ public class AgentWorkItemCreateRequest
     public string? CreatedByLoopRunId { get; set; }
 
     /// <summary>
-    /// Optional list of tags. Tags determine which loop template executes the
-    /// work item — a tag must match a loop template name on the ILD instance.
+    /// Optional list of tags. One that is the name of a loop chooses the loop that
+    /// runs the item (ADR-0058); the others are labels.
     /// </summary>
     public List<string>? Tags { get; set; }
 
@@ -59,7 +59,7 @@ public class AgentWorkItemCreateRequest
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue the new item is linked to, on the provider of its repository. Omit for none.</summary>
+    /// <summary>The issue the new item is linked to, on a provider of its repository. Omit for none.</summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }
 }

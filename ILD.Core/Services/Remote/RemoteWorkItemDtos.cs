@@ -73,16 +73,42 @@ public sealed class RemoteNullAsAskConverter() : RemoteNullAsDefaultPermissionCo
 /// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
 public sealed class RemoteIldBlock
 {
-    /// <summary>The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051).</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>
+    /// The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051), 3 added the
+    /// repository's address (ADR-0057), 4 the names of the loop and the AI agent (ADR-0058).
+    /// </summary>
+    public const int CurrentVersion = 4;
 
     public int Version { get; set; }
 
     /// <summary>Null when the block carries no permissions yet.</summary>
     public RemoteWorkItemPermissions? Permissions { get; set; }
 
+    /// <summary>The address of the repository the item is about, such as <c>github.com/owner/repo</c>; null when it has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepositoryAddress { get; set; }
+
+    /// <summary>The name of the loop the item runs, which alone says which one that is; null when it has none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoopName { get; set; }
+
+    /// <summary>The name of the AI agent the item's override targets; null when it targets none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentName { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>
+    /// A block to change and write in place of <paramref name="stored"/>. It carries all the stored one has, the keys this
+    /// version does not know included: the server takes a block as a whole (ADR-0049).
+    /// </summary>
+    public static RemoteIldBlock ToReplace(RemoteIldBlock? stored)
+    {
+        var next = stored is null ? new RemoteIldBlock() : (RemoteIldBlock)stored.MemberwiseClone();
+        next.Version = Math.Max(next.Version, CurrentVersion);
+        return next;
+    }
 }
 
 /// <summary>The five work item permissions (ADR-0047); a block holds all of them or none.</summary>
@@ -176,9 +202,42 @@ public sealed class RemoteWorkItem
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
     public Guid? CreatedByExternalGrantId { get; set; }
+
+    /// <summary>
+    /// The repository of this ILD that has the item's repository address, or null. Set by <see cref="WorkItemServerClient"/>,
+    /// never read from the answer: only the address decides (ADR-0057).
+    /// </summary>
+    [JsonIgnore]
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>
+    /// The repository id the server holds, which is an id in the ILD that wrote it. Never look a repository up by it;
+    /// only filling in missing addresses reads it, on a person's word that it is this ILD's own.
+    /// </summary>
+    [JsonPropertyName("repositoryId")]
+    public Guid? StoredRepositoryId { get; set; }
+
+    /// <summary>The stored repository of an item from before addresses that nobody has confirmed, which lists and filters go by.</summary>
+    [JsonIgnore]
+    public Guid? UnconfirmedRepositoryId => RepositoryId is null && Ild?.RepositoryAddress is null ? StoredRepositoryId : null;
+
+    /// <summary>Why this ILD must not start the item; null when nothing it stores stops that. A loop or an agent stops only an item in Work queue or Ready.</summary>
+    [JsonIgnore]
+    public WorkItemStartBlock? StartBlock { get; set; }
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
+
+    /// <summary>The AI agent of this ILD that has the item's agent name, or null. Set by <see cref="WorkItemServerClient"/>, as <see cref="RepositoryId"/> is (ADR-0058).</summary>
+    [JsonIgnore]
     public Guid? AiProviderOverrideId { get; set; }
+
+    /// <summary>The agent id the server holds, which is an id in the ILD that wrote it.</summary>
+    [JsonPropertyName("aiProviderOverrideId")]
+    public Guid? StoredAiProviderOverrideId { get; set; }
+
+    /// <summary>The override as this ILD applies it to the item's AI nodes.</summary>
+    [JsonIgnore]
+    public AiAgentOverride AgentOverride => new(AiProviderOverride, AiProviderOverrideId,
+        IsMissing: AiProviderOverrideId is null && (Ild?.AgentName is not null || StoredAiProviderOverrideId is not null));
 
     /// <summary>
     /// The branch every run of this work item checks out, used verbatim with no
@@ -194,11 +253,17 @@ public sealed class RemoteWorkItem
     /// </summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
+    /// <summary>The issue this work item is linked to, or null (ADR-0046).</summary>
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
     public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>Why the item waits in HumanFeedback, as the server holds it for every ILD; null in any other status.</summary>
+    public string? StatusReason { get; set; }
+
+    /// <summary>Null from a server that does not know claims.</summary>
+    public RemoteWorkItemClaim? Claim { get; set; }
 }
 
 public sealed class RemoteCreateWorkItemRequest
@@ -220,7 +285,7 @@ public sealed class RemoteCreateWorkItemRequest
     /// <summary>Ref the new item's runs branch from; blank/null = the repository's default branch.</summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
+    /// <summary>The issue the new item is linked to, already validated by ILD; blank/null = none.</summary>
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>The new item's Ild block; null leaves it without one.</summary>
@@ -294,6 +359,13 @@ public sealed class RemoteUpdateWorkItemRequest
     /// </summary>
     public RemoteAiProviderOverrideMode? AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
+
+    [JsonIgnore]
+    public bool ChangesNothing => this is
+    {
+        Title: null, Description: null, Tags: null, Priority: null, BranchNameOverride: null, BaseBranchOverride: null, LinkedIssueUrl: null,
+        Ild: null, AddDependencies: null, RemoveDependencies: null, RepositoryId: null, AiProviderOverride: null,
+    };
 }
 
 public sealed class RemoteTransitionRequest
@@ -303,6 +375,21 @@ public sealed class RemoteTransitionRequest
 
     /// <summary>Why the item moves, for its history. Optional; never a reason to refuse the move.</summary>
     public string? Reason { get; set; }
+
+    /// <summary>With HumanFeedback: no live run is behind the item, so this ILD gives its claim up.</summary>
+    public bool Release { get; set; }
+
+    /// <summary>
+    /// The move is made by the run started under this claim. The server takes the claim back with the move when it timed
+    /// out, and refuses the move when the item was claimed or moved on since.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>For the move of a run, as <see cref="RemoteHeldItem.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>With <see cref="ClaimNumber"/>, as <see cref="RemoteResumeClaimRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 public sealed class RemoteTransitionResponse
@@ -310,6 +397,18 @@ public sealed class RemoteTransitionResponse
     public bool Success { get; set; }
     public RemoteWorkItemStatus ActualStatus { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>The number of the claim a move to Running made. The run it is made for keeps it.</summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>The ILD that holds the item, when that is why the move was refused.</summary>
+    public string? ClaimedBy { get; set; }
+
+    /// <summary>The kind of refusal, such as <see cref="BranchInUse"/>, or null when the server names none.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Another claimed item works on the item's branch.</summary>
+    public const string BranchInUse = "branchInUse";
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemRequest: a drop spot, and the status to move to with it.</summary>
@@ -320,6 +419,18 @@ public sealed class RemoteReorderWorkItemRequest
     public RemoteWorkItemStatus? TargetStatus { get; set; }
     public string? Actions { get; set; }
     public string? Reason { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.Release"/>, for the move made with the drop.</summary>
+    public bool Release { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.ClaimNumber"/>.</summary>
+    public long? ClaimNumber { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.ServerId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>As <see cref="RemoteTransitionRequest.Branch"/>.</summary>
+    public string? Branch { get; set; }
 }
 
 /// <summary>Mirrors the WorkItem server's ReorderWorkItemOutcome.</summary>
@@ -340,10 +451,16 @@ public sealed class RemoteReorderWorkItemResponse
     public bool Renumbered { get; set; }
 
     public string? Reason { get; set; }
+
+    /// <summary>The ILD that holds the item, when that is why it was refused.</summary>
+    public string? ClaimedBy { get; set; }
 }
 
-/// <summary>The title and repository of a work item, as the WorkItem server gives them without the rest of the item.</summary>
-public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId);
+/// <summary>
+/// The title and repository of a work item, as the WorkItem server gives them without the rest of the item.
+/// <paramref name="RepositoryId"/> is this ILD's own, found by the address, as on <see cref="RemoteWorkItem"/>.
+/// </summary>
+public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress = null, Guid? UnconfirmedRepositoryId = null);
 
 public sealed record RemoteWorkItemDependent(string Id, string Title);
 
@@ -442,8 +559,16 @@ public sealed class WorkItemIldConflictException(string workItemId)
     public string WorkItemId { get; } = workItemId;
 }
 
-/// <summary>The block to give one item that has none, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
-public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild);
+/// <summary>The block one item takes what it lacks from, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
+/// <param name="ReplacedRepositoryAddress">
+/// When given, nothing is filled in: the block's address takes the place of this one, while the item still has it and no other ILD holds it.
+/// </param>
+/// <param name="ExpectedRepositoryId">When given, the address is filled in only while the server still holds this repository id for the item.</param>
+/// <param name="ExpectedTags">When given, the loop's name is filled in only while the item still has these tags.</param>
+/// <param name="ExpectedAiProviderOverrideId">When given, the agent's name is filled in only while the server still holds this agent id for the item.</param>
+public sealed record RemoteIldDefault(
+    string Id, RemoteIldBlock Ild, Guid? ExpectedRepositoryId = null, IReadOnlyList<string>? ExpectedTags = null, Guid? ExpectedAiProviderOverrideId = null,
+    Guid? RepositoryId = null, string? ReplacedRepositoryAddress = null);
 
 public sealed class RemoteIldDefaultsResponse
 {

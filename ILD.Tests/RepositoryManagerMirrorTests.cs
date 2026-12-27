@@ -117,6 +117,20 @@ public class RepositoryManagerMirrorTests : IDisposable
     }
 
     [Fact]
+    public async Task What_a_push_asks_before_it_goes_out_can_keep_it_here()
+    {
+        var (mgr, _) = NewManager();
+        var (remote, basePath, auth) = await ClonedAsync(mgr);
+        var wt = await CommittedWorktreeAsync(mgr, basePath, "ild/wi-11-run-1");
+
+        await Assert.ThrowsAsync<TimeoutException>(() => mgr.PushAsync(wt, "ild/wi-11-run-1", TestContext.Current.CancellationToken,
+            auth with { BeforePush = _ => throw new TimeoutException() }));
+
+        Assert.Equal("", GitCli.Out(remote, "for-each-ref", "refs/heads/ild"));
+        Assert.True((await mgr.PushAsync(wt, "ild/wi-11-run-1", TestContext.Current.CancellationToken, auth)).Success);
+    }
+
+    [Fact]
     public async Task The_mirror_is_reused_per_remote_is_closed_to_the_agent_and_remembers_no_remote()
     {
         var (mgr, _) = NewManager();

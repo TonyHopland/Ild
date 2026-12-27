@@ -7,10 +7,10 @@ internal sealed class NoIssueLinks : IIssueLinkService
 {
     public static readonly NoIssueLinks Instance = new();
 
-    public Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
+    public Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, bool byPerson = false, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? Task.FromResult<string?>(null) : throw new IssueLinkRefusedException("Issue links are not available.");
 
-    public Task<string?> CheckUpdateAsync(Guid? currentRepositoryId, string? currentUrl, Guid? newRepositoryId, string? issueUrl, CancellationToken ct = default)
+    public Task<string?> CheckUpdateAsync(Guid? repositoryId, string? currentUrl, string issueUrl, bool byPerson = false, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? Task.FromResult<string?>(issueUrl) : throw new IssueLinkRefusedException("Issue links are not available.");
 
     public Task<ProposedIssueLink> CheckProposedAsync(string? currentUrl, Guid? repositoryId, string issueUrl, CancellationToken ct = default)

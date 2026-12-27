@@ -151,7 +151,7 @@ public sealed class WorkItemAttachmentTimeoutTests
         var resp = await http.PostAsync("/api/v1/agent/workitems/42/attachments", body, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
-        Assert.Equal("WorkItem Server unreachable",
+        Assert.Equal("The WorkItem Server did not answer. Nothing was changed.",
             JsonDocument.Parse(await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.GetProperty("error").GetString());
         client.Verify(c => c.UploadAttachmentsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(),
             It.IsAny<IReadOnlyList<RemoteAttachmentUpload>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);

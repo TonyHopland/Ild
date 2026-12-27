@@ -22,4 +22,7 @@ public interface IRunReclaimer
     /// sweep can retry the reclaim.
     /// </summary>
     Task<bool> ReclaimLocalStateAsync(LoopRun run);
+
+    /// <summary>Best-effort stop of a Worktree Preview running on the run's worktree, for a run that ended and keeps it.</summary>
+    Task StopPreviewAsync(LoopRun run);
 }

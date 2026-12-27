@@ -38,7 +38,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(Server.Client);
-                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
                 services.ReplaceSingleton(new Mock<IChatNotifier>().Object);
             });

@@ -200,7 +200,7 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example.test" };
-        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example.test/repo.git" };
+        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = $"https://example.test/{Guid.NewGuid()}/repo.git" };
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
         var human = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = NodeType.Human, Label = "Plan check" };
@@ -220,12 +220,16 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
         }
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var workItemId = await scope.ServiceProvider.GetRequiredService<IWorkItemManager>()
-            .CreateWorkItemAsync(TestActors.Human, "answer me", "", repo.Id);
+        var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
+        var workItemId = await workItems.CreateWorkItemAsync(TestActors.Human, "answer me", "", repo.Id);
+        await workItems.TransitionAsync(TestActors.Human, workItemId, RemoteWorkItemStatus.Ready);
+        await workItems.TransitionAsync(TestActors.Human, workItemId, RemoteWorkItemStatus.Running);
+        var claimed = await scope.ServiceProvider.GetRequiredService<IWorkItemServerClient>().GetAsync(new WorkItemServerOptions(), workItemId, TestContext.Current.CancellationToken);
         var run = new LoopRun
         {
             Id = Guid.NewGuid(),
             WorkItemId = workItemId,
+            ClaimNumber = claimed!.Claim!.Number,
             LoopTemplateVersionId = version.Id,
             Status = LoopRunStatus.WaitingHuman,
             StartedAt = DateTime.UtcNow,
@@ -244,6 +248,7 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
             StartedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await workItems.TransitionAsync(TestActors.Human, workItemId, RemoteWorkItemStatus.HumanFeedback, currentLoopRunId: run.Id);
         return (workItemId, run.Id);
     }
 

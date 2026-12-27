@@ -19,6 +19,7 @@ public sealed class CleanupNodeExecutor : INodeExecutor
     public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
     {
         yield return new NodeOutcome.NodeStarting(JsonSerializer.Serialize(new { nodeType = "Cleanup" }));
+        await new RunClaim(ctx.Services, ctx.Run, ctx.CancellationToken).WaitUntilHeldAsync();
 
         var summary = string.IsNullOrEmpty(ctx.Run.WorktreePath)
             ? "no worktree"

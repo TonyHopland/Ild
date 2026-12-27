@@ -4,6 +4,6 @@ An AI node does not orchestrate the model itself. It resolves an `IAgentAdapter`
 
 ## Consequences
 
-- The engine treats an AI node as a single bounded step regardless of how many internal turns the adapter runs; the node exposes one `prompt` field, and prompt variation across turns is modelled with upstream Prompt nodes ([ADR-0005](./0005-template-resolved-per-run-from-tags.md) covers graph-driven routing generally).
+- The engine treats an AI node as a single bounded step regardless of how many internal turns the adapter runs; the node exposes one `prompt` field, and prompt variation across turns is modelled with upstream Prompt nodes.
 - Adapter instances are scoped per AI node per LoopRun, so sibling AI nodes don't share state. There is no implicit default adapter type — a provider must map to a registered adapter.
 - The engine passes a per-node tool allowlist, but the adapter decides how to enforce it against its own tool/permission system.

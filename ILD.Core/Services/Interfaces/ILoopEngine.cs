@@ -35,7 +35,8 @@ public delegate Task<(NodeSignal Signal, bool ByPerson)?> SignalSource(LoopRun r
 
 public interface ILoopEngine
 {
-    Task StartRunAsync(string workItemId, CancellationToken cancellationToken = default);
+    /// <param name="claimNumber">The number of the claim the item was moved to Running with; the run keeps it.</param>
+    Task StartRunAsync(string workItemId, long? claimNumber = null, CancellationToken cancellationToken = default);
     Task PauseRunAsync(Guid runId);
     Task ResumeRunAsync(Guid runId);
 
@@ -79,6 +80,13 @@ public interface ILoopEngine
     /// <paramref name="actorChatSessionId"/> names the chat that asked for the stop, which is not woken by it (ADR-0043).
     /// </summary>
     Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null);
+
+    /// <summary>
+    /// Ends a run whose work item is not this ILD's any more: another ILD holds it, a person moved it on, or it is gone.
+    /// As <see cref="StopRunAsync"/>, except that the run's work is kept (<c>LoopRun.WorkKept</c>), and that a run at its
+    /// Cleanup node whose item is Done, by <paramref name="itemStatus"/>, has completed.
+    /// </summary>
+    Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus);
 
     /// <summary>
     /// <see cref="StopRunAsync"/>, then park the work item in HumanFeedback for

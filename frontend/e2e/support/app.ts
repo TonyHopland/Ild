@@ -10,6 +10,7 @@ import {
   type ChatSessionSummary,
   type AgentTerminalOptions,
   type ContainerStats,
+  type InstanceInfo,
   type LoopRun,
   type LoopTemplate,
   type NetworkLogEntry,
@@ -35,6 +36,14 @@ const SEPARATOR = "\u001e";
 const PING_MS = 10_000;
 
 const modelIn = (settings?: string): string => JSON.parse(settings || "{}").model ?? "";
+
+/** An answer other than 200. */
+export class Refusal {
+  constructor(
+    readonly status: number,
+    readonly body: object,
+  ) {}
+}
 
 /**
  * The server the app talks to, mocked in the browser: every `/api/v1` request is answered from
@@ -98,6 +107,17 @@ export class FakeServer {
     this.put("/preferences/*", () => null);
     this.get("/setup", () => ({ canRun: true, showChecklist: this.setupChecklist }));
     this.get("/settings", () => []);
+    this.get(
+      "/instance",
+      () =>
+        ({
+          name: "Example ILD",
+          nameFromEnvironment: false,
+          url: null,
+          sameName: [],
+          hasOthers: false,
+        }) satisfies InstanceInfo,
+    );
     this.get(
       "/settings/attachments",
       () =>
@@ -403,11 +423,12 @@ export class FakeServer {
   }
 
   async install(page: Page): Promise<void> {
-    // A literal path such as /workitems/page must win over a pattern such as /workitems/*.
+    // A literal path such as /workitems/page must win over a pattern such as /workitems/*, and a
+    // test's own answer over the one here for the same path.
     const literalFirst = () =>
-      [...this.answers].sort(
-        (a, b) => a[1].source.split("([^/]+)").length - b[1].source.split("([^/]+)").length,
-      );
+      [...this.answers]
+        .reverse()
+        .sort((a, b) => a[1].source.split("([^/]+)").length - b[1].source.split("([^/]+)").length);
 
     await page.addInitScript(() => {
       localStorage.setItem("auth_token", "e2e-token");
@@ -427,6 +448,8 @@ export class FakeServer {
           if (!match) continue;
           const result = answer({ url, body, params: match.slice(1).map(decodeURIComponent) });
           if (result === undefined) break;
+          if (result instanceof Refusal)
+            return route.fulfill({ status: result.status, json: result.body });
           return route.fulfill(result === null ? { status: 204 } : { json: result });
         }
         this.unanswered.push(`${method} ${path}${url.search}`);

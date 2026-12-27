@@ -146,3 +146,13 @@ export async function expectClearOfChat(page: Page, controls: Locator) {
     expect(apart, `${await control.textContent()} is under the chat button`).toBe(true);
   }
 }
+
+/** On a phone each of `controls` is tall enough for a finger. */
+export async function expectTouchable(page: Page, controls: Locator): Promise<void> {
+  if (page.viewportSize()!.width > 390) return;
+  await expect(controls.first()).toBeVisible();
+  for (const control of await controls.all())
+    expect((await box(control)).height, (await control.textContent()) ?? "").toBeGreaterThanOrEqual(
+      44,
+    );
+}

@@ -334,10 +334,14 @@ public class AppDbContext : DbContext
             e.HasIndex(l => l.PrUrl);
             // One live run per work item, enforced where the race is: two starts
             // that both pass the engine's "is one active?" check must not both insert.
+            // Each server numbers its own items, and a run from before runs named their server has none.
             // The filter is LoopRunStatus.Running (0) and WaitingHuman (4).
             e.HasIndex(l => l.WorkItemId, "IX_LoopRuns_WorkItemId_Active")
                 .IsUnique()
-                .HasFilter("\"Status\" IN (0, 4)");
+                .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NULL");
+            e.HasIndex(l => new { l.WorkItemId, l.ServerId }, "IX_LoopRuns_WorkItemId_Server_Active")
+                .IsUnique()
+                .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NOT NULL");
         });
 
         modelBuilder.Entity<LoopRunNode>(e =>
@@ -822,6 +826,13 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(p => p.AiProviderId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // A provider that repositories keep their issues on is not deleted from under them.
+        modelBuilder.Entity<Repository>()
+            .HasOne<RemoteProvider>()
+            .WithMany()
+            .HasForeignKey(r => r.IssueProviderId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<Repository>()
             .HasMany(r => r.PackageFeeds)

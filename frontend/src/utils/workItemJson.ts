@@ -5,7 +5,7 @@ import type { WorkItem } from "../types";
  * string array, so this is a simple safe accessor that tolerates
  * null/missing data.
  */
-export function parseTags(workItem: Pick<WorkItem, "tags">): string[] {
+export function parseTags(workItem: Partial<Pick<WorkItem, "tags">>): string[] {
   return workItem.tags?.filter((t): t is string => typeof t === "string") ?? [];
 }
 

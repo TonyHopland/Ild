@@ -18,7 +18,7 @@ public sealed class WorkItemTools
 
     [McpServerTool(Name = "create_workitem")]
     [ToolPermission(ToolPermissions.Create)]
-    [Description("Create a new work item in the Backlog column. The new item is stamped with the originating loop-run id (read from the ILD_LOOP_RUN_ID env var unless overridden) so a user can later batch-clean items if the agent goes rogue. You MUST call list_repositories first and pass a valid repositoryId — it is required. Dependencies must reference existing work item ids; cycles are rejected by the server. Tags determine which loop template executes the work item — each tag must match a loop template name. A chat or a grant creates at once when its create new work items permission is Allow and answers `request created` when it is Ask. A loop run creates at once unless the work item it works on has Create follow-up work items on Ask; then the answer says `request created`, nothing is created until a person approves it, you do not wait for it, and list_requests or get_request says what became of it.")]
+    [Description("Create a new work item in the Backlog column. The new item is stamped with the originating loop-run id (read from the ILD_LOOP_RUN_ID env var unless overridden) so a user can later batch-clean items if the agent goes rogue. You MUST call list_repositories first and pass a valid repositoryId — it is required, and refused when that repository has no address. Dependencies must reference existing work item ids; cycles are rejected by the server. A tag that is the name of a loop picks the loop that runs the item; every other tag is a label. The item stores that loop's name (loopName) when it is queued, so a tag may also name a loop only another ILD has, but queueing it here needs one of this ILD's loops. A chat or a grant creates at once when its create new work items permission is Allow and answers `request created` when it is Ask. A loop run creates at once unless the work item it works on has Create follow-up work items on Ask; then the answer says `request created`, nothing is created until a person approves it, you do not wait for it, and list_requests or get_request says what became of it.")]
     public Task<string> CreateWorkItem(
         [Description("Title (1..512 chars).")] string title,
         [Description("Required Repository GUID. Use list_repositories to discover ids.")] string repositoryId,
@@ -27,13 +27,13 @@ public sealed class WorkItemTools
         string[]? dependencies = null,
         [Description("Optional originating LoopRun GUID. Defaults to the ILD_LOOP_RUN_ID env var.")]
         string? createdByLoopRunId = null,
-        [Description("Optional list of tags. Each tag determines which loop template executes the work item — a tag must match a loop template name on the ILD instance.")]
+        [Description("Optional list of tags. Include the name of exactly one loop to choose what runs the item; other tags are labels.")]
         string[]? tags = null,
         [Description("Optional custom branch name used verbatim by every run of the item, instead of the generated ild/wi-<id>-run-<n> name. If the branch is already on the remote, a run continues it: it starts at its latest commit, commits on top and pushes fast-forward only, is not rebased onto the base, and reuses an open PR. Otherwise the run creates it from the base branch. Must be a valid git branch name and neither the base branch nor the repository's default branch. Omit for the default.")]
         string? branchNameOverride = null,
         [Description("Optional base branch, instead of the repository's default branch: new branches start from it and PRs target it. A continued custom branch does not start from it. Must exist on the remote when the run starts. Omit for the default.")]
         string? baseBranchOverride = null,
-        [Description("Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.")]
+        [Description("Optional web address of an issue to link the new item to. It must be an issue on the issue provider or code provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused: only a person can link an issue elsewhere. Read the issue first with get_issue. Omit for no link.")]
         string? issueUrl = null)
     {
         var body = new
@@ -53,7 +53,7 @@ public sealed class WorkItemTools
 
     [McpServerTool(Name = "update_workitem")]
     [ToolPermission(ToolPermissions.Edit)]
-    [Description("Edit any work item: change only the fields you pass, and leave the rest as they are. What the call comes to depends on your permissions (get_permissions tells you, for a work item): a chat or a grant edits at once when its edit work items permission is Allow and the item is in its scope, and asks otherwise (also for an item it created, when that permission is Ask); a loop run edits at once an item it created, unless the work item it works on has Create follow-up work items on Ask, and asks for any other item; when it asks the answer says `request created` with the request id, nothing changes until a person approves it, and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Changes the title and description, and optionally replaces the tags (tags determine which loop template executes the item; each must match a loop template name). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency, which follow the same rule.")]
+    [Description("Edit any work item: change only the fields you pass, and leave the rest as they are. What the call comes to depends on your permissions (get_permissions tells you, for a work item): a chat or a grant edits at once when its edit work items permission is Allow and the item is in its scope, and asks otherwise (also for an item it created, when that permission is Ask); a loop run edits at once an item it created, unless the work item it works on has Create follow-up work items on Ask, and asks for any other item; when it asks the answer says `request created` with the request id, nothing changes until a person approves it, and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Changes the title and description, and optionally replaces the tags (a tag that is the name of a loop picks the loop that runs the item, stored as its loopName; when the new tags name other loops than the old ones, the loop is chosen again, and tags that name none or several leave the item without one). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency, which follow the same rule.")]
     public Task<string> UpdateWorkItem(
         [Description("Work item GUID.")] string id,
         [Description("New title (1..512 chars). Omit to leave the title as it is.")] string? title = null,
@@ -64,7 +64,7 @@ public sealed class WorkItemTools
         string? branchNameOverride = null,
         [Description("Optional replacement base branch: new branches start from it and PRs target it; a continued custom branch does not start from it. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.")]
         string? baseBranchOverride = null,
-        [Description("Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.")]
+        [Description("Optional web address of the issue the item is linked to, on the issue provider or code provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused, unless it is the link the item already has.")]
         string? issueUrl = null,
         [Description("Optional short reason for the edit (up to 2000 chars), shown to the person deciding when the call becomes a request.")]
         string? rationale = null)

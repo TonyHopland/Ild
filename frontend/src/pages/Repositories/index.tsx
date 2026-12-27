@@ -12,6 +12,7 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
+import { repeatsCloneUrl } from "./repeatsCloneUrl";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
@@ -30,6 +31,8 @@ export default function Repositories() {
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
   const [remoteProviderId, setRemoteProviderId] = useState("");
+  const [issueProviderId, setIssueProviderId] = useState("");
+  const [issueProject, setIssueProject] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
   const [defaultIntakeStatus, setDefaultIntakeStatus] = useState<WorkItemStatus>(
@@ -120,6 +123,8 @@ export default function Repositories() {
     setName(repo.name);
     setCloneUrl(repo.cloneUrl);
     setRemoteProviderId(repo.remoteProviderId);
+    setIssueProviderId(repo.issueProviderId ?? "");
+    setIssueProject(repo.issueProject ?? "");
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
     setDefaultIntakeStatus(repo.defaultIntakeStatus);
@@ -142,6 +147,8 @@ export default function Repositories() {
     setName("");
     setCloneUrl("");
     setRemoteProviderId(providerId);
+    setIssueProviderId("");
+    setIssueProject("");
     setDefaultBranch("main");
     setWorktreesPath("");
     setDefaultIntakeStatus(WorkItemStatus.Backlog);
@@ -182,6 +189,8 @@ export default function Repositories() {
       name,
       cloneUrl,
       remoteProviderId,
+      issueProviderId,
+      issueProject,
       defaultBranch,
       worktreesPath: worktreesPath || null,
       defaultIntakeStatus,
@@ -279,6 +288,18 @@ export default function Repositories() {
             <div className="repo-id">
               <span className="repo-name">{repo.name}</span>
               <span className="repo-url">{repo.cloneUrl}</span>
+              {repo.address && !repeatsCloneUrl(repo.cloneUrl, repo.address) && (
+                <span className="repo-address">
+                  <span className="repo-label">Address</span>
+                  <span className="repo-value">{repo.address}</span>
+                </span>
+              )}
+              {repo.address === null && (
+                <span className="repo-url-warning" role="alert">
+                  This clone URL gives no address, so work items cannot name this repository and do
+                  not start. Edit it and correct the clone URL.
+                </span>
+              )}
               {repo.cloneUrlHasCredentials && (
                 <span className="repo-url-warning" role="alert">
                   This clone URL contains a credential. Move it to the remote provider's API key and
@@ -494,7 +515,13 @@ export default function Repositories() {
                 <select
                   id="repoProvider"
                   value={remoteProviderId}
-                  onChange={(e) => setRemoteProviderId(e.target.value)}
+                  onChange={(e) => {
+                    setRemoteProviderId(e.target.value);
+                    if (e.target.value === issueProviderId) {
+                      setIssueProviderId("");
+                      setIssueProject("");
+                    }
+                  }}
                   required
                 >
                   <option value="">Select provider...</option>
@@ -505,6 +532,43 @@ export default function Repositories() {
                   ))}
                 </select>
               </div>
+              <div className="form-group">
+                <label htmlFor="repoIssues">Issues</label>
+                <select
+                  id="repoIssues"
+                  value={issueProviderId}
+                  onChange={(e) => {
+                    setIssueProviderId(e.target.value);
+                    setIssueProject("");
+                  }}
+                >
+                  <option value="">With the code</option>
+                  {providers
+                    .filter((p) => p.id !== remoteProviderId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.type})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {issueProviderId && (
+                <div className="form-group">
+                  <label htmlFor="repoIssueProject">Issue project</label>
+                  <input
+                    id="repoIssueProject"
+                    type="text"
+                    value={issueProject}
+                    onChange={(e) => setIssueProject(e.target.value)}
+                    placeholder={
+                      providers.find((p) => p.id === issueProviderId)?.type === "AzureDevOps"
+                        ? "organisation/project"
+                        : "owner/repo"
+                    }
+                    required
+                  />
+                </div>
+              )}
               <div className="form-group">
                 <label htmlFor="repoDefaultBranch">Default Branch</label>
                 <input
@@ -663,7 +727,7 @@ export default function Repositories() {
                 </span>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer modal-footer--sticky">
               {saveError && (
                 <p role="alert" className="form-hint is-problem">
                   {saveError}

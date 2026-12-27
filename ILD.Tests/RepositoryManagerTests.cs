@@ -109,6 +109,20 @@ public sealed class RepositoryManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_branch_name_given_up_by_a_rename_gets_a_worktree_of_its_own()
+    {
+        var mgr = NewManager(Path.Combine(_tmp, "wt"));
+        var first = await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId);
+        Assert.True((await mgr.RenameBranchAsync(first, "feature-given-up", "ild/kept", TestContext.Current.CancellationToken)).Success);
+
+        var second = await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId);
+
+        Assert.NotEqual(first, second);
+        Assert.Equal("feature-given-up", GitOutput(second, "branch", "--show-current").Trim());
+        Assert.Equal(second, await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId));
+    }
+
+    [Fact]
     public async Task Commit_and_diff_round_trip()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));

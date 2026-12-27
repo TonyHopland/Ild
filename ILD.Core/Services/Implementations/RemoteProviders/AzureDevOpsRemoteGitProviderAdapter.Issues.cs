@@ -36,11 +36,90 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex AnyTag();
 
-    public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home)
+    public override bool HasOrganizations => true;
+
+    public override IssueHome IssueHomeOf(ResolvedRemoteRepository repository)
     {
-        if (!string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
-            || !Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
-            || !HostMatches(providerUri, issueUri))
+        var apiBase = new Uri(repository.ApiBase);
+        var segments = apiBase.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var organizationRoot = apiBase.GetLeftPart(UriPartial.Authority)
+            + (segments.Length > 1 ? "/" + string.Join('/', segments[..^1]) : string.Empty);
+        return new IssueHome(organizationRoot, repository.Owner, Uri.UnescapeDataString(segments[^1]));
+    }
+
+    public override IssueHome? TryParseIssueProject(RemoteProvider provider, string project)
+    {
+        var parts = project.Split('/', StringSplitOptions.TrimEntries);
+        if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p is "." or ".." || p.Contains('\\'))
+            || !Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri))
+            return null;
+
+        var organization = parts[0];
+        var configured = providerUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var server = providerUri.GetLeftPart(UriPartial.Authority);
+        if (LegacyOrganization(providerUri.Host) is { } legacy)
+            return legacy.Equals(organization, StringComparison.OrdinalIgnoreCase) ? new IssueHome(server, legacy, parts[1]) : null;
+        if (!OrganizationAllowed(providerUri, providerUri, organization))
+            return null;
+        // The shared host has nothing above the organisation, whatever else the provider's URL names.
+        if (IsShared(providerUri))
+            return new IssueHome($"{server}/{Uri.EscapeDataString(organization)}", organization, parts[1]);
+
+        // A Server's address may be configured with or without the collection.
+        var above = configured.Length > 0 && Uri.UnescapeDataString(configured[^1]).Equals(organization, StringComparison.OrdinalIgnoreCase)
+            ? configured[..^1]
+            : configured;
+        var root = string.Join('/', above.Append(Uri.EscapeDataString(organization)).Prepend(server));
+        return new IssueHome(root, organization, parts[1]);
+    }
+
+    public override bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home)
+    {
+        if (!base.Covers(provider, issueUri, home)) return false;
+        var providerUri = new Uri(provider.Url);
+        // On a Server a login is for a path: the repository's collection, or else what the provider's URL names.
+        var server = !IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null;
+        var root = home is null ? providerUri : new Uri(home.ApiBase);
+        if (server && !IsBelow(root, issueUri))
+            return false;
+        // Only a page below a project says which collection it is in on a Server.
+        if (UrlOrganization(issueUri) is not { } named) return true;
+        // The repository's collection is followed by the project and the page, or the address is in another one.
+        if (server && home is not null && PageAt(issueUri) != Segments(root).Length + 1)
+            return false;
+        return OrganizationAllowed(providerUri, issueUri, named)
+            && (home is null || home.Owner.Equals(named, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsShared(Uri uri) => uri.Host.Equals(SharedHost, StringComparison.OrdinalIgnoreCase);
+
+    private static string[] Segments(Uri uri)
+        => uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+
+    private static bool IsBelow(Uri root, Uri issueUri)
+    {
+        var above = Segments(root);
+        return Segments(issueUri).Take(above.Length).SequenceEqual(above, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string? UrlOrganization(Uri uri)
+    {
+        if (LegacyOrganization(uri.Host) is { } legacy) return legacy;
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (IsShared(uri))
+            return segments.Length > 0 ? Uri.UnescapeDataString(segments[0]) : null;
+        var at = PageAt(uri);
+        return at >= 2 ? Uri.UnescapeDataString(segments[at - 2]) : null;
+    }
+
+    /// <summary>Where the path turns from the project to a page below it, or -1.</summary>
+    private static int PageAt(Uri uri)
+        => Array.FindIndex(uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries), s
+            => s.Equals(WorkItemsPathSegment, StringComparison.OrdinalIgnoreCase) || s.Equals(GitPathSegment, StringComparison.OrdinalIgnoreCase));
+
+    public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home)
+    {
+        if (!Covers(provider, issueUri, home))
             return null;
 
         var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -51,13 +130,10 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
             return null;
 
         var scope = segments[..at];
-        var legacyOrganization = LegacyOrganization(issueUri.Host);
-        if (scope.Length < (legacyOrganization is null ? 2 : 1))
-            return null;
-
-        var organization = legacyOrganization ?? Uri.UnescapeDataString(scope[^2]);
-        if (!OrganizationAllowed(providerUri, issueUri, organization)
-            || !organization.Equals(home.Owner, StringComparison.OrdinalIgnoreCase))
+        if (scope.Length < (LegacyOrganization(issueUri.Host) is null ? 2 : 1)
+            // Exactly organisation and project, so the organisation checked is the one called.
+            || (IsShared(issueUri) && scope.Length != 2)
+            || Segments(issueUri).Any(s => s is "." or ".." || s.Contains('/') || s.Contains('\\')))
             return null;
 
         var organizationRoot = $"{issueUri.Scheme}://{issueUri.Authority}"
@@ -67,15 +143,11 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         return new RemoteIssueRef(organizationRoot, project, string.Empty, number, WebUrl(organizationRoot, project, number));
     }
 
-    public override RemoteIssueRef? TryResolveIssueScope(ResolvedRemoteRepository home, string? scope)
+    public override RemoteIssueRef? TryResolveIssueScope(IssueHome home, string? scope)
     {
-        var homeSegments = new Uri(home.ApiBase).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (homeSegments.Length == 0) return null;
-        var authority = new Uri(home.ApiBase).GetLeftPart(UriPartial.Authority);
-        var organizationRoot = authority + (homeSegments.Length > 1 ? "/" + string.Join('/', homeSegments[..^1]) : string.Empty);
-        var project = string.IsNullOrWhiteSpace(scope) ? Uri.UnescapeDataString(homeSegments[^1]) : scope.Trim();
+        var project = string.IsNullOrWhiteSpace(scope) ? home.Project : scope.Trim();
         if (project.Contains('/') || project.Contains('\\')) return null;
-        return new RemoteIssueRef(organizationRoot, project, string.Empty, string.Empty, string.Empty);
+        return new RemoteIssueRef(home.ApiBase, project, string.Empty, string.Empty, string.Empty);
     }
 
     public override async Task<RemoteIssueResult<RemoteIssue>> GetIssueAsync(

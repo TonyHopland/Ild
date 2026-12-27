@@ -19,7 +19,7 @@ public class LoopEngineStartRunTests
         var workItemId = $"WI-{Guid.NewGuid():N}";
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.NeedsReview, seedVersionAndStartNode: true);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -35,10 +35,24 @@ public class LoopEngineStartRunTests
         var workItemId = $"WI-{Guid.NewGuid():N}";
         var (engine, workItems) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: false);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
         workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), workItemId, "Matched loop template has no version. Save the loop in the loop editor, then start the work item again."), Times.Once);
+    }
+
+    [Fact]
+    public async Task StartRun_parks_an_item_whose_repository_this_ILD_can_no_longer_tell()
+    {
+        using var db = new TestDb();
+        var block = new WorkItemStartBlock(WorkItemStartBlockKind.MissingRepository);
+        var (engine, workItems) = BuildEngine(db, "WI-1", RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
+            workItemView: new WorkItemView { Id = "WI-1", Tags = ["tag"], StartBlock = block });
+
+        await engine.StartRunAsync("WI-1", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Empty(db.Fresh().LoopRuns);
+        workItems.Verify(w => w.ParkWithoutRunAsync(It.IsAny<WorkItemActor>(), "WI-1", block.Reason), Times.Once);
     }
 
     [Theory]
@@ -54,7 +68,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true);
         var existing = SeedRun(db, workItemId, existingStatus);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = Assert.Single(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
@@ -71,7 +85,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true);
         var completed = SeedRun(db, workItemId, LoopRunStatus.Completed);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var runs = db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId).ToList();
@@ -102,7 +116,7 @@ public class LoopEngineStartRunTests
         earlier.RepositoryId = oldRepo;
         db.Context.SaveChanges();
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var runs = db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId).ToList();
@@ -120,7 +134,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             branchNameOverride: "   ");
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -135,7 +149,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             branchNameOverride: "feature/foo");
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -154,7 +168,7 @@ public class LoopEngineStartRunTests
             branchNameOverride: "feature/foo",
             verdict: new BranchNameVerdict(null, conflict));
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         Assert.Empty(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
@@ -172,7 +186,7 @@ public class LoopEngineStartRunTests
             branchNameOverride: "feature foo",
             verdict: new BranchNameVerdict("Branch name cannot contain spaces.", null));
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         Assert.Empty(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
@@ -190,7 +204,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             workItemView: wi);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         wi.BranchNameOverride = "feature/renamed";
@@ -213,7 +227,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             workItemView: wi, verdict: new BranchNameVerdict(null, null, state));
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -229,7 +243,7 @@ public class LoopEngineStartRunTests
         var (engine, workItems) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             branchNameOverride: "Planning", verdict: BranchNameVerdict.Usable);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         Assert.Empty(db.Fresh().LoopRuns.Where(r => r.WorkItemId == workItemId));
@@ -246,7 +260,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             workItemView: wi);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -264,7 +278,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             workItemView: wi);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         var run = db.Fresh().LoopRuns.Single(r => r.WorkItemId == workItemId);
@@ -283,7 +297,7 @@ public class LoopEngineStartRunTests
         var (engine, _) = BuildEngine(db, workItemId, RecoveryPolicy.AutoResume, seedVersionAndStartNode: true,
             workItemView: wi);
 
-        await engine.StartRunAsync(workItemId, TestContext.Current.CancellationToken);
+        await engine.StartRunAsync(workItemId, cancellationToken: TestContext.Current.CancellationToken);
         await DrainAsync(engine);
 
         wi.BaseBranchOverride = "release/2.0";
@@ -338,14 +352,11 @@ public class LoopEngineStartRunTests
             Tags = new[] { "tag" },
             BranchNameOverride = branchNameOverride,
         };
+        wi.LoopName = template.Name;
         workItems.Setup(w => w.GetWorkItemAsync(workItemId)).ReturnsAsync(wi);
         workItems.Setup(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(true);
-
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, template.Id, new[] { "t" }));
 
         // The Start node executor just terminates so the background loop exits
         // quickly and deterministically.
@@ -360,7 +371,7 @@ public class LoopEngineStartRunTests
         services.AddSingleton<ILoopTemplateStore>(db.LoopTemplates);
         services.AddSingleton<IEventLogService>(new EventLogService(db.EventLogs, new NoopRunNotifier()));
         services.AddSingleton<IWorkItemManager>(workItems.Object);
-        services.AddSingleton(resolver.Object);
+        services.AddSingleton<ILocalNameBook>(new LocalNameBook(db.Context));
         services.AddSingleton<IRunNotifier, NoopRunNotifier>();
         services.AddSingleton<INodeExecutorRegistry>(registry);
 

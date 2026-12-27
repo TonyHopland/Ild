@@ -587,8 +587,8 @@ describe("FeedbackActions — order", () => {
 
 describe("FeedbackActions destinations and keys", () => {
   const destinations: Record<string, string> = {
-    OnSuccess: "→ continues to Develop",
-    "Needs Work": "→ back to Plan",
+    OnSuccess: "→ Develop",
+    "Needs Work": "→ Plan",
   };
   const destinationOf = (name: string) => destinations[name] ?? "→ run stops";
 
@@ -604,16 +604,10 @@ describe("FeedbackActions destinations and keys", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain(
-      "→ continues to Develop",
-    );
-    expect(screen.getByRole("button", { name: /^Needs Work/ }).textContent).toContain(
-      "→ back to Plan",
-    );
+    expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("→ Develop");
+    expect(screen.getByRole("button", { name: /^Needs Work/ }).textContent).toContain("→ Plan");
     expect(screen.getByRole("button", { name: /^Reject/ }).textContent).toContain("→ run stops");
-    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain(
-      "→ continues to Develop",
-    );
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain("→ Develop");
   });
 
   test("a digit presses the button of that number, and a confirmation still applies", () => {

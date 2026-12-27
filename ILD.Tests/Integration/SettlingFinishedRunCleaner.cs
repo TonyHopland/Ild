@@ -16,9 +16,9 @@ internal sealed class SettlingFinishedRunCleaner(IFinishedRunCleaner inner) : IF
 {
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _cleaned = new();
 
-    public async Task<bool> RemoveLocalStateAsync(Guid runId, bool allowFailed = false)
+    public async Task<bool> RemoveLocalStateAsync(Guid runId, bool includeKept = false)
     {
-        try { return await inner.RemoveLocalStateAsync(runId, allowFailed); }
+        try { return await inner.RemoveLocalStateAsync(runId, includeKept); }
         finally { Cleaned(runId).TrySetResult(); }
     }
 

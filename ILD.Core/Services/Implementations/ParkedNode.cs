@@ -67,6 +67,16 @@ public static class ParkedNode
             .ToList();
     }
 
+    /// <summary><see cref="AnswersFor"/> the node <paramref name="run"/> parks at, read from its template version.</summary>
+    public static async Task<IReadOnlyList<ParkedAnswer>> AnswersAtAsync(ILoopRunStore store, LoopRun run, Guid nodeId, string? reason)
+        => AnswersFor(reason, nodeId,
+            await store.GetEdgesForNodeIdsAsync([nodeId]),
+            await store.GetNodesForVersionAsync(run.LoopTemplateVersionId));
+
+    /// <summary>The answers as the work item's buttons, or null when there are none.</summary>
+    public static string? Actions(IReadOnlyList<ParkedAnswer> answers)
+        => answers.Count == 0 ? null : string.Join(",", answers.Select(a => a.Output));
+
     /// <summary>
     /// The answers a node parked for <paramref name="reason"/> takes: at the ask to open the pull request its own two (a yes opens it, a no
     /// leaves through on_rejected when that is wired), otherwise one per outgoing edge.

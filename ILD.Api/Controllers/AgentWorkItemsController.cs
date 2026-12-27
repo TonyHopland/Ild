@@ -96,7 +96,13 @@ public class AgentWorkItemsController : AgentControllerBase
                 blockedByCount = w.BlockedBy.Count,
                 blocksCount = w.BlocksCount,
                 actionable = w.IsActionable,
-                repositoryId = w.RepositoryId == Guid.Empty ? null : w.RepositoryId,
+                repositoryId = w.RepositoryId,
+                repositoryAddress = w.RepositoryAddress,
+                loopName = w.LoopName,
+                agentName = w.AgentName,
+                startBlock = w.StartBlock,
+                claim = w.Claim is { Holder: null, Lapsed: null } ? null : w.Claim,
+                statusReason = w.StatusReason,
                 issueUrl = w.IssueUrl,
                 createdByLoopRunId = w.CreatedByLoopRunId,
                 createdByChatSessionId = w.CreatedByChatSessionId,
@@ -237,7 +243,16 @@ public class AgentWorkItemsController : AgentControllerBase
             status = wi.Status.ToString(),
             priority = wi.Priority,
             tags = wi.Tags,
-            repositoryId = wi.RepositoryId == Guid.Empty ? null : (Guid?)wi.RepositoryId,
+            repositoryId = wi.RepositoryId,
+            repositoryAddress = wi.RepositoryAddress,
+            // The loop and the AI agent the item is to run on, by name: a run starts only the loop with that name.
+            loopName = wi.LoopName,
+            agentName = wi.AgentName,
+            // Why this ILD cannot start the item, or null: it cannot tell the item's repository, or lacks its loop or AI agent.
+            startBlock = wi.StartBlock,
+            // Which ILD works on the item: one that another ILD holds cannot be changed from here.
+            claim = wi.Claim is { Holder: null, Lapsed: null } ? null : wi.Claim,
+            statusReason = wi.StatusReason,
             // The repository the current run's worktree and branch belong to,
             // which re-pointing the item for its next run does not move.
             runRepositoryId = wi.RunRepositoryId == Guid.Empty ? null : wi.RunRepositoryId,
@@ -303,7 +318,8 @@ public class AgentWorkItemsController : AgentControllerBase
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestAsker requests)
+    public async Task<IActionResult> CreateWorkItem(
+        [FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestAsker requests, [FromServices] IIssueLinkService issueLinks)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
@@ -334,7 +350,7 @@ public class AgentWorkItemsController : AgentControllerBase
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
 
         // Legacy `loopTemplateId` (if any) is ignored — template is now
-        // resolved from tags at run start (PRD §3.7).
+        // chosen by the tags (ADR-0058).
 
         // The originating run or chat is the caller's own, from its token. A body that names another run is refused.
         var createdByLoopRunId = Caller.RunId;
@@ -367,6 +383,14 @@ public class AgentWorkItemsController : AgentControllerBase
             var (proposer, sessionError) = await ResolveRequestingSessionAsync();
             if (sessionError is not null)
                 return sessionError;
+            try
+            {
+                await issueLinks.ValidateNewAsync(repositoryId, request.IssueUrl, ct: HttpContext.RequestAborted);
+            }
+            catch (IssueLinkRefusedException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
             var asked = await requests.AskAsync(
                 RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
                 new RequestPayloads.CreateWorkItem(
@@ -457,7 +481,7 @@ public class AgentWorkItemsController : AgentControllerBase
         try
         {
             ok = await _workItems.UpdateAsync(
-                actor, id, request.Title ?? wi.Title, request.Description ?? wi.Description ?? string.Empty, request.Tags,
+                actor, id, request.Title, request.Description, request.Tags,
                 branchNameOverride: request.BranchNameOverride,
                 baseBranchOverride: request.BaseBranchOverride,
                 issueUrl: request.IssueUrl);
@@ -465,6 +489,10 @@ public class AgentWorkItemsController : AgentControllerBase
         catch (IssueLinkRefusedException ex)
         {
             return BadRequest(new { error = ex.Message });
+        }
+        catch (WorkItemIldConflictException)
+        {
+            return Conflict(new { error = "The work item changed meanwhile. Try again." });
         }
         if (!ok)
             return StatusCode(503, new { error = "Work item update failed." });

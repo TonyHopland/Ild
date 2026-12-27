@@ -7,6 +7,7 @@ import {
   LoopRunNodeStatus,
   LoopRunStatus,
   type RepositoryParallelismHold,
+  type StartBlock,
   type WorkItem,
   WorkItemStatus,
 } from "../types";
@@ -137,24 +138,68 @@ export function reviewStateLabel(state: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Waiting changes none of these. `named` ones say which; an address is shown beside them already. Amber where only a person here can, muted where another ILD may be the one to run it. */
+const START_BLOCK: Record<StartBlock["kind"], { label: string; tone: Tone; named?: boolean }> = {
+  missingRepository: { label: "Missing repository", tone: "muted" },
+  noRepositoryAddress: { label: "Confirm repository", tone: "attention" },
+  severalRepositoriesMatch: { label: "Several repositories match", tone: "attention" },
+  noRepositorySet: { label: "No repository set", tone: "attention" },
+  missingLoop: { label: "Missing loop", tone: "muted", named: true },
+  noLoopSet: { label: "No loop set", tone: "attention" },
+  severalLoopsMatch: { label: "Several loops match", tone: "attention", named: true },
+  missingAgent: { label: "Missing AI agent", tone: "muted", named: true },
+  severalAgentsMatch: { label: "Several AI agents match", tone: "attention", named: true },
+};
+
+export function startBlockLabel(block: StartBlock): string {
+  const { label, named } = START_BLOCK[block.kind] ?? { label: splitWords(block.kind) };
+  return named && block.name ? `${label}: ${block.name}` : label;
+}
+
+export function startBlockTone(block: StartBlock): Tone {
+  return START_BLOCK[block.kind]?.tone ?? "attention";
+}
+
+/** Why this ILD cannot start a queued item, or null when it can. */
+export function startBlockOf(item: Pick<WorkItem, "status" | "startBlock">): StartBlock | null {
+  const queued = item.status === WorkItemStatus.WorkQueue || item.status === WorkItemStatus.Ready;
+  return queued ? (item.startBlock ?? null) : null;
+}
+
 /** Why a Ready item waits on its repository, on its card and in its dialog alike. */
 export function repositoryHoldLabel(hold: RepositoryParallelismHold): string {
   return `Waiting: repository parallelism limit (${hold.inProgress}/${hold.limit} in progress)`;
 }
 
+type BranchHeld = Pick<WorkItem, "status" | "startBlock" | "branchHold">;
+
+/** Why a Ready item waits for its custom branch, which no start by hand gets past; null when it does not. */
+export function branchHoldOf(item: BranchHeld): { reason: string } | null {
+  return item.status === WorkItemStatus.Ready && !startBlockOf(item)
+    ? (item.branchHold ?? null)
+    : null;
+}
+
+export function branchHoldLabel(item: Pick<WorkItem, "branchNameOverride">): string {
+  return `Waiting for ${item.branchNameOverride ? `branch ${item.branchNameOverride}` : "its branch"}`;
+}
+
 /**
  * What a card in the Work queue column says about whether it can start, or null
- * for an item in no other status. `held` marks a Ready item that cannot start
- * yet. The repository's hold is named over a pause; a pause not yet read
- * (`schedulerPaused` undefined) is not claimed.
+ * for an item in any other status. `held` marks an item that cannot start yet. A
+ * start block is named over everything else, then the hold on its branch, then
+ * the repository's; a pause not yet read (`schedulerPaused` undefined) is not claimed.
  */
 export function queueStatusPill(
-  item: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  item: BranchHeld & Pick<WorkItem, "repositoryParallelismHold" | "branchNameOverride">,
   schedulerPaused: boolean | undefined,
 ): { label: string; tone: Tone; held: boolean } | null {
+  const block = startBlockOf(item);
+  if (block) return { label: startBlockLabel(block), tone: startBlockTone(block), held: true };
   if (item.status === WorkItemStatus.WorkQueue)
     return { label: "Waiting on dependencies", tone: "muted", held: false };
   if (item.status !== WorkItemStatus.Ready) return null;
+  if (branchHoldOf(item)) return { label: branchHoldLabel(item), tone: "muted", held: true };
   if (item.repositoryParallelismHold)
     return {
       label: repositoryHoldLabel(item.repositoryParallelismHold),

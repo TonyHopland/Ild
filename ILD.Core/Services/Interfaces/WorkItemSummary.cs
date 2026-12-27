@@ -26,7 +26,13 @@ public sealed record WorkItemSummary(
     Guid? CreatedByLoopRunId,
     Guid? CreatedByChatSessionId,
     Guid? CreatedByExternalGrantId = null,
-    string? IssueUrl = null);
+    string? IssueUrl = null,
+    string? RepositoryAddress = null,
+    WorkItemStartBlock? StartBlock = null,
+    string? LoopName = null,
+    string? AgentName = null,
+    string? StatusReason = null,
+    WorkItemClaimView? Claim = null);
 
 /// <summary>
 /// Field a <see cref="IWorkItemManager.ListSummariesAsync"/> result is ordered
@@ -39,6 +45,11 @@ public enum WorkItemOrderBy
     CreatedAt,
     Priority,
 }
+
+/// <param name="ByStatus">Every status, zero included.</param>
+/// <param name="CannotStart">The items in WorkQueue or Ready that have a start block.</param>
+/// <param name="WaitingElsewhere">The items in HumanFeedback that another ILD holds, so a person answers them there.</param>
+public sealed record WorkItemCounts(IReadOnlyDictionary<RemoteWorkItemStatus, int> ByStatus, int CannotStart, int WaitingElsewhere);
 
 /// <summary>
 /// How a <see cref="WorkItemListQuery.Tags"/> filter matches: items carrying

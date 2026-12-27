@@ -1,33 +1,42 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { RequestDrafts } from "../../components/requestDrafts";
-import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
+import WorkItemFilters from "../../components/WorkItemFilters";
+import { AnswerDrafts, notDelivered } from "../../components/workitem-v2/answerDrafts";
 import {
   RenderedPromptCacheContext,
   type RenderedPromptCache,
 } from "../../hooks/useRenderedPrompt";
+import { useHasOtherIlds } from "../../hooks/useHasOtherIlds";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useNeedsYou, useNeedsYouRefresh, type NeedsYouEntry } from "../../hooks/useNeedsYou";
-import { repositoryService } from "../../services/auth";
+import { loopTemplateService, repositoryService, workItemService } from "../../services/auth";
 import type { Repository } from "../../types";
+import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { isShortcutEvent } from "../../utils/keyboard";
+import { countNeedsYou, waitsElsewhere } from "../../utils/needsYou";
 import { parksItem, requestKindLabel } from "../../utils/requests";
-import { repositoryName } from "../../utils/repositoryName";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
+import {
+  EMPTY_TASKBOARD_FILTER,
+  isFilterActive,
+  matchesTaskboardFilter,
+} from "../../utils/taskboardFilter";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
+import { useRequestWorkItems } from "./useRequestWorkItems";
 import { useTypingGuard } from "./useTypingGuard";
 import "./NeedsYou.css";
-
-const ALL = "";
 
 /**
  * Everything waiting for a person, newest first, as an inbox: the list on the left, the selected
  * entry in full on the right, where it is answered. J and K move through the list, and the selection
  * is in the address (`?item=`): with none there the first entry is put in it once, so a later arrival
  * does not take its place, except on a phone, which opens on the list. Every pending request is shown
- * as its card, and every run parked for them. A repository narrows the list to what concerns it; a request that
- * concerns no work item (a global variable or loop template change a chat or grant asked for) shows under All only.
+ * as its card, and every run parked for them. The Board's filters narrow the list by the work item an entry is
+ * about; a request that concerns none (a global variable or loop template change a chat or grant asked for) shows
+ * only while none of them is on.
  */
 export default function NeedsYou() {
   const entries = useNeedsYou();
@@ -35,7 +44,10 @@ export default function NeedsYou() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
-  const [repositoryId, setRepositoryId] = useState(ALL);
+  const [filter, setFilter] = useState(EMPTY_TASKBOARD_FILTER);
+  const [thisIldOnly, setThisIldOnly] = useState(false);
+  const [tags, setTags] = useState<string[]>([]);
+  const [loopTemplateNames, setLoopTemplateNames] = useState<string[]>([]);
   // A refusal that took the request off the list (it was decided or went stale first) stays here until dismissed.
   // One that left the request pending is shown on its card and is not kept.
   const [refusals, setRefusals] = useState<Record<string, string>>({});
@@ -61,9 +73,23 @@ export default function NeedsYou() {
 
   // Typed text whose run no longer waits is shown as not delivered. A request stands for the run it parks.
   useEffect(() => {
-    if (Array.isArray(entries))
-      drafts.keepWaiting(entries.flatMap((e) => e.item?.currentLoopRunId ?? []));
+    if (!Array.isArray(entries)) return;
+    const taken = entries.flatMap(({ item }): [string, string][] => {
+      const holder = item && holderElsewhere(item);
+      return holder ? [[item.id, holder.name]] : [];
+    });
+    drafts.keepWaiting(
+      entries.flatMap((e) => e.item?.currentLoopRunId ?? []),
+      new Map(taken),
+    );
   }, [drafts, entries]);
+
+  const someElsewhere = Array.isArray(entries) && entries.some(waitsElsewhere);
+  useEffect(() => {
+    if (!someElsewhere) return;
+    const timer = setInterval(() => void refresh(), CLAIM_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [someElsewhere, refresh]);
 
   useEffect(() => {
     let active = true;
@@ -82,12 +108,61 @@ export default function NeedsYou() {
     };
   }, []);
 
-  const shown = (Array.isArray(entries) ? entries : []).filter(
-    (e) => repositoryId === ALL || e.repositoryId === repositoryId,
+  useEffect(() => {
+    let active = true;
+    loopTemplateService
+      .getEvery()
+      .then((templates) => {
+        if (active) setLoopTemplateNames(templates.map((t) => t.name));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    workItemService
+      .getTags()
+      .then((inUse) => {
+        if (active) setTags(inUse);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [entries]);
+
+  const offersThisIldOnly = useHasOtherIlds(true) || someElsewhere;
+  const requestItems = useRequestWorkItems(
+    entries,
+    filter.search.trim() !== "" || filter.tags.length > 0,
   );
+  const matches = (e: NeedsYouEntry) => {
+    if (offersThisIldOnly && thisIldOnly && waitsElsewhere(e)) return false;
+    if (!isFilterActive(filter)) return true;
+    if (e.type === "parked") return matchesTaskboardFilter(e.item, filter);
+    const { workItemId, workItemTitle, unconfirmedRepositoryId } = e.request;
+    if (!workItemId) return false;
+    return matchesTaskboardFilter(
+      requestItems.itemOf(workItemId) ?? {
+        id: workItemId,
+        title: workItemTitle ?? "",
+        repositoryId: e.repositoryId,
+        unconfirmedRepositoryId,
+      },
+      filter,
+    );
+  };
+  const shown = (Array.isArray(entries) ? entries : []).filter(matches);
   const sections = [
-    { title: "Waiting for you", entries: shown.filter((e) => !isAgentRequest(e)) },
+    {
+      title: "Waiting for you",
+      entries: shown.filter((e) => !isAgentRequest(e) && !waitsElsewhere(e)),
+    },
     { title: "Agent requests", entries: shown.filter(isAgentRequest) },
+    { title: "On other ILDs", entries: shown.filter(waitsElsewhere), apart: true },
   ];
   const ordered = sections.flatMap((section) => section.entries);
 
@@ -165,9 +240,13 @@ export default function NeedsYou() {
   }, [orderedIds, selected?.id]);
 
   const repositoryNameOf = (entry: NeedsYouEntry) =>
-    entry.repositoryId
-      ? repositoryName(entry.repositoryId, repositories, repositoriesLoaded)
-      : null;
+    itemRepositoryName(
+      {
+        repositoryId: entry.repositoryId,
+        repositoryAddress: entry.item?.repositoryAddress,
+      },
+      (id) => repositoryName(id, repositories, repositoriesLoaded),
+    );
 
   const repositoryLookup = {
     repositories,
@@ -179,9 +258,11 @@ export default function NeedsYou() {
       ? null
       : entries === null
         ? "Loading..."
-        : entries.length > 0
-          ? "Nothing for this repository needs you right now"
-          : "Nothing needs you right now";
+        : ordered.length === 0 && entries.length > 0
+          ? "Nothing matches the filters"
+          : countNeedsYou(entries) > 0
+            ? "Nothing that matches the filters needs you here"
+            : "Nothing needs you right now";
   // A link's item is not yet known to wait or not while the list loads.
   const unselectedNote =
     entries === "failed" || pinId
@@ -201,25 +282,33 @@ export default function NeedsYou() {
 
   return (
     <div className="page-container needs-you">
-      <h1 className="page-title">Needs you</h1>
-      <label className="needs-you-filter">
-        Repository{" "}
-        <select
-          className="filter-select"
-          value={repositoryId}
-          onChange={(e) => setRepositoryId(e.target.value)}
-        >
-          <option value={ALL}>All repositories</option>
-          {repositories.map((r) => (
-            <option key={r.id} value={r.id}>
-              {repositoryName(r.id, repositories, repositoriesLoaded)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <h1 className="sr-only">Needs you</h1>
+      {/* An open item on a phone gets the room; the filters are the page's, so they stay. */}
+      {!(isMobile && requested !== null) && (
+        <div className="needs-you-filters">
+          <WorkItemFilters
+            filter={filter}
+            onChange={setFilter}
+            repositories={repositories}
+            tags={tags}
+            loopTemplateNames={loopTemplateNames}
+            toggle={
+              offersThisIldOnly
+                ? { label: "This ILD only", on: thisIldOnly, onChange: setThisIldOnly }
+                : undefined
+            }
+          />
+        </div>
+      )}
       {repositoriesFailed && (
         <p className="needs-you-error" role="alert">
           The repositories could not be read, so the list cannot be narrowed by one.
+        </p>
+      )}
+      {requestItems.failed && (
+        <p className="needs-you-error" role="alert">
+          Some work items could not be read, so their requests are matched by id, title and
+          repository only.
         </p>
       )}
       {Object.entries(refusals)
@@ -243,8 +332,9 @@ export default function NeedsYou() {
       {undelivered.map((answer, i) => (
         <div key={i} className="needs-you-error" role="alert">
           <p>
-            #{answer.workItemId}: the run moved on before your feedback was sent, so it was not
-            delivered.
+            #{answer.workItemId}
+            {answer.claimedBy ? " " : ": "}
+            {notDelivered(answer).replace(/^./, (first) => first.toLowerCase())}
           </p>
           {answer.text && <blockquote className="needs-you-undelivered">{answer.text}</blockquote>}
           <button

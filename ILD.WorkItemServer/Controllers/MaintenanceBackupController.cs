@@ -1,6 +1,7 @@
 using ILD.WorkItemServer.Backup;
 using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Hosting;
+using ILD.WorkItemServer.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,6 +46,7 @@ public sealed class MaintenanceBackupController(
     public async Task<IActionResult> Import(CancellationToken ct)
     {
         using var held = await gate.EnterImportAsync(ct);
+        var serverId = await db.SweepState.Select(s => s.ServerId).SingleOrDefaultAsync(ct);
         try
         {
             await archive.ImportAsync(Request.Body, ct);
@@ -71,6 +73,12 @@ public sealed class MaintenanceBackupController(
             await db.WorkItems
                 .Where(w => (w.Status == WorkItemStatus.Running || w.Status == WorkItemStatus.WaitingForIld) && w.LastHeartbeatAt != null)
                 .ExecuteUpdateAsync(set => set.SetProperty(w => w.LastHeartbeatAt, now), CancellationToken.None);
+            // The backup says which server this is now; one from before servers said so leaves it as it was. The ILDs
+            // report what they work on before anything is given out again.
+            var until = now + WorkItemClaims.ReportTime;
+            await db.SweepState.ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.ServerId, s => s.ServerId ?? serverId)
+                .SetProperty(s => s.NoNewClaimsBefore, until), CancellationToken.None);
         }
 
         logger.LogInformation("Work item data imported by {Username}", Actor());

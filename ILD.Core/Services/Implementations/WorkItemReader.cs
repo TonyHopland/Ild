@@ -19,6 +19,7 @@ internal sealed class WorkItemReader
     private readonly ILoopTemplateStore _templates;
     private readonly BootstrapCredentials _instance;
     private readonly RepositoryParallelismHolds _repositoryHolds;
+    private readonly BranchHolds? _branchHolds;
     private readonly RunPreparations _runPreparations;
     private readonly WorkItemPermissionDefaults _permissions;
 
@@ -33,7 +34,8 @@ internal sealed class WorkItemReader
         BootstrapCredentials instance,
         RepositoryParallelismHolds repositoryHolds,
         RunPreparations runPreparations,
-        WorkItemPermissionDefaults permissions)
+        WorkItemPermissionDefaults permissions,
+        BranchHolds? branchHolds)
     {
         _server = server;
         _options = options;
@@ -46,6 +48,7 @@ internal sealed class WorkItemReader
         _repositoryHolds = repositoryHolds;
         _runPreparations = runPreparations;
         _permissions = permissions;
+        _branchHolds = branchHolds;
     }
 
     public async Task<WorkItemView?> GetWorkItemAsync(string workItemId)
@@ -59,7 +62,7 @@ internal sealed class WorkItemReader
     {
         if (ids.Count == 0) return new Dictionary<string, WorkItemBrief>();
         var found = await _server.GetBriefsAsync(await _options.ResolveForWorkItemAsync(ids.First()), ids.ToList());
-        return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId));
+        return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId, b.UnconfirmedRepositoryId));
     }
 
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
@@ -67,7 +70,7 @@ internal sealed class WorkItemReader
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var view = await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults);
+            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults, OthersLastSeen(opts));
         _permissions.SendDefaults(opts, defaults);
         return view;
     }
@@ -75,11 +78,16 @@ internal sealed class WorkItemReader
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
         WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests,
-        WorkItemPermissionDefaults.PermissionDefaults defaults)
+        WorkItemPermissionDefaults.PermissionDefaults defaults, Lazy<Task<DateTime?>> othersLastSeen)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
+        runs = await RunsSpeakingForAsync(remote, runs, othersLastSeen);
+        statusReason = ReasonGivenHere(remote, statusReason);
+        if (remote.Claim?.IsHeldElsewhere == true) pendingRequests = 0;
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
+        if (currentRun is null && remote.StatusReason is { } reason && reason != view.StatusReason)
+            (view.StatusReason, view.StatusReasonAt) = (reason, null);
         view.PendingRequestCount = pendingRequests;
         view.Permissions ??= await _permissions.ReadAsDefaultsAsync(remote, defaults);
         if (view.Attachments.Count > 0)
@@ -132,9 +140,10 @@ internal sealed class WorkItemReader
         var pendingRequests = await PendingRequestsAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
+        var othersLastSeen = OthersLastSeen(opts);
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults));
+                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults, othersLastSeen));
         _permissions.SendDefaults(opts, defaults);
         return new WorkItemPage(views, matching.Count);
     }
@@ -170,14 +179,51 @@ internal sealed class WorkItemReader
         => runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman)
            ?? (LatestRun(runs) is { Status: not LoopRunStatus.Completed } latest ? latest : null);
 
-    public async Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query)
+    /// <summary>The server notes only to the minute when it saw an ILD, by a clock that may differ from this machine's.</summary>
+    private static readonly TimeSpan LastSeenTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// <paramref name="runs"/>, or none when another ILD may have had the item since the last of them ended. The item's number
+    /// went up then, but a move by hand on this ILD raises it too and the server does not tell which it was. So it counts only
+    /// when another ILD was on the board since that run started: with one ILD alone a finished run goes on speaking.
+    /// </summary>
+    internal static async Task<IReadOnlyList<LoopRun>> RunsSpeakingForAsync(
+        RemoteWorkItem item, IReadOnlyList<LoopRun> runs, Lazy<Task<DateTime?>> othersLastSeen)
+    {
+        if (item.Claim is not { } claim) return runs;
+        if (claim.IsElsewhere) return [];
+        if (LatestRun(runs) is not { } latest || !runs.All(RunCleanup.IsFinished) || claim.Number <= (latest.ClaimNumber ?? 0)) return runs;
+        return await othersLastSeen.Value + LastSeenTolerance >= (latest.StartedAt ?? latest.CreatedAt) ? [] : runs;
+    }
+
+    /// <summary>When an ILD other than this one was last on the board, or null. The server is asked only if an item needs it, and once.</summary>
+    internal Lazy<Task<DateTime?>> OthersLastSeen(WorkItemServerOptions opts)
+        => new(async () => (await _server.ListInstancesAsync(opts)).Where(i => !i.IsYou).Max(i => (DateTime?)i.LastSeenAt));
+
+    /// <summary>The reason this ILD gave, unless the item was moved on elsewhere: only this ILD's own moves clear it.</summary>
+    internal static WorkItemStatusReason? ReasonGivenHere(RemoteWorkItem item, WorkItemStatusReason? given)
+        => item.Status == RemoteWorkItemStatus.HumanFeedback && item.Claim?.IsElsewhere != true ? given : null;
+
+    public async Task<IReadOnlySet<string>> ListHeldElsewhereAsync()
+    {
+        var all = await _server.ListAsync(await _options.ResolveForRepositoryAsync(null), status: null, tags: null);
+        return all.Where(w => w.Claim?.IsHeldElsewhere == true).Select(w => w.Id).ToHashSet();
+    }
+
+    /// <summary>As <see cref="WorkItemView.IssueRepositoryId"/>, for an item read without its view.</summary>
+    internal async Task<Guid?> IssueRepositoryIdAsync(RemoteWorkItem item)
+        => item.RepositoryId ?? CurrentRun(await _loopRunStore.GetAllByWorkItemAsync(item.Id))?.RepositoryId;
+
+    public async Task<WorkItemCounts> CountAsync(WorkItemListQuery query)
     {
         var opts = await _options.ResolveForRepositoryAsync(query.RepositoryId);
         var all = await _server.ListAsync(opts, status: null, tags: null);
-        var byStatus = ApplyListQuery(all, query with { Statuses = null }, all.ToDictionary(w => w.Id, w => w.Status))
-            .GroupBy(w => w.Status)
-            .ToDictionary(g => g.Key, g => g.Count());
-        return Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s));
+        var matching = ApplyListQuery(all, query with { Statuses = null }, all.ToDictionary(w => w.Id, w => w.Status)).ToList();
+        var byStatus = matching.GroupBy(w => w.Status).ToDictionary(g => g.Key, g => g.Count());
+        return new WorkItemCounts(
+            Enum.GetValues<RemoteWorkItemStatus>().ToDictionary(s => s, s => byStatus.GetValueOrDefault(s)),
+            matching.Count(w => w.StartBlock is not null && w.Status is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready),
+            matching.Count(w => w.Status == RemoteWorkItemStatus.HumanFeedback && w.Claim?.IsHeldElsewhere == true));
     }
 
     public async Task<IReadOnlyList<string>> ListTagsAsync()
@@ -242,7 +288,13 @@ internal sealed class WorkItemReader
                 w.CreatedByLoopRunId,
                 w.CreatedByChatSessionId,
                 w.CreatedByExternalGrantId,
-                w.LinkedIssueUrl))
+                w.LinkedIssueUrl,
+                w.Ild?.RepositoryAddress,
+                w.StartBlock,
+                w.Ild?.LoopName,
+                w.Ild?.AgentName,
+                w.StatusReason,
+                WorkItemClaimView.From(w.Claim)))
             .ToList();
     }
 
@@ -264,7 +316,7 @@ internal sealed class WorkItemReader
         creatorOf ??= w => w.CreatedByLoopRunId;
         var filtered = items;
         if (query.Statuses is { Count: > 0 } statuses) filtered = filtered.Where(w => statuses.Contains(w.Status));
-        if (query.RepositoryId.HasValue) filtered = filtered.Where(w => w.RepositoryId == query.RepositoryId.Value);
+        if (query.RepositoryId.HasValue) filtered = filtered.Where(w => IsOf(w, query.RepositoryId.Value));
         if (query.CreatedByLoopRunId.HasValue) filtered = filtered.Where(w => creatorOf(w) == query.CreatedByLoopRunId.Value);
         var wanted = (query.Tags ?? Array.Empty<string>())
             .Where(t => !string.IsNullOrWhiteSpace(t))
@@ -302,7 +354,7 @@ internal sealed class WorkItemReader
         // scoped to the requested repository (when one is supplied).
         var statusById = all.ToDictionary(w => w.Id, w => w.Status);
         var scoped = repositoryId.HasValue
-            ? all.Where(w => w.RepositoryId == repositoryId.Value).ToList()
+            ? all.Where(w => IsOf(w, repositoryId.Value)).ToList()
             : all.ToList();
 
         var byStatus = scoped
@@ -316,6 +368,8 @@ internal sealed class WorkItemReader
             scoped.Count - actionable,
             actionable);
     }
+
+    private static bool IsOf(RemoteWorkItem w, Guid repositoryId) => (w.RepositoryId ?? w.UnconfirmedRepositoryId) == repositoryId;
 
     /// <summary>
     /// Count, per work item id, how many other items declare it as a
@@ -370,14 +424,20 @@ internal sealed class WorkItemReader
             Priority = remote.Priority,
             Status = remote.Status,
             Tags = remote.Tags,
-            HumanFeedbackActions = remote.HumanFeedbackActions,
+            HumanFeedbackActions = remote.Claim?.IsElsewhere == true ? null : remote.HumanFeedbackActions,
             AiProviderOverride = remote.AiProviderOverride,
             AiProviderOverrideId = remote.AiProviderOverrideId,
+            AgentName = remote.Ild?.AgentName,
+            AgentIsMissing = remote.AiProviderOverride != RemoteAiProviderOverrideMode.None && remote.AgentOverride.IsMissing,
+            LoopName = remote.Ild?.LoopName,
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,
             IssueUrl = remote.LinkedIssueUrl,
             Permissions = remote.Ild?.Permissions,
             RepositoryId = remote.RepositoryId,
+            UnconfirmedRepositoryId = remote.UnconfirmedRepositoryId,
+            RepositoryAddress = remote.Ild?.RepositoryAddress,
+            StartBlock = remote.StartBlock,
             RunRepositoryId = run?.RepositoryId,
             CreatedByLoopRunId = run?.CreatedByLoopRunId ?? remote.CreatedByLoopRunId,
             CreatedByChatSessionId = remote.CreatedByChatSessionId,
@@ -391,6 +451,7 @@ internal sealed class WorkItemReader
             HumanFeedbackReason = run?.HumanFeedbackReason,
             StatusReason = statusReason?.Text,
             StatusReasonAt = statusReason?.At,
+            Claim = WorkItemClaimView.From(remote.Claim),
             CurrentLoopRunId = run?.Id,
             LatestLoopRunId = timingRun?.Id,
             CurrentNodeLabel = ResolveCurrentNodeLabel(run),
@@ -401,6 +462,7 @@ internal sealed class WorkItemReader
             Attachments = remote.Attachments,
             // The latest pass's hold is only meaningful while the item is still Ready.
             RepositoryParallelismHold = remote.Status == RemoteWorkItemStatus.Ready ? _repositoryHolds.Get(remote.Id) : null,
+            BranchHold = remote.Status == RemoteWorkItemStatus.Ready ? _branchHolds?.Get(remote.Id) : null,
             // Only a running item can be waiting on its container.
             PreparingContainer = remote.Status == RemoteWorkItemStatus.Running && _runPreparations.IsPreparing(remote.Id),
         };

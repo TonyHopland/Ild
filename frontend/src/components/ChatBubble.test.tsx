@@ -19,7 +19,13 @@ import {
   startNewChat,
   stubChatServices,
 } from "../test-support.chatBubble";
-import { FAB_POSITION_KEY, PANEL_POSITION_KEY, PANEL_SIZE_KEY } from "./chatPlacement";
+import {
+  FAB_PHONE_POSITION_KEY,
+  FAB_POSITION_KEY,
+  PANEL_POSITION_KEY,
+  PANEL_SIZE_KEY,
+} from "./chatPlacement";
+import { setChatEnabled } from "../hooks/useChatEnabled";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import { makeAgent } from "../test-fixtures/aiAgents";
 
@@ -547,7 +553,7 @@ describe("ChatBubble placement", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  test("on a phone the icon sits in its corner above the tab bar, whatever spot was saved, and does not drag", async () => {
+  test("on a phone the icon starts high on the right edge and keeps a place of its own when dragged", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(max-width: 767px)",
       media: query,
@@ -560,14 +566,57 @@ describe("ChatBubble placement", () => {
 
     await renderChatBubble();
     const fab = (await screen.findByLabelText("Open chat")) as HTMLElement;
+    const at = () => [fab.style.left, fab.style.top];
 
-    // 1024×768 less the 60px tab bar: the corner is (952, 636).
-    expect([fab.style.left, fab.style.top]).toEqual(["952px", "636px"]);
+    // 1024×768 less the 60px tab bar is 708 high, and the icon starts 30% down it.
+    expect(at()).toEqual(["952px", "212px"]);
+    fireEvent.pointerDown(fab, { clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(window, { clientX: 450, clientY: 450 });
+    fireEvent.pointerCancel(window);
+    expect(at()).toEqual(["952px", "212px"]);
+    expect(getPreference(FAB_PHONE_POSITION_KEY)).toBeUndefined();
+
     fireEvent.pointerDown(fab, { clientX: 500, clientY: 500 });
     fireEvent.pointerMove(window, { clientX: 450, clientY: 450 });
     fireEvent.pointerUp(window, { clientX: 450, clientY: 450 });
-    expect([fab.style.left, fab.style.top]).toEqual(["952px", "636px"]);
+    expect(at()).toEqual(["902px", "162px"]);
+    expect(JSON.parse(getPreference(FAB_PHONE_POSITION_KEY)!)).toEqual({ x: 902, y: 162 });
     expect(JSON.parse(getPreference(FAB_POSITION_KEY)!)).toEqual({ x: 100, y: 100 });
+    vi.unstubAllGlobals();
+  });
+
+  test("letting go on Remove turns the bubble off, and it comes back at its first place", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    setPreference(FAB_PHONE_POSITION_KEY, JSON.stringify({ x: 952, y: 100 }));
+    chatService.listHistory.mockResolvedValue([]);
+
+    await renderChatBubble();
+    const fab = await screen.findByLabelText("Open chat");
+    expect(screen.queryByTestId("chat-remove-target")).toBeNull();
+
+    // From the saved spot (952, 100) to the bottom centre above the tab bar (486, 636).
+    fireEvent.pointerDown(fab, { clientX: 978, clientY: 126 });
+    fireEvent.pointerMove(window, { clientX: 700, clientY: 400 });
+    expect(screen.getByTestId("chat-remove-target").textContent).toBe("Remove");
+    fireEvent.pointerMove(window, { clientX: 512, clientY: 662 });
+    expect(screen.getByTestId("chat-remove-target").textContent).toBe("Release to remove");
+    fireEvent.pointerUp(window, { clientX: 512, clientY: 662 });
+
+    expect(screen.queryByLabelText("Open chat")).toBeNull();
+    expect(screen.queryByTestId("chat-remove-target")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("User settings");
+    expect(getPreference(PreferenceKeys.ChatEnabled)).toBe("false");
+    expect(JSON.parse(getPreference(FAB_PHONE_POSITION_KEY)!)).toBeNull();
+
+    act(() => setChatEnabled(true));
+    const back = (await screen.findByLabelText("Open chat")) as HTMLElement;
+    expect([back.style.left, back.style.top]).toEqual(["952px", "212px"]);
+    expect(screen.queryByRole("status")).toBeNull();
     vi.unstubAllGlobals();
   });
 

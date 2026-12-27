@@ -22,8 +22,7 @@ public class AgentWorkItemUpdateRequest
 
     /// <summary>
     /// Optional replacement list of tags. Omit (null) to leave tags unchanged;
-    /// tags determine which loop template executes the work item — a tag must
-    /// match a loop template name on the ILD instance.
+    /// different ones choose the item's loop again (ADR-0058).
     /// </summary>
     public List<string>? Tags { get; set; }
 
@@ -44,7 +43,7 @@ public class AgentWorkItemUpdateRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue the item is linked to, on the provider of its repository. Omit (null) to leave the link unchanged;
+    /// The issue the item is linked to, on a provider of its repository. Omit (null) to leave the link unchanged;
     /// an empty string removes it.
     /// </summary>
     [StringLength(2048)]

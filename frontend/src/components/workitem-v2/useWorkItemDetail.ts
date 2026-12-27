@@ -289,11 +289,7 @@ export function useWorkItemDetail(
             needsConfirm: outputConfirmationOf(node.config),
             colorOf: outputColorOf(node.config),
             defaultOutput: defaultOutputOf(node.config),
-            destinationOf: destinationOf(
-              { nodes, edges },
-              node.id,
-              (run.nodes ?? []).map((visited) => visited.nodeId),
-            ),
+            destinationOf: destinationOf({ nodes, edges }, node.id),
           }
         : { status: "error" };
     };
@@ -339,7 +335,12 @@ export function useWorkItemDetail(
       .catch(() => false);
   }, [workItem?.id, onSave]);
 
-  const answer = useRunAnswer(workItem, whileBusy, refreshAfterAnswer ?? refetchWorkItem, drafts);
+  const { keepNote, ...answer } = useRunAnswer(
+    workItem,
+    whileBusy,
+    refreshAfterAnswer ?? refetchWorkItem,
+    drafts,
+  );
   const preview = useWorktreePreview(workItem);
   const branch = useBranchSync(workItem);
   const merge = usePullRequestMerge(workItem, onSave);
@@ -467,17 +468,17 @@ export function useWorkItemDetail(
   // A refused retry or resume is for the control that asked to show.
   const handleRetryFailed = (runId: string | null, note?: string) => {
     if (!runId) return Promise.resolve();
-    return settleRunAction(loopRunService.retryFailedNode(runId, note));
+    return settleRunAction(loopRunService.retryFailedNode(runId, note)).catch(keepNote(note));
   };
 
   const handleResumeFailed = (runId: string | null, note?: string) => {
     if (!runId) return Promise.resolve();
-    return settleRunAction(loopRunService.resumeFailedNode(runId, note));
+    return settleRunAction(loopRunService.resumeFailedNode(runId, note)).catch(keepNote(note));
   };
 
   const handleResumeSteer = (runId: string | null, note?: string) => {
     if (!runId) return Promise.resolve();
-    return settleRunAction(loopRunService.resumeSteer(runId, note));
+    return settleRunAction(loopRunService.resumeSteer(runId, note)).catch(keepNote(note));
   };
 
   const handleLinkPr = async (prUrl: string) =>

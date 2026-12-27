@@ -20,6 +20,7 @@ import {
   TurnVariableChange,
   Repository,
   RepositoryInput,
+  RepositoryQuestion,
   PackageFeed,
   GlobalVariable,
   AiRequest,
@@ -281,7 +282,10 @@ export const workItemService = {
     return api.get<WorkItemPage>(`/workitems/page?${params}`);
   },
 
-  /** How many items each status holds under the board filter, keyed by status. */
+  /**
+   * How many items each status holds under the board filter, keyed by status, with `cannotStart`, the queued
+   * ones this ILD cannot start, and `waitingElsewhere`, the ones another ILD holds that wait for a person.
+   */
   getCounts: async (filter: WorkItemListFilter): Promise<Record<string, number>> => {
     return api.get<Record<string, number>>(`/workitems/counts?${listFilterParams(filter)}`);
   },
@@ -368,10 +372,21 @@ export const workItemService = {
     return api.get<BranchNameCheck>(`/workitems/branch-name-check?${params}`);
   },
 
-  /** Whether a pasted issue URL is on the provider of the repository's remote; `error` says why not. */
-  checkIssueUrl: async (url: string, repositoryId: string): Promise<{ error: string | null }> => {
-    const params = new URLSearchParams({ url, repositoryId });
-    return api.get<{ error: string | null }>(`/workitems/issue-url-check?${params}`);
+  /**
+   * Whether an issue URL can be saved (`error` says why not) and whether a provider covers it. With `linked`, the address
+   * the item already has, only the coverage is looked up.
+   */
+  checkIssueUrl: async (
+    url: string,
+    repositoryId: string | null | undefined,
+    linked = false,
+  ): Promise<{ error: string | null; covered: boolean }> => {
+    const params = new URLSearchParams({ url });
+    if (repositoryId) params.set("repositoryId", repositoryId);
+    if (linked) params.set("linked", "true");
+    return api.get<{ error: string | null; covered: boolean }>(
+      `/workitems/issue-url-check?${params}`,
+    );
   },
 
   getRuns: async (id: string, opts?: { skip?: number; take?: number }): Promise<LoopRun[]> => {
@@ -465,6 +480,22 @@ export const workItemService = {
    */
   startAnyway: async (id: string): Promise<WorkItem> => {
     return api.post<WorkItem>(`/workitems/${id}/start`, {});
+  },
+
+  getRepositoryQuestion: async (id: string): Promise<RepositoryQuestion> => {
+    return api.get<RepositoryQuestion>(`/workitems/${id}/repository-question`);
+  },
+
+  /** Answers it for every item the question counted; `replacedAddress` is the one it named. */
+  confirmRepository: async (
+    id: string,
+    repositoryId: string,
+    replacedAddress: string | null,
+  ): Promise<{ written: number }> => {
+    return api.post<{ written: number }>(`/workitems/${id}/repository-question`, {
+      repositoryId,
+      replacedAddress,
+    });
   },
 
   /** Moves an item to a status and reads it back as the server now holds it. */
@@ -1370,6 +1401,9 @@ export const SchedulerSettingKeys = {
   ThrottleRetryDelayMinutes: "throttle.retryDelayMinutes",
   ThrottleMaxRetries: "throttle.maxRetries",
 } as const;
+
+/** Read with all settings and never written: why this ILD takes no new work from its WorkItem Server. */
+export const SCHEDULER_PROBLEM = "scheduler.problem";
 
 /** Smart chat session titles, and the agent tag they run on (resolved like an AI node's). */
 export const ChatTitleSettingKeys = {

@@ -4,7 +4,7 @@ using ILD.WorkItemServer.Services;
 namespace ILD.WorkItemServer.Hosting;
 
 /// <summary>
-/// Periodically reclaims work items whose claiming ILD instance has stopped
+/// Periodically ends the claims of ILD instances that have stopped
 /// heartbeating. Default cadence and timeout are configurable via the
 /// WorkItemServer:StaleTimeoutMinutes / StaleScanIntervalSeconds settings.
 /// </summary>
@@ -27,10 +27,9 @@ public sealed class StaleWorkItemReclaimer : BackgroundService
         _scopes = scopes;
         _logger = logger;
         _importGate = importGate;
-        var timeoutMinutes = config.GetValue<int?>("WorkItemServer:StaleTimeoutMinutes") ?? 15;
-        var intervalSeconds = config.GetValue<int?>("WorkItemServer:StaleScanIntervalSeconds") ?? 30;
-        _timeout = TimeSpan.FromMinutes(timeoutMinutes);
-        _interval = TimeSpan.FromSeconds(intervalSeconds);
+        _timeout = ClaimTimeout.From(config).Value;
+        // A longer interval would look like an outage to the next pass, which then gives every claim fresh time.
+        _interval = TimeSpan.FromSeconds(Math.Min(config.GetValue<int?>("WorkItemServer:StaleScanIntervalSeconds") ?? 30, 60));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -48,7 +47,7 @@ public sealed class StaleWorkItemReclaimer : BackgroundService
                     scope.ServiceProvider.GetRequiredService<WorkItemServerDbContext>().HistoryActor = Actor;
                     var svc = scope.ServiceProvider.GetRequiredService<IWorkItemService>();
                     var n = await svc.ReclaimStaleAsync(_timeout, stoppingToken);
-                    if (n > 0) _logger.LogInformation("Reclaimed {Count} stale work item(s) to Ready", n);
+                    if (n > 0) _logger.LogInformation("Ended {Count} claim(s) of ILDs that stopped answering", n);
                 }
             }
             catch (OperationCanceledException) { /* shutdown */ }

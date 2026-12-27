@@ -118,6 +118,27 @@ export const Narrow: Story = {
   },
 };
 
+/** The item names a repository this ILD does not have, so leaving the field alone keeps it. */
+export const RepositoryNotOnThisIld: Story = {
+  args: {
+    workItem: {
+      ...workItem,
+      repositoryId: null,
+      repositoryAddress: "dev.azure.com/example-org/a-project-with-a-long-name/example-web",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("Repository")).toBeValid();
+    const address = canvas.getByText(/^dev\.azure\.com/);
+    await expect(address).toBeVisible();
+    const aside = canvasElement.querySelector(".wiv2-overview-aside")!;
+    await expect(address.getBoundingClientRect().right).toBeLessThanOrEqual(
+      aside.getBoundingClientRect().right,
+    );
+  },
+};
+
 /** An existing branch is warned about under Branch name, and both folds open inside the column. */
 export const ExistingBranchWithFoldsOpen: Story = {
   ...New,
@@ -149,5 +170,22 @@ export const ExistingBranchWithFoldsOpen: Story = {
       await expect(fold.getBoundingClientRect().right).toBeLessThanOrEqual(right);
       await expect(fold.scrollWidth).toBeLessThanOrEqual(fold.clientWidth);
     }
+  },
+};
+
+/** The address is kept, and the hint says that agents cannot reach it. */
+export const IssueOnAnUnknownServer: Story = {
+  args: { workItem: { ...workItem, issueUrl: "https://jira.example.test/browse/ABC-1" } },
+  beforeEach: () => {
+    spyOn(workItemService, "getTagSuggestions").mockResolvedValue([]);
+    spyOn(workItemService, "getPage").mockResolvedValue({ items: [], total: 0 });
+    spyOn(workItemService, "checkIssueUrl").mockResolvedValue({ error: null, covered: false });
+  },
+  play: async ({ canvasElement }) => {
+    const hint = await within(canvasElement).findByText(/ILD has no provider for this address/);
+    await expect(within(canvasElement).getByLabelText("Linked issue (optional)")).toBeValid();
+    await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(
+      canvasElement.querySelector(".wiv2-overview-aside")!.getBoundingClientRect().right,
+    );
   },
 };

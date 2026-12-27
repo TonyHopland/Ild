@@ -457,5 +457,7 @@ public class LoopRunsIntegrationTests(SharedApiFactory factory) : IClassFixture<
             Reclaimed.Add(run.Id);
             return Task.FromResult(succeeds);
         }
+
+        public Task StopPreviewAsync(LoopRun run) => Task.CompletedTask;
     }
 }

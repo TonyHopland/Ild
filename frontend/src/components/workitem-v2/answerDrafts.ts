@@ -5,11 +5,21 @@ export interface DraftReply {
   error: string | null;
 }
 
-/** An answer that was not delivered because its run had moved on. */
-export interface MovedOnAnswer {
-  workItemId: string;
+/** Text that was not delivered: its run had moved on, or another ILD had taken the item. */
+export interface Undelivered {
   text: string;
+  /** The other ILD, when that is why. */
+  claimedBy?: string;
 }
+
+export interface MovedOnAnswer extends Undelivered {
+  workItemId: string;
+}
+
+export const notDelivered = ({ claimedBy }: Undelivered) =>
+  claimedBy
+    ? `Not delivered: claimed by ${claimedBy}`
+    : "The run moved on before your feedback was sent, so it was not delivered.";
 
 export const IDLE_REPLY: DraftReply = { input: "", loading: false, error: null };
 
@@ -23,6 +33,8 @@ export class AnswerDrafts {
   private readonly workItems = new Map<string, string>();
   /** The runs the last list read found waiting; null before the first. */
   private waiting: ReadonlySet<string> | null = null;
+  /** The work items another ILD holds, with its name. */
+  private taken: ReadonlyMap<string, string> = new Map();
   private readonly replies = new Map<string, DraftReply>();
   private readonly listeners = new Set<() => void>();
   private undelivered: readonly MovedOnAnswer[] = [];
@@ -49,9 +61,10 @@ export class AnswerDrafts {
     this.changed();
   }
 
-  /** The list has been read: these are the runs that still wait for a person. */
-  keepWaiting(runIds: Iterable<string>): void {
+  /** The list has been read: these are the runs that still wait for a person, and the items other ILDs hold. */
+  keepWaiting(runIds: Iterable<string>, taken: ReadonlyMap<string, string> = new Map()): void {
     this.waiting = new Set(runIds);
+    this.taken = taken;
     const moved = [...this.replies.keys()].filter((question) => this.report(question));
     if (moved.length > 0) this.changed();
   }
@@ -90,7 +103,11 @@ export class AnswerDrafts {
     if (!reply?.input || reply.loading || !workItemId) return false;
     if (question === this.questionOf(runId) && (this.waiting?.has(runId) ?? true)) return false;
     this.replies.delete(question);
-    this.undelivered = [...this.undelivered, { workItemId, text: reply.input }];
+    const claimedBy = this.taken.get(workItemId);
+    this.undelivered = [
+      ...this.undelivered,
+      { workItemId, text: reply.input, ...(claimedBy && { claimedBy }) },
+    ];
     return true;
   }
 
