@@ -45,7 +45,7 @@ function park(server: FakeServer, parked: WorkItem) {
 
 /** Where the page's areas stand. A phone shows the list alone until an entry is picked. */
 async function layout(page: Page) {
-  const areas = [".page-title", ".needs-you-filter", ".needs-you-list"];
+  const areas = [".needs-you-filters", ".needs-you-list"];
   if (page.viewportSize()!.width >= 768) areas.push(".needs-you-detail");
   const boxes = [];
   for (const area of areas) boxes.push(await box(page.locator(`.needs-you ${area}`)));
@@ -343,14 +343,67 @@ test.describe("needs you", () => {
       await expect(answers).toHaveCount(3);
       const question = detail.locator(".feedback-scroll .markdown-container");
       expect((await box(question)).width).toBeGreaterThanOrEqual(330);
-      const filter = page.locator(".needs-you-filter select");
-      await expect(filter).toContainText("extraordinarily");
-      await expectOnScreen(page, filter);
       await expectOnScreen(page, answers, { scrolled: true });
       await expectClearOfChat(page, answers);
       await expectClearOfChat(page, detail.locator("textarea"));
       await expect(detail.locator("kbd:visible")).toHaveCount(0);
-      await expect(detail.getByRole("button", { name: /Back to the list/ })).toBeVisible();
+      await detail.getByRole("button", { name: /Back to the list/ }).click();
+      await page.getByRole("button", { name: "Filters" }).click();
+      const repositories = page.getByRole("combobox", { name: "Filter by repository" });
+      await expect(repositories).toContainText("extraordinarily");
+      // The sheet slides up, so this waits for it to arrive.
+      await expect(repositories).toBeInViewport({ ratio: 1 });
+    },
+  );
+
+  test(
+    "on a phone Back stays in view while a long item scrolls, with the filters out of the way",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      ask(server, item("92"));
+      server.prompt = `${PLAN}\n\n`.repeat(30);
+      await page.goto("/needs-you");
+      const search = page.getByRole("searchbox", { name: "Search work items" });
+      await search.fill("Proposal");
+      await page.getByTestId("inbox-row").click();
+      const detail = page.locator(".needs-you-detail");
+      await expect(detail.getByRole("button", { name: "Approve" })).toBeVisible();
+      await expect(search).toHaveCount(0);
+
+      const scroll = detail.locator(".needs-you-scroll");
+      await scroll.evaluate((e) => (e.scrollTop = e.scrollHeight));
+      expect(await scroll.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+      const back = detail.getByRole("button", { name: /Back to the list/ });
+      await expectOnScreen(page, back);
+      const backBox = await box(back);
+      expect(backBox.height).toBeGreaterThanOrEqual(44);
+      const scrollBox = await box(scroll);
+      expect(scrollBox.y).toBeGreaterThanOrEqual(backBox.y + backBox.height);
+
+      // The item's box is the only one that scrolls, and it reaches the page's end.
+      const scrolling = await page
+        .locator(".app-main")
+        .evaluate((main) =>
+          [main, ...main.querySelectorAll("*")]
+            .filter(
+              (e) =>
+                ["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
+                e.scrollHeight > e.clientHeight + 1,
+            )
+            .map((e) => e.className),
+        );
+      expect(scrolling).toEqual(["needs-you-scroll"]);
+      const main = await box(page.locator(".app-main"));
+      const padding = await page
+        .locator(".app-main")
+        .evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom));
+      expect(main.y + main.height - (scrollBox.y + scrollBox.height)).toBeLessThanOrEqual(
+        padding + 1,
+      );
+
+      await back.click();
+      await expect(search).toHaveValue("Proposal");
     },
   );
 
@@ -448,7 +501,7 @@ test.describe("needs you", () => {
     expect(server.writes).toEqual([]);
 
     // Another answer than the chat was sent, so one that leaked from it cannot pass for this one.
-    await page.locator(".needs-you .page-title").click();
+    await page.locator(".needs-you-detail h2").click();
     const reject = page.locator(".needs-you-detail").getByRole("button", { name: "Reject" });
     await page.keyboard.press((await reject.locator("kbd").textContent())!);
     await expect.poll(() => server.writes.map((w) => w.call)).toHaveLength(1);
