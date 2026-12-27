@@ -8,6 +8,7 @@ import {
   repositoryService,
   workItemService,
 } from "../../services/auth";
+import { instanceService } from "../../services/instance";
 import { requestService } from "../../services/requests";
 import {
   LoopRunNodeStatus,
@@ -102,6 +103,8 @@ function stage({ items, runs = {}, review = reviewNode, prompt, message }: Stage
   spyOn(workItemService, "getDependents").mockResolvedValue([]);
   spyOn(workItemService, "getEvery").mockResolvedValue([]);
   spyOn(workItemService, "getTurnVariables").mockResolvedValue([]);
+  spyOn(workItemService, "getTags").mockResolvedValue([]);
+  spyOn(instanceService, "get").mockResolvedValue({ hasOthers: false } as never);
 }
 
 /** What `.app-main` gives a page: the room under the header, which the page fills and scrolls inside. */

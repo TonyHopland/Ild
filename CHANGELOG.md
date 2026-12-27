@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**
 - **A work item's Overview always shows its branch, under Base branch, also before its first run.**
 - **On a phone, a waiting work item shows more of what you answer, and answers just name the next step.**
 - **The chat button can now be dragged on a phone, and dropping it on Remove turns it off on any screen.**

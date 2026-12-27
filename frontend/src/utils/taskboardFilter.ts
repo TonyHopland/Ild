@@ -39,6 +39,13 @@ export const EMPTY_TASKBOARD_FILTER: TaskboardFilter = {
   tags: [],
 };
 
+/** What the filter reads of a work item. */
+type MatchedItem = Pick<WorkItem, "id" | "title" | "unconfirmedRepositoryId"> & {
+  repositoryId?: string | null;
+  description?: string;
+  tags?: string[];
+};
+
 /** True when any of the filter dimensions would narrow the board. */
 export function isFilterActive(filter: TaskboardFilter): boolean {
   return filter.search.trim() !== "" || filter.repositoryId !== "" || filter.tags.length > 0;
@@ -50,7 +57,7 @@ export function isFilterActive(filter: TaskboardFilter): boolean {
  * the title, the description or the id, each on its own; the selected
  * repository; and every selected tag, case-insensitively.
  */
-export function matchesTaskboardFilter(item: WorkItem, filter: TaskboardFilter): boolean {
+export function matchesTaskboardFilter(item: MatchedItem, filter: TaskboardFilter): boolean {
   if (
     filter.repositoryId &&
     (item.repositoryId ?? item.unconfirmedRepositoryId) !== filter.repositoryId

@@ -9,6 +9,7 @@ import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
 import { parkedRun, stageParkedNode } from "../../test-support.parkedNode";
+import { heldBy } from "../../test-fixtures/claims";
 import { NodeType, WorkItemStatus, type WorkItem } from "../../types";
 
 function LocationProbe() {
@@ -41,6 +42,14 @@ const mergeRequest = (id: string, createdAt: string) =>
     createdAt,
     payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
   });
+
+const ids = () =>
+  screen.queryAllByTestId("inbox-row").map((el) => el.getAttribute("data-entry-id"));
+
+/** What the work items behind the listed requests carry, for search and tags. */
+const unlisted: Record<string, Partial<WorkItem>> = {
+  "wi-1": { id: "wi-1", title: "Rename the exporter", tags: ["ui"] },
+};
 
 function renderPage(address = "/needs-you", request?: () => Response) {
   routeEveryHub(signalRHook, fakeHub());
@@ -76,6 +85,9 @@ function renderPage(address = "/needs-you", request?: () => Response) {
         items: [parkedItem("wi-2", "repo-2"), parkedItem("wi-3", "repo-1")],
         total: 2,
       });
+    if (call.path === "/api/v1/workitems/tags") return reply(200, ["ui"]);
+    const item = unlisted[call.path.replace("/api/v1/workitems/", "")];
+    if (item) return reply(200, item);
     if (call.path === "/api/v1/repositories")
       return reply(200, [
         { id: "repo-1", name: "Alpha" },
@@ -143,17 +155,38 @@ describe("the Needs you page", () => {
     expect(rows[3].getAttribute("aria-current")).toBe("true");
   });
 
-  test("a repository narrows the list to what concerns it, and a request with none shows under All only", async () => {
+  test("a repository narrows the list to what concerns it, and a request with no work item is hidden", async () => {
     renderPage();
     await screen.findAllByTestId("inbox-row");
     await screen.findByRole("option", { name: "Alpha" });
 
-    fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-1" } });
+    fireEvent.change(screen.getByLabelText("Filter by repository"), {
+      target: { value: "repo-1" },
+    });
 
-    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(2));
-    expect(
-      screen.getAllByTestId("inbox-row").map((el) => el.getAttribute("data-entry-id")),
-    ).toEqual(["parked:wi-3", "request:edit"]);
+    expect(ids()).toEqual(["parked:wi-3", "request:edit"]);
+  });
+
+  test("search matches the work item a request is about, and Clear filters shows all again", async () => {
+    renderPage();
+    await screen.findAllByTestId("inbox-row");
+
+    fireEvent.change(screen.getByLabelText("Search work items"), {
+      target: { value: "exporter" },
+    });
+
+    await waitFor(() => expect(ids()).toEqual(["request:edit"]));
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(ids()).toHaveLength(4);
+  });
+
+  test("a tag keeps what is about a work item that carries it", async () => {
+    renderPage();
+    await screen.findAllByTestId("inbox-row");
+
+    fireEvent.click(await screen.findByRole("button", { name: "ui" }));
+
+    await waitFor(() => expect(ids()).toEqual(["request:edit"]));
   });
 });
 
@@ -177,7 +210,7 @@ test("the repository filter keeps a request on an item whose repository nobody c
   );
   await screen.findByRole("option", { name: "Alpha" });
 
-  fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-1" } });
+  fireEvent.change(screen.getByLabelText("Filter by repository"), { target: { value: "repo-1" } });
 
   await waitFor(() =>
     expect(
@@ -644,7 +677,7 @@ describe("a draft of a request", () => {
   test("stays while the repository filter hides its request", async () => {
     await typedReason();
     await screen.findByRole("option", { name: "Gamma" });
-    const filter = screen.getByLabelText(/Repository/);
+    const filter = screen.getByLabelText("Filter by repository");
 
     fireEvent.change(filter, { target: { value: "repo-3" } });
     expect(rows()).toHaveLength(0);
@@ -655,16 +688,59 @@ describe("a draft of a request", () => {
   });
 });
 
-describe("a repository nothing concerns", () => {
+describe("filters that hide everything", () => {
   test("says so in place of the rows", async () => {
     renderPage();
     await screen.findByRole("option", { name: "Gamma" });
     await screen.findAllByTestId("inbox-row");
 
-    fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-3" } });
+    fireEvent.change(screen.getByLabelText("Filter by repository"), {
+      target: { value: "repo-3" },
+    });
 
-    expect(screen.getByText("Nothing for this repository needs you right now")).toBeTruthy();
+    expect(screen.getByText("Nothing matches the filters")).toBeTruthy();
     expect(screen.queryByTestId("inbox-row")).toBeNull();
+  });
+});
+
+describe("This ILD only", () => {
+  const elsewhere = { ...parkedItem("wi-9", "repo-1"), claim: heldBy("Other ILD") };
+
+  function renderWith(hasOthers: boolean, parked: WorkItem[]) {
+    routeEveryHub(signalRHook, fakeHub());
+    stubFetch((call) => {
+      if (call.path === "/api/v1/instance") return reply(200, { hasOthers });
+      if (call.path === "/api/v1/workitems/page")
+        return reply(200, { items: parked, total: parked.length });
+      return reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+  }
+
+  test("starts off, and hides what waits on other ILDs", async () => {
+    renderWith(true, [elsewhere]);
+    const only = await screen.findByRole("button", { name: "This ILD only" });
+    await screen.findByTestId("inbox-row");
+    expect(only.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(only);
+
+    expect(ids()).toEqual([]);
+    expect(screen.getByText("Nothing matches the filters")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(ids()).toEqual(["parked:wi-9"]);
+  });
+
+  test("is not offered when there is one ILD", async () => {
+    renderWith(false, [parkedItem("wi-3", "repo-1")]);
+    await screen.findByTestId("inbox-row");
+
+    expect(screen.queryByText("This ILD only")).toBeNull();
   });
 });
 

@@ -1,35 +1,42 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { RequestDrafts } from "../../components/requestDrafts";
+import WorkItemFilters from "../../components/WorkItemFilters";
 import { AnswerDrafts, notDelivered } from "../../components/workitem-v2/answerDrafts";
 import {
   RenderedPromptCacheContext,
   type RenderedPromptCache,
 } from "../../hooks/useRenderedPrompt";
+import { useHasOtherIlds } from "../../hooks/useHasOtherIlds";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useNeedsYou, useNeedsYouRefresh, type NeedsYouEntry } from "../../hooks/useNeedsYou";
-import { repositoryService } from "../../services/auth";
+import { loopTemplateService, repositoryService, workItemService } from "../../services/auth";
 import type { Repository } from "../../types";
 import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { isShortcutEvent } from "../../utils/keyboard";
 import { countNeedsYou, waitsElsewhere } from "../../utils/needsYou";
 import { parksItem, requestKindLabel } from "../../utils/requests";
 import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
+import {
+  EMPTY_TASKBOARD_FILTER,
+  isFilterActive,
+  matchesTaskboardFilter,
+} from "../../utils/taskboardFilter";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
+import { useRequestWorkItems } from "./useRequestWorkItems";
 import { useTypingGuard } from "./useTypingGuard";
 import "./NeedsYou.css";
-
-const ALL = "";
 
 /**
  * Everything waiting for a person, newest first, as an inbox: the list on the left, the selected
  * entry in full on the right, where it is answered. J and K move through the list, and the selection
  * is in the address (`?item=`): with none there the first entry is put in it once, so a later arrival
  * does not take its place, except on a phone, which opens on the list. Every pending request is shown
- * as its card, and every run parked for them. A repository narrows the list to what concerns it; a request that
- * concerns no work item (a global variable or loop template change a chat or grant asked for) shows under All only.
+ * as its card, and every run parked for them. The Board's filters narrow the list by the work item an entry is
+ * about; a request that concerns none (a global variable or loop template change a chat or grant asked for) shows
+ * only while none of them is on.
  */
 export default function NeedsYou() {
   const entries = useNeedsYou();
@@ -37,7 +44,10 @@ export default function NeedsYou() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
-  const [repositoryId, setRepositoryId] = useState(ALL);
+  const [filter, setFilter] = useState(EMPTY_TASKBOARD_FILTER);
+  const [thisIldOnly, setThisIldOnly] = useState(false);
+  const [tags, setTags] = useState<string[]>([]);
+  const [loopTemplateNames, setLoopTemplateNames] = useState<string[]>([]);
   // A refusal that took the request off the list (it was decided or went stale first) stays here until dismissed.
   // One that left the request pending is shown on its card and is not kept.
   const [refusals, setRefusals] = useState<Record<string, string>>({});
@@ -98,11 +108,54 @@ export default function NeedsYou() {
     };
   }, []);
 
-  const unconfirmedOf = (e: NeedsYouEntry) =>
-    e.type === "request" ? e.request.unconfirmedRepositoryId : e.item.unconfirmedRepositoryId;
-  const shown = (Array.isArray(entries) ? entries : []).filter(
-    (e) => repositoryId === ALL || (e.repositoryId ?? unconfirmedOf(e)) === repositoryId,
+  useEffect(() => {
+    let active = true;
+    loopTemplateService
+      .getEvery()
+      .then((templates) => {
+        if (active) setLoopTemplateNames(templates.map((t) => t.name));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    workItemService
+      .getTags()
+      .then((inUse) => {
+        if (active) setTags(inUse);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [entries]);
+
+  const offersThisIldOnly = useHasOtherIlds(true) || someElsewhere;
+  const requestItem = useRequestWorkItems(
+    entries,
+    filter.search.trim() !== "" || filter.tags.length > 0,
   );
+  const matches = (e: NeedsYouEntry) => {
+    if (offersThisIldOnly && thisIldOnly && waitsElsewhere(e)) return false;
+    if (!isFilterActive(filter)) return true;
+    if (e.type === "parked") return matchesTaskboardFilter(e.item, filter);
+    const { workItemId, workItemTitle, unconfirmedRepositoryId } = e.request;
+    if (!workItemId) return false;
+    return matchesTaskboardFilter(
+      requestItem(workItemId) ?? {
+        id: workItemId,
+        title: workItemTitle ?? "",
+        repositoryId: e.repositoryId,
+        unconfirmedRepositoryId,
+      },
+      filter,
+    );
+  };
+  const shown = (Array.isArray(entries) ? entries : []).filter(matches);
   const sections = [
     {
       title: "Waiting for you",
@@ -205,8 +258,8 @@ export default function NeedsYou() {
       ? null
       : entries === null
         ? "Loading..."
-        : countNeedsYou(entries) > 0
-          ? "Nothing for this repository needs you right now"
+        : countNeedsYou(entries) > 0 || (ordered.length === 0 && entries.length > 0)
+          ? "Nothing matches the filters"
           : "Nothing needs you right now";
   // A link's item is not yet known to wait or not while the list loads.
   const unselectedNote =
@@ -227,22 +280,24 @@ export default function NeedsYou() {
 
   return (
     <div className="page-container needs-you">
-      <h1 className="page-title">Needs you</h1>
-      <label className="needs-you-filter">
-        Repository{" "}
-        <select
-          className="filter-select"
-          value={repositoryId}
-          onChange={(e) => setRepositoryId(e.target.value)}
-        >
-          <option value={ALL}>All repositories</option>
-          {repositories.map((r) => (
-            <option key={r.id} value={r.id}>
-              {repositoryName(r.id, repositories, repositoriesLoaded)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <h1 className="sr-only">Needs you</h1>
+      {/* An open item on a phone gets the room; the filters are the page's, so they stay. */}
+      {!(isMobile && requested !== null) && (
+        <div className="needs-you-filters">
+          <WorkItemFilters
+            filter={filter}
+            onChange={setFilter}
+            repositories={repositories}
+            tags={tags}
+            loopTemplateNames={loopTemplateNames}
+            toggle={
+              offersThisIldOnly
+                ? { label: "This ILD only", on: thisIldOnly, onChange: setThisIldOnly }
+                : undefined
+            }
+          />
+        </div>
+      )}
       {repositoriesFailed && (
         <p className="needs-you-error" role="alert">
           The repositories could not be read, so the list cannot be narrowed by one.

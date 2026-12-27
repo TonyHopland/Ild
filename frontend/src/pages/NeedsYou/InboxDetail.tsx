@@ -367,10 +367,10 @@ export default function InboxDetail({
       className="needs-you-detail"
       aria-label={entry ? `${kindOf(entry).label}: ${titleOf(entry)}` : "Selected item"}
     >
+      <button type="button" className="btn btn-sm btn-ghost needs-you-back" onClick={onBack}>
+        ← Back to the list
+      </button>
       <div className="needs-you-scroll">
-        <button type="button" className="btn btn-sm btn-ghost needs-you-back" onClick={onBack}>
-          ← Back to the list
-        </button>
         {staleId ? (
           <NoLongerWaiting key={staleId} id={staleId} />
         ) : !entry ? (

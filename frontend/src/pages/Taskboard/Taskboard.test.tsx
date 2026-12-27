@@ -761,8 +761,8 @@ describe("Taskboard filter", () => {
 
     const loopChip = await screen.findByRole("button", { name: "bug fix" });
     const plainChip = await screen.findByRole("button", { name: "frontend" });
-    expect(loopChip.className).toContain("taskboard-filter-tag--loop");
-    expect(plainChip.className).not.toContain("taskboard-filter-tag--loop");
+    expect(loopChip.className).toContain("work-item-filter-tag--loop");
+    expect(plainChip.className).not.toContain("work-item-filter-tag--loop");
   });
 
   test("tag chips narrow the board and clearing restores every item", async () => {
