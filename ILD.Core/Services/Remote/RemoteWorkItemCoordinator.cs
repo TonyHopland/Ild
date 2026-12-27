@@ -58,7 +58,8 @@ public enum HandStartResult
 }
 
 /// <param name="StartBlock">Set only when the result is <see cref="HandStartResult.Blocked"/>.</param>
-public readonly record struct HandStart(HandStartResult Result, WorkItemStartBlock? StartBlock = null)
+/// <param name="Refusal">Why the WorkItem Server refused the claim of a <see cref="HandStartResult.NotReady"/> item, when it did.</param>
+public readonly record struct HandStart(HandStartResult Result, WorkItemStartBlock? StartBlock = null, string? Refusal = null)
 {
     public static implicit operator HandStart(HandStartResult result) => new(result);
 }
@@ -387,7 +388,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             "Started by hand, ignoring the repository parallelism limit", CancellationToken.None);
         return outcome.Claimed || outcome.Escalated ? HandStartResult.Started
             : _branchHolds.Get(workItemId) is not null ? HandStartResult.BranchInUse
-            : HandStartResult.NotReady;
+            : new HandStart(HandStartResult.NotReady, Refusal: outcome.Refusal);
     }
 
     /// <summary>What <see cref="ClaimAndStartAsync"/> did with one Ready item.</summary>
@@ -395,7 +396,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
     /// <param name="Running">Claimed and its run started, so it holds a concurrency slot.</param>
     /// <param name="Escalated">Moved to HumanFeedback after its run failed to start.</param>
     /// <param name="HoldsRepositorySlot">In progress now, by this claimer or another one.</param>
-    private readonly record struct ClaimOutcome(bool Claimed, bool Running, bool Escalated, bool HoldsRepositorySlot);
+    private readonly record struct ClaimOutcome(bool Claimed, bool Running, bool Escalated, bool HoldsRepositorySlot, string? Refusal = null);
 
     /// <summary>
     /// Claim one Ready item without a start block and start its run. Checks no limit; that is the
@@ -418,7 +419,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             // item is in progress all the same and holds its repository
             // slot. The next poll will simply not see it again.
             return new ClaimOutcome(Claimed: false, Running: false, Escalated: false,
-                HoldsRepositorySlot: RepositorySlotStatuses.Contains(claim.ActualStatus));
+                HoldsRepositorySlot: RepositorySlotStatuses.Contains(claim.ActualStatus), claim.Reason);
         }
 
         // The raw client claim above bypasses WorkItemManager, and

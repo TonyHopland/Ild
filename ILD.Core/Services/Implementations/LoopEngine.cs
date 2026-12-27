@@ -475,6 +475,8 @@ public sealed partial class LoopEngine : ILoopEngine
         foreach (var stale in await loopRunStore.InterruptRunningNodesAsync(runId))
             await _notifier.NodeStateChangedAsync(runId, stale.LoopNodeId,
                 LoopRunNodeStatus.Running, LoopRunNodeStatus.Interrupted);
+        // What an earlier drive waited for says nothing about this one.
+        await loopRunStore.SetServerWaitAsync(runId, null);
 
         while (!ct.IsCancellationRequested)
         {
@@ -487,6 +489,8 @@ public sealed partial class LoopEngine : ILoopEngine
             try { await loopRunStore.ReloadAsync(run); } catch { return; }
             if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
             if (run.CurrentNodeId is null) return;
+            // The item with this number on the server that answers now is not the run's, which is left as it is.
+            if (sp.GetService<IWorkItemClaims>() is { } claims && await claims.IsOfAnotherServerAsync(run, ct)) return;
 
             // A branch rename someone asked for while an agent could be at work waits for here: between nodes nothing is
             // running in the worktree. It is applied before the next node reads the branch name, and may drop itself

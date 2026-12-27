@@ -146,6 +146,48 @@ public sealed class LoopEngineClaimTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cancel_whose_move_did_not_go_through_is_remembered()
+    {
+        _h.AddNode("ai", NodeType.AI);
+        var runId = _h.SeedRun("ai", LoopRunStatus.Running).Id;
+        OnMoveTo(RemoteWorkItemStatus.HumanFeedback).ReturnsAsync(false);
+
+        await _h.Engine.CancelRunAsync(runId);
+
+        Assert.True(_h.ReloadRun().ItemToMove);
+    }
+
+    [Fact]
+    public async Task A_run_driven_again_no_longer_says_it_waits()
+    {
+        _h.AddNode("ask", NodeType.Human);
+        _h.Registry.Register(new HumanNodeExecutor());
+        var runId = _h.SeedRun("ask").Id;
+        using (var waiting = _h.Db.Fresh())
+            waiting.LoopRuns.Where(r => r.Id == runId).ExecuteUpdate(s => s.SetProperty(r => r.ServerWait, "The WorkItem Server does not answer."));
+
+        await _h.LaunchAsync();
+        await _h.WaitUntilIdleAsync();
+
+        Assert.Null(_h.ReloadRun().ServerWait);
+    }
+
+    [Fact]
+    public async Task A_run_of_another_server_is_driven_no_further()
+    {
+        _h.AddNode("ask", NodeType.Human);
+        _h.Registry.Register(new HumanNodeExecutor());
+        _h.SeedRun("ask");
+        _claims.OfAnotherServer = true;
+
+        await _h.LaunchAsync();
+        await _h.WaitUntilIdleAsync();
+
+        Assert.Equal(LoopRunStatus.Running, _h.ReloadRun().Status);
+        Assert.Empty(_h.ReloadRunNodes());
+    }
+
+    [Fact]
     public async Task A_run_that_lost_its_item_does_not_complete()
     {
         SeedAtCleanup();
@@ -164,12 +206,18 @@ public sealed class LoopEngineClaimTests : IDisposable
     {
         SeedAtCleanup();
         var away = true;
-        OnMoveTo(RemoteWorkItemStatus.Done).Returns(() => away ? throw new HttpRequestException("away") : Task.FromResult(true));
+        OnMoveTo(RemoteWorkItemStatus.Done).Returns(() =>
+        {
+            if (!away) return Task.FromResult(true);
+            _claims.Answer = FakeClaims.NoAnswer;
+            throw new HttpRequestException("away");
+        });
         LoopRunStatus? whileAway = null;
+        string? saidWhileAway = null;
         _claims.DuringWait = () =>
         {
-            whileAway = _h.ReloadRun().Status;
-            away = false;
+            (whileAway, saidWhileAway) = (_h.ReloadRun().Status, _h.ReloadRun().ServerWait);
+            (away, _claims.Answer) = (false, FakeClaims.Held);
             if (!onlyTheAnswerWasLost) return;
             _h.WorkItemsMock.Setup(m => m.GetWorkItemAsync(_h.WorkItemId)).ReturnsAsync(new WorkItemView { Id = _h.WorkItemId, Status = RemoteWorkItemStatus.Done });
             // What a claims pass makes of the item meanwhile.
@@ -179,6 +227,8 @@ public sealed class LoopEngineClaimTests : IDisposable
         await _h.RunAsync();
 
         Assert.Equal((LoopRunStatus.Running, LoopRunStatus.Completed), (whileAway, _h.ReloadRun().Status));
+        Assert.NotNull(saidWhileAway);
+        Assert.Null(_h.ReloadRun().ServerWait);
         VerifyMoves(RemoteWorkItemStatus.Done, Times.Exactly(moves));
         Assert.Single(_h.ReloadEvents(), e => e.EventType == EventType.LoopRunCompleted);
     }

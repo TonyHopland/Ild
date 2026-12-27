@@ -115,6 +115,21 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Starting_by_hand_while_the_server_gives_nothing_out_says_so()
+    {
+        var id = await NewItemAsync(WorkItemStatus.Ready);
+        var person = await _gamingPc.Factory.CreateAuthenticatedClientAsync();
+        await using (var db = _board.NewDbContext())
+            await db.SweepState.ExecuteUpdateAsync(s => s.SetProperty(x => x.NoNewClaimsBefore, DateTime.UtcNow.AddHours(1)), Ct);
+
+        var refused = await person.PostAsJsonAsync($"/api/v1/workitems/{id}/start", new { }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.StartsWith("The WorkItem Server was just away",
+            (await refused.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task A_run_gets_a_new_branch_only_when_no_other_ild_works_on_it_and_none_takes_it_while_git_renames()
     {
         var first = await NewItemAsync(WorkItemStatus.Ready);

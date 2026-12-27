@@ -32,7 +32,7 @@ public sealed class RunControl(
             case HandStartResult.NotFound:
                 return RunControlOutcome.WorkItemNotFound;
             case HandStartResult.NotReady:
-                return RunControlOutcome.Refused("Only a Ready item can be started.");
+                return RunControlOutcome.Refused(start.Refusal ?? "Only a Ready item can be started.");
             case HandStartResult.Blocked:
                 return RunControlOutcome.Refused(start.StartBlock!.Reason);
             case HandStartResult.ServerTooOld:

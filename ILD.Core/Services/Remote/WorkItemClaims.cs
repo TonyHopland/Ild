@@ -93,8 +93,9 @@ public sealed class WorkItemClaims(
                         ServerId = run.ServerId,
                         Branch = RunWorktreeNaming.ClaimedBranchOf(run),
                     }, _actor, t), ct);
-                    if (moved.Success)
-                        await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, state.Status ?? moved.ActualStatus, moved.ActualStatus);
+                    // A refusal may be a proxy's 404; the next answer says whether the item is still ours to move.
+                    if (!moved.Success) continue;
+                    await sp.GetRequiredService<IWorkItemNotifier>().WorkItemStateChangedAsync(run.WorkItemId, state.Status ?? moved.ActualStatus, moved.ActualStatus);
                 }
                 await sp.GetRequiredService<ILoopRunStore>().SetItemToMoveAsync(run.Id, false);
             }
@@ -389,7 +390,7 @@ public sealed class WorkItemClaims(
     }
 
     private static bool WasAnswered(LoopRun run)
-        => run is { Status: LoopRunStatus.Running, IsPaused: false } && run.HumanFeedbackReason != HumanFeedbackReasons.RecoveryRequiresReview;
+        => run is { Status: LoopRunStatus.Running, IsPaused: false, HumanFeedbackReason: null };
 
     private async Task MoveOutOfNeedsYouAsync(IServiceProvider sp, WorkItemServerOptions opts, Outcome outcome, CancellationToken ct)
     {

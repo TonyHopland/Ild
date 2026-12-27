@@ -197,16 +197,34 @@ public sealed class WorkItemClaimsTests : IDisposable
             .ThrowsAsync(new HttpRequestException("down"));
         await Assert.ThrowsAsync<HttpRequestException>(() => _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken));
         Answers(cancelled, RemoteClaimStates.Held, RemoteWorkItemStatus.Running);
-        RemoteTransitionRequest? sent = null;
-        _client.Setup(c => c.TransitionAsync(Opts, cancelled.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .Callback((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) => sent = r)
+        _client.SetupSequence(c => c.TransitionAsync(Opts, cancelled.WorkItemId, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            // What the client makes of a proxy's 404.
+            .ReturnsAsync(new RemoteTransitionResponse { Success = false, Reason = "Not found" })
             .ReturnsAsync(new RemoteTransitionResponse { Success = true, ActualStatus = RemoteWorkItemStatus.HumanFeedback });
         var restarted = new WorkItemClaims(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, _log, _clock);
 
         await restarted.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+        Assert.Single(await _db.LoopRuns.GetRunsWithItemToMoveAsync());
+        await restarted.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
 
-        Assert.Equal((RemoteWorkItemStatus.HumanFeedback, true, 4L), (sent!.TargetStatus, sent.Release, sent.ClaimNumber));
+        _client.Verify(c => c.TransitionAsync(Opts, cancelled.WorkItemId,
+            It.Is<RemoteTransitionRequest>(r => r.TargetStatus == RemoteWorkItemStatus.HumanFeedback && r.Release && r.ClaimNumber == 4),
+            It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         Assert.Empty(await _db.LoopRuns.GetRunsWithItemToMoveAsync());
+    }
+
+    [Fact]
+    public async Task A_run_whose_item_a_person_dragged_to_Needs_you_leaves_it_there()
+    {
+        var live = Seed(claimNumber: 4);
+        live.HumanFeedbackReason = "manual";
+        _db.Context.SaveChanges();
+        Answers(live, RemoteClaimStates.Held, RemoteWorkItemStatus.HumanFeedback);
+
+        for (var pass = 0; pass < 2; pass++)
+            await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        _client.Verify(c => c.TransitionAsync(Opts, It.IsAny<string>(), It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -115,6 +115,7 @@ public sealed partial class LoopEngine
                 r.IsHalted = haltReason is not null;
                 r.HaltReason = haltReason;
                 r.HumanFeedbackReason = feedbackReason;
+                r.ServerWait = null;
                 alsoSet?.Invoke(r);
             }))
             return false;
@@ -165,6 +166,8 @@ public sealed partial class LoopEngine
                 _logger.LogWarning(ex, "Run {RunId} is finished, but the WorkItem server did not answer the move of {WorkItemId} to Done; trying again",
                     run.Id, run.WorkItemId);
                 _completing.TryRemove(run.Id, out _);
+                // Has the run say that it waits; a move that did get through ends the run from here.
+                await claim.IsHeldAsync();
                 await claim.WaitAsync();
                 continue;
             }
@@ -229,6 +232,7 @@ public sealed partial class LoopEngine
                 old = r.Status;
                 r.Status = LoopRunStatus.Completed;
                 r.CompletedAt = DateTime.UtcNow;
+                r.ServerWait = null;
             }))
             return false;
         _progressBuffer.Clear(run.Id);
