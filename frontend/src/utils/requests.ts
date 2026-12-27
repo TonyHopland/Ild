@@ -39,6 +39,7 @@ export function requesterOf(request: AiRequest): RequesterName {
     request.kind === "globalVariable" ? `?globalRequest=${encodeURIComponent(request.id)}` : "";
   switch (requester.kind) {
     case "run":
+      if (requester.onAnotherServer) return { text: "A run on another WorkItem Server", to: null };
       return requester.workItemId
         ? {
             text: `Run on #${requester.workItemId}`,

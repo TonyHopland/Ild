@@ -208,6 +208,17 @@ export const FromAGrant: Story = {
   },
 };
 
+export const FromARunOnAnotherServer: Story = {
+  args: {
+    request: makeRequest({
+      kind: "globalVariable",
+      workItemId: null,
+      requester: { ...edit.requester, kind: "run", workItemId: null, onAnotherServer: true },
+      payload: { name: "DeployTarget", value: "staging.example.com", rationale: "It moved." },
+    }),
+  },
+};
+
 export const Approve: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Approve" }));
