@@ -372,8 +372,7 @@ public sealed partial class LoopEngine
 
     /// <summary>
     /// The shared end of a signal, a human answer, a retry and a resume from halt. The run is
-    /// already saved as Running,
-    /// so it is driven whether or not its work item could be moved.
+    /// already saved as Running, so it is driven whether or not its work item could be moved.
     /// </summary>
     private async Task SetGoingAgainAsync(LoopRun run, LoopRunStatus old, IWorkItemManager workItems, WorkItemActor movedBy, string reason)
     {
