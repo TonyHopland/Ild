@@ -889,6 +889,11 @@ It also carries `python3`, for scripted edits (no pip or venv), and the
 (`run.tools`, `.python-version`) still comes first on `PATH`, and `dotnet ef`
 works once the run has a .NET SDK from the store.
 
+Beside Chrome it carries Liberation, Noto Color Emoji and Symbola, so that a
+screenshot shows `sans-serif` and `system-ui` as proportional text, and emoji and
+common symbols as glyphs. It has no CJK font. `RUNNER_WITH_CHROME=0` builds it
+without these fonts.
+
 A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
