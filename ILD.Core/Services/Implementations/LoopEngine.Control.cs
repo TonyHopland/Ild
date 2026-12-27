@@ -366,10 +366,28 @@ public sealed partial class LoopEngine
         // note is ILD's, not a person's.
         if (trigger == ResumeTrigger.Person && !string.IsNullOrWhiteSpace(note) && sp.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(runId, () => eventLog.AppendAsync(runId, EventType.HumanFeedbackReceived, note));
-        await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-            reason: trigger == ResumeTrigger.ThrottleAuto ? "Run resumed automatically" : "Run resumed", currentLoopRunId: run.Id);
-        await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Running);
-        _ = LaunchAfterAwaitAsync(runId);
+        await SetGoingAgainAsync(run, old, workItems, RunActor(run.Id, run.WorkItemId),
+            trigger == ResumeTrigger.ThrottleAuto ? "Run resumed automatically" : "Run resumed");
+    }
+
+    /// <summary>
+    /// The shared end of a signal, a human answer, a retry and a resume from halt. The run is
+    /// already saved as Running, so it is driven whether or not its work item could be moved.
+    /// </summary>
+    private async Task SetGoingAgainAsync(LoopRun run, LoopRunStatus old, IWorkItemManager workItems, WorkItemActor movedBy, string reason)
+    {
+        try
+        {
+            await workItems.TransitionAsync(movedBy, run.WorkItemId, RemoteWorkItemStatus.Running,
+                reason: reason, currentLoopRunId: run.Id);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Run {RunId} is set going again, but work item {WorkItemId} could not be moved to Running",
+                run.Id, run.WorkItemId);
+        }
+        await _notifier.RunStateChangedAsync(run.Id, old, LoopRunStatus.Running);
+        _ = LaunchAfterAwaitAsync(run.Id);
     }
 
     /// <summary>For what a person, a chat or an agent asked for: throws unless the run still has its work item.</summary>
