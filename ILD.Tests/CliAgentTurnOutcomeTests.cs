@@ -151,12 +151,11 @@ public class CliAgentTurnOutcomeTests
     [Fact]
     public async Task A_clean_exit_with_events_but_no_text_fails_and_does_not_return_the_raw_stream()
     {
-        var (result, adapter) = await RunAsync(Events("", raw: "{\"type\":\"system\",\"session_id\":\"sess-abc\"}"));
+        var (result, _) = await RunAsync(Events("", raw: "{\"type\":\"system\",\"session_id\":\"sess-abc\"}"));
 
         Assert.False(result.Success);
         Assert.Equal("[scripted] no assistant text response from model", result.Error);
         Assert.DoesNotContain("session_id", result.Error);
-        Assert.DoesNotContain("usage", adapter.Journal);
     }
 
     [Fact]
@@ -276,10 +275,13 @@ public class CliAgentTurnOutcomeTests
     }
 
     [Fact]
-    public async Task A_turn_that_fails_is_not_asked_what_it_used()
+    public async Task A_turn_that_fails_still_carries_what_it_used()
     {
-        var (_, adapter) = await RunAsync(Events("text"), exitCode: 1);
+        var usage = new TokenUsage(10, 5, 0.02m);
 
-        Assert.DoesNotContain("usage", adapter.Journal);
+        var (result, _) = await RunAsync(Events("text"), exitCode: 1, configure: a => a.Usage = usage);
+
+        Assert.False(result.Success);
+        Assert.Equal(usage, result.Usage);
     }
 }

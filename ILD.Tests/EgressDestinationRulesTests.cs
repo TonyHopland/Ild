@@ -19,7 +19,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class EgressDestinationRulesTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private static readonly Dictionary<string, IPAddress> Infrastructure = new()
     {
         ["ild.internal.example"] = IPAddress.Parse("198.51.100.1"),
@@ -64,7 +63,7 @@ public sealed class EgressDestinationRulesTests : IAsyncLifetime
         var options = new EgressProxyOptions(true, 0) { PreviewsEnabled = true, WebPort = ((IPEndPoint)_upstream.LocalEndpoint).Port };
         _proxy = new EgressProxy(options, EgressProxyTests.Creds, _policy, _log, NullLogger<EgressProxy>.Instance, ResolveAsync, DialAsync);
         await _proxy.StartAsync(CancellationToken.None);
-        _proxyPort = await _proxy.BoundPort.WaitAsync(Timeout);
+        _proxyPort = await _proxy.BoundPort.WaitAsync(TestLimits.Wait);
     }
 
     public async ValueTask DisposeAsync()
@@ -150,7 +149,7 @@ public sealed class EgressDestinationRulesTests : IAsyncLifetime
         var stream = client.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(EgressProxyTests.Authed(request)));
         var buffer = new byte[4096];
-        var read = await stream.ReadAsync(buffer).AsTask().WaitAsync(Timeout);
+        var read = await stream.ReadAsync(buffer).AsTask().WaitAsync(TestLimits.Wait);
         return Encoding.ASCII.GetString(buffer, 0, read);
     }
 

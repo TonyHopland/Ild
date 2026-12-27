@@ -26,11 +26,10 @@ public class AINodeExecutorSteeringTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var wim = Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>())
@@ -39,7 +38,7 @@ public class AINodeExecutorSteeringTests
         var adapter = new CapturingAdapter();
         var services = new ServiceCollection();
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton(wim);
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));

@@ -1,6 +1,9 @@
 import { describe, expect, test, vi, afterEach } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import FeedbackActions from "./FeedbackActions";
+import { PR_MERGE, destinationOf } from "../utils/nodeOutputs";
+import { EdgeType, NodeType } from "../types";
+import ImageLightbox from "./ImageLightbox";
 
 afterEach(cleanup);
 
@@ -236,27 +239,55 @@ describe("FeedbackActions", () => {
     expect(onEdge).toHaveBeenCalledWith("Escalate");
   });
 
-  test("a confirmation still open when the parked node is read anew is dropped unsent", () => {
-    const onEdge = vi.fn();
-    const asks = (name: string) => name === "Escalate";
-    const actions = (needsConfirm: (name: string) => boolean) => (
+  test("a confirmation stays while the same question is read anew, and drops on another", () => {
+    const sent: string[] = [];
+    const actions = (question: string, busy = false) => (
       <FeedbackActions
         actions="OnSuccess,Escalate,OnFailure"
         onApprove={vi.fn()}
         onReject={vi.fn()}
-        onEdge={onEdge}
-        needsConfirm={needsConfirm}
+        onEdge={() => sent.push(question)}
+        needsConfirm={(name) => name === "Escalate"}
+        question={question}
+        busy={busy}
       />
     );
-    const { rerender } = render(actions(asks));
-
+    const { rerender } = render(actions("run|1"));
     fireEvent.click(screen.getByRole("button", { name: "Escalate" }));
-    rerender(actions(asks));
-    expect(screen.getByRole("dialog", { name: "Confirm Escalate" })).toBeTruthy();
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Escalate" });
 
-    rerender(actions((name) => name === "Escalate"));
+    rerender(actions("run|1", true));
+    fireEvent.click(confirm);
+    expect(screen.getByRole("dialog", { name: "Confirm Escalate" })).toBeTruthy();
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(confirm);
+    expect(sent).toEqual([]);
+
+    rerender(actions("run|2"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onEdge).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  test("Merge and its confirmation send nothing while busy", () => {
+    const onMerge = vi.fn();
+    const actions = (busy: boolean) => (
+      <FeedbackActions
+        actions=""
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={onMerge}
+        busy={busy}
+      />
+    );
+    const { rerender } = render(actions(false));
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+
+    rerender(actions(true));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Merge" }));
+
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Merge" }).disabled).toBe(true);
+    expect(onMerge).not.toHaveBeenCalled();
   });
 });
 
@@ -553,5 +584,178 @@ describe("FeedbackActions — order", () => {
     fireEvent.click(output);
     expect(onEdge).toHaveBeenCalledWith("Merge");
     expect(onMerge).not.toHaveBeenCalled();
+  });
+});
+
+describe("FeedbackActions destinations and keys", () => {
+  const destinations: Record<string, string> = {
+    [PR_MERGE]: "→ Cleanup",
+    OnSuccess: "→ Develop",
+    "Needs Work": "→ Plan",
+  };
+  const stubDestinationOf = (name: string) => destinations[name] ?? "→ run stops";
+
+  test("each button says where the run goes, with the output name as written", () => {
+    render(
+      <FeedbackActions
+        actions="OnSuccess,Needs Work,OnFailure"
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        destinationOf={stubDestinationOf}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("→ Develop");
+    expect(screen.getByRole("button", { name: /^Needs Work/ }).textContent).toContain("→ Plan");
+    expect(screen.getByRole("button", { name: /^Reject/ }).textContent).toContain("→ run stops");
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain("→ Cleanup");
+  });
+
+  test.each([
+    ["only on_merged is wired", ["on_merged"], "→ on_merged step"],
+    ["on_merged and OnSuccess are both wired", ["OnSuccess", "on_merged"], "→ on_merged step"],
+    ["only OnSuccess is wired", ["OnSuccess"], "→ OnSuccess step"],
+    ["neither is wired", [], "→ run stops"],
+  ])("Merge says where a merge leads when %s", (_, wired, expected) => {
+    const graph = {
+      nodes: wired.map((name) => ({
+        id: name,
+        label: `${name} step`,
+        type: NodeType.AI,
+        config: {},
+      })),
+      edges: wired.map((name) => ({
+        id: name,
+        sourceNodeId: "pr",
+        targetNodeId: name,
+        ...(name === "OnSuccess"
+          ? { edgeType: EdgeType.OnSuccess }
+          : { edgeType: EdgeType.Custom, name }),
+      })),
+    };
+    render(
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        destinationOf={destinationOf(graph, "pr")}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toBe(`Merge${expected}`);
+  });
+
+  test("a digit presses the button of that number, and a confirmation still applies", () => {
+    const onApprove = vi.fn();
+    const onEdge = vi.fn();
+    render(
+      <FeedbackActions
+        actions="OnSuccess,Needs Work,OnFailure"
+        onApprove={onApprove}
+        onReject={vi.fn()}
+        onEdge={onEdge}
+        needsConfirm={(name) => name === "Needs Work"}
+        shortcuts
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "2" });
+    expect(onEdge).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Needs Work" }));
+    expect(onEdge).toHaveBeenCalledWith("Needs Work");
+  });
+
+  test("digits are ignored while typing, and without shortcuts", () => {
+    const onApprove = vi.fn();
+    const props = {
+      actions: "OnSuccess,OnFailure",
+      onApprove,
+      onReject: vi.fn(),
+      onEdge: vi.fn(),
+    };
+    const { rerender } = render(
+      <FeedbackActions
+        {...props}
+        shortcuts
+        input={{ value: "", onChange: vi.fn(), placeholder: "Say", rows: 2 }}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByPlaceholderText("Say"), { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+
+    rerender(<FeedbackActions {...props} />);
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  test("a digit does nothing while the merge confirmation is open", () => {
+    const onReject = vi.fn();
+    render(
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={vi.fn()}
+        onReject={onReject}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        shortcuts
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "2" });
+    expect(screen.getByRole("dialog", { name: "Confirm merge" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "3" });
+    expect(onReject).not.toHaveBeenCalled();
+  });
+
+  test("a digit does nothing while an image preview is open over the answers", () => {
+    const onApprove = vi.fn();
+    const answers = (
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={onApprove}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        shortcuts
+      />
+    );
+    const { rerender } = render(
+      <>
+        {answers}
+        <ImageLightbox url="blob:shot" alt="Shot" onClose={vi.fn()} />
+      </>,
+    );
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+
+    rerender(<>{answers}</>);
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  test("digits answer from inside the modal dialog the buttons are part of", () => {
+    const onApprove = vi.fn();
+    render(
+      <div role="dialog" aria-modal="true" aria-label="Work item">
+        <FeedbackActions
+          actions="OnSuccess,OnFailure"
+          onApprove={onApprove}
+          onReject={vi.fn()}
+          onEdge={vi.fn()}
+          shortcuts
+        />
+      </div>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Approve" }), { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
   });
 });

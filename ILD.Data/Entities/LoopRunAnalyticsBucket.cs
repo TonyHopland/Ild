@@ -17,7 +17,10 @@ public class LoopRunAnalyticsBucket
     [Key]
     public Guid Id { get; set; }
 
-    /// <summary>The run's start day, truncated to UTC midnight. Rolled up to week/month/year at read time.</summary>
+    /// <summary>
+    /// The run's start day, or for what an agent terminal used the day it was spent, truncated to UTC midnight.
+    /// Rolled up to week/month/year at read time.
+    /// </summary>
     public DateTime BucketDate { get; set; }
 
     public Guid LoopTemplateId { get; set; }
@@ -26,7 +29,10 @@ public class LoopRunAnalyticsBucket
     [MaxLength(256)]
     public string TemplateName { get; set; } = string.Empty;
 
-    /// <summary>The run's primary AI provider name, or <c>"(none)"</c> when it used no AI provider.</summary>
+    /// <summary>
+    /// The run's primary AI provider name, or <c>"(none)"</c> when it used no AI provider; for what an agent terminal
+    /// used, the agent that was opened.
+    /// </summary>
     [MaxLength(256)]
     public string AiProvider { get; set; } = string.Empty;
 

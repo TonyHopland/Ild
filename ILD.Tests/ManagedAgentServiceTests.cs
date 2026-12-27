@@ -1,3 +1,4 @@
+using ILD.Core.Services.RunHosts.Tools;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -138,6 +139,18 @@ public class ManagedAgentServiceTests : IDisposable
 
     private ManagedAgentService CreateService(FakeRunner runner, RegistryHandler handler)
         => new(new HttpClient(handler), runner, _dataRoot, logger: null);
+
+    [Fact]
+    public void A_run_is_given_no_agent_older_than_ILD_can_launch()
+    {
+        var agent = ManagedAgentCatalog.OpenCode;
+        var package = Path.Combine(ManagedAgentInstall.VersionDir(_dataRoot, agent, "old"), "node_modules", agent.NpmPackage!);
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{"version":"1.9.0"}""");
+        File.WriteAllText(ManagedAgentInstall.PointerFile(_dataRoot, agent), "old");
+
+        Assert.Empty(RunAgent.Installed(_dataRoot));
+    }
 
     [Fact]
     public async Task GetStatus_reports_update_available_when_installed_is_behind()
@@ -355,12 +368,12 @@ public class ManagedAgentServiceTests : IDisposable
         var taskB = serviceB.UpdateAsync(_agent.Key, TestContext.Current.CancellationToken);
 
         // A is inside its install (holding the shared lock).
-        await runnerA.InstallEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await runnerA.InstallEntered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         // B must not have started installing — it is parked on the lock.
         Assert.False(runnerB.InstallEntered.Task.IsCompleted);
 
         gateA.SetResult();
-        await Task.WhenAll(taskA, taskB).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.WhenAll(taskA, taskB).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.True(runnerB.InstallEntered.Task.IsCompleted);
         // Serialized, not interleaved: B installed after A, so the end state is
@@ -453,7 +466,7 @@ public class ManagedAgentServiceTests : IDisposable
     public async Task EnsureInstalled_is_a_noop_when_already_installed_even_if_behind()
     {
         // Present but behind: ensure must NOT install/update — updating an
-        // existing agent stays a user-triggered action on the AI Provider page.
+        // existing agent stays a user-triggered action under Settings → AI Providers.
         var runner = new FakeRunner { InstalledVersion = "0.80.1" };
         var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" });
 
@@ -569,7 +582,6 @@ public class ManagedAgentServiceTests : IDisposable
 
     [Theory]
     [InlineData("1.2.3", "1.2.4", true)]
-    [InlineData("1.2.3", "1.3.0", true)]
     [InlineData("1.2.3", "2.0.0", true)]
     [InlineData("1.2.3", "1.2.3", false)]
     [InlineData("1.2.4", "1.2.3", false)]

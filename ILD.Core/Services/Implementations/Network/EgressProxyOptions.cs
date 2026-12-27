@@ -50,9 +50,6 @@ public sealed record EgressProxyOptions(bool Enabled, int Port)
 
     public static readonly EgressProxyOptions Disabled = new(false, 0);
 
-    /// <summary>The longest zone name the log column holds.</summary>
-    public const int MaxZoneLength = 64;
-
     /// <summary>
     /// ILD's own plain-HTTP port on loopback, where the proxy hands a request for an agents' preview hostname
     /// (<see cref="Interfaces.PreviewProxyBase.AgentHost"/>); null when ILD listens on no plain-HTTP port it can name.

@@ -1,3 +1,4 @@
+using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
@@ -7,6 +8,20 @@ public static class AppSettingKeys
 {
     public const string SchedulerMaxConcurrent = "scheduler.maxConcurrent";
     public const string SchedulerIsPaused = "scheduler.isPaused";
+
+    /// <summary>The name this ILD shows on every ILD of its board; unset or blank is the default (<see cref="IInstanceIdentity.Name"/>).</summary>
+    public const string InstanceName = "instance.name";
+
+    /// <summary>
+    /// Where the first-run "Set up ILD" checklist is: empty before it is first read, <c>started</c> once it has been shown,
+    /// <c>completed</c> once a repository, an AI provider, a loop and a work item exist (at once on an install that had the
+    /// first three already), <c>dismissed</c> when a person hid it. An instance flag, never cleared after the last two,
+    /// so deleting the last repository later does not bring the checklist back.
+    /// </summary>
+    public const string SetupState = "Setup.State";
+    public const string SetupStarted = "started";
+    public const string SetupCompleted = "completed";
+    public const string SetupDismissed = "dismissed";
 
     public const int DefaultMaxConcurrent = 5;
     public const bool DefaultIsPaused = false;
@@ -28,6 +43,10 @@ public static class AppSettingKeys
 
     public const string WorkItemServerUrl = "workItemServer.url";
     public const string WorkItemServerApiKey = "workItemServer.apiKey";
+    /// <summary>What the server last answered as itself; runs of another server's items are left alone.</summary>
+    public const string WorkItemServerId = LoopRun.ServerIdSetting;
+    /// <summary>The address that answer came from, which an older server or a proxy's 404 cannot take back.</summary>
+    public const string WorkItemServerAnsweredUrl = "workItemServer.answeredUrl";
     public const string WorkItemServerPollIntervalSeconds = "workItemServer.pollIntervalSeconds";
     public const string WorkItemServerGraceIntervalSeconds = "workItemServer.graceIntervalSeconds";
 
@@ -119,7 +138,7 @@ public static class AppSettingKeys
     public const string ChatSmartTitles = "chat.smartTitles";
     public const bool DefaultChatSmartTitles = false;
 
-    /// <summary>The provider tag chat titles run on, resolved as an AI node's tag is.</summary>
+    /// <summary>The agent tag chat titles run on, resolved as an AI node's tag is.</summary>
     public const string ChatTitleProviderTag = "chat.titleProviderTag";
     public const string DefaultChatTitleProviderTag = "";
 

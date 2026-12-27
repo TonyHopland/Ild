@@ -1,6 +1,7 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Core.Services.Implementations;
@@ -16,13 +17,17 @@ public readonly record struct ActorKey(Guid? ChatSessionId, Guid? GrantId)
 /// <summary>The edits to a chat's or a grant's selected list, which both keep in the same table.</summary>
 internal static class ActorSelectedLists
 {
-    public static IQueryable<ActorSelectedWorkItem> Of(AppDbContext db, ActorKey key)
-        => key.ChatSessionId is { } chat
-            ? db.ActorSelectedWorkItems.Where(i => i.ChatSessionId == chat)
-            : db.ActorSelectedWorkItems.Where(i => i.ExternalAgentGrantId == key.GrantId);
+    /// <summary>The list as it counts now: its entries of the WorkItem Server in use.</summary>
+    public static async Task<IQueryable<ActorSelectedWorkItem>> OfAsync(AppDbContext db, ActorKey key, CancellationToken ct)
+    {
+        var listed = await db.ActorSelectedWorkItems.OfThisServerAsync(db, ct);
+        return key.ChatSessionId is { } chat
+            ? listed.Where(i => i.ChatSessionId == chat)
+            : listed.Where(i => i.ExternalAgentGrantId == key.GrantId);
+    }
 
     public static async Task<List<string>> IdsAsync(AppDbContext db, ActorKey key, CancellationToken ct)
-        => await Of(db, key).AsNoTracking().OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId).Select(i => i.WorkItemId).ToListAsync(ct);
+        => await (await OfAsync(db, key, ct)).AsNoTracking().OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId).Select(i => i.WorkItemId).ToListAsync(ct);
 
     public static List<string> Clean(IReadOnlyList<string>? ids)
         => (ids ?? []).Select(i => i?.Trim() ?? string.Empty).Where(i => i.Length > 0).Distinct(StringComparer.Ordinal).ToList();
@@ -47,7 +52,7 @@ internal static class ActorSelectedLists
         var toAdd = add.Except(before).Except(remove).ToList();
         var toRemove = remove.Intersect(before).ToList();
         if (toRemove.Count > 0)
-            await Of(db, key).Where(i => toRemove.Contains(i.WorkItemId)).ExecuteDeleteAsync(ct);
+            await (await OfAsync(db, key, ct)).Where(i => toRemove.Contains(i.WorkItemId)).ExecuteDeleteAsync(ct);
         db.ActorSelectedWorkItems.AddRange(toAdd.Select(id => new ActorSelectedWorkItem
         {
             Id = Guid.NewGuid(),

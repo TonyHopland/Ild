@@ -58,7 +58,7 @@ public class ChatAutoDeleteSettingsTests
     }
 
     [Fact]
-    public async Task The_days_take_1_to_3650_and_anything_else_is_refused_naming_the_key_and_range()
+    public async Task The_days_take_1_to_3650_and_anything_else_is_refused_naming_the_setting_and_range()
     {
         await using var factory = new ApiFactory();
         var client = await factory.CreateAuthenticatedClientAsync();
@@ -75,7 +75,7 @@ public class ChatAutoDeleteSettingsTests
             using var refused = await PutAsync(client, Days, invalid);
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
             var error = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-            Assert.Contains(Days, error);
+            Assert.Contains("Delete chats inactive for", error);
             Assert.Contains("3650", error);
             Assert.Equal("30", await StoredAsync(client, Days));
         }

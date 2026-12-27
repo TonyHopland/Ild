@@ -55,6 +55,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
     /// <summary>The runtime when it is leaving the lifecycle, so the caller can retire it.</summary>
     public PreviewRuntime? TakeRuntime() => Interlocked.Exchange(ref _runtime, null);
 
+    public bool IsRunningOrStarting => IsStarting || _runtime?.Processes.Any(p => p.IsRunning) == true;
+
     public WorktreePreviewResponse Status(LoadedPreviewConfig loaded)
     {
         var runtime = _runtime;
@@ -130,15 +132,16 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             DropFinishedStart();
-            var loaded = await _ctx.Config.LoadAsync(WorktreePath, cancellationToken);
+            // The config is only read for the answer, once everything is down.
             if (TakeRuntime() is { } runtime)
             {
                 await _ctx.RetireRuntimeAsync(runtime, cancellationToken);
-                return _ctx.Responses.BuildStoppedResponse(loaded, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, loaded.ConfigPath);
+                var retired = await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken);
+                return _ctx.Responses.BuildStoppedResponse(retired, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, retired.ConfigPath);
             }
 
             await EndLeftBehindAsync(cancellationToken);
-            return _ctx.Responses.BuildStoppedResponse(loaded);
+            return _ctx.Responses.BuildStoppedResponse(await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken));
         }
         finally
         {
@@ -152,9 +155,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             DropFinishedStart();
-            var loaded = await _ctx.Config.LoadAsync(WorktreePath, cancellationToken);
             if (_runtime is not { } runtime)
-                return _ctx.Responses.BuildStoppedResponse(loaded);
+                return _ctx.Responses.BuildStoppedResponse(await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken));
 
             var process = runtime.Processes.FirstOrDefault(p => string.Equals(p.Service.Name, serviceName, StringComparison.OrdinalIgnoreCase));
             if (process != null)
@@ -163,10 +165,16 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
                 runtime.RemoveProcess(process);
             }
 
-            if (runtime.Processes.Count == 0)
+            var retiring = runtime.Processes.Count == 0;
+            if (retiring)
             {
                 TakeRuntime();
                 await _ctx.RetireRuntimeAsync(runtime, cancellationToken);
+            }
+
+            var loaded = await _ctx.Config.LoadForStatusAsync(WorktreePath, cancellationToken);
+            if (retiring)
+            {
                 return _ctx.Responses.BuildStoppedResponse(loaded, runtime.ProfileName, runtime.PublicHost, runtime.StateDirectory, loaded.ConfigPath);
             }
 
@@ -539,16 +547,15 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
 
                 _ctx.Ports.EnsureServicePortAllocated(service, runtime.Ports, options.PortOverrides);
 
-                var process = await _ctx.Launcher.LaunchServiceAsync(service, runtime, mode, cancellationToken);
+                var process = await _ctx.Launcher.LaunchServiceAsync(service, runtime, mode, _ctx.Hostnames, cancellationToken);
                 runtime.AddProcess(process);
                 var healthUrl = PreviewTemplates.ResolveHealthUrl(service, runtime);
                 var port = runtime.Ports.TryGetValue(service.Port, out var allocated) ? allocated : (int?)null;
-                var publicUrl = service.Public ? _ctx.Responses.BuildPublicUrl(service, runtime, port, singlePublicService) : null;
                 await ReportServiceAsync(progress, service.Name, row =>
                 {
                     row.Status = "starting";
                     row.HealthUrl = healthUrl;
-                    row.PublicUrl = publicUrl;
+                    _ctx.Responses.Address(row, process, runtime, singlePublicService);
                     row.LocalUrl = PreviewUrls.ComposeLocalUrl(port);
                     row.LogFilePath = process.LogFilePath;
                     row.ProcessId = process.Process.Id;
@@ -557,7 +564,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
 
                 if (!plan.HealthTogether)
                 {
-                    var unhealthy = await AwaitHealthAsync(service, process, healthUrl, runtime.WorktreePath, progress, cancellationToken);
+                    var unhealthy = await AwaitHealthAsync(service, process, healthUrl, runtime, singlePublicService, progress, cancellationToken);
                     if (unhealthy != null)
                         return unhealthy;
                 }
@@ -578,12 +585,13 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         }
 
         if (plan.HealthTogether)
-            failures.AddRange(await Task.WhenAll(launched.Select(l => AwaitHealthAsync(l.Service, l.Process, l.HealthUrl, runtime.WorktreePath, progress, cancellationToken))));
+            failures.AddRange(await Task.WhenAll(launched.Select(l => AwaitHealthAsync(l.Service, l.Process, l.HealthUrl, runtime, singlePublicService, progress, cancellationToken))));
         return failures.FirstOrDefault(failure => failure != null);
     }
 
     private async Task<Exception?> AwaitHealthAsync(
-        PreviewServiceConfig service, ManagedPreviewProcess process, string healthUrl, string worktreePath, StartProgress progress, CancellationToken cancellationToken)
+        PreviewServiceConfig service, ManagedPreviewProcess process, string healthUrl, PreviewRuntime runtime, bool singlePublicService,
+        StartProgress progress, CancellationToken cancellationToken)
     {
         await ReportServiceAsync(progress, service.Name, row => row.Status = "waitingForHealth");
 
@@ -591,11 +599,13 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             await _ctx.Probe.WaitForHealthAsync(
-                service.Name, healthUrl, worktreePath, service.HealthTimeoutSeconds ?? PreviewConfigLoader.DefaultHealthTimeoutSeconds, process, cancellationToken);
+                service.Name, healthUrl, runtime.WorktreePath, service.HealthTimeoutSeconds ?? PreviewConfigLoader.DefaultHealthTimeoutSeconds, process, cancellationToken);
         }
         catch (InvalidOperationException ex)
         {
             failure = ex;
+            // A failed service may keep running, but not with the name.
+            process.Hostname?.Dispose();
         }
 
         await ReportServiceAsync(progress, service.Name, row =>
@@ -606,6 +616,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
                 return;
             }
 
+            _ctx.Responses.Address(row, process, runtime, singlePublicService);
             row.Status = "failed";
             row.Error = failure.Message;
             row.ExitCode = process.Process.HasExited ? process.Process.ExitCode : null;

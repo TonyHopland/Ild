@@ -1,6 +1,12 @@
+using ILD.Core.Services.Implementations.Files;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ILD.Data.Stores;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -30,16 +36,17 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// Default output is plain text on stdout, which becomes the node's output.
 /// See https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference.
 ///
-/// The ILD MCP server and any provider-scoped custom MCP servers are handed to
-/// the CLI for the session only via <c>--additional-mcp-config @&lt;file&gt;</c>
+/// The provider's settings and MCP servers are written into a <c>COPILOT_HOME</c> of the run's own, and the ILD
+/// MCP server is handed to the CLI via <c>--additional-mcp-config @&lt;file&gt;</c>
 /// (see <see cref="TryWriteMcpConfig"/>).
 ///
 /// Two deliberate limitations versus <see cref="ClaudeCodeAdapter"/>:
 /// <list type="bullet">
 ///   <item><b>Single-turn.</b> Each run is an independent one-shot; the CLI's
-///   <c>-p</c> mode does not surface a resumable session id on stdout, so ILD
-///   cannot persist/restore a session the way it does for claude-code/opencode/pi.
-///   Multi-turn loops re-send context via the prompt rather than resuming.</item>
+///   <c>-p</c> mode does not surface a resumable session id on stdout, so no AI
+///   node saves or resumes one. Multi-turn loops re-send context via the prompt
+///   rather than resuming. Only the sessions of an agent terminal (ADR-0055),
+///   whose id ILD chooses, are saved and continued.</item>
 ///   <item><b>Always all-tools.</b> <c>--allow-all-tools</c> is mandatory for
 ///   headless use, so a Copilot provider runs its built-in tools unrestricted;
 ///   of the per-node tool allowlist only <c>ild</c> applies, gating the ILD MCP
@@ -66,7 +73,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     public override string Name => "Copilot";
     public override string[] SupportedProviderTypes => ["copilot"];
 
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -90,6 +97,19 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         environment["GITHUB_TOKEN"] = null;
         psi.ArgumentList.Insert(0, "--no-auto-update");
         return true;
+    }
+
+    private static readonly string NoGatewayListener =
+        $"the model gateway's HTTPS listener, which the Copilot CLI needs, is switched off or its certificate could not be read: set {GatewayTlsEndpoint.PortVariable} to a free port other than 0.";
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        terminal.Environment["COPILOT_HOME"] = null;
+        if (terminal.Gateway is not { } lease) return;
+        const string caFile = ".ild/ca.pem";
+        if (terminal.CaPem is null || !TryApplyGateway(terminal.Start, terminal.Environment, lease, terminal.TlsPort, $"{terminal.Home}/{caFile}"))
+            throw new InvalidOperationException(NoGatewayListener);
+        terminal.Files[caFile] = terminal.CaPem;
     }
 
     /// <summary>The gateway's HTTPS listener, which ILD registers when it is switched on. Null without DI.</summary>
@@ -121,16 +141,47 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
     protected override string CliName => "copilot";
     protected override string StartHelp
-        => "install or update GitHub Copilot from the AI Provider page (or make sure the copilot CLI is on PATH), and make sure you are logged in (open the provider terminal and run '/login').";
+        => "install or update GitHub Copilot from Settings → AI Providers (or make sure the copilot CLI is on PATH).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+        => Guid.TryParse(sessionId, out _)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
+                || await RunHost.FileExistsAsync(SessionFile(SessionsDirectory(worktreePath, runId), sessionId), ct));
+
+    private const string HomeDirSegment = "ild-copilot-home";
+
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, ["settings.json", "mcp-config.json"]);
+
+    private static string RunCopilotHome(Guid runOrChatId)
+        => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
+
+    // COPILOT_HOME of one run or chat: the settings written there reach no other agent.
+    private string CopilotHome(string worktreePath, Guid runOrChatId)
+        => RunHost.RunHomeFor(worktreePath) is { } runHome ? Path.Combine(runHome, ".copilot") : RunCopilotHome(runOrChatId);
+
+    private string SessionsDirectory(string worktreePath, Guid runOrChatId)
+        => Path.Combine(CopilotHome(worktreePath, runOrChatId), "session-state");
+
+    /// <summary>The directory removed with the run.</summary>
+    public static Task<bool> DeleteRunFilesAsync(Guid runOrChatId, CancellationToken ct = default)
+        => AgentWritableFiles.DeleteAsync([RunCopilotHome(runOrChatId)], ct);
+
+    private const string SessionFileName = "events.jsonl";
+
+    private static string SessionFile(string sessionsDirectory, string sessionId)
+        => Path.Combine(sessionsDirectory, sessionId, SessionFileName);
+
     private sealed class Turn(CopilotAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private string? _mcpConfigPath;
         private string _stdout = string.Empty;
+        private readonly string _home = adapter.CopilotHome(worktreePath, OwnerOf(ctx));
+        private readonly List<string> _settingsFiles = [];
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Copilot, adapter.EnvironmentVariables));
@@ -141,19 +192,58 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             return Task.CompletedTask;
         }
 
-        public override Task<AgentLaunch> LaunchAsync()
+        private readonly string _sessions = adapter.SessionsDirectory(worktreePath, OwnerOf(ctx));
+
+        // The conversation is its events file: copilot resumes from that alone.
+        public override async Task<bool> RestoreSessionAsync(string sessionId)
         {
-            var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ctx.Prompt, ctx.AdditionalAllowedDirectories, _mcpConfigPath, ctx.Provider.Model, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            if (!Guid.TryParse(sessionId, out _)) return false;
+            var path = SessionFile(_sessions, sessionId);
+            return await adapter.RunHost.FileExistsAsync(path, ctx.Cancel)
+                || await adapter.RestoreSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.CopilotJsonl);
+        }
+
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
+            var worktree = await adapter.WorktreeNamesAsync(worktreePath, ct);
+            foreach (var (path, firstLine) in await adapter.RunHost.ListFilesAsync(_sessions, SessionFileName, ct))
+                if (Path.GetFileName(Path.GetDirectoryName(path)) is { } id && Guid.TryParse(id, out _)
+                    && path == SessionFile(_sessions, id) && SessionCwd(firstLine) is { } cwd && worktree.Contains(cwd, StringComparer.Ordinal))
+                    stamps[id] = await adapter.RunHost.GetFileLengthAsync(path, ct);
+            return stamps;
+        }
+
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, SessionFile(_sessions, sessionId), SessionSnapshotFormats.CopilotJsonl, adapter._logger);
+
+        private readonly TerminalSessionReader _usage = new();
+
+        // Copilot records what a session used only in total, as it closes it, so only a session the terminal started is counted.
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => opened is not null
+                ? Task.FromResult<Func<TokenUsage?>?>(null)
+                : adapter.ReadTerminalUsageAsync(_usage, sessionId, SessionFile(_sessions, sessionId), 0,
+                    () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.CopilotTally(Terminal)), ct);
+
+        public override async Task<AgentLaunch> LaunchAsync()
+        {
+            var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["COPILOT_HOME"] = _home };
+            await WriteSettingsAsync();
+            var extraArgs = ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger);
+            var psi = BuildRunProcessStartInfo(
+                BinaryPath, worktreePath, ctx.Prompt, ctx.AdditionalAllowedDirectories, _mcpConfigPath, ctx.Provider.Model, extraArgs,
+                ctx.Interactive, ResumeSessionId, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null);
+            if (ctx.Interactive)
+                await adapter.TrustFolderAsync(_home, worktreePath, ctx.Cancel);
             if (gateway.Value is { } lease)
             {
                 var tls = adapter.GatewayTls();
                 var caCopy = Files.Add(adapter.TryWriteCaCopy(ctx, tls));
                 if (caCopy is null || !TryApplyGateway(psi, environment, lease, tls?.Port, caCopy))
-                    throw Failed(
-                        $"[copilot-error] the model gateway's HTTPS listener, which the Copilot CLI needs, is switched off or its certificate could not be read: set {GatewayTlsEndpoint.PortVariable} to a free port other than 0.");
+                    throw Failed($"[copilot-error] {NoGatewayListener}");
             }
-            return Task.FromResult(new AgentLaunch(psi, environment));
+            return new AgentLaunch(psi, environment);
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
@@ -163,11 +253,88 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         public override StreamResult ParseStream() => new(_stdout.Trim(), null, null, SawJsonEvents: false, RawStdout: _stdout);
 
         public override BlankOutput BlankOutput => BlankOutput.Diagnostic;
+
+        // Written again for every launch, also when empty, and removed with it.
+        private async Task WriteSettingsAsync()
+        {
+            var settings = LaunchSettings(ctx.Provider);
+            var servers = SelectMcpServers(TypeTraits, ctx.Provider, ctx.ToolAllowlist, ctx.NoTools, adapter.RunFacingEnvironmentFor(ctx)).Custom;
+            foreach (var (_, entry) in servers)
+                if (entry is JsonObject server)
+                    AddCopilotKeys(server);
+            await adapter.RunHost.CreateDirectoryAsync(_home, ctx.Cancel);
+            foreach (var (name, content) in new[]
+            {
+                ("settings.json", CliSettingsJson.WithoutServers(ctx.Provider.Type, settings)),
+                ("mcp-config.json", new JsonObject { ["mcpServers"] = servers.DeepClone() }),
+            })
+            {
+                var file = Path.Combine(_home, name);
+                _settingsFiles.Add(file);
+                await adapter.RunHost.WritePrivateFileAsync(file, content.ToJsonString(), ctx.Cancel);
+            }
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (_settingsFiles.Count == 0) return;
+            try { await adapter.RunHost.DeleteAsync(_settingsFiles); }
+            catch (Exception ex) { adapter._logger.LogWarning(ex, "Could not remove the Copilot settings in {Path}: {Reason}", _home, ex.Message); }
+        }
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    private static void AddCopilotKeys(JsonObject server)
+    {
+        if (!server.ContainsKey("type"))
+            server["type"] = server.ContainsKey("url") ? "http" : "local";
+        if (!server.ContainsKey("tools"))
+            server["tools"] = new JsonArray("*");
+    }
+
+    /// <summary>Records in the launch's home the trust the terminal UI would otherwise ask for.</summary>
+    private async Task TrustFolderAsync(string home, string worktreePath, CancellationToken ct)
+    {
+        var names = await WorktreeNamesAsync(worktreePath, ct);
+        await MergeCliSettingsAsync(home, "config.json", own: false, root =>
+        {
+            var trusted = ArrayAt(root, "trustedFolders");
+            foreach (var name in names)
+                if (!trusted.Any(entry => entry?.ToString() == name))
+                    trusted.Add((JsonNode)name);
+        }, ct, commented: true);
+    }
+
+    private static string? SessionCwd(string firstLine)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(firstLine);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("context", out var context)
+                    ? GetString(context, "cwd")
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--allow-all-tools", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p"];
+        ["--allow-all-tools", "--allow-all", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p",
+         "--resume", "-r", "--session-id"];
+
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-h"] = "--help",
+        ["-i"] = "--interactive",
+        ["-n"] = "--name",
+        ["-r"] = "--resume",
+        ["-s"] = "--silent",
+        ["-v"] = "--version",
+    };
 
     /// <summary>
     /// Copilot signs in through its own <c>/login</c> and its only tool is <c>ild</c>:
@@ -186,7 +353,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         // Stays an argument: no stdin prompt delivery is documented for this CLI (piped stdin is only extra context
         // next to the prompt option), so AgentPromptLimit caps the prompt.
         PromptAsArgument = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(
@@ -196,23 +363,33 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         IReadOnlyList<string>? additionalAllowedDirectories = null,
         string? mcpConfigPath = null,
         string? model = null,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false,
+        string? sessionId = null,
+        string? newSessionId = null)
     {
         var psi = new ProcessStartInfo(binaryPath)
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardOutput = !interactive,
+            RedirectStandardError = !interactive,
             RedirectStandardInput = false,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
         };
 
-        // Auto-approve tool use (mandatory for headless `-p` runs so the CLI
-        // never blocks on an interactive confirmation prompt) and drop ANSI
-        // colour so the captured stdout is the model's plain text.
-        psi.ArgumentList.Add("--allow-all-tools");
-        psi.ArgumentList.Add("--no-color");
+        if (interactive)
+        {
+            psi.ArgumentList.Add("--allow-all");
+        }
+        else
+        {
+            // Auto-approve tool use (mandatory for headless `-p` runs so the CLI
+            // never blocks on an interactive confirmation prompt) and drop ANSI
+            // colour so the captured stdout is the model's plain text.
+            psi.ArgumentList.Add("--allow-all-tools");
+            psi.ArgumentList.Add("--no-color");
+        }
         psi.ArgumentList.Add("--add-dir");
         psi.ArgumentList.Add(worktreePath);
 
@@ -249,6 +426,13 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         foreach (var arg in extraArgs ?? [])
             psi.ArgumentList.Add(arg);
 
+        if (!string.IsNullOrWhiteSpace(sessionId))
+            psi.ArgumentList.Add($"--resume={sessionId}");
+        else if (!string.IsNullOrWhiteSpace(newSessionId))
+            psi.ArgumentList.Add($"--session-id={newSessionId}");
+
+        if (interactive) return psi;
+
         // `-p` runs a single turn non-interactively and exits. Keep it last so
         // the prompt text is unambiguously the option's value.
         psi.ArgumentList.Add("-p");
@@ -257,14 +441,10 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     }
 
     /// <summary>
-    /// Write the MCP config to a JSON file the caller can pass to
-    /// <c>copilot --additional-mcp-config @&lt;file&gt;</c>. It carries the ILD API
-    /// token and custom-server env, so it is written by
-    /// <see cref="IldMcpServer.TryWriteConfigFile"/>. Merges the built-in
-    /// <c>ild</c> server (only when that tool is selected) with any
-    /// provider-scoped custom MCP servers, which are written even when <c>ild</c>
-    /// is off. Entries take the Claude Code shape plus Copilot's
-    /// <c>type: "local"</c> and <c>tools: ["*"]</c>. Returns <c>null</c> when
+    /// Write the <c>ild</c> server to a JSON file the caller can pass to
+    /// <c>copilot --additional-mcp-config @&lt;file&gt;</c>; the servers of the settings are in the run's
+    /// <c>mcp-config.json</c>. It carries the ILD API token, so it is written by
+    /// <see cref="IldMcpServer.TryWriteConfigFile"/>. Returns <c>null</c> when
     /// there is nothing to write, which is not logged, or the temp file can't be
     /// written, which is logged to <paramref name="logger"/>.
     /// </summary>
@@ -282,9 +462,6 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         if (selected.Ild && ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
             servers["ild"] = WithCopilotKeys(ild);
 
-        foreach (var server in selected.Custom)
-            servers[server.Name] = WithCopilotKeys(CustomMcpServers.BuildCustomMcpEntry(server));
-
         return servers.Count == 0
             ? null
             : IldMcpServer.TryWriteConfigFile(
@@ -294,8 +471,10 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
     private static Dictionary<string, object?> WithCopilotKeys(Dictionary<string, object?> entry)
     {
-        entry["type"] = "local";
+        entry.TryAdd("type", "local");
         entry["tools"] = new[] { "*" };
+        // Milliseconds; matches the server's own HTTP timeout (IldClient.RequestTimeoutSeconds), above the longest check wait of 300 s.
+        entry["timeout"] = 330_000;
         return entry;
     }
 

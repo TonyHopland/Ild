@@ -93,10 +93,10 @@ public class WorktreePreviewServiceHealthTimeoutTests : IDisposable
     [Fact]
     public async Task A_service_that_is_healthy_after_the_old_sixty_second_limit_but_within_its_own_starts()
     {
-        // 100 "seconds" of 20 ms each: past the former fixed 60, inside the 150 configured.
+        // 100 "seconds" of 20 ms each: past the former fixed 60, far inside the 3000 configured, so a stall does not fail it.
         var service = BuildService(new SlowHealth(Unit * 100));
 
-        var response = await service.StartAsync(Worktree("slow", "sleep 600", JsonValue.Create(150)), cancellationToken: Ct);
+        var response = await service.StartAsync(Worktree("slow", "sleep 600", JsonValue.Create(3000)), cancellationToken: Ct);
 
         Assert.Equal("running", response.State);
         await service.StopAsync(Path.Combine(_root, "slow"), Ct);

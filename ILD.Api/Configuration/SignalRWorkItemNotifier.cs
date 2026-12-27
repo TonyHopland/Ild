@@ -2,7 +2,6 @@ using ILD.Api.Hubs;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs.SignalRPayloads;
-using ILD.Data.Enums;
 using Microsoft.AspNetCore.SignalR;
 
 namespace ILD.Api.Configuration;
@@ -11,23 +10,25 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
 {
     private const string WorkItemGroup = "work-items";
     private readonly IHubContext<WorkItemHub> _hub;
+    private readonly IWorkItemClaims? _claims;
 
-    public SignalRWorkItemNotifier(IHubContext<WorkItemHub> hub)
+    public SignalRWorkItemNotifier(IHubContext<WorkItemHub> hub, IWorkItemClaims? claims = null)
     {
         _hub = hub;
+        _claims = claims;
     }
 
     public Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("WorkItemStateChanged", new WorkItemStateChangedPayload(workItemId, (WorkItemStatus)(int)oldStatus, (WorkItemStatus)(int)newStatus));
+            .SendAsync("WorkItemStateChanged", new WorkItemStateChangedPayload(workItemId, oldStatus.ToLocal(), newStatus.ToLocal()));
 
     public Task HumanFeedbackRequiredAsync(string workItemId, string reason)
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("HumanFeedbackRequired", new HumanFeedbackRequiredPayload(workItemId, reason));
 
-    public Task DependencyResolvedAsync(string workItemId)
+    public Task DependentsChangedAsync(string workItemId)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("DependencyResolved", new DependencyResolvedPayload(workItemId));
+            .SendAsync("DependentsChanged", new DependentsChangedPayload(workItemId));
 
     public Task PreviewStateChangedAsync(string workItemId)
         => _hub.Clients.Group(WorkItemGroup)
@@ -41,7 +42,7 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("WorkItemPrStatusChanged", new WorkItemPrStatusChangedPayload(workItemId));
 
-    public Task WorkItemBoardReorderedAsync(string workItemId)
+    public Task WorkItemBoardReorderedAsync(string? workItemId)
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("WorkItemBoardReordered", new WorkItemBoardReorderedPayload(workItemId));
 
@@ -59,5 +60,5 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
 
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("SchedulerStateChanged", new SchedulerStateChangedPayload(isPaused, maxConcurrent));
+            .SendAsync("SchedulerStateChanged", new SchedulerStateChangedPayload(isPaused, maxConcurrent, _claims?.ServerProblem));
 }

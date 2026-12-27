@@ -24,6 +24,7 @@ internal static class FinishedRunCleanerWiring
     {
         services.TryAdd(ServiceDescriptor.Singleton(typeof(ILogger<>), typeof(NullLogger<>)));
         services.TryAddSingleton(TestClaudeProjectFolders.Instance);
+        services.TryAddSingleton(new AgentTerminalHolds());
         services.AddSingleton<IFinishedRunCleaner>(sp => ActivatorUtilities.CreateInstance<FinishedRunCleaner>(sp));
         return services;
     }
@@ -69,6 +70,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
     private readonly Mock<IRunReclaimer> _reclaimer = new();
     private readonly HashSet<Guid> _owned = [];
     private readonly Mock<ILoopEngine> _engine = new();
+    private readonly Mock<IRunBranchRenameService> _names = new();
     private readonly IFinishedRunCleaner _cleaner;
     private readonly Guid _versionId;
 
@@ -88,6 +90,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         services.AddScopedRunStores(_db);
         services.AddSingleton(_reclaimer.Object);
         services.AddSingleton(_engine.Object);
+        services.AddSingleton(_names.Object);
         services.AddRealFinishedRunCleaner();
         _cleaner = services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>();
     }
@@ -100,11 +103,11 @@ public sealed class FinishedRunCleanerTests : IDisposable
     [InlineData(LoopRunStatus.Completed, true)]
     // Failed runs are left to the sweeper, which asks for them once their item is Done or gone.
     [InlineData(LoopRunStatus.Failed, true)]
-    public async Task An_ended_unpinned_run_loses_its_local_state_and_keeps_its_row(LoopRunStatus status, bool allowFailed)
+    public async Task An_ended_unpinned_run_loses_its_local_state_and_keeps_its_row(LoopRunStatus status, bool includeKept)
     {
         var runId = await SeedRunAsync(status);
 
-        Assert.True(await _cleaner.RemoveLocalStateAsync(runId, allowFailed));
+        Assert.True(await _cleaner.RemoveLocalStateAsync(runId, includeKept));
 
         _reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.Is<LoopRun>(x => x.Id == runId)), Times.Once);
         var run = Read(runId);
@@ -125,15 +128,29 @@ public sealed class FinishedRunCleanerTests : IDisposable
     [InlineData(LoopRunStatus.Completed, false, true, false)]
     [InlineData(LoopRunStatus.Cancelled, false, true, true)]
     public async Task A_run_in_progress_failed_pinned_or_still_driven_by_the_engine_is_left_untouched(
-        LoopRunStatus status, bool pinned, bool engineOwned, bool allowFailed)
+        LoopRunStatus status, bool pinned, bool engineOwned, bool includeKept)
     {
         var runId = await SeedRunAsync(status, retain: pinned);
         if (engineOwned) _owned.Add(runId);
 
-        Assert.False(await _cleaner.RemoveLocalStateAsync(runId, allowFailed));
+        Assert.False(await _cleaner.RemoveLocalStateAsync(runId, includeKept));
 
         _reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
         AssertUntouched(runId);
+    }
+
+    [Fact]
+    public async Task Kept_work_is_left_with_its_preview_stopped_and_its_branch_name_let_go()
+    {
+        var runId = await SeedRunAsync(LoopRunStatus.Cancelled);
+        (await _db.Context.LoopRuns.FindAsync([runId], TestContext.Current.CancellationToken))!.WorkKept = true;
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
+
+        AssertUntouched(runId);
+        _reclaimer.Verify(r => r.StopPreviewAsync(It.Is<LoopRun>(run => run.Id == runId)), Times.Once);
+        _names.Verify(n => n.FreeCustomNameAsync(runId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -190,7 +207,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var first = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
 
@@ -222,7 +239,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var stop = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         _owned.Remove(runId);
         Assert.False(await _cleaner.RemoveLocalStateAsync(runId));
 
@@ -234,7 +251,7 @@ public sealed class FinishedRunCleanerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_removal_asked_for_with_allowFailed_while_one_is_in_flight_is_honoured()
+    public async Task A_removal_asked_for_with_includeKept_while_one_is_in_flight_is_honoured()
     {
         // The engine's own attempt does not clean a Failed run; the sweeper's, made
         // while that attempt still sees the run owned, does.
@@ -255,9 +272,9 @@ public sealed class FinishedRunCleanerTests : IDisposable
         });
 
         var engineAttempt = _cleaner.RemoveLocalStateAsync(runId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         _owned.Remove(runId);
-        Assert.False(await _cleaner.RemoveLocalStateAsync(runId, allowFailed: true));
+        Assert.False(await _cleaner.RemoveLocalStateAsync(runId, includeKept: true));
 
         release.SetResult();
         Assert.True(await engineAttempt);

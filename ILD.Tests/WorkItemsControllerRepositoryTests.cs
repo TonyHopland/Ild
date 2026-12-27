@@ -1,5 +1,4 @@
 using ILD.Tests.Fakes;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -28,7 +27,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "t",
             RepositoryId = s.RepoB.ToString(),
@@ -54,7 +53,7 @@ public class WorkItemsControllerRepositoryTests
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
         SeedRun(s.Db, id, status, s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "t",
             RepositoryId = s.RepoB.ToString(),
@@ -79,10 +78,10 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "renamed",
-            RepositoryId = sent!,
+            RepositoryId = sent,
         });
 
         Assert.IsType<OkObjectResult>(result);
@@ -100,7 +99,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
 
-        var result = await s.Controller.Update(id, new WorkItemCreateRequest
+        var result = await s.Controller.Update(id, new WorkItemUpdateRequest
         {
             Title = "renamed",
             RepositoryId = sent,
@@ -121,7 +120,7 @@ public class WorkItemsControllerRepositoryTests
         using var _db = s.Db;
         var id = await s.Mgr.CreateWorkItemAsync(TestActors.Human, "t", "", s.RepoA);
         SeedRun(s.Db, id, LoopRunStatus.WaitingHuman, s.RepoA);
-        await s.Controller.Update(id, new WorkItemCreateRequest { Title = "t", RepositoryId = s.RepoB.ToString() });
+        await s.Controller.Update(id, new WorkItemUpdateRequest { Title = "t", RepositoryId = s.RepoB.ToString() });
         Assert.Equal(s.RepoB, (await s.Mgr.GetWorkItemAsync(id))!.RepositoryId);
 
         await s.Controller.GetFiles(id);
@@ -178,17 +177,13 @@ public class WorkItemsControllerRepositoryTests
         eventLog.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(1L);
 
-        var mgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object,
-            db.Providers,
-            eventLog.Object,
-            db.LoopRuns,
-            db.ServerClient,
-            db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            EventLog = eventLog.Object,
+        }.Build();
 
         var branchNames = new Mock<IBranchNameOverrideService>();
-        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BranchNameVerdict.Usable);
 
         var repoManager = new Mock<IRepositoryManager>();

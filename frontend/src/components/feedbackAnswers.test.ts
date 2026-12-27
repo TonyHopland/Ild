@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
-  PR_MERGE,
   answerStyleOf,
   answerToneOf,
   confirmToneOf,
   primaryAnswerOf,
   visibleAnswersOf,
 } from "./feedbackAnswers";
+import { PR_MERGE } from "../utils/nodeOutputs";
 
 describe("visibleAnswersOf: the listed outputs the node shows", () => {
   const all = () => true;

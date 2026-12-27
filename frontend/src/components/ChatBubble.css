@@ -23,15 +23,6 @@
   cursor: grabbing;
 }
 
-.chat-unread-dot {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: #ef4444;
-}
-
 .chat-bubble-fab .chat-unread-dot {
   position: absolute;
   top: 0.1rem;
@@ -39,6 +30,49 @@
   width: 0.8rem;
   height: 0.8rem;
   border: 2px solid #1e1e30;
+}
+
+/* Shown only during a drag, over the dragged icon, centred on the spot where letting go removes it. */
+.chat-remove-target {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 9rem;
+  height: 4rem;
+  padding: 0 var(--space-3);
+  border: 2px dashed var(--danger-border);
+  border-radius: 2rem;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--danger-text);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: calc(var(--z-chat) + 1);
+}
+
+.chat-remove-target.is-armed {
+  border-style: solid;
+  border-color: #fff;
+  background: #b91c1c;
+  color: #fff;
+}
+
+.chat-removed-notice {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + var(--space-3));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: center;
+  z-index: var(--z-chat);
 }
 
 .chat-panel {
@@ -53,6 +87,10 @@
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
   z-index: var(--z-chat);
   overflow: hidden;
+}
+
+.chat-panel:focus {
+  outline: none;
 }
 
 .chat-resize-handle {
@@ -136,14 +174,50 @@
   font-size: 0.85rem;
 }
 
+.chat-agent-gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  border-top: 1px solid #3a3a5c;
+  font-size: 0.85rem;
+  color: #f59e0b;
+}
+
+.chat-agent-gone .chat-select {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.chat-agent-gone .btn {
+  align-self: stretch;
+}
+
+.chat-agent-gone-error {
+  color: #ef4444;
+}
+
 .chat-panel-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0.85rem;
+}
+
+/* The part of the transcript that grows; the hook watches its size to follow it. */
+.chat-panel-transcript {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+}
+
+/* Where the jump-to-bottom button sits over the transcript. */
+.chat-jump-bottom {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .chat-muted {
@@ -245,34 +319,6 @@
   gap: 0.35rem;
   align-self: flex-start;
   font-style: italic;
-}
-
-/* A pulsing dot that animates while the turn is in progress, signalling the
-   agent is still working. */
-.chat-typing-dots {
-  display: inline-block;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: currentColor;
-  animation: chat-typing-pulse 1s ease-in-out infinite;
-}
-
-@keyframes chat-typing-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-typing-dots {
-    animation: none;
-    opacity: 0.7;
-  }
 }
 
 .chat-input-row {
@@ -446,8 +492,10 @@
   }
 
   /* Centred without a transform: a transform would give each row its own layer,
-     and the next rows' buttons would then be drawn over this row's open menu. */
-  .chat-row-actions {
+     and the next rows' buttons would then be drawn over this row's open menu.
+     A row with the "Needs you" button keeps the menu's room instead, so that
+     button neither moves on hover nor ends up under the menu. */
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))) .chat-row-actions {
     position: absolute;
     top: 0;
     right: 0;
@@ -466,9 +514,12 @@
     opacity: 1;
   }
 
-  .chat-history-row:hover .chat-history-open,
-  .chat-history-row:focus-within .chat-history-open,
-  .chat-history-row:has(.chat-row-menu-btn[aria-expanded="true"]) .chat-history-open {
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):hover .chat-history-open,
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):focus-within .chat-history-open,
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):has(
+      .chat-row-menu-btn[aria-expanded="true"]
+    )
+    .chat-history-open {
     padding-right: 2rem;
   }
 }
@@ -512,33 +563,6 @@
 .chat-row-menu-item:disabled {
   cursor: wait;
   opacity: 0.5;
-}
-
-/* Waiting on the user: an amber ring, unlike the solid red unread dot. */
-.chat-needs-you {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  border: 2px solid #f59e0b;
-}
-
-/* A chat with a turn running that is not the open one. */
-.chat-busy {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: #6366f1;
-  animation: chat-typing-pulse 1s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-busy {
-    animation: none;
-  }
 }
 
 .chat-history-row .chat-history-open.chat-history-select {
@@ -625,23 +649,6 @@
   flex-basis: 100%;
   color: #f87171;
   font-size: 0.78rem;
-}
-
-/* The chat stays on top of a dialog, since it can be asked about the work item
-   open in it. In its default corner the icon would sit on the dialog's footer,
-   so the footer keeps that corner clear. */
-@media (min-width: 768px) {
-  body:has(.chat-bubble-fab) .wiv2-footer {
-    padding-right: 88px;
-  }
-}
-
-/* On a phone the dialog fills the screen and the icon sits over the bottom of
-   its content, so the content scrolls on past its last controls to clear it. */
-@media (max-width: 767px) {
-  body:has(.chat-bubble-fab) .wiv2-tabpanel {
-    padding-bottom: 88px;
-  }
 }
 
 /* Who wrote a message, and when. */
@@ -865,18 +872,26 @@ textarea.chat-input {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  width: 100%;
   background: #2a2a40;
-  border: none;
   color: #e0e0e0;
   padding: 0.35rem 0.5rem;
-  text-align: left;
   cursor: pointer;
   font-size: 0.82rem;
 }
 
 .chat-picker-result:hover {
   background: #3a3a5c;
+}
+
+/* The result Enter picks. */
+.chat-picker-result[aria-selected="true"] {
+  background: #4b4b8f;
+  box-shadow: inset 3px 0 0 #a5b4fc;
+  color: #fff;
+}
+
+.chat-picker-result[aria-selected="true"] .chat-picker-status {
+  color: #e0e0e0;
 }
 
 .chat-picker-id {

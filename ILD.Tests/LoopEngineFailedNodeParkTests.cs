@@ -301,7 +301,7 @@ public class LoopEngineFailedNodeParkTests
         h.WorkItemsMock.Setup(m => m.GetWorkItemAsync(h.WorkItemId))
             .ReturnsAsync(new WorkItemView { Id = h.WorkItemId, Title = "T", RepositoryId = setup.RepositoryId });
         h.SeedRun("start");
-        var reason = $"ild.config install failed: {PreviewConflict}";
+        var reason = $"ild.config.json install failed: {PreviewConflict}";
 
         await h.RunAsync();
 

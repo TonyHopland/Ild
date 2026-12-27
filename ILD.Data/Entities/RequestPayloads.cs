@@ -81,7 +81,6 @@ public static class RequestPayloads
         List<string>? Dependencies,
         string? BranchNameOverride,
         string? BaseBranchOverride,
-        bool UseExistingBranch,
         string? IssueUrl)
     {
         public string ToJson() => JsonSerializer.Serialize(this, Json);
@@ -142,7 +141,6 @@ public static class RequestPayloads
         List<string>? Tags,
         string? BranchNameOverride,
         string? BaseBranchOverride,
-        bool? UseExistingBranch,
         string? LinkedIssueUrl,
         List<string>? AddDependencies,
         List<string>? RemoveDependencies,
@@ -161,7 +159,6 @@ public static class RequestPayloads
         List<string> Tags,
         string? BranchNameOverride,
         string? BaseBranchOverride,
-        bool UseExistingBranch,
         string? LinkedIssueUrl,
         List<string>? Dependencies)
     {

@@ -23,7 +23,6 @@ function boardItem(id: string, priority: number, status = WorkItemStatus.Backlog
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

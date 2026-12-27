@@ -1,4 +1,3 @@
-using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -8,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ILD.Core.Services.Implementations.Network;
 
 /// <summary>The mode and lists in force at one moment, ready to judge a destination.</summary>
-public sealed record EgressPolicySnapshot(NetworkMode Mode, IReadOnlyList<NetworkPolicyEntry> Entries, IModelGatewayRegistry? Gateway = null)
+public sealed record EgressPolicySnapshot(NetworkMode Mode, IReadOnlyList<NetworkPolicyEntry> Entries)
 {
     public static readonly EgressPolicySnapshot Monitor = new(NetworkMode.Monitor, Array.Empty<NetworkPolicyEntry>());
 
@@ -31,21 +30,15 @@ public sealed record EgressPolicySnapshot(NetworkMode Mode, IReadOnlyList<Networ
         => EgressDestinationGuard.Check(resolved, Protected, isForward, Isolated);
 
     /// <summary>
-    /// Judges where the model gateway forwards a run's model call, by the mode and lists with the lease's provider as the scope. Unlike
-    /// <see cref="Decide"/> it does not close the provider's model hosts (the gateway is how the run reaches them), and the address is
-    /// not checked against the protected destinations: the upstream is the operator's own provider configuration, as a declared forward is.
+    /// Judges where the model gateway forwards a run's model call, by the mode and lists with the lease's provider as the scope. The
+    /// address is not checked against the protected destinations: the upstream is the operator's own provider configuration, as a
+    /// declared forward is.
     /// </summary>
     public NetworkDecision DecideUpstream(string host, Guid aiProviderId)
         => EgressRules.Decide(Mode, Entries, host, aiProviderId);
 
-    /// <summary>
-    /// While an agent holds a model gateway lease for its provider, that provider's model hosts are closed
-    /// to it in every mode: the gateway is the only way to the model (ADR-0031).
-    /// </summary>
     public NetworkDecision Decide(string host, Guid? aiProviderId, string? installer = null)
-        => Gateway?.BlocksHost(aiProviderId, EgressRules.NormalizeHost(host)) == true
-            ? NetworkDecision.Blocked
-            : EgressRules.Decide(Mode, Entries, host, aiProviderId, installer);
+        => EgressRules.Decide(Mode, Entries, host, aiProviderId, installer);
 }
 
 /// <summary>
@@ -83,18 +76,16 @@ public sealed class EgressPolicy : IEgressPolicy
 
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _clock;
-    private readonly IModelGatewayRegistry? _gateway;
     private readonly IProtectedDestinationSource? _protected;
     private readonly SemaphoreSlim _reload = new(1, 1);
     private Cached? _cached;
     private int _generation;
 
-    public EgressPolicy(IServiceScopeFactory scopes, TimeProvider clock, IModelGatewayRegistry? gateway = null, IProtectedDestinationSource? protectedSource = null)
+    public EgressPolicy(IServiceScopeFactory scopes, TimeProvider clock, IProtectedDestinationSource? protectedSource = null)
     {
         _protected = protectedSource;
         _scopes = scopes;
         _clock = clock;
-        _gateway = gateway;
     }
 
     public event Action? Changed;
@@ -157,7 +148,7 @@ public sealed class EgressPolicy : IEgressPolicy
             var setting = await settings.GetByKeyAsync(ProtectedDestination.SettingKey(destination.Id), ct);
             protectedDestinations.Add(destination with { Enabled = !string.Equals(setting?.Value, "false", StringComparison.OrdinalIgnoreCase) });
         }
-        return new EgressPolicySnapshot(mode, entries, _gateway)
+        return new EgressPolicySnapshot(mode, entries)
         {
             Protected = protectedDestinations,
             Isolated = _protected is null ? [] : await _protected.GetIsolatedRangesAsync(ct),

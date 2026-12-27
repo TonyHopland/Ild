@@ -160,7 +160,7 @@ function ProviderChart({ providers }: { providers: ProviderAnalytics[] }) {
   const max = Math.max(0, ...providers.map((p) => (byCost ? p.totalCostUsd : p.totalRuns)));
   return (
     <section className="analytics-chart">
-      <h2 className="analytics-section-title">By agent provider</h2>
+      <h2 className="analytics-section-title">By agent</h2>
       {providers.map((p) => (
         <Bar
           key={p.provider}
@@ -229,8 +229,8 @@ function TemplateCard({ t }: { t: TemplateAnalytics }) {
           <dd>{t.rejectRoutings}</dd>
         </div>
         <div>
-          <dt title="Check commands agents ran past the check cache, such as a program given by its path">
-            Unmediated checks
+          <dt title="Check commands agents ran themselves instead of through ILD">
+            Checks run outside ILD
           </dt>
           <dd>{t.checkShimBypasses}</dd>
         </div>
@@ -345,9 +345,9 @@ export default function Analytics() {
           ))}
         </div>
         <label className="analytics-filter">
-          <span>Provider</span>
+          <span>Agent</span>
           <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-            <option value={ALL_PROVIDERS}>All providers</option>
+            <option value={ALL_PROVIDERS}>All agents</option>
             {overview?.availableProviders.map((p) => (
               <option key={p} value={p}>
                 {p}

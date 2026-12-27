@@ -17,8 +17,8 @@ public sealed class MaintenanceMiddleware(RequestDelegate next, IMaintenanceStat
             return;
         }
 
-        // A WebSocket (a terminal) lasts as long as someone keeps it open and touches no data of the
-        // restore's: it is refused once the restore has begun, never waited for.
+        // A WebSocket (a terminal) lasts as long as someone keeps it open: it is refused once the restore has begun,
+        // never waited for. An agent terminal, which writes ILD's data, makes a restore refuse while it is open.
         if (context.WebSockets.IsWebSocketRequest && !maintenance.IsActive)
         {
             await next(context);

@@ -92,12 +92,12 @@ function route(method: string, path: string, body: Json | null) {
   if (path.startsWith("/api/v1/settings")) {
     return respond(200, { key: "scheduler.isPaused", value: paused ? "true" : "false" });
   }
-  if (path === "/api/v1/aiproviders") {
+  if (path === "/api/v1/aiagents") {
     return respond(200, [
       {
         id: "p1",
         name: "Claude",
-        type: "claude-code",
+        providerName: "Claude",
         baseUrl: "",
         apiKey: "",
         model: "",

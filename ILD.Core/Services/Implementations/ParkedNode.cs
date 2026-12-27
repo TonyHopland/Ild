@@ -9,15 +9,29 @@ namespace ILD.Core.Services.Implementations;
 public static class ParkedNode
 {
     /// <summary>
-    /// The execution waiting at the node the run is parked at. Only that one: an
-    /// execution left waiting at another node (a retry moved the run on) asks a
-    /// question the run no longer is at.
+    /// The execution waiting at the node the run is parked at: that node's latest, when it waits. A retry leaves
+    /// the execution it replaces as it was, so one left waiting at another node, or before a later visit of this
+    /// one, asks a question the run no longer is at.
     /// </summary>
     public static LoopRunNode? WaitingVisit(IReadOnlyList<LoopRunNode> runNodes, Guid? currentNodeId)
         => runNodes
-            .Where(n => n.Status == LoopRunNodeStatus.WaitingHuman && n.LoopNodeId == currentNodeId)
+            .Where(n => n.LoopNodeId == currentNodeId)
             .OrderByDescending(n => n.StartedAt ?? DateTime.MinValue)
-            .FirstOrDefault();
+            .FirstOrDefault() is { Status: LoopRunNodeStatus.WaitingHuman } latest
+                ? latest
+                : null;
+
+    /// <summary>
+    /// The execution a Running run was left waiting at when ILD stopped part way: after its answer was stored, or
+    /// while it was being parked. Null when there is none, or recovery has already handed the run to a person.
+    /// </summary>
+    public static async Task<LoopRunNode?> UnfinishedWaitAsync(ILoopRunStore store, LoopRun run)
+    {
+        if (run.Status != LoopRunStatus.Running || run.CurrentNodeId is not { } nodeId
+            || run.HumanFeedbackReason == HumanFeedbackReasons.RecoveryRequiresReview)
+            return null;
+        return await store.GetRunNodeAsync(run.Id, nodeId) is { Status: LoopRunNodeStatus.WaitingHuman } visit ? visit : null;
+    }
 
     /// <summary>The execution <paramref name="run"/> waits on a person at, or null when it is not waiting for one (running, ended or halted).</summary>
     public static LoopRunNode? WaitingVisitOf(LoopRun run, IReadOnlyList<LoopRunNode> runNodes)
@@ -52,6 +66,16 @@ public static class ParkedNode
             .DistinctBy(a => a.Output)
             .ToList();
     }
+
+    /// <summary><see cref="AnswersFor"/> the node <paramref name="run"/> parks at, read from its template version.</summary>
+    public static async Task<IReadOnlyList<ParkedAnswer>> AnswersAtAsync(ILoopRunStore store, LoopRun run, Guid nodeId, string? reason)
+        => AnswersFor(reason, nodeId,
+            await store.GetEdgesForNodeIdsAsync([nodeId]),
+            await store.GetNodesForVersionAsync(run.LoopTemplateVersionId));
+
+    /// <summary>The answers as the work item's buttons, or null when there are none.</summary>
+    public static string? Actions(IReadOnlyList<ParkedAnswer> answers)
+        => answers.Count == 0 ? null : string.Join(",", answers.Select(a => a.Output));
 
     /// <summary>
     /// The answers a node parked for <paramref name="reason"/> takes: at the ask to open the pull request its own two (a yes opens it, a no

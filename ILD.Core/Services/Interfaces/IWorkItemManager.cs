@@ -4,7 +4,7 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>An item's title and repository, without the rest of it.</summary>
-public sealed record WorkItemBrief(string Title, Guid? RepositoryId);
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId, Guid? UnconfirmedRepositoryId = null);
 
 public interface IWorkItemManager
 {
@@ -14,18 +14,17 @@ public interface IWorkItemManager
     /// before its answer was lost: it goes as given, so a create
     /// the server already made is finished whether or not the issue's provider answers now.
     /// </param>
-    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false);
+    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, bool issueUrlByPerson = false);
 
     /// <summary>
-    /// Edit the server-held fields of a work item. <paramref name="branchNameOverride"/>
-    /// and <paramref name="baseBranchOverride"/> follow the server's convention:
-    /// null leaves the stored value alone, blank clears it back to the default
-    /// (generated per-run naming, and the repository's default branch
-    /// respectively). Either way they only affect the item's next run, as does
-    /// <paramref name="repositoryId"/>, which null leaves alone, and
-    /// <paramref name="useExistingBranch"/>, which null also leaves alone.
+    /// Edit the server-held fields of a work item; null leaves a field alone, and an edit that changes nothing writes nothing. Blank clears <paramref name="branchNameOverride"/>
+    /// and <paramref name="baseBranchOverride"/> back to the default (generated per-run naming, and the repository's default
+    /// branch respectively), and <see cref="Guid.Empty"/> takes the agent off the override. The branches and
+    /// <paramref name="repositoryId"/> only affect the item's next run. New <paramref name="tags"/> also choose its loop
+    /// again (ADR-0058). Throws <see cref="RepositoryAddressException"/> or
+    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name.
     /// </summary>
-    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
+    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null, bool issueUrlByPerson = false);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
     /// <summary>
@@ -85,14 +84,20 @@ public interface IWorkItemManager
     Task<WorkItemPage> ListPageAsync(WorkItemListQuery query);
 
     /// <summary>
-    /// The number of items in every status, zero included, under the
+    /// The number of items in every status, and of those that cannot start here, under the
     /// repository, search and tag filters of <paramref name="query"/>. Its
     /// status, ordering and paging are ignored.
     /// </summary>
-    Task<IReadOnlyDictionary<RemoteWorkItemStatus, int>> CountByStatusAsync(WorkItemListQuery query);
+    Task<WorkItemCounts> CountAsync(WorkItemListQuery query);
+
+    /// <summary>The items another ILD holds, whose requests here nobody can decide now.</summary>
+    Task<IReadOnlySet<string>> ListHeldElsewhereAsync();
 
     /// <summary>Every distinct tag carried by any work item, sorted case-insensitively.</summary>
     Task<IReadOnlyList<string>> ListTagsAsync();
+
+    /// <summary>The tags of all items, most recently used first, without any loop's name.</summary>
+    Task<IReadOnlyList<string>> SuggestTagsAsync();
 
     /// <summary>
     /// Aggregate the backlog (optionally scoped to <paramref name="repositoryId"/>)
@@ -158,6 +163,9 @@ public interface IWorkItemManager
     Task<IReadOnlyList<WorkItemView>> GetDependenciesAsync(string workItemId);
     Task<IReadOnlyList<WorkItemView>> GetDependentsAsync(string workItemId);
 
+    /// <summary>Only the ids and titles of the items that depend on this one, without reading every item.</summary>
+    Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentBriefsAsync(string workItemId);
+
     /// <summary>
     /// The work item's history from the WorkItem server, newest first, each entry
     /// paired with the value it replaced. A Baseline save that names no loop run's
@@ -197,6 +205,14 @@ public interface IWorkItemManager
     /// of the item re-reports anything its runs still carry.
     /// </summary>
     Task<bool> RecordPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl, Guid? loopRunId, bool merged = false, DateTime? createdAt = null);
+
+    /// <summary>
+    /// Record that the pull request of run <paramref name="runId"/> is merged: on the work item's own record under
+    /// <paramref name="mergedBy"/> (ILD itself when null) and on the run. Every way of making or noticing a merge goes
+    /// through here. The WorkItem Server not taking it is logged, never thrown: the merge is made either way, and the
+    /// next read of the item re-reports it from the run.
+    /// </summary>
+    Task RecordMergeAsync(string workItemId, Guid runId, string prUrl, WorkItemActor? mergedBy = null, DateTime? createdAt = null);
     Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId);
     Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId);
 
@@ -242,17 +258,19 @@ public interface IWorkItemManager
     /// <c>HumanFeedbackRefusedException</c> (or
     /// <see cref="ILD.Data.Stores.RunClosedException"/> for a run that has
     /// ended) and nothing is written. False when there is no such work item.
+    /// With <paramref name="expectedRunNodeId"/>, it is also refused once
+    /// another execution of a node is the one waiting.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null);
-    Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null);
+    Task<bool> SubmitHumanFeedbackInputAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
+    Task<bool> SubmitHumanFeedbackRespondAsync(string workItemId, Guid runId, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
 
     /// <summary>
     /// Route the parked node to its named output <paramref name="edgeName"/>
     /// (a Human node button), passing <paramref name="input"/> as the node's
     /// output for downstream <c>{{Node.Input}}</c>.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null);
-    Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null);
+    Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
+    Task<bool> RejectHumanFeedbackAsync(string workItemId, Guid runId, string? input = null, WorkItemActor? answeredBy = null, Guid? expectedRunNodeId = null);
 
     /// <summary>
     /// Answer the execution <paramref name="runNodeId"/> of the parked node with

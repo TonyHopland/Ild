@@ -7,6 +7,7 @@ namespace ILD.WorkItemServer.Controllers;
 
 [ApiController]
 [Route("workitems")]
+[ClaimRefusalFilter]
 public sealed class WorkItemsController : ControllerBase
 {
     private readonly IWorkItemService _svc;
@@ -33,6 +34,16 @@ public sealed class WorkItemsController : ControllerBase
         var ids = ParseIdList(activeIds);
         return Ok(await _svc.PollAsync(ids, ct));
     }
+
+    /// <summary>What a live run may do with its item: see <see cref="HeartbeatItemDto"/>.</summary>
+    [HttpPost("heartbeat")]
+    public async Task<ActionResult<HeartbeatResponse>> Heartbeat([FromBody] HeartbeatRequest req, CancellationToken ct)
+        => Ok(await _svc.HeartbeatAsync(req, ct));
+
+    /// <summary>The items others changed after the history id <paramref name="after"/>, and the id to ask from next time.</summary>
+    [HttpGet("changes")]
+    public async Task<ActionResult<WorkItemChangesDto>> Changes([FromQuery] long? after, CancellationToken ct)
+        => Ok(await _svc.GetChangesAsync(after, ct));
 
     /// <summary>The title and repository of each item in <c>ids</c> (comma-separated) that exists.</summary>
     [HttpGet("brief")]
@@ -71,7 +82,7 @@ public sealed class WorkItemsController : ControllerBase
         if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
             return BadRequest(new { error = ildError });
         if (req.ExpectedIld != null && req.ExpectNoIld)
-            return BadRequest(new { error = "Give an expected Ild block or expect none, not both." });
+            return BadRequest(new { error = "Give an expected ILD block or expect none, not both." });
         try
         {
             var dto = await _svc.UpdateAsync(id, req, ct);
@@ -87,7 +98,7 @@ public sealed class WorkItemsController : ControllerBase
         }
     }
 
-    /// <summary>Gives a batch of items their Ild block where they have none, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
+    /// <summary>Gives a batch of items the block, permissions, repository address or names they lack and overwrites nothing, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
     [HttpPost("ild/defaults")]
     public async Task<ActionResult<IldDefaultsResponse>> WriteIldDefaults([FromBody] List<IldDefaultDto> defaults, CancellationToken ct)
     {
@@ -109,6 +120,16 @@ public sealed class WorkItemsController : ControllerBase
         return Ok(resp);
     }
 
+    /// <summary>Takes an item back in place. A refusal is a 200 that says why, as on a transition.</summary>
+    [HttpPost("{id}/claim/resume")]
+    public async Task<ActionResult<TransitionResponse>> ResumeClaim(string id, [FromBody] ResumeClaimRequest req, CancellationToken ct)
+    {
+        if (req.Status is not (WorkItemStatus.Running or WorkItemStatus.HumanFeedback or WorkItemStatus.WaitingForIld))
+            return BadRequest(new { error = "A claim is resumed as Running, HumanFeedback or WaitingForIld." });
+        var resp = await _svc.ResumeClaimAsync(id, req, ct);
+        return resp == null ? NotFound() : Ok(resp);
+    }
+
     /// <summary>
     /// Every outcome, an unknown item included, is a 200 carrying it, so a client
     /// can tell "no such item" from a server that has no reorder endpoint.
@@ -123,6 +144,10 @@ public sealed class WorkItemsController : ControllerBase
         var history = await _svc.GetHistoryAsync(id, ct);
         return history == null ? NotFound() : Ok(history);
     }
+
+    [HttpGet("{id}/dependents")]
+    public async Task<ActionResult<IReadOnlyList<WorkItemDependentDto>>> GetDependents(string id, CancellationToken ct)
+        => Ok(await _svc.GetDependentsAsync(id, ct));
 
     [HttpGet("{id}/dependencies")]
     public async Task<ActionResult<IReadOnlyList<string>>> GetDependencies(string id, CancellationToken ct)

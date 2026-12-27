@@ -15,14 +15,12 @@ namespace ILD.Tests;
 /// </summary>
 public class PtyWebSocketBridgeTests
 {
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-
     [Fact]
     public async Task A_session_streams_output_takes_keystrokes_and_resizes_and_closes_normally_when_the_child_exits()
     {
         if (!OperatingSystem.IsLinux()) return;
 
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -73,7 +71,7 @@ public class PtyWebSocketBridgeTests
     {
         if (!OperatingSystem.IsLinux()) return;
 
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -105,7 +103,7 @@ public class PtyWebSocketBridgeTests
     {
         if (!OperatingSystem.IsLinux()) return;
 
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -123,7 +121,7 @@ public class PtyWebSocketBridgeTests
             // exit sends it, so the output never reaches EOF and only the bridge's
             // bounded wait ends it. The shell ignores HUP before forking it, so the
             // sleep is ignoring it from birth and cannot lose a race to the exit.
-            CommandLine = new[] { "-c", $"echo ready; read line; trap \"\" HUP; sleep 60 & echo $! > '{pidFile}'; echo boom; exit 3" },
+            CommandLine = new[] { "-c", $"echo ready; read line; trap \"\" HUP; sleep 600 & echo $! > '{pidFile}'; echo boom; exit 3" },
             Environment = new Dictionary<string, string>(),
         };
 
@@ -166,7 +164,7 @@ public class PtyWebSocketBridgeTests
     [InlineData(true)]
     public async Task The_exit_code_is_reported_when_the_exit_event_comes_after_the_output_has_ended(bool endsInEio)
     {
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -195,7 +193,7 @@ public class PtyWebSocketBridgeTests
     [Fact]
     public async Task A_session_whose_exit_event_never_comes_still_closes_normally_without_an_exit_line()
     {
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -225,7 +223,7 @@ public class PtyWebSocketBridgeTests
     [Fact]
     public async Task A_client_that_leaves_while_the_exit_event_is_awaited_is_not_kept_waiting()
     {
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -248,7 +246,7 @@ public class PtyWebSocketBridgeTests
     [Fact]
     public async Task The_exit_code_is_reported_when_the_child_exited_before_the_bridge_was_listening()
     {
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;
@@ -278,7 +276,7 @@ public class PtyWebSocketBridgeTests
     [Fact]
     public async Task A_client_that_never_answers_the_close_is_let_go_once_the_bound_runs_out()
     {
-        using var cts = new CancellationTokenSource(Guard);
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         var (server, client) = await ConnectedPairAsync(cts.Token);
         using var serverSocket = server;
         using var clientSocket = client;

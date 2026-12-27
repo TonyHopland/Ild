@@ -119,21 +119,21 @@ public class PromptRenderRecursionTests
             Type = "claude-code",
             BaseUrl = string.Empty,
             Model = string.Empty,
-            IsDefault = true,
             Parallelism = 1,
             Config = cli.ProviderConfigJson,
             CreatedAt = DateTime.UtcNow,
         };
-        arranged.ProviderStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        arranged.ProviderStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
 
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(arranged.ProviderStore.Object);
+        services.AddAgentLaunch(arranged.ProviderStore.Object);
         services.AddSingleton(arranged.WorkItems.Object);
         services.AddSingleton(arranged.RunStore.Object);
         services.AddSingleton(registry);

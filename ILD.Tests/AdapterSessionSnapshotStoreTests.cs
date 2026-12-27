@@ -530,7 +530,7 @@ public sealed class AdapterSessionSnapshotStoreTests : IAsyncLifetime
         await using var db = Context();
         var providerId = Guid.NewGuid();
         db.AiProviders.Add(new AiProvider { Id = providerId, Name = $"provider-{providerId:N}", Type = "claude-code", BaseUrl = string.Empty, Model = string.Empty });
-        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiProviderId = providerId, ProviderType = "claude-code" };
+        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiAgentId = providerId, ProviderType = "claude-code" };
         db.ChatSessions.Add(chat);
         await db.SaveChangesAsync(Ct);
         return chat.Id;

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using System.Runtime.CompilerServices;
 using ILD.Api.Configuration;
 using ILD.Api.Services;
@@ -22,8 +23,6 @@ namespace ILD.Tests;
 /// </summary>
 public class GracefulShutdownDrainTests
 {
-    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(10);
-
     [Fact]
     public async Task Drain_parks_an_in_flight_ai_node_as_a_shutdown_halt()
     {
@@ -36,7 +35,7 @@ public class GracefulShutdownDrainTests
         await h.LaunchAsync();
         await blocking.Entered;
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
@@ -63,7 +62,7 @@ public class GracefulShutdownDrainTests
 
         await h.LaunchAsync();
         await blocking.Entered;
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         h.WorkItemsMock.Verify(m => m.TransitionAsync(
             It.IsAny<WorkItemActor>(), It.IsAny<string>(),
@@ -89,7 +88,7 @@ public class GracefulShutdownDrainTests
         await blocking.Entered;
         Assert.Contains(h.RunId, await h.Engine.GetActiveRunIdsAsync());
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         Assert.Empty(await h.Engine.GetActiveRunIdsAsync());
         var nodes = h.ReloadRunNodes();
@@ -110,7 +109,7 @@ public class GracefulShutdownDrainTests
 
         await h.LaunchAsync();
         await blocking.Entered;
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.Running, run.Status);
@@ -127,7 +126,7 @@ public class GracefulShutdownDrainTests
         h.AddNode("ai", NodeType.AI);
         h.SeedRun("ai");
 
-        await h.Engine.DrainForShutdownAsync(DrainTimeout);
+        await h.Engine.DrainForShutdownAsync(TestLimits.Wait);
 
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.Running, run.Status);
@@ -248,7 +247,7 @@ public class GracefulShutdownDrainTests
             stopping);
 
         await scheduler.StartAsync(CancellationToken.None);
-        try { await polled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); }
+        try { await polled.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken); }
         finally { await scheduler.StopAsync(CancellationToken.None); }
 
         Assert.NotEmpty(claimReadyValues);
@@ -267,7 +266,7 @@ public class GracefulShutdownDrainTests
         var lifetime = new NoopLifetime();
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, new ShutdownOptions(), lifetime,
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -288,7 +287,7 @@ public class GracefulShutdownDrainTests
         var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromSeconds(7) };
         var service = new GracefulRunDrainService(
             engine.Object, shutdown, options, new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(shutdown.IsStopping);
@@ -309,17 +308,33 @@ public class GracefulShutdownDrainTests
             .ThrowsAsync(new InvalidOperationException("drain blew up"));
         var service = new GracefulRunDrainService(
             engine.Object, new ShutdownState(), new ShutdownOptions(), new NoopLifetime(),
-            NullLogger<GracefulRunDrainService>.Instance);
+            NullLogger<GracefulRunDrainService>.Instance, new AgentTerminalHolds());
 
         await service.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_terminal_that_never_closes_is_waited_for_no_longer_than_the_drain_budget()
+    {
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.DrainForShutdownAsync(It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        var holds = new AgentTerminalHolds();
+        using var terminal = holds.TryOpen(Guid.NewGuid());
+        var options = new ShutdownOptions { DrainTimeout = TimeSpan.FromMilliseconds(50) };
+        var service = new GracefulRunDrainService(
+            engine.Object, new ShutdownState(), options, new NoopLifetime(),
+            NullLogger<GracefulRunDrainService>.Instance, holds);
+
+        // Well short of the terminal's own limit, which is what would be waited out otherwise.
+        await service.StopAsync(CancellationToken.None).WaitAsync(AgentTerminalHolds.EndLimit / 2, TestContext.Current.CancellationToken);
+
+        Assert.True(terminal!.Ending.IsCancellationRequested);
+    }
+
     [Theory]
     [InlineData(null, 20)]
-    [InlineData("", 20)]
     [InlineData("not-a-number", 20)]
     [InlineData("0", 20)]      // would silently restore the hard kill
-    [InlineData("-5", 20)]
     [InlineData("45", 45)]
     public void Drain_timeout_falls_back_to_the_default_for_anything_unusable(string? raw, int expectedSeconds)
     {

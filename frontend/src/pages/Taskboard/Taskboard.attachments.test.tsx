@@ -23,7 +23,7 @@ function makeItem(id: string, title: string, overrides: Partial<WorkItem> = {}):
     id,
     title,
     description: "",
-    status: WorkItemStatus.Ready,
+    status: WorkItemStatus.Backlog,
     priority: 0,
     tags: [],
     loopTemplateId: "tmpl-1",
@@ -38,7 +38,6 @@ function makeItem(id: string, title: string, overrides: Partial<WorkItem> = {}):
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -73,7 +72,7 @@ function mockServices(items: WorkItem[]) {
     },
   ]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
     key: "scheduler.isPaused",
     value: "false",
@@ -220,6 +219,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     const parked = makeItem("wi-a", "Item A", {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
       latestLoopRunId: "run-1",
     });
@@ -230,6 +230,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
       makeItem("wi-b", "Item B", {
         status: WorkItemStatus.HumanFeedback,
         humanFeedbackReason: "Human Input Needed",
+        humanFeedbackActions: "OnSuccess,OnFailure",
         currentLoopRunId: "run-2",
         latestLoopRunId: "run-2",
       }),
@@ -267,7 +268,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     // was never answered in A's place.
     await waitFor(() => expect(openTitle()).toBe("Item B"));
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-    expect(answer).toHaveBeenCalledWith("wi-a", "run-1", "Looks good");
+    expect(answer).toHaveBeenCalledWith("wi-a", "run-1", "Looks good", "exec-parked");
     expect(dialog().querySelector<HTMLTextAreaElement>(".wiv2-feedback textarea")?.value).toBe("");
     expect(dialog().textContent).not.toContain("Looks good");
     expect(dialog().textContent).not.toContain("Input is not valid.");
@@ -277,6 +278,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     const parked = makeItem("wi-a", "Item A", {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
       latestLoopRunId: "run-1",
     });
@@ -350,6 +352,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
       const parked = makeItem("wi-a", "Item A", {
         status: WorkItemStatus.HumanFeedback,
         humanFeedbackReason: "Human Input Needed",
+        humanFeedbackActions: "OnSuccess,OnFailure",
         currentLoopRunId: "run-1",
         latestLoopRunId: "run-1",
       });
@@ -358,6 +361,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
         makeItem("wi-b", "Item B", {
           status: WorkItemStatus.HumanFeedback,
           humanFeedbackReason: "Human Input Needed",
+          humanFeedbackActions: "OnSuccess,OnFailure",
           currentLoopRunId: "run-2",
           latestLoopRunId: "run-2",
         }),

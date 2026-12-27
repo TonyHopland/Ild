@@ -904,7 +904,7 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
         {
             Id = Guid.NewGuid(),
             UserId = "retro-tester",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session",

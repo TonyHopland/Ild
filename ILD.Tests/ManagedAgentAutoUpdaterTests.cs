@@ -158,7 +158,7 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
     {
         _wake = sinceStart;
         return _updater.RunOnceAsync(Now + sinceStart, ct ?? TestContext.Current.CancellationToken)
-            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            .WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     private string? Active(ManagedAgent agent) => ManagedAgentInstall.CurrentVersionId(_dataRoot, agent);

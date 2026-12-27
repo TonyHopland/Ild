@@ -27,7 +27,7 @@ public class WorkItemEditToolsTests
         Assert.Equal("A sharper description.", json.GetProperty("description").GetString());
         Assert.Equal("", json.GetProperty("baseBranchOverride").GetString());
         Assert.Equal("The old description no longer matches the code.", json.GetProperty("rationale").GetString());
-        foreach (var omitted in new[] { "title", "tags", "branchNameOverride", "useExistingBranch", "issueUrl" })
+        foreach (var omitted in new[] { "title", "tags", "branchNameOverride", "issueUrl" })
             Assert.True(!json.TryGetProperty(omitted, out var v) || v.ValueKind == JsonValueKind.Null, $"{omitted} was sent");
         Assert.Contains("request created", result);
     }

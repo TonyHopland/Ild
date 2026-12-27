@@ -2,8 +2,11 @@ namespace ILD.Data.Enums;
 
 /// <summary>
 /// Canonical values written to <c>WorkItem.HumanFeedbackReason</c>. The
-/// frontend keys UI affordances (textarea vs. cleanup buttons, badge colour)
-/// off these exact strings, so the backend MUST emit them verbatim.
+/// frontend keys labels and the failed, dead-end and pull request views off
+/// these exact strings, so the backend MUST emit them verbatim. Whether a wait
+/// takes an answer is not read off the name: in a run that waits for one, the
+/// latest execution of the node it is at is waiting (<c>waitingRunNodeId</c> on
+/// its detail), as a node's <c>WaitingAction</c> leaves it.
 /// </summary>
 public static class HumanFeedbackReasons
 {
@@ -15,6 +18,12 @@ public static class HumanFeedbackReasons
 
     /// <summary>Run is parked before a pull request exists, asking a person whether to open it (Open PR = Ask).</summary>
     public const string OpenPrAwaitingApproval = "PR Awaiting Approval";
+
+    /// <summary>A Check node failed with the same checks at the same tree as at its last visit, so following on_failure again would only repeat the round.</summary>
+    public const string ChecksFailingUnchanged = "Checks Failing Unchanged";
+
+    /// <summary>A Check node could not get a result at the current tree for every check: the tree kept moving under them.</summary>
+    public const string ChecksWithoutResult = "Checks Without Result";
 
     /// <summary>A node failed and there is no on_failure edge to follow.</summary>
     public const string NodeFailed = "Node Failed";
@@ -31,7 +40,7 @@ public static class HumanFeedbackReasons
     /// <summary>Default for manual transitions / unspecified callers.</summary>
     public const string Manual = "manual";
 
-    /// <summary>Run is parked because the AI provider for the current node is at capacity.</summary>
+    /// <summary>Run is parked because the current node's agent, or its provider, is at its parallel limit.</summary>
     public const string AiProviderThrottled = "AI Provider Throttled";
 
     /// <summary>The run loop threw an unhandled exception and was parked for review.</summary>

@@ -205,7 +205,7 @@ export const Narrow: Story = {
 export const ChoosingScopeAndStates: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("searchbox")).toBeNull();
+    await expect(canvas.queryByRole("combobox")).toBeNull();
     const control = within(canvas.getByRole("radiogroup", { name: "Manage runs" }));
     await userEvent.click(control.getByLabelText("Allow"));
     await expect(args.onChange).toHaveBeenLastCalledWith({
@@ -216,7 +216,7 @@ export const ChoosingScopeAndStates: Story = {
     await userEvent.click(
       within(canvas.getByRole("radiogroup", { name: "Scope" })).getByLabelText("Selected"),
     );
-    await expect(canvas.getByRole("searchbox", { name: "Search work items to add" })).toBeTruthy();
+    await expect(canvas.getByRole("combobox", { name: "Search work items to add" })).toBeTruthy();
     const panel = canvasElement.querySelector(".permissions-panel")!;
     await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
   },

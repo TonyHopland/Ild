@@ -1,22 +1,27 @@
-import { useState, useEffect } from "react";
-import Markdown from "react-markdown";
-import {
-  AdapterModelSupport,
+import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
+import type {
   AgentAdapterDescriptor,
+  AiAgent,
   AiProvider,
-  CliAuth,
   ApiError,
-  ConfigFieldDescriptor,
   CredentialPath,
 } from "../../types";
-import { aiProviderService, agentAdapterService } from "../../services/auth";
-import AdapterConfigFields from "../../components/AdapterConfigFields";
+import {
+  agentAdapterService,
+  aiAgentService,
+  aiProviderService,
+  type CliConfigureTarget,
+} from "../../services/auth";
 import ProviderTerminal from "../../components/ProviderTerminal";
+import "../../components/providerCards.css";
 import InstalledAgentsMenu from "./InstalledAgentsMenu";
-import { sameTag } from "../../utils/providerTags";
-
-/** Adapter config value shapes rendered by {@link AdapterConfigFields}. */
-type ConfigValue = string | number | boolean;
+import ProviderForm from "./ProviderForm";
+import AgentForm from "./AgentForm";
+import MoveAgentModal from "./MoveAgentModal";
+import ConfigureInCli from "./ConfigureInCli";
+import ConfirmModal from "../../components/ConfirmModal";
+import { adapterFor, isAntigravity } from "./adapters";
 
 const CREDENTIAL_PATH_LABELS: Record<CredentialPath, string> = {
   gateway: "Gateway",
@@ -30,83 +35,62 @@ const CREDENTIAL_PATH_HINTS: Record<CredentialPath, string> = {
     "Each run gets a copy of the credential that the agent can read, but not change or share with other runs.",
 };
 
-/** The schema fields the server round-trips as dedicated, non-secret values. */
-const PERSISTED_CONFIG_FIELDS = [
-  "customMcpServersJson",
-  "opencodeConfigJson",
-  "extraArgs",
-] as const;
-const isPersistedConfigField = (name: string) =>
-  (PERSISTED_CONFIG_FIELDS as readonly string[]).includes(name);
-
-// Antigravity runs on a Gemini API key or a Google sign-in, not a Base URL.
-const isAntigravity = (type: string) => type.toLowerCase() === "agy";
-
-/** The tags typed into the comma-separated Tags field, first spelling of each kept. */
-const parseTags = (text: string) =>
-  text
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter((tag, index, all) => tag !== "" && all.findIndex((t) => sameTag(t, tag)) === index);
+/** How often the lists are read again while something on them is in use. */
+const IN_USE_REREAD_MS = 3000;
 
 export default function AiProviders() {
   const [providers, setProviders] = useState<AiProvider[]>([]);
+  const [agents, setAgents] = useState<AiAgent[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterDescriptor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [editingProvider, setEditingProvider] = useState<AiProvider | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The setup checklist links here with ?new=provider to open the new-provider form at once.
+  const [providerForm, setProviderForm] = useState<{ provider: AiProvider | null } | null>(() =>
+    searchParams.get("new") === "provider" ? { provider: null } : null,
+  );
+  // The dialogs hold the lists as they were when opened, so that a background read changes nothing in them.
+  const [agentForm, setAgentForm] = useState<{
+    provider: AiProvider;
+    agent: AiAgent | null;
+    agents: AiAgent[];
+  } | null>(null);
   const [terminalProvider, setTerminalProvider] = useState<AiProvider | null>(null);
-  const [name, setName] = useState("");
-  const [type, setType] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("");
-  const [isDefault, setIsDefault] = useState(false);
-  const [parallelism, setParallelism] = useState<number>(0);
-  const [tagsText, setTagsText] = useState("");
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [configSchema, setConfigSchema] = useState<ConfigFieldDescriptor[]>([]);
-  const [configValues, setConfigValues] = useState<Record<string, ConfigValue>>({});
+  const [configuring, setConfiguring] = useState<(CliConfigureTarget & { name: string }) | null>(
+    null,
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<{ agent: AiAgent; targets: AiProvider[] } | null>(null);
+  const [deletion, setDeletion] = useState<{
+    title: string;
+    message: string;
+    items?: string[];
+    notes?: string[];
+    busy?: boolean;
+    run: () => Promise<void>;
+  } | null>(null);
+  // Which question to delete is the current one, so that a late answer about another is dropped.
+  const asked = useRef(0);
 
-  useEffect(() => {
-    void loadData();
-  }, []);
-
-  // Load the adapter config schema for the selected provider type so its fields
-  // render on the modal. We keep only the fields the save path actually persists
-  // (the Custom MCP servers and Extra CLI arguments values) so what renders is
-  // always what gets saved — if the backend adds more schema fields later, they
-  // won't silently no-op here.
-  useEffect(() => {
-    if (!type) {
-      setConfigSchema([]);
-      return;
-    }
-    let cancelled = false;
-    agentAdapterService
-      .getConfigSchema(type)
-      .then((schema) => {
-        if (cancelled) return;
-        const supported = Array.isArray(schema)
-          ? schema.filter((field) => isPersistedConfigField(field.name))
-          : [];
-        setConfigSchema(supported);
-      })
-      .catch(() => {
-        if (!cancelled) setConfigSchema([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [type]);
+  // Reads are numbered as they are asked, so that an older answer never replaces a newer one.
+  const reads = useRef({ asked: 0, shown: 0 });
+  const readLists = async () => {
+    const read = ++reads.current.asked;
+    const [providersResult, agentsResult] = await Promise.all([
+      aiProviderService.getAll(),
+      aiAgentService.getAll(),
+    ]);
+    if (read < reads.current.shown) return;
+    reads.current.shown = read;
+    setProviders(providersResult);
+    setAgents(agentsResult);
+  };
 
   const loadData = async () => {
     try {
-      const [providersResult, adaptersResult] = await Promise.all([
-        aiProviderService.getAll(),
+      const [, adaptersResult] = await Promise.all([
+        readLists(),
         agentAdapterService.getAdapters(),
       ]);
-      setProviders(providersResult);
       setAdapters(adaptersResult);
     } catch (error) {
       console.error("Failed to load AI providers:", error);
@@ -115,236 +99,392 @@ export default function AiProviders() {
     }
   };
 
-  const openEdit = (provider: AiProvider) => {
-    setEditingProvider(provider);
-    setName(provider.name);
-    setType(provider.type);
-    setBaseUrl(provider.baseUrl);
-    setModel(provider.model);
-    setIsDefault(provider.isDefault);
-    setParallelism(provider.parallelism ?? 0);
-    setTagsText((provider.tags ?? []).join(", "));
-    setSaveError(null);
-    setConfigValues(
-      Object.fromEntries(
-        PERSISTED_CONFIG_FIELDS.flatMap((field) => {
-          const value = provider[field];
-          return value != null ? [[field, value]] : [];
-        }),
-      ),
-    );
-    setShowModal(true);
-  };
+  useEffect(() => {
+    void loadData();
+  }, []);
 
-  const openCreate = () => {
-    setShowModal(true);
-    setEditingProvider(null);
-    setName("");
-    setType("");
-    setBaseUrl("");
-    setApiKey("");
-    setModel("");
-    setIsDefault(false);
-    setParallelism(0);
-    setTagsText("");
-    setSaveError(null);
-    setConfigValues({});
-  };
-
-  // The adapter registered for a provider type, straight from the API.
-  // Matched case-insensitively: the API accepts and stores a type verbatim but
-  // resolves its adapter ignoring case, so "Claude-Code" is the same provider
-  // type as "claude-code". Undefined for an unregistered type, or a list that
-  // has not loaded or failed to load.
-  const adapterFor = (t: string) => adapters.find((a) => a.type.toLowerCase() === t.toLowerCase());
-
-  // How the type's CLI signs itself in, when it does: such a type has no Base
-  // URL / API key fields. This says nothing about the model, which every
-  // adapter declares for itself — a CLI-auth provider can still choose one.
-  // Null when no adapter declares a CLI sign-in for the type.
-  const cliAuthFor = (t: string): CliAuth | null => adapterFor(t)?.cliAuth ?? null;
-  const cliAuth = cliAuthFor(type);
-
-  // A Claude subscription is used through a long-lived token (`claude setup-token`),
-  // which ILD keeps and the agent never sees. It is the one sign-in that also has a field.
-  const takesLongLivedToken = type.toLowerCase() === "claude-code";
-
-  // Antigravity runs on a Gemini API key, which ILD keeps and the agent never sees.
-  const takesGeminiKey = isAntigravity(type);
-  const takesApiKey = !cliAuth || takesLongLivedToken || takesGeminiKey;
-
-  // What the selected type's adapter says about a model. Undefined means no
-  // adapter declared anything.
-  const modelSupport: AdapterModelSupport | undefined = adapterFor(type)?.modelSupport;
-  const supportsModel = modelSupport === "Required" || modelSupport === "Optional";
-
-  // A tag has one holder, so saving one another provider holds takes it from them.
-  const tagMoves = parseTags(tagsText).flatMap((tag) => {
-    const holder = providers.find(
-      (provider) =>
-        provider.id !== editingProvider?.id &&
-        (provider.tags ?? []).some((held) => sameTag(held, tag)),
-    );
-    return holder ? [{ tag, from: holder.name }] : [];
-  });
-
-  const handleSetDefault = async (provider: AiProvider) => {
-    await aiProviderService.setDefault(provider.id);
-    await loadData();
-  };
-
-  const handleSave = async () => {
-    const data: Partial<AiProvider> = {
-      name,
-      type,
-      baseUrl: cliAuth ? "" : baseUrl,
-      // Only an adapter that actually declares Unsupported means "this type has
-      // no model". A type nothing was declared for keeps whatever is stored,
-      // rather than silently losing it to an edit that never showed the field.
-      model: modelSupport === "Unsupported" ? "" : model,
-      isDefault,
-      parallelism,
-      tags: parseTags(tagsText),
+  // Nothing says when a run ends, so while something is shown as in use the lists are read again.
+  // Only where that is what a Delete says: another reason would stay when the run ends.
+  const anyInUse =
+    providers.some((p) => p.inUse && !agents.some((a) => a.aiProviderId === p.id)) ||
+    agents.some((a) => a.inUse && !a.isDefault);
+  useEffect(() => {
+    if (!anyInUse) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const readLater = () => {
+      timer = setTimeout(async () => {
+        await readLists().catch((error) => console.error("Failed to load AI providers:", error));
+        if (!stopped) readLater();
+      }, IN_USE_REREAD_MS);
     };
+    readLater();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [anyInUse]);
 
-    // Send each persisted value whenever the selected type exposes its field
-    // (Custom MCP servers: opencode, claude-code, copilot, codex, agy; Extra CLI arguments:
-    // those and pi). An empty string clears it. The server folds it into
-    // AiProvider.Config, preserving any other stored keys. A type without the
-    // field sends nothing for it, so that part of its config is left untouched.
-    for (const field of PERSISTED_CONFIG_FIELDS) {
-      if (configSchema.some((schemaField) => schemaField.name === field)) {
-        data[field] = String(configValues[field] ?? "");
-      }
-    }
+  const closeProviderForm = () => {
+    setProviderForm(null);
+    if (searchParams.has("new")) setSearchParams({}, { replace: true });
+  };
 
-    setSaveError(null);
+  /** Runs one change, says why it failed, and shows what is stored either way. */
+  const act = async (change: () => Promise<unknown>, failure: string) => {
+    setActionError(null);
     try {
-      if (editingProvider) {
-        if (takesApiKey && apiKey) {
-          data.apiKey = apiKey;
-        }
-        await aiProviderService.update(editingProvider.id, data);
-      } else {
-        data.apiKey = takesApiKey ? apiKey : "";
-        await aiProviderService.create(data);
-      }
+      await change();
     } catch (error) {
-      setSaveError((error as ApiError)?.message ?? "Saving the provider failed.");
-      return;
+      setActionError((error as ApiError)?.message ?? failure);
     }
-
     await loadData();
-    setShowModal(false);
-    setEditingProvider(null);
+  };
+
+  const askToDeleteAgent = async (agent: AiAgent) => {
+    setActionError(null);
+    const question = ++asked.current;
+    const ask = {
+      title: "Delete agent",
+      run: () => act(() => aiAgentService.delete(agent.id), "Deleting the agent failed."),
+    };
+    setDeletion({ ...ask, message: `Checking what uses ${agent.name}…`, busy: true });
+    try {
+      const { uses, notes } = await aiAgentService.getUsage(agent.id);
+      if (asked.current !== question) return;
+      setDeletion({
+        ...ask,
+        message: `Delete the agent ${agent.name}? ${
+          uses.length > 0 ? "It is used by:" : "Nothing was found that uses it."
+        }`,
+        items: uses,
+        notes,
+      });
+    } catch (error) {
+      if (asked.current !== question) return;
+      setDeletion(null);
+      setActionError((error as ApiError)?.message ?? "Could not check what uses the agent.");
+    }
+  };
+
+  const askToDeleteProvider = (provider: AiProvider) => {
+    asked.current++;
+    setDeletion({
+      title: "Delete provider",
+      message: `Delete the provider ${provider.name}? Its stored token is deleted with it and its network rules are removed. Network log entries stay.`,
+      run: () => act(() => aiProviderService.delete(provider.id), "Deleting the provider failed."),
+    });
+  };
+
+  const closeDeletion = () => {
+    asked.current++;
+    setDeletion(null);
   };
 
   if (isLoading) {
-    return (
-      <div className="page-container">
-        <p>Loading...</p>
-      </div>
-    );
+    return <p className="settings-card-note">Loading...</p>;
   }
 
   return (
-    <div className="page-container">
+    <>
       <div className="ap-header">
-        <h1 className="page-title">AI Providers</h1>
+        <div className="settings-pane-header">
+          <h2>AI Providers</h2>
+        </div>
         <div className="ap-header-actions">
           <InstalledAgentsMenu />
-          <button className="btn btn-primary" onClick={openCreate}>
+          <button className="btn btn-primary" onClick={() => setProviderForm({ provider: null })}>
             + New Provider
           </button>
         </div>
       </div>
 
-      <div className="ap-list">
-        {providers.map((provider) => (
-          <div key={provider.id} className="ap-card">
-            <div className="ap-card-header">
-              <div className="ap-name">
-                {provider.name}
-                {provider.isDefault && <span className="ap-default-badge">Default</span>}
-                {(provider.tags ?? []).map((tag) => (
-                  <span key={tag} className="ap-tag-badge">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-              <div className="ap-actions">
-                {!provider.isDefault && (
+      {actionError && (
+        <div role="alert" className="ap-form-error">
+          {actionError}
+        </div>
+      )}
+
+      <div className="provider-list">
+        {providers.map((provider) => {
+          const own = agents.filter((agent) => agent.aiProviderId === provider.id);
+          const signsItself = !!adapterFor(adapters, provider.type)?.cliAuth;
+          const typeName = adapterFor(adapters, provider.type)?.displayName || provider.type;
+          const canMove = providers.some(
+            (other) =>
+              other.id !== provider.id && other.type.toLowerCase() === provider.type.toLowerCase(),
+          );
+          const providerBlocked =
+            own.length > 0
+              ? "move or delete its agents first."
+              : provider.inUse
+                ? "a run or chat turn is still using it."
+                : null;
+          const providerWhy = `why-provider-${provider.id}`;
+          return (
+            <section key={provider.id} className="provider-card" aria-label={provider.name}>
+              <div className="provider-card-header">
+                <div className="provider-name">
+                  {provider.name}
+                  <span className="provider-type">{provider.type}</span>
+                </div>
+                <div className="repo-actions">
                   <button
                     className="btn btn-secondary btn-small"
-                    onClick={() => handleSetDefault(provider)}
-                    title="Promote this provider so AI nodes without a matching tag use it"
+                    onClick={() => setProviderForm({ provider })}
                   >
-                    Set as default
+                    Edit
                   </button>
-                )}
-                <button
-                  className="btn btn-secondary btn-small"
-                  onClick={() => setTerminalProvider(provider)}
-                  title="Open an interactive terminal session with this provider"
-                >
-                  Open terminal
-                </button>
-                <button className="btn btn-secondary btn-small" onClick={() => openEdit(provider)}>
-                  Edit
-                </button>
-              </div>
-            </div>
-            <div className="ap-card-body">
-              <div className="ap-field">
-                <span className="ap-label">Type</span>
-                <span className="ap-value">{provider.type}</span>
-              </div>
-              {provider.baseUrl && (
-                <div className="ap-field">
-                  <span className="ap-label">URL</span>
-                  <span className="ap-value">{provider.baseUrl}</span>
-                </div>
-              )}
-              {provider.model && (
-                <div className="ap-field">
-                  <span className="ap-label">Model</span>
-                  <span className="ap-value">{provider.model}</span>
-                </div>
-              )}
-              {(!cliAuthFor(provider.type) || isAntigravity(provider.type)) && (
-                <div className="ap-field">
-                  <span className="ap-label">
-                    {isAntigravity(provider.type) ? "Gemini API key" : "API Key"}
-                  </span>
-                  <span className="ap-value ap-masked">
-                    {provider.apiKey ? "••••••••" : "(not set)"}
-                  </span>
-                </div>
-              )}
-              {provider.type.toLowerCase() === "claude-code" && (
-                <div className="ap-field">
-                  <span className="ap-label">Long-lived token</span>
-                  <span className="ap-value ap-masked">
-                    {provider.hasApiKey ? "••••••••" : "(not set: open the terminal)"}
-                  </span>
-                </div>
-              )}
-              {provider.credentialPath && (
-                <div className="ap-field">
-                  <span className="ap-label">Credentials</span>
-                  <span
-                    className="ap-value"
-                    data-testid={`credential-path-${provider.id}`}
-                    title={CREDENTIAL_PATH_HINTS[provider.credentialPath]}
+                  {adapterFor(adapters, provider.type)?.canSignIn && (
+                    <button
+                      className="btn btn-secondary btn-small"
+                      onClick={() => setTerminalProvider(provider)}
+                      title="Sign this provider in. Change its settings with Configure in CLI."
+                    >
+                      Sign in
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-secondary btn-small"
+                    onClick={() =>
+                      setConfiguring({ kind: "provider", id: provider.id, name: provider.name })
+                    }
+                    title="Pick a model and add MCP servers in the provider’s own CLI"
                   >
-                    {CREDENTIAL_PATH_LABELS[provider.credentialPath]}
+                    Configure in CLI
+                  </button>
+                  <button
+                    className="btn btn-danger btn-small"
+                    disabled={providerBlocked !== null}
+                    aria-describedby={providerBlocked ? providerWhy : undefined}
+                    onClick={() => askToDeleteProvider(provider)}
+                  >
+                    Delete
+                  </button>
+                </div>
+                {providerBlocked && (
+                  <div className="ap-why" id={providerWhy}>
+                    Delete: {providerBlocked}
+                  </div>
+                )}
+              </div>
+              <div className="provider-facts">
+                {provider.baseUrl && (
+                  <span>
+                    <span className="repo-label">URL</span>
+                    <span className="repo-value">{provider.baseUrl}</span>
                   </span>
+                )}
+                {provider.model && (
+                  <span>
+                    <span className="repo-label">Default model</span>
+                    <span className="repo-value">{provider.model}</span>
+                  </span>
+                )}
+                {(!signsItself || isAntigravity(provider.type)) && (
+                  <span>
+                    <span className="repo-label">
+                      {isAntigravity(provider.type) ? "Gemini API key" : "API Key"}
+                    </span>
+                    <span className={`repo-value${provider.apiKey ? " repo-masked" : ""}`}>
+                      {provider.apiKey ? "••••••••" : "(not set)"}
+                    </span>
+                  </span>
+                )}
+                {provider.type.toLowerCase() === "claude-code" && (
+                  <span>
+                    <span className="repo-label">Long-lived token</span>
+                    <span className={`repo-value${provider.hasApiKey ? " repo-masked" : ""}`}>
+                      {provider.hasApiKey ? "••••••••" : "(not set: use Sign in)"}
+                    </span>
+                  </span>
+                )}
+                {provider.credentialPath && (
+                  <span>
+                    <span className="repo-label">Credentials</span>
+                    <span
+                      className="repo-value"
+                      data-testid={`credential-path-${provider.id}`}
+                      title={CREDENTIAL_PATH_HINTS[provider.credentialPath]}
+                    >
+                      {CREDENTIAL_PATH_LABELS[provider.credentialPath]}
+                    </span>
+                  </span>
+                )}
+              </div>
+              {provider.launchProblem && <div className="ap-why">{provider.launchProblem}</div>}
+              {provider.settingsProblem && (
+                <div className="ap-why">
+                  A stored setting is not used. Edit the provider to see it.
                 </div>
               )}
-            </div>
-          </div>
-        ))}
+              <div className="provider-repos-head">
+                <span>Agents ({own.length})</span>
+                <button
+                  className="btn btn-primary btn-small"
+                  onClick={() => setAgentForm({ provider, agent: null, agents })}
+                >
+                  + Add agent
+                </button>
+              </div>
+              {own.length === 0 ? (
+                <div className="provider-repos-empty">No agents yet.</div>
+              ) : (
+                <div className="provider-repos">
+                  {own.map((agent) => {
+                    const why = `why-agent-${agent.id}`;
+                    const reasons = [
+                      {
+                        action: "Set as default",
+                        reason: agent.isDefault ? "this agent is the default." : null,
+                      },
+                      {
+                        action: "Move",
+                        reason: canMove ? null : `there is no other ${typeName} provider.`,
+                      },
+                      {
+                        action: "Delete",
+                        reason: agent.isDefault
+                          ? "choose another default first."
+                          : agent.inUse
+                            ? "a run or chat turn is using it."
+                            : null,
+                      },
+                    ];
+                    const [defaultBlocked, moveBlocked, deleteBlocked] = reasons.map((r, i) =>
+                      r.reason ? `${why}-${i}` : undefined,
+                    );
+                    return (
+                      <div key={agent.id} className="repo-row" role="group" aria-label={agent.name}>
+                        <div className="repo-row-line">
+                          <div className="repo-id">
+                            <div className="repo-name">
+                              {agent.name}
+                              {agent.isDefault && <span className="ap-default-badge">Default</span>}
+                              {agent.tags.map((tag) => (
+                                <span key={tag} className="ap-tag-badge">
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="repo-url">
+                              {agent.effectiveModel || "CLI's default model"}
+                            </div>
+                            {agent.launchProblem &&
+                              agent.launchProblem !== provider.launchProblem && (
+                                <div className="ap-why">{agent.launchProblem}</div>
+                              )}
+                            {agent.settingsProblem && (
+                              <div className="ap-why">
+                                A stored setting is not used. Edit the agent to see it.
+                              </div>
+                            )}
+                          </div>
+                          <div className="repo-actions">
+                            <button
+                              className="btn btn-secondary btn-small"
+                              disabled={!!defaultBlocked}
+                              aria-describedby={defaultBlocked}
+                              onClick={() =>
+                                void act(
+                                  () => aiAgentService.setDefault(agent.id),
+                                  "Setting the default agent failed.",
+                                )
+                              }
+                              title="AI nodes without a matching tag run on the default agent"
+                            >
+                              Set as default
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
+                              onClick={() => setAgentForm({ provider, agent, agents })}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
+                              onClick={() =>
+                                setConfiguring({ kind: "agent", id: agent.id, name: agent.name })
+                              }
+                              title="Change this agent’s own settings in its CLI"
+                            >
+                              Configure in CLI
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
+                              disabled={!!moveBlocked}
+                              aria-describedby={moveBlocked}
+                              onClick={() =>
+                                setMoving({
+                                  agent,
+                                  targets: providers.filter(
+                                    (p) =>
+                                      p.id !== agent.aiProviderId &&
+                                      p.type.toLowerCase() === agent.providerType.toLowerCase(),
+                                  ),
+                                })
+                              }
+                            >
+                              Move
+                            </button>
+                            <button
+                              className="btn btn-danger btn-small"
+                              disabled={!!deleteBlocked}
+                              aria-describedby={deleteBlocked}
+                              onClick={() => void askToDeleteAgent(agent)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                          {reasons.some((r) => r.reason) && (
+                            <div className="ap-why">
+                              {reasons.map(
+                                (r, i) =>
+                                  r.reason && (
+                                    <span key={r.action} id={`${why}-${i}`}>
+                                      {r.action}: {r.reason}
+                                    </span>
+                                  ),
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
+
+      {moving && (
+        <MoveAgentModal
+          agent={moving.agent}
+          targets={moving.targets}
+          onClose={() => setMoving(null)}
+          onMoved={async () => {
+            await loadData();
+            setMoving(null);
+          }}
+        />
+      )}
+
+      <ConfirmModal
+        isOpen={deletion !== null}
+        title={deletion?.title ?? ""}
+        message={deletion?.message ?? ""}
+        items={deletion?.items}
+        notes={deletion?.notes}
+        busy={deletion?.busy}
+        onCancel={closeDeletion}
+        onConfirm={() => {
+          const run = deletion?.run;
+          setDeletion(null);
+          void run?.();
+        }}
+      />
 
       {terminalProvider && (
         <ProviderTerminal
@@ -354,241 +494,72 @@ export default function AiProviders() {
         />
       )}
 
-      {showModal && (
-        <div
-          className="modal-overlay"
-          onMouseDown={() => {
-            setShowModal(false);
-            setEditingProvider(null);
+      {configuring && (
+        <ConfigureInCli
+          key={`${configuring.kind}-${configuring.id}`}
+          target={configuring}
+          name={configuring.name}
+          onClose={() => setConfiguring(null)}
+          onSaved={async () => {
+            await loadData();
+            setConfiguring(null);
           }}
-        >
-          <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{editingProvider ? "Edit Provider" : "New Provider"}</h2>
-              <button
-                className="btn-close"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingProvider(null);
-                }}
-              >
-                &times;
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="form-group">
-                <label htmlFor="apName">Name</label>
-                <input
-                  id="apName"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="apType">Type</label>
-                <select id="apType" value={type} onChange={(e) => setType(e.target.value)} required>
-                  <option value="">Select type...</option>
-                  {adapters.map((a) => (
-                    <option key={a.type} value={a.type}>
-                      {a.type}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {takesLongLivedToken && (
-                <div className="ap-cli-note">
-                  A Claude subscription is used through a long-lived token that ILD keeps and the
-                  agent never sees. Save the provider, then use <strong>Open terminal</strong>: it
-                  runs <code>claude setup-token</code> and saves the token it prints. A provider
-                  that was signed in before has to do this once. If ILD cannot find the token, paste
-                  it below.
-                </div>
-              )}
-              {takesGeminiKey && (
-                <div className="ap-cli-note">
-                  Antigravity runs on a Gemini API key that ILD keeps and the agent never sees.
-                  Create one in Google AI Studio and paste it below. Or leave the key blank, save
-                  the provider and use <strong>Open terminal</strong> to sign in with your Google
-                  account: runs then use a copy of that sign-in. Leave the model blank, or give an
-                  id from <code>agy models</code>.
-                </div>
-              )}
-              {cliAuth && !takesLongLivedToken && !takesGeminiKey ? (
-                <div className="ap-cli-note">
-                  This provider type authenticates via the locally-installed {cliAuth.cliName} CLI.
-                  The first time you set it up, save the provider and then use{" "}
-                  <strong>Open terminal</strong> to launch the {cliAuth.cliName} TUI. Inside it,{" "}
-                  <Markdown allowedElements={["code", "strong"]} unwrapDisallowed>
-                    {cliAuth.signInStep}
-                  </Markdown>
-                  . Until you complete that one-time login, this provider will not work. Base URL
-                  and API key are configured by the CLI itself and are not needed here.
-                </div>
-              ) : !cliAuth ? (
-                <div className="form-group">
-                  <label htmlFor="apBaseUrl">Base URL</label>
-                  <input
-                    id="apBaseUrl"
-                    type="text"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    required
-                  />
-                </div>
-              ) : null}
-              {supportsModel && (
-                <div className="form-group">
-                  <label htmlFor="apModel">
-                    Model{modelSupport === "Optional" ? " (optional)" : ""}
-                  </label>
-                  <input
-                    id="apModel"
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="An alias like opus or sonnet, or a full model id"
-                    required={modelSupport === "Required"}
-                  />
-                  {modelSupport === "Optional" && (
-                    <small>Leave blank to use the CLI&rsquo;s own default model.</small>
-                  )}
-                </div>
-              )}
-              {takesApiKey && (
-                <div className="form-group">
-                  <label htmlFor="apApiKey">
-                    {takesLongLivedToken
-                      ? "Long-lived token (from claude setup-token)"
-                      : takesGeminiKey
-                        ? "Gemini API key"
-                        : "API Key"}
-                  </label>
-                  <input
-                    id="apApiKey"
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
-                </div>
-              )}
-              {configSchema.length > 0 && (
-                <AdapterConfigFields
-                  schema={configSchema}
-                  values={configValues}
-                  onChange={(fieldName, value) =>
-                    setConfigValues((current) => ({ ...current, [fieldName]: value }))
-                  }
-                />
-              )}
-              <div className="form-group">
-                <label htmlFor="apParallelism">Parallelism (0 = unlimited)</label>
-                <input
-                  id="apParallelism"
-                  type="number"
-                  min={0}
-                  max={1000}
-                  value={parallelism}
-                  onChange={(e) => setParallelism(parseInt(e.target.value, 10) || 0)}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="apTags">Tags (comma-separated)</label>
-                <input
-                  id="apTags"
-                  type="text"
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  placeholder="QA, Fast, Thinking"
-                />
-                <small>AI nodes with one of these tags run on this provider.</small>
-                {tagMoves.map((move) => (
-                  <div key={move.tag} className="ap-tag-move">
-                    Saving moves {move.tag} from {move.from}
-                  </div>
-                ))}
-              </div>
-              <div className="form-group form-checkbox">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={isDefault}
-                    onChange={(e) => setIsDefault(e.target.checked)}
-                  />
-                  Set as default provider
-                </label>
-                <div className="ap-default-hint">
-                  Only one provider can be the default at a time. Promoting this one will demote any
-                  other default.
-                </div>
-              </div>
-              {saveError && (
-                <div role="alert" className="ap-form-error">
-                  {saveError}
-                </div>
-              )}
-            </div>
-            <div className="modal-footer">
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingProvider(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button className="btn btn-primary" onClick={handleSave}>
-                {editingProvider ? "Update" : "Create"}
-              </button>
-            </div>
-          </div>
-        </div>
+        />
+      )}
+
+      {providerForm && (
+        <ProviderForm
+          provider={providerForm.provider}
+          adapters={adapters}
+          onClose={closeProviderForm}
+          onSaved={async () => {
+            await loadData();
+            closeProviderForm();
+          }}
+        />
+      )}
+
+      {agentForm && (
+        <AgentForm
+          provider={agentForm.provider}
+          agent={agentForm.agent}
+          agents={agentForm.agents}
+          onClose={() => setAgentForm(null)}
+          onSaved={async () => {
+            await loadData();
+            setAgentForm(null);
+          }}
+        />
       )}
 
       <style>{`
         .ap-header {
           display: flex;
+          flex-wrap: wrap;
+          gap: 0.6rem;
           justify-content: space-between;
           align-items: center;
           margin-bottom: 1rem;
         }
 
-        .ap-list {
-          display: flex;
-          flex-direction: column;
-          gap: 0.75rem;
-        }
-
         .ap-header-actions {
           display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
           align-items: center;
           gap: 0.6rem;
+          margin-left: auto;
         }
 
-        .ap-card {
-          background-color: #1e1e30;
-          border-radius: 0.5rem;
-          border: 1px solid #2d2d44;
-          overflow: hidden;
-        }
+        /* Hung from the whole button row on a phone: from its own button it would leave the screen. */
+        @media (max-width: 767px) {
+          .ap-header-actions {
+            position: relative;
+          }
 
-        .ap-card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 0.75rem 1rem;
-          border-bottom: 1px solid #2d2d44;
-        }
-
-        .ap-name {
-          font-size: 0.9rem;
-          font-weight: 600;
-          color: #e0e0e0;
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
+          .ap-header-actions .ap-agents-wrap {
+            position: static;
+          }
         }
 
         .ap-default-badge {
@@ -619,39 +590,6 @@ export default function AiProviders() {
           margin-top: 0.75rem;
           font-size: 0.8rem;
           color: #ef4444;
-        }
-
-        .ap-actions {
-          display: flex;
-          gap: 0.5rem;
-          align-items: center;
-        }
-
-        .ap-card-body {
-          padding: 0.75rem 1rem;
-          display: flex;
-          flex-direction: column;
-          gap: 0.5rem;
-        }
-
-        .ap-field {
-          display: flex;
-          gap: 0.5rem;
-          font-size: 0.8rem;
-        }
-
-        .ap-label {
-          color: #707090;
-          min-width: 8rem;
-        }
-
-        .ap-value {
-          color: #c0c0d0;
-        }
-
-        .ap-masked {
-          letter-spacing: 0.125rem;
-          user-select: none;
         }
 
         .modal-body .form-group {
@@ -703,13 +641,20 @@ export default function AiProviders() {
           cursor: pointer;
         }
 
-        .form-checkbox label {
-          flex-direction: row;
-          align-items: center;
-          gap: 0.5rem;
-          cursor: pointer;
+        .modal-body textarea.ap-settings {
+          font-family: monospace;
         }
-
+        .ap-unconverted {
+          margin-top: 0.5rem;
+          font-size: 0.8rem;
+          color: #f59e0b;
+        }
+        .ap-unconverted p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+        .ap-unconverted pre {
+          margin: 0;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
         .ap-cli-note {
           font-size: 0.8rem;
           color: #a0a0b0;
@@ -726,13 +671,180 @@ export default function AiProviders() {
           border-radius: 0.25rem;
         }
 
-        .ap-default-hint {
+        .provider-list .provider-card-header,
+        .provider-list .provider-repos-head {
+          flex-wrap: wrap;
+          gap: 0.6rem;
+        }
+
+        .provider-list .provider-name,
+        .provider-list .repo-name {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 0.5rem;
+        }
+
+        .provider-list .repo-row-line {
+          grid-template-columns: 1fr auto;
+          row-gap: 0.35rem;
+        }
+
+        .provider-list .repo-actions {
+          flex-wrap: wrap;
+        }
+
+        /* A row of its own, so a reason never moves the buttons it is about. */
+        .provider-list .ap-why {
+          grid-column: 1 / -1;
+          flex-basis: 100%;
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          gap: 0 0.75rem;
           font-size: 0.7rem;
-          color: #707090;
-          margin-top: 0.25rem;
+          color: #a0a0b0;
+        }
+
+        /* A problem of the whole provider is inset like the facts above it. */
+        .provider-list .provider-card > .ap-why {
+          padding: 0 1.25rem 0.75rem;
+          justify-content: flex-start;
+          overflow-wrap: anywhere;
+        }
+
+        .provider-list .provider-facts,
+        .provider-list .repo-id {
+          overflow-wrap: anywhere;
+        }
+
+        @media (max-width: 767px) {
+          .provider-list .repo-row-line {
+            gap: 0.6rem;
+          }
+
+          /* Beside a short name only, the buttons would move from card to card. */
+          .provider-list .provider-card-header .repo-actions {
+            flex-basis: 100%;
+          }
+
+          .provider-list .ap-why {
+            justify-content: flex-start;
+          }
+
+          .provider-list .provider-facts {
+            flex-direction: column;
+            gap: 0.4rem;
+          }
+        }
+
+        .ap-form-note {
+          margin: 0 0 0.75rem;
+          font-size: 0.8rem;
+          color: #a0a0b0;
           line-height: 1.4;
         }
+
+        .ap-changes {
+          font-size: 0.8rem;
+          line-height: 1.4;
+          overflow-wrap: anywhere;
+        }
+
+        .ap-changes p {
+          margin: 0 0 0.25rem;
+        }
+
+        .ap-changes ul {
+          margin: 0;
+          padding-left: 1.25rem;
+        }
+
+        .modal-body .form-group small {
+          font-size: 0.7rem;
+          color: #707090;
+          line-height: 1.4;
+        }
+
+        .ap-setting-head {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+        }
+
+        .ap-setting-head label {
+          flex: 1;
+          min-width: 0;
+        }
+
+        /* As wide either way: the label beside it must not rewrap when the value changes hands. */
+        .ap-source {
+          flex: none;
+          width: 7rem;
+          text-align: center;
+          white-space: nowrap;
+          font-size: 0.65rem;
+          font-weight: 600;
+          padding: 0.125rem 0.375rem;
+          border-radius: 0.25rem;
+          background-color: #2d2d44;
+          color: #a0a0b0;
+        }
+
+        .ap-source.is-own {
+          background-color: #1e2a3a;
+          color: #93c5fd;
+        }
+
+        .modal-body .ap-toggle {
+          flex: none;
+          width: 8rem;
+        }
+
+        @media (max-width: 767px) {
+          .ap-setting-head {
+            flex-wrap: wrap;
+          }
+
+          .ap-setting-head label {
+            flex-basis: 100%;
+          }
+        }
+
+        .modal-body .ap-setting input[readonly],
+        .modal-body .ap-setting textarea[readonly] {
+          background-color: transparent;
+          border-style: dashed;
+          color: #a0a0b0;
+        }
+
+        .modal-body .ap-setting textarea {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-size: 0.8rem;
+        }
+
+        .ap-result-label {
+          font-size: 0.7rem;
+          color: #a0a0b0;
+        }
+
+        .ap-result {
+          margin: 0;
+          max-height: 5.5rem;
+          overflow: auto;
+          padding: 0.5rem;
+          border-radius: 0.375rem;
+          background-color: #15151e;
+          color: #c0c0d0;
+          font-size: 0.75rem;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
+
+        .ap-result-json {
+          max-height: 21rem;
+        }
       `}</style>
-    </div>
+    </>
   );
 }

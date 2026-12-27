@@ -13,9 +13,10 @@ namespace ILD.Core.Services.Implementations;
 /// reclaimed or deleted, and at startup, for what a killed process left behind.
 /// The files are:
 /// <list type="bullet">
+///   <item>the run's own Codex, Copilot and agy homes and pi agent directory, which hold the CLI's settings;</item>
 ///   <item>pi's ILD extension, <c>AgentReadRoot/ild-pi-ext/&lt;id&gt;/ild.ts</c>;</item>
-///   <item>the MCP configs handed to Copilot and Claude Code, and the ILD MCP
-///   settings and custom-server launch files handed to Codex,
+///   <item>the MCP configs handed to Copilot and Claude Code, the settings file
+///   handed to Claude Code and the ILD MCP settings handed to Codex,
 ///   <c>AgentReadRoot/ild-mcp-config/*-&lt;id&gt;-*.json</c>, which a turn also
 ///   deletes when its CLI exits, and the copy of the gateway certificate Copilot trusts,
 ///   <c>ild-copilot-ca-&lt;id&gt;-*.pem</c> beside them, and the stored session opencode imports,
@@ -24,6 +25,7 @@ namespace ILD.Core.Services.Implementations;
 ///   <item>the package feed npm configs, <c>AgentReadRoot/ild-package-feeds/*.npmrc</c>,
 ///   which their launch or preview also deletes when it ends; only a run's own
 ///   (<c>&lt;id&gt;-*.npmrc</c>) go with the run;</item>
+///   <item>the throwaway homes of <b>Configure in CLI</b>, <c>ScratchRoot/ild-configure/&lt;session&gt;/</c>, which hold logins and the settings' secrets and which the terminal deletes when it closes;</item>
 ///   <item>the HTTP-calling <c>extensions/ild.ts</c> older builds left in pi's agent
 ///   directories in shared scratch, which the agent owns.</item>
 /// </list>
@@ -49,12 +51,14 @@ public static class AgentRunFiles
     {
         var pi = await PiAdapter.DeleteRunFilesAsync(loopRunId, ct);
         var codex = await CodexAdapter.DeleteRunFilesAsync(loopRunId, ct);
-        return pi && codex;
+        var copilot = await CopilotAdapter.DeleteRunFilesAsync(loopRunId, ct);
+        var agy = await AgyAdapter.DeleteRunFilesAsync(loopRunId, ct);
+        return pi && codex && copilot && agy;
     }
 
     /// <summary>
     /// Clear what a killed process left behind. Run at startup, before any run can
-    /// resume: MCP configs, package feed npm configs and pi extensions written
+    /// resume: MCP configs, package feed npm configs, pi extensions and Configure in CLI homes written
     /// before this process started — the extensions also only for runs and chats not in
     /// <paramref name="activeRunAndChatIds"/> — and every legacy
     /// <c>extensions/ild.ts</c>. Each is handled on its own: one that cannot be

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 using ILD.WorkItemServer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,7 +36,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
     {
         _factory = server;
         _http = server.KeyedClient();
-        _client = new WorkItemServerClient(server.CreateClient());
+        _client = WorkItemServerClients.Over(server.CreateClient());
     }
 
     private static string Encode(object actor) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(actor));
@@ -170,7 +171,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
 
         var history = await HistoryAsync(id);
 
-        Assert.Equal(13 + 2 + 1 + 1 + 1, history.Length);
+        Assert.Equal(12 + 2 + 1 + 1 + 1, history.Length);
         var stamps = history.Select(e => e.GetProperty("timestamp").GetDateTime()).ToList();
         Assert.Equal(stamps.OrderByDescending(t => t), stamps);
         Assert.Equal(
@@ -205,7 +206,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
         Assert.Equal("42", Str(status, "actorWorkItemId"));
 
         var created = history.Where(e => Str(e, "kind") == "Created").ToList();
-        Assert.Equal(13, created.Count);
+        Assert.Equal(12, created.Count);
         Assert.Single(created.Select(e => Str(e, "saveId")).Distinct());
         Assert.All(created, e => Assert.Null(Str(e, "oldValue")));
         Assert.All(created, e => Assert.Equal("alice", Str(e, "username")));
@@ -301,7 +302,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
         Assert.Equal(AttachmentUploadOutcome.Created, upload.Outcome);
         Assert.True(await _client.DeleteAttachmentAsync(_opts, item.Id, Assert.Single(upload.Created).Id, actor: actor, ct: Ct));
 
-        Assert.True(await _client.DeleteAsync(_opts, dep.Id, actor: actor, ct: Ct));
+        await _client.DeleteAsync(_opts, dep.Id, actor: actor, ct: Ct);
         Assert.Equal("Item", (await _client.GetAsync(_opts, item.Id, Ct))!.Title);
     }
 

@@ -8,7 +8,7 @@ import {
   repositoryService,
   loopTemplateService,
   workItemService,
-  aiProviderService,
+  aiAgentService,
   loopRunService,
 } from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -40,7 +40,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: "run-1",
     worktreePath: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -59,7 +58,7 @@ function mockSignalR(subscribeResult: unknown) {
 function stubServices() {
   vi.spyOn(repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(workItemService, "getAll").mockResolvedValue([]);

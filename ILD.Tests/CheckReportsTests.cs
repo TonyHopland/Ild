@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Checks;
@@ -112,7 +113,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 2, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint], "t", false, true));
         var reports = Reports(fake);
 
-        var all = await reports.RunAsync(RunId, null, true, 5, 2, Ct);
+        var all = await reports.RunAsync(RunId, ["unit", "lint"], true, 5, 2, Ct);
         var bad = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
 
         Assert.Equal(["unit", "lint"], all.Checks.Select(c => c.Check));
@@ -124,7 +125,26 @@ public class CheckReportsTests : IDisposable
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
         fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 301, 0, Ct));
-        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 5, 21, Ct));
+        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit"], true, 5, 21, Ct));
+    }
+
+    [Fact]
+    public async Task Repeat_without_check_names_is_refused_and_with_names_repeats_only_those()
+    {
+        var fake = new Fake("unit", "lint", "slow");
+        var unit = fake.Add("unit", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 3, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([unit], "t", false, false));
+        var reports = Reports(fake);
+
+        var refused = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 5, 3, Ct));
+        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, [], true, 5, 3, Ct));
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Contains("checks: [\"frontend\"]", refused.Message);
+
+        var named = await reports.RunAsync(RunId, ["unit"], true, 5, 3, Ct);
+
+        Assert.Equal(["unit"], named.Checks.Select(c => c.Check));
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -135,7 +155,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", false, false));
 
         // The clock stands still, so a wait would never end.
-        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.False(result.AllDone);
         Assert.Equal("running", Assert.Single(result.Checks).State);
@@ -153,7 +173,7 @@ public class CheckReportsTests : IDisposable
         fake.Clock.Advance(TimeSpan.FromMilliseconds(999));
         Assert.False(waiting.IsCompleted);
         fake.Clock.Advance(TimeSpan.FromMilliseconds(1));
-        var result = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await waiting.WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Equal(1, result.WaitedSeconds);
         Assert.False(result.AllDone);
@@ -205,7 +225,7 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Queued);
-        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Equal(0, result.WaitedSeconds);
         Assert.Equal("queued", Assert.Single(result.Checks).State);
@@ -223,7 +243,7 @@ public class CheckReportsTests : IDisposable
         var waiting = reports.WaitAsync(RunId, [unit.Id, lint.Id], null, 120, Ct);
         Assert.False(waiting.IsCompleted);
         fake.Finish(unit, CheckExecutionState.Passed);
-        var first = await waiting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        var first = await waiting.WaitAsync(TestLimits.Wait, Ct);
 
         Assert.False(first.AllDone);
         Assert.Equal(["passed", "running"], first.Checks.Select(c => c.State));
@@ -231,7 +251,7 @@ public class CheckReportsTests : IDisposable
         var second = reports.WaitAsync(RunId, [unit.Id, lint.Id], first.Cursor, 120, Ct);
         Assert.False(second.IsCompleted);
         fake.Finish(lint, CheckExecutionState.Failed);
-        var last = await second.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        var last = await second.WaitAsync(TestLimits.Wait, Ct);
         Assert.True(last.AllDone);
         Assert.Equal(lint.Id, Assert.Single(last.Checks).ExecutionId);
 
@@ -416,18 +436,16 @@ public class CheckReportsTests : IDisposable
 
     // -- The routes -------------------------------------------------------------
 
-    private AgentController Controller(System.Security.Claims.ClaimsPrincipal? user)
+    private AgentControllers Controller(System.Security.Claims.ClaimsPrincipal? user)
     {
         var db = _db;
         var workItems = new Mock<IWorkItemManager>();
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             workItems.Object,
             new Mock<ILoopTemplateManager>().Object,
             db.LoopRuns,
             db.Context,
             new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object,
-            new Mock<IChatNotifier>().Object,
             AgentSessions.Resolver(db, workItems.Object),
             AgentSessions.Actors(db, workItems.Object));
         controller.ControllerContext = new ControllerContext
@@ -456,12 +474,12 @@ public class CheckReportsTests : IDisposable
 
             foreach (var result in new[]
             {
-                await controller.RunChecks(null, reports, Ct),
-                await controller.WaitForChecks(id.ToString(), null, reports, Ct),
-                await controller.GetCheckLog(id, reports, Ct),
-                await controller.SearchCheckLog(id, "x", reports, Ct),
-                await controller.CompareChecks("unit", "base", "current", reports, Ct),
-                await controller.ListTestedChecks(null, reports, Ct),
+                await controller.Checks.RunChecks(null, reports, Ct),
+                await controller.Checks.WaitForChecks(id.ToString(), null, reports, Ct),
+                await controller.Checks.GetCheckLog(id, reports, Ct),
+                await controller.Checks.SearchCheckLog(id, "x", reports, Ct),
+                await controller.Checks.CompareChecks("unit", "base", "current", reports, Ct),
+                await controller.Checks.ListTestedChecks(null, reports, Ct),
             })
                 Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
         }
@@ -475,13 +493,13 @@ public class CheckReportsTests : IDisposable
         var reports = Reports(fake);
         var controller = Controller(Run());
 
-        var unknown = Assert.IsType<BadRequestObjectResult>(await controller.RunChecks(new RunChecksRequest(["nope"], null, null, null), reports, Ct));
+        var unknown = Assert.IsType<BadRequestObjectResult>(await controller.Checks.RunChecks(new RunChecksRequest(["nope"], null, null, null), reports, Ct));
         Assert.Contains("unit", unknown.Value!.ToString());
-        Assert.IsType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, reports, Ct, waitSeconds: 301));
-        Assert.IsType<BadRequestObjectResult>(await controller.WaitForChecks("not-a-guid", null, reports, Ct));
-        Assert.IsType<BadRequestObjectResult>(await controller.SearchCheckLog(Guid.NewGuid(), "(", reports, Ct));
-        Assert.IsType<NotFoundObjectResult>(await controller.GetCheckLog(Guid.NewGuid(), reports, Ct));
-        Assert.IsType<BadRequestObjectResult>(await controller.CompareChecks("unit", "base", null, reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, reports, Ct, waitSeconds: 301));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.WaitForChecks("not-a-guid", null, reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.SearchCheckLog(Guid.NewGuid(), "(", reports, Ct));
+        Assert.IsType<NotFoundObjectResult>(await controller.Checks.GetCheckLog(Guid.NewGuid(), reports, Ct));
+        Assert.IsType<BadRequestObjectResult>(await controller.Checks.CompareChecks("unit", "base", null, reports, Ct));
     }
 
     [Fact]
@@ -491,8 +509,8 @@ public class CheckReportsTests : IDisposable
         Assert.Equal(240, CheckReports.DefaultWaitSeconds);
         var controller = Controller(Run());
 
-        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 0));
-        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 300));
+        Assert.IsNotType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 0));
+        Assert.IsNotType<BadRequestObjectResult>(await controller.Checks.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 300));
     }
 
     [Fact]
@@ -506,10 +524,10 @@ public class CheckReportsTests : IDisposable
         var reports = Reports(fake);
         var controller = Controller(Run());
 
-        var ran = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.RunChecks(null, reports, Ct)).Value);
-        var waited = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.WaitForChecks(row.Id.ToString(), null, reports, Ct, 0)).Value);
-        var log = Assert.IsType<CheckLogPage>(Assert.IsType<OkObjectResult>(await controller.GetCheckLog(row.Id, reports, Ct, tail: 1)).Value);
-        Assert.IsType<OkObjectResult>(await controller.ListTestedChecks(null, reports, Ct));
+        var ran = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.Checks.RunChecks(null, reports, Ct)).Value);
+        var waited = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.Checks.WaitForChecks(row.Id.ToString(), null, reports, Ct, 0)).Value);
+        var log = Assert.IsType<CheckLogPage>(Assert.IsType<OkObjectResult>(await controller.Checks.GetCheckLog(row.Id, reports, Ct, tail: 1)).Value);
+        Assert.IsType<OkObjectResult>(await controller.Checks.ListTestedChecks(null, reports, Ct));
 
         Assert.Equal(row.Id, Assert.Single(ran.Checks).ExecutionId);
         Assert.Equal("passed", Assert.Single(waited.Checks).State);
@@ -527,7 +545,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint, again], "tree1", false, false));
         var events = new Mock<IEventLogService>();
 
-        await Reports(fake, events.Object).RunAsync(RunId, null, true, 5, 1, Ct);
+        await Reports(fake, events.Object).RunAsync(RunId, ["unit", "lint"], true, 5, 1, Ct);
 
         var call = Assert.Single(events.Invocations);
         Assert.Equal((RunId, EventType.ChecksRequested), ((Guid)call.Arguments[0]!, (EventType)call.Arguments[1]!));

@@ -92,7 +92,7 @@ function FeedForm({ form, onSaved, onCancel }: FeedFormProps) {
       <SettingRow
         label="PAT"
         htmlFor={`${field}-pat`}
-        help="Create a personal access token with only the Packaging (Read) scope, for this one organization, with a short expiry. It is stored encrypted and cannot be shown again."
+        help="Use a token with only the Packaging (Read) scope, for this one organization, with a short expiry. It is stored encrypted and can't be shown again."
       >
         <input
           id={`${field}-pat`}
@@ -221,8 +221,7 @@ export default function PackageFeedsSettings() {
         <h2>Package feeds</h2>
         <p>
           Private npm and NuGet feeds (Azure Artifacts). A repository that selects a feed gets its
-          credentials in every process of its runs and previews; its own <code>.npmrc</code> and{" "}
-          <code>nuget.config</code> still decide where packages come from.
+          credentials in every process of its runs and previews.
         </p>
       </div>
 

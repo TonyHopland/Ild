@@ -112,7 +112,7 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
         return Task.CompletedTask;
     }
 
-    protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct)
+    protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct)
     {
         SignInsStarted.Add(name);
         return SignInFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;

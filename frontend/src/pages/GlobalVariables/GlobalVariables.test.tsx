@@ -83,7 +83,7 @@ function stubApi(options: {
   return calls;
 }
 
-function renderPage() {
+function renderPage(onClose?: () => void) {
   const authValue = {
     user: { id: "1", username: "test", createdAt: "" },
     token: "test-token",
@@ -95,7 +95,7 @@ function renderPage() {
   render(
     <MemoryRouter>
       <AuthContext.Provider value={authValue}>
-        <GlobalVariables />
+        <GlobalVariables onClose={onClose} />
       </AuthContext.Provider>
     </MemoryRouter>,
     { wrapper: WorkItemHubProvider },
@@ -157,6 +157,16 @@ describe("Global Variables page", () => {
     const other = await rowOf("writing");
     expect(other.textContent).toContain("Plain words.");
     expect(within(other).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  test("closes the dialog it is in when a template using a variable is followed", async () => {
+    stubApi({ list: [rules] });
+    const onClose = vi.fn();
+    renderPage(onClose);
+
+    fireEvent.click(await screen.findByRole("link", { name: "Dev Loop" }));
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   test("creates a variable, counting its characters against the limit", async () => {

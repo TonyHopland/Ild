@@ -100,13 +100,10 @@ function LoopCanvas({ selectedId }: { selectedId?: string }) {
 
 // Edges draw only after React Flow has measured the nodes, which takes a moment in a cold browser.
 const canvasReady = (root: HTMLElement) =>
-  waitFor(
-    async () => {
-      await expect(root.querySelectorAll(".loop-node")).toHaveLength(4);
-      await expect(root.querySelectorAll(".loop-edge")).toHaveLength(5);
-    },
-    { timeout: 10000 },
-  );
+  waitFor(async () => {
+    await expect(root.querySelectorAll(".loop-node")).toHaveLength(4);
+    await expect(root.querySelectorAll(".loop-edge")).toHaveLength(5);
+  });
 const highlightedLines = (root: HTMLElement, direction: "in" | "out") =>
   root.querySelectorAll(`.loop-edge-highlight[data-direction='${direction}']`).length;
 

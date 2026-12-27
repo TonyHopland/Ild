@@ -125,7 +125,7 @@ public static class ExtraCliArgs
     /// <summary>
     /// The save-time check for a provider whose type declares <paramref name="rules"/>:
     /// the value must split, and may not contain a bare <c>--</c> (it would move the
-    /// prompt), the model flag (the Model field owns it), a flag ILD already sets
+    /// prompt), the model flag (the settings own it), a flag ILD already sets
     /// for that adapter or would be undone by, or a config override of a key ILD
     /// sets. Returns the message to show, or null when the value is fine.
     /// </summary>
@@ -150,12 +150,138 @@ public static class ExtraCliArgs
                 continue;
             }
             if (IsFlag(token, "--model", attached) || (rules.ModelHasShortFlag && IsFlag(token, "-m", attached)))
-                return "Extra CLI arguments: --model is not allowed here. Set the model with the Model field instead.";
+                return "Extra CLI arguments: --model is not allowed here. Set the model in the settings instead.";
             if (rules.ReservedFlags.FirstOrDefault(flag => IsFlag(token, flag, attached)) is { } owned)
                 return $"Extra CLI arguments: {owned} is not allowed, because {rules.ReservedFlagReasons?.GetValueOrDefault(owned) ?? "ILD already sets it for this provider"}.";
         }
         return null;
     }
+
+    /// <summary>
+    /// <paramref name="own"/> laid over <paramref name="defaults"/> flag by flag: a flag with
+    /// the values after it is one unit, a flag <paramref name="own"/> sets replaces every use of
+    /// it in <paramref name="defaults"/>, and the other defaults stay, ahead of the own ones.
+    /// <c>--flag value</c> and <c>--flag=value</c> are the same flag, as are the spellings
+    /// paired in <see cref="ExtraCliArgsRules.LongForms"/>, and config overrides count
+    /// per key where the CLI takes them. A value that does not split counts as empty.
+    /// </summary>
+    public static string Merge(ExtraCliArgsRules rules, string? defaults, string? own)
+    {
+        var ownUnits = Units(rules, Tokenize(own).Tokens);
+        var replaced = ownUnits.Select(u => u.Flag).Where(f => f is not null).ToHashSet(StringComparer.Ordinal);
+        return Format(Units(rules, Tokenize(defaults).Tokens)
+            .Where(u => u.Flag is null || !replaced.Contains(u.Flag))
+            .Concat(ownUnits)
+            .SelectMany(u => u.Tokens));
+    }
+
+    /// <summary>
+    /// The own value that, merged over <paramref name="defaults"/>, gives <paramref name="effective"/>: the
+    /// flags used differently there, each with every use of it, and those the defaults would put ahead of one they
+    /// were behind and can cancel. A flag only the defaults have cannot be left out.
+    /// </summary>
+    public static string? Rebase(ExtraCliArgsRules rules, string? effective, string? defaults)
+    {
+        var wanted = Units(rules, Tokenize(effective).Tokens);
+        var inherited = Units(rules, Tokenize(defaults).Tokens);
+        var wantedByFlag = ByFlag(rules, effective);
+        var inheritedByFlag = ByFlag(rules, defaults);
+        var own = wantedByFlag
+            .Where(f => !inheritedByFlag.TryGetValue(f.Key, out var same) || !SameUses(rules, same, f.Value))
+            .Select(f => f.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // A default ahead of one it was launched behind, and can cancel, has to follow with the own values.
+        int Default(string key) => inherited.FindIndex(u => Key(u) == key);
+        while (wanted.Select(Key).Where((key, i) => !own.Contains(key) && wanted.Take(i).Select(Key)
+                   .Any(earlier => CanCancel(earlier, key) && (own.Contains(earlier) || Default(earlier) > Default(key))))
+               .FirstOrDefault() is { } late)
+            own.Add(late);
+
+        var tokens = wanted.Where(u => own.Contains(Key(u))).SelectMany(u => u.Tokens).ToList();
+        return tokens.Count == 0 ? null : Format(tokens);
+    }
+
+    /// <summary>A line for each flag that <paramref name="after"/> uses differently from <paramref name="before"/>.</summary>
+    public static IEnumerable<string> Changes(ExtraCliArgsRules rules, string? before, string? after)
+    {
+        var old = ByFlag(rules, before);
+        var now = ByFlag(rules, after);
+        foreach (var flag in old.Keys.Union(now.Keys))
+        {
+            if (!now.TryGetValue(flag, out var uses)) yield return $"CLI argument removed: {Shown(old[flag])}";
+            else if (!old.TryGetValue(flag, out var were)) yield return $"CLI argument added: {Shown(uses)}";
+            else if (!SameUses(rules, were, uses)) yield return $"CLI argument changes: {Shown(were)} → {Shown(uses)}";
+        }
+
+        static string Shown(List<(string? Flag, List<string> Tokens)> uses) => Format(uses.SelectMany(u => u.Tokens));
+    }
+
+    private static Dictionary<string, List<(string? Flag, List<string> Tokens)>> ByFlag(ExtraCliArgsRules rules, string? raw)
+        => Units(rules, Tokenize(raw).Tokens).GroupBy(Key).ToDictionary(g => g.Key, g => g.ToList());
+
+    // Pairs where the later one wins: --x and --no-x, codex's --enable and --disable, and a config key and one inside it.
+    private static bool CanCancel(string a, string b)
+    {
+        return Negates(a, b) || Negates(b, a)
+            || (a, b) is ("--enable", "--disable") or ("--disable", "--enable")
+            || (a.StartsWith("--config ", StringComparison.Ordinal) && b.StartsWith("--config ", StringComparison.Ordinal)
+                && (a.StartsWith(b + ".", StringComparison.Ordinal) || b.StartsWith(a + ".", StringComparison.Ordinal)));
+
+        static bool Negates(string no, string flag)
+            => no.StartsWith("--no-", StringComparison.Ordinal) && flag == "--" + no["--no-".Length..];
+    }
+
+    // Arguments before the first flag belong to none.
+    private static string Key((string? Flag, List<string> Tokens) unit) => unit.Flag ?? string.Empty;
+
+    private static bool SameUses(
+        ExtraCliArgsRules rules, List<(string? Flag, List<string> Tokens)> a, List<(string? Flag, List<string> Tokens)> b)
+        => a.Count == b.Count && a.Zip(b).All(pair => Values(rules, pair.First).SequenceEqual(Values(rules, pair.Second)));
+
+    // What a use of a flag gives it, however it is spelled.
+    private static IEnumerable<string> Values(ExtraCliArgsRules rules, (string? Flag, List<string> Tokens) unit)
+    {
+        var tokens = unit.Tokens;
+        if (unit.Flag is null) return tokens;
+        var i = 0;
+        if (rules.RefusedConfigKeys is not null && ConfigOverride(tokens, ref i) is var (_, value))
+            return tokens.Skip(i + 1).Prepend(value ?? string.Empty);
+        var first = tokens[0];
+        if (rules.AttachedShortValues && first[1] != '-' && first.Length > 2)
+            return tokens.Skip(1).Prepend(first[2] == '=' ? first[3..] : first[2..]);
+        var equals = first.IndexOf('=');
+        return equals < 0 ? tokens.Skip(1) : tokens.Skip(1).Prepend(first[(equals + 1)..]);
+    }
+
+    private static List<(string? Flag, List<string> Tokens)> Units(ExtraCliArgsRules rules, IReadOnlyList<string> tokens)
+    {
+        var units = new List<(string? Flag, List<string> Tokens)>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var start = i;
+            var token = tokens[i];
+            string? flag = null;
+            if (rules.RefusedConfigKeys is not null && ConfigOverride(tokens, ref i) is var (_, value))
+                flag = "--config " + value?.Split('=')[0].Trim();
+            else if (IsFlagToken(token))
+            {
+                flag = rules.AttachedShortValues && token[1] != '-' && token.Length > 2 ? token[..2] : token.Split('=')[0];
+                flag = rules.LongForms?.GetValueOrDefault(flag) ?? flag;
+            }
+
+            var taken = tokens.Skip(start).Take(i - start + 1);
+            if (flag is null && units.Count > 0)
+                units[^1].Tokens.AddRange(taken);
+            else
+                units.Add((flag, taken.ToList()));
+        }
+        return units;
+    }
+
+    // Not a negative number, nor a value that only opens with a dash ("- be brief").
+    private static bool IsFlagToken(string token)
+        => token.Length > 1 && token[0] == '-' && !char.IsAsciiDigit(token[1]) && !token.Split('=')[0].Any(char.IsWhiteSpace);
 
     // The flag and value of a codex config override at tokens[i], in each form codex
     // takes: "-c v" and "--config v" (i moves past v), "--config=v", "-cv" and "-c=v".

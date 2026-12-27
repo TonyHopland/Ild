@@ -39,6 +39,9 @@ public sealed class NetworkPolicyEdits(
 {
     private const int MaxForwardNameLength = 128;
 
+    /// <summary>A deleted provider took its rules with it.</summary>
+    public Task ProviderDeletedAsync() => ChangedAsync();
+
     private async Task ChangedAsync()
     {
         policy.Invalidate();
@@ -123,7 +126,7 @@ public sealed class NetworkPolicyEdits(
 
         var providerId = scopeToProvider ? logged.AiProviderId : null;
         if (providerId is { } id && await providers.GetAiProviderByIdAsync(id) is null)
-            providerId = null;
+            return NetworkEditResult<NetworkPolicyEntry>.Refuse("The provider of this connection has been deleted, so a rule cannot be limited to it");
         var installers = scopeToInstallers && logged.Installer is not null;
 
         return await AddOrFindAsync(host, kind, providerId, installers, ct);

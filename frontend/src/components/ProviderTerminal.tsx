@@ -8,9 +8,10 @@ interface Props {
   onClose: () => void;
 }
 
-function buildWebSocketUrl(providerId: string, cols: number, rows: number): string {
+/** The address of a terminal the API serves at `path`, with the token a WebSocket cannot send as a header. */
+export function terminalSocketUrl(path: string, cols: number, rows: number): string {
   const apiBase = API_BASE.startsWith("http") ? API_BASE : `${window.location.origin}${API_BASE}`;
-  const url = new URL(`${apiBase}/aiproviders/${providerId}/interactive`);
+  const url = new URL(`${apiBase}${path}`);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("cols", String(cols));
   url.searchParams.set("rows", String(rows));
@@ -23,10 +24,12 @@ export default function ProviderTerminal({ providerId, providerName, onClose }: 
   return (
     <TerminalView
       connectionKey={providerId}
-      buildWsUrl={(cols, rows) => buildWebSocketUrl(providerId, cols, rows)}
-      title={providerName}
+      buildWsUrl={(cols, rows) =>
+        terminalSocketUrl(`/aiproviders/${providerId}/interactive`, cols, rows)
+      }
+      title={`Sign in to ${providerName}`}
       errorHint="Connection error. Check that the provider binary is installed and on PATH."
-      ariaLabel={`Interactive terminal for ${providerName}`}
+      ariaLabel={`Sign in to ${providerName}`}
       onClose={onClose}
     />
   );

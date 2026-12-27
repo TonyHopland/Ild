@@ -55,7 +55,7 @@ export function EdgePanels({
   return (
     <>
       {pendingConnection && (
-        <div className="edge-config-panel react-flow__panel react-flow__panel-bottom-center">
+        <div className="edge-config-panel react-flow__panel bottom center">
           <div className="config-panel-header">Configure Edge</div>
           <div className="edge-type-indicator">
             <span className={`edge-type-dot ${edgeTypeClassName(edgeType)}`} />
@@ -96,7 +96,7 @@ export function EdgePanels({
       )}
 
       {showEdgeDeletePanel && selectedEdge && (
-        <div className="edge-delete-panel react-flow__panel react-flow__panel-bottom-center">
+        <div className="edge-delete-panel react-flow__panel bottom center">
           <div className="config-panel-header">Delete Edge</div>
           <div className="edge-info-row">
             <span className="edge-info-label">Type</span>

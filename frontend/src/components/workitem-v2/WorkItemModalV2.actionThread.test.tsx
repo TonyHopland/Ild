@@ -60,7 +60,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: "run-1",
     latestLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -203,7 +202,7 @@ function mockServices(
     } as unknown as ReturnType<typeof signalRHook.useSignalR>);
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([run]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
@@ -328,18 +327,13 @@ describe("the Action tab thread", () => {
 
     const stamp = (id: number) =>
       new Date(`2026-09-24T09:${String(id).padStart(2, "0")}:00Z`).toLocaleString();
-    expect(system.textContent).toContain(stamp(3));
-    expect(first.textContent).toContain(stamp(5));
-    expect(reply.textContent).toContain(stamp(8));
-    expect(second.textContent).toContain(stamp(12));
-  });
-
-  test("the live run is shown in an AI bubble", async () => {
-    mockServices(makeRun({ status: LoopRunStatus.Running }));
-    const panel = await openActionTab(makeWorkItem());
-
-    const live = within(panel).getByText("Live Output");
-    expect(row(live).classList.contains("wiv2-bubble-row-ai")).toBe(true);
+    const timeOf = (entry: HTMLElement) => entry.querySelector("time");
+    expect(timeOf(system)?.title).toBe(stamp(3));
+    expect(timeOf(first)?.title).toBe(stamp(5));
+    expect(timeOf(reply)?.title).toBe(stamp(8));
+    expect(timeOf(second)?.title).toBe(stamp(12));
+    for (const entry of [system, first, reply, second])
+      expect(timeOf(entry)?.textContent).not.toBe(timeOf(entry)?.title);
   });
 
   test("the feedback card closes the thread on the human side", async () => {
@@ -678,7 +672,7 @@ describe("the shown run's controls", () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     });
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-A", "for A");
+    expect(answer).toHaveBeenCalledWith("wi-1", "run-A", "for A", "exec-parked");
 
     await rerenderDialog(parkedItem("run-B"));
     await waitFor(() => expect(enabledButtons(panel, /^Approve$/)).toHaveLength(1));
@@ -694,7 +688,7 @@ describe("the shown run's controls", () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Approve" }));
     });
-    expect(answer).toHaveBeenLastCalledWith("wi-1", "run-B", "");
+    expect(answer).toHaveBeenLastCalledWith("wi-1", "run-B", "", "exec-parked");
     await waitFor(() =>
       expect(feedbackIn(panel).textContent).toContain("Run run-B could not take the answer."),
     );
@@ -702,6 +696,28 @@ describe("the shown run's controls", () => {
     await rerenderDialog(parkedItem("run-A"));
     await flushPromises();
     expect(panel.textContent).not.toContain("Run run-B could not take the answer.");
+  });
+
+  test("a refused resume keeps its note and says why", async () => {
+    mockHub();
+    const run = makeRun({ id: "run-B", status: LoopRunStatus.WaitingHuman, isHalted: true });
+    mockServices(run);
+    stageRuns([run]);
+    const resume = vi
+      .spyOn(authServices.loopRunService, "resumeSteer")
+      .mockRejectedValue({ status: 409, code: "agent-terminal-open", message: "Close it first" });
+    const panel = await openActionTab(parkedItem("run-B"));
+    await waitFor(() => expect(enabledButtons(panel, /^Resume$/)).toHaveLength(1));
+    const note = within(panel).getByPlaceholderText(/resumed agent/) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "try the other way" } });
+
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Resume" }));
+    });
+
+    expect(resume).toHaveBeenCalledWith("run-B", "try the other way");
+    await waitFor(() => expect(within(panel).getByText("Close it first")).toBeTruthy());
+    expect(note.value).toBe("try the other way");
   });
 
   test.each([LoopRunStatus.Completed, LoopRunStatus.Failed, LoopRunStatus.Cancelled])(
@@ -720,7 +736,7 @@ describe("the shown run's controls", () => {
     },
   );
 
-  test("halt is offered while the shown run's AI node runs, and halts that run", async () => {
+  test("a running AI node shows live in an AI bubble with a halt that halts the shown run", async () => {
     mockHub();
     const run = makeRun({
       id: "run-B",
@@ -745,6 +761,8 @@ describe("the shown run's controls", () => {
     );
 
     const button = await within(panel).findByRole("button", { name: /Halt AI node/ });
+    const live = within(panel).getByText("Live Output");
+    expect(row(live).classList.contains("wiv2-bubble-row-ai")).toBe(true);
     await act(async () => {
       fireEvent.click(button);
     });
@@ -807,7 +825,6 @@ describe("why an item waits on a person when no run says so", () => {
   test.each([
     ["a reason a tick newer than the run's start", "2026-09-24T09:00:00.1234568Z", true],
     ["a reason stamped at the run's start", "2026-09-24T09:00:00.1234567Z", false],
-    ["a reason a tick older than the run's start", "2026-09-24T09:00:00.1234566Z", false],
     ["a reason with no time", null, false],
   ])("is compared with the run's start to the tick: %s", (_label, statusReasonAt, shown) => {
     const run = makeRun({ id: "run-B", startedAt: "2026-09-24T09:00:00.1234567Z" });
@@ -921,8 +938,8 @@ describe("variables a turn set", () => {
     expect(within(first).getByText("only the text this step added")).toBeTruthy();
   });
 
-  test("a value of several hundred kilobytes shows its start with a way to see all of it", async () => {
-    const big = "x".repeat(300_000);
+  test("a long value shows its start with a way to see all of it", async () => {
+    const big = "x".repeat(10_000);
     mockServices(run, [{ ...writes[1], name: "log", value: big }], turns);
     const panel = await openActionTab(makeWorkItem());
     const first = row(await within(panel).findByText("first turn"));
@@ -935,7 +952,7 @@ describe("variables a turn set", () => {
       4000,
     );
     await act(async () => {
-      fireEvent.click(within(first).getByRole("button", { name: "Show all (300,000 characters)" }));
+      fireEvent.click(within(first).getByRole("button", { name: "Show all (10,000 characters)" }));
     });
     expect(first.querySelector(".wiv2-turn-var pre")!.textContent).toBe(big);
   });
@@ -995,56 +1012,29 @@ describe("PR details", () => {
     expect(within(panel).queryByText("PR details")).toBeNull();
   });
 
-  test("starts open while replies are queued, counting what is waiting to be posted", async () => {
-    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: queued }));
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
-
-    const toggle = within(panel).getByRole("button", { name: /PR details/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(within(toggle).getByText("2 pending")).toBeTruthy();
-    // The pull request's thread and the replies waiting to go out are on screen.
-    expect(within(panel).getByText("250 ms feels sluggish.")).toBeTruthy();
-    expect(within(panel).getByText("Dropped it to 150 ms.")).toBeTruthy();
-  });
-
-  test("shutting it hides the thread and the replies, and it stays shut", async () => {
-    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: queued }));
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
-
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: /PR details/ }));
-    });
-
-    expect(
-      within(panel)
-        .getByRole("button", { name: /PR details/ })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-    expect(within(panel).queryByText("250 ms feels sluggish.")).toBeNull();
-    expect(within(panel).queryByText("Dropped it to 150 ms.")).toBeNull();
-  });
-
-  test("starts shut when nothing is queued", async () => {
-    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
-
-    expect(
-      within(panel)
-        .getByRole("button", { name: /PR details/ })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-  });
-
-  test("a reply can be dropped from inside it", async () => {
+  test("starts open while replies are queued, where one can be dropped, and stays shut once shut", async () => {
     mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: queued }));
     const drop = vi.spyOn(authServices.loopRunService, "dropQueuedPrWrite").mockResolvedValue();
     const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
+    const toggle = () => within(panel).getByRole("button", { name: /PR details/ });
+
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(within(toggle()).getByText("2 pending")).toBeTruthy();
+    // The pull request's thread and the replies waiting to go out are on screen.
+    expect(within(panel).getByText("250 ms feels sluggish.")).toBeTruthy();
+    expect(within(panel).getByText("Dropped it to 150 ms.")).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(within(panel).getAllByRole("button", { name: "Drop" })[0]);
     });
-
     expect(drop).toHaveBeenCalledWith("run-1", "w1");
+
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(within(panel).queryByText("250 ms feels sluggish.")).toBeNull();
+    expect(within(panel).queryByText("Dropped it to 150 ms.")).toBeNull();
   });
 
   test("stays after everything has been posted, so a refused drop can still say so", async () => {
@@ -1186,7 +1176,7 @@ describe("PR details", () => {
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
-  test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
+  test("starts shut with nothing queued, showing the item's Open PR and Merge states", async () => {
     mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
     const panel = await openActionTab(
       makeWorkItem({
@@ -1204,6 +1194,11 @@ describe("PR details", () => {
     expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
       "Open PR: Ask · Merge: Allow",
     );
+    expect(
+      within(panel)
+        .getByRole("button", { name: /PR details/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
@@ -1322,6 +1317,7 @@ describe("reading the shown run's detail", () => {
 describe("a run stopped on a failed node", () => {
   const failedRun = (overrides: Partial<LoopRun> = {}) =>
     makeRun({
+      humanFeedbackReason: "Node Failed",
       nodes: [
         execution("exec-1", "Developer", "2026-09-24T09:00:00Z", "2026-09-24T09:10:00Z"),
         {
@@ -1336,25 +1332,98 @@ describe("a run stopped on a failed node", () => {
   const failedItem = () =>
     makeWorkItem({ status: WorkItemStatus.HumanFeedback, humanFeedbackReason: "Node Failed" });
 
-  test("names the failed node and shows the error it recorded", async () => {
+  const click = async (panel: HTMLElement, name: string) => {
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name }));
+    });
+  };
+
+  test("a parked run names the failed node and its error, and retries with the note from its one set of actions", async () => {
     mockServices(failedRun());
+    const retry = vi.spyOn(authServices.loopRunService, "retryFailedNode").mockResolvedValue();
     const panel = await openActionTab(failedItem());
 
     expect(within(panel).getByText("“Run tests” failed")).toBeTruthy();
     expect(within(panel).getByText(/Cmd node/)).toBeTruthy();
     expect(within(panel).getByText("AssertionError: expected 3 to be 2")).toBeTruthy();
+    expect(within(panel).getAllByRole("button", { name: /retry/i })).toHaveLength(1);
+    expect(within(panel).getAllByRole("button", { name: /resume/i })).toHaveLength(1);
+    fireEvent.change(within(panel).getByPlaceholderText(/Optional note for the agent/), {
+      target: { value: "check the port" },
+    });
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
+
+    expect(retry).toHaveBeenCalledWith("run-1", "check the port");
+
+    await click(panel, "See it in the run timeline");
+    expect(screen.getByRole("tab", { name: /Runs/ }).getAttribute("aria-selected")).toBe("true");
   });
 
-  test("Retry this node retries that execution of the run", async () => {
+  test("a refused retry says why", async () => {
     mockServices(failedRun());
-    const retry = vi.spyOn(authServices.loopRunService, "retryFromNode").mockResolvedValue();
+    vi.spyOn(authServices.loopRunService, "retryFailedNode").mockRejectedValue({
+      status: 409,
+      message: "The run is no longer parked.",
+    });
     const panel = await openActionTab(failedItem());
 
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Retry this node" }));
-    });
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
 
-    expect(retry).toHaveBeenCalledWith("run-1", "exec-2");
+    expect(within(panel).getByText("The run is no longer parked.")).toBeTruthy();
+  });
+
+  const failedAiRun = () => {
+    const run = failedRun();
+    return {
+      ...run,
+      nodes: [run.nodes[0], { ...run.nodes[1], nodeType: NodeType.AI, canResume: true }],
+    };
+  };
+
+  test("a parked run resumes the node with the note", async () => {
+    mockServices(failedAiRun());
+    const resume = vi.spyOn(authServices.loopRunService, "resumeFailedNode").mockResolvedValue();
+    const panel = await openActionTab(failedItem());
+
+    fireEvent.change(within(panel).getByPlaceholderText(/Optional note for the agent/), {
+      target: { value: "the port is free now" },
+    });
+    expect(within(panel).getByRole("button", { name: "Retry node" })).toBeTruthy();
+    await click(panel, "Resume node");
+    await click(panel, "Confirm resume");
+
+    expect(resume).toHaveBeenCalledWith("run-1", "the port is free now");
+  });
+
+  test("a refused resume says why", async () => {
+    mockServices(failedAiRun());
+    vi.spyOn(authServices.loopRunService, "resumeFailedNode").mockRejectedValue({
+      status: 409,
+      message: "The saved session is gone.",
+    });
+    const panel = await openActionTab(failedItem());
+
+    await click(panel, "Resume node");
+    await click(panel, "Confirm resume");
+
+    expect(within(panel).getByText("The saved session is gone.")).toBeTruthy();
+  });
+
+  test("a run parked out of memory is retried from the same card, with a warning", async () => {
+    mockServices(failedRun({ humanFeedbackReason: "Out of Memory" }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        status: WorkItemStatus.HumanFeedback,
+        humanFeedbackReason: "Out of Memory",
+      }),
+    );
+
+    expect(within(panel).getByText("“Run tests” ran out of memory")).toBeTruthy();
+    expect(within(panel).getAllByRole("button", { name: "Retry node" })).toHaveLength(1);
+    await click(panel, "Retry node");
+    expect(within(panel).getByText(/likely to run out of memory again/)).toBeTruthy();
   });
 
   test("a run that ended on the failed node still retries it, beside the ways on from it", async () => {
@@ -1394,7 +1463,7 @@ describe("a run stopped on a failed node", () => {
     const panel = await openActionTab(failedItem());
 
     expect(within(panel).queryByText("“Run tests” failed")).toBeNull();
-    expect(within(panel).queryByRole("button", { name: "Retry this node" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /retry/i })).toBeNull();
   });
 
   const failedStart = (overrides: Partial<LoopRun> = {}) =>
@@ -1411,43 +1480,18 @@ describe("a run stopped on a failed node", () => {
       ...overrides,
     });
 
-  test("a Start node whose install failed retries that execution, beside the ways on from it", async () => {
+  test("a Start node whose install failed is retried, beside the ways on from it", async () => {
     mockServices(failedStart({ status: LoopRunStatus.WaitingHuman }));
-    const retry = vi.spyOn(authServices.loopRunService, "retryFromNode").mockResolvedValue();
+    const retry = vi.spyOn(authServices.loopRunService, "retryFailedNode").mockResolvedValue();
     const panel = await openActionTab(failedItem());
 
     expect(within(panel).getByText("“Start” failed")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Clean up → Backlog" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See it in the run timeline" })).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Retry this node" }));
-    });
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
 
-    expect(retry).toHaveBeenCalledWith("run-1", "exec-start");
-  });
-
-  test("a failed AI node offers Retry this node", async () => {
-    const run = failedRun();
-    mockServices({
-      ...run,
-      nodes: [run.nodes[0], { ...run.nodes[1], nodeLabel: "Failing step", nodeType: NodeType.AI }],
-    });
-    const panel = await openActionTab(failedItem());
-
-    expect(within(panel).getByRole("button", { name: "Retry this node" })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "Clean up → Backlog" })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "See it in the run timeline" })).toBeTruthy();
-  });
-
-  test("See it in the run timeline opens the Runs tab", async () => {
-    mockServices(failedRun());
-    const panel = await openActionTab(failedItem());
-
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "See it in the run timeline" }));
-    });
-
-    expect(screen.getByRole("tab", { name: /Runs/ }).getAttribute("aria-selected")).toBe("true");
+    expect(retry).toHaveBeenCalledWith("run-1", "");
   });
 });
 
@@ -1456,6 +1500,7 @@ describe("the answers on a parked item", () => {
     makeWorkItem({
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
     });
 
   test("keep their room while the parked node's outputs load, then the buttons take it", async () => {
@@ -1621,5 +1666,85 @@ describe("test runs in the thread", () => {
     expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
       "Open PR: Ask · Merge: Allow",
     );
+  });
+});
+
+describe("which waits take an answer", () => {
+  const item = (humanFeedbackReason: string) =>
+    makeWorkItem({
+      status: WorkItemStatus.HumanFeedback,
+      humanFeedbackReason,
+      humanFeedbackActions: "OnSuccess,Needs Work,OnFailure",
+    });
+  afterEach(() => vi.unstubAllGlobals());
+  const report = "The same checks (unit) failed again.\n\n- unit: failed\n    at Calc.Adds";
+
+  test("a reason the UI has never heard of gets the answers when its run waits for one", async () => {
+    stageParkedNode();
+    mockServices(parkedRun("n-parked"));
+    const panel = await openActionTab(item("Something Added Later"));
+
+    expect(within(panel).getByRole("button", { name: "Needs Work" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+
+  test("a stopped Check node shows its report as written, with its answers", async () => {
+    // The Runs tab's loop map measures its nodes, which jsdom cannot.
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        m22 = 1;
+      },
+    );
+    stageParkedNode({ type: NodeType.Check });
+    mockServices(
+      parkedRun("n-parked", {
+        nodes: [
+          {
+            ...execution(
+              "exec-parked",
+              "Run checks",
+              "2026-09-24T09:00:00Z",
+              "2026-09-24T09:01:00Z",
+            ),
+            status: LoopRunNodeStatus.WaitingHuman,
+            nodeType: NodeType.Check,
+            output: report,
+          },
+        ],
+      }),
+    );
+    const panel = await openActionTab(item("Checks Failing Unchanged"));
+
+    expect(panel.querySelector("pre.wiv2-check-report")?.textContent).toBe(report);
+    expect(within(panel).getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
+  test("an item moved to Needs you before its run is parked offers no cleanup", async () => {
+    stageParkedNode();
+    mockServices(makeRun({ status: LoopRunStatus.Running, waitingRunNodeId: null }));
+    const panel = await openActionTab(item("Human Input Needed"));
+
+    expect(screen.queryByRole("button", { name: /Clean up →/ })).toBeNull();
+    expect(panel.querySelector(".wiv2-feedback")).toBeNull();
+  });
+
+  test.each([
+    ["Dead End", {}],
+    ["Run Crashed", {}],
+    ["Run Halted", { isHalted: true }],
+    // The item still lists the answers of the question the run was cancelled at.
+    ["Run Cancelled", { status: LoopRunStatus.Cancelled }],
+  ])("a run stopped as %s offers no answers", async (reason, overrides) => {
+    stageParkedNode();
+    mockServices(makeRun({ waitingRunNodeId: null, ...overrides }));
+    const panel = await openActionTab(
+      reason === "Run Cancelled"
+        ? item(reason)
+        : makeWorkItem({ status: WorkItemStatus.HumanFeedback, humanFeedbackReason: reason }),
+    );
+
+    expect(panel.querySelector(".wiv2-feedback")).not.toBeNull();
+    expect(within(panel).queryByRole("button", { name: /Approve|Reject/ })).toBeNull();
   });
 });

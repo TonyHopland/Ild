@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ILD.Tests;
 
-[Collection(GitBundleScratchCollection.Name)]
 public sealed class RepositoryManagerTests : IDisposable
 {
     // Not a group this host knows, so the mirrors stay where they are made.
@@ -107,6 +106,20 @@ public sealed class RepositoryManagerTests : IDisposable
         Assert.True(Directory.Exists(path));
         Assert.True(File.Exists(Path.Combine(path, "README.md")));
         Assert.True((await mgr.ValidateWorktreeHealthAsync(path)));
+    }
+
+    [Fact]
+    public async Task A_branch_name_given_up_by_a_rename_gets_a_worktree_of_its_own()
+    {
+        var mgr = NewManager(Path.Combine(_tmp, "wt"));
+        var first = await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId);
+        Assert.True((await mgr.RenameBranchAsync(first, "feature-given-up", "ild/kept", TestContext.Current.CancellationToken)).Success);
+
+        var second = await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId);
+
+        Assert.NotEqual(first, second);
+        Assert.Equal("feature-given-up", GitOutput(second, "branch", "--show-current").Trim());
+        Assert.Equal(second, await mgr.CreateWorktreeAsync(Repo, "feature-given-up", RepoId));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -17,14 +18,14 @@ public class RecoveryManagerTests
         Mock<IProviderStore> provStore,
         Mock<IRepositoryManager> repo,
         Mock<ILoopEngine> engine
-    ) Build()
+    ) Build(IRunLifecycle? host = null)
     {
         var wi = new Mock<IWorkItemManager>();
         var rn = new Mock<ILoopRunStore>();
         var pr = new Mock<IProviderStore>();
         var rp = new Mock<IRepositoryManager>();
         var en = new Mock<ILoopEngine>();
-        return (new RecoveryManager(wi.Object, rn.Object, pr.Object, rp.Object, en.Object, new Mock<IEventLogService>().Object, TestActors.Instance), wi, rn, pr, rp, en);
+        return (new RecoveryManager(wi.Object, rn.Object, pr.Object, rp.Object, en.Object, new Mock<IEventLogService>().Object, TestActors.Instance, host: host), wi, rn, pr, rp, en);
     }
 
     [Fact]
@@ -83,6 +84,27 @@ public class RecoveryManagerTests
         var ok = await mgr.RecoverRunAsync(runId);
 
         Assert.True(ok);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_running_run_whose_environment_cannot_be_prepared_is_resumed_so_the_node_parks_it_for_a_retry()
+    {
+        var runId = Guid.NewGuid();
+        var host = new Mock<IRunLifecycle>();
+        host.Setup(h => h.RecoverAsync(runId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RunEnvironmentUnpreparedException("no restore", new InvalidOperationException()));
+        var (mgr, _, runStore, _, _, engine) = Build(host.Object);
+        runStore.Setup(s => s.GetByIdAsync(runId)).ReturnsAsync(new LoopRun
+        {
+            Id = runId,
+            Status = LoopRunStatus.Running,
+            RecoveryPolicy = RecoveryPolicy.AutoResume,
+            WorktreePath = "/ild-run/x/repo",
+        });
+
+        Assert.True(await mgr.RecoverRunAsync(runId));
+
         engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
     }
 
@@ -150,7 +172,7 @@ public class RecoveryManagerTests
     }
 
     [Fact]
-    public async Task RecoverRunAsync_with_AutoResume_and_WaitingHuman_node_does_not_resume()
+    public async Task RecoverRunAsync_parks_a_half_parked_run_again_by_re_running_its_node()
     {
         var (mgr, wiMgr, runStore, _, _, engine) = Build();
         var runId = Guid.NewGuid();
@@ -178,8 +200,35 @@ public class RecoveryManagerTests
         var ok = await mgr.RecoverRunAsync(runId);
 
         Assert.True(ok);
-        engine.Verify(e => e.ResumeRecoveredRunAsync(It.IsAny<Guid>()), Times.Never);
-        engine.Verify(e => e.CancelRunAsync(It.IsAny<Guid>()), Times.Never);
+        runStore.Verify(s => s.UpdateRunNodeAsync(It.Is<LoopRunNode>(n => n.Id == prRunNodeId && n.Status == LoopRunNodeStatus.Interrupted)), Times.Once);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
+    }
+
+    [Fact]
+    public async Task RecoverRunAsync_uses_an_answer_stored_before_the_restart()
+    {
+        var (mgr, wiMgr, runStore, _, _, engine) = Build();
+        var runId = Guid.NewGuid();
+        var currentNodeId = Guid.NewGuid();
+        runStore.Setup(s => s.GetByIdAsync(runId)).ReturnsAsync(new LoopRun
+        {
+            Id = runId,
+            WorkItemId = "wi-1",
+            Status = LoopRunStatus.Running,
+            CurrentNodeId = currentNodeId,
+            ExternalActionResult = "yes",
+        });
+        runStore.Setup(s => s.GetRunNodeAsync(runId, currentNodeId))
+            .ReturnsAsync(new LoopRunNode { Status = LoopRunNodeStatus.WaitingHuman });
+        wiMgr.Setup(s => s.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView { Id = "wi-1", Status = RemoteWorkItemStatus.HumanFeedback });
+
+        Assert.True(await mgr.RecoverRunAsync(runId));
+
+        // The waiting execution is left for the node to take the answer on.
+        runStore.Verify(s => s.UpdateRunNodeAsync(It.IsAny<LoopRunNode>()), Times.Never);
+        wiMgr.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), "wi-1", RemoteWorkItemStatus.Running,
+            It.IsAny<string?>(), It.IsAny<string?>(), runId, It.IsAny<string?>()), Times.Once);
+        engine.Verify(e => e.ResumeRecoveredRunAsync(runId), Times.Once);
     }
 
     // ----- shutdown-halted runs -----

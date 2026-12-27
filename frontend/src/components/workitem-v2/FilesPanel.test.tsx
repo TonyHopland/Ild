@@ -55,7 +55,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     worktreePath: "/tmp/wt",
     branchName: "ild/wi-1",
     ...overrides,

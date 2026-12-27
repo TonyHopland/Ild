@@ -41,7 +41,6 @@ function makeWorkItem(): WorkItem {
     completedAt: "2025-01-02T00:00:00Z",
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     attachments: [],
     latestLoopRunId: "run-1",
     issueUrl: "https://github.example.test/o/r/issues/7",
@@ -107,7 +106,7 @@ function mockServices() {
   routeEveryHub(signalRHook, hub);
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([finishedRun()]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);

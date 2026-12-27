@@ -76,6 +76,7 @@ public class MergeRequestApiTests(MergeRequestApiTests.Host host) : IClassFixtur
             });
             await db.SaveChangesAsync(Ct);
         }
+        await host.Factory.PutFromBeforeClaimsAsync(id, ILD.Core.Services.Remote.RemoteWorkItemStatus.HumanFeedback);
 
         var grant = await host.Operator.PostAsJsonAsync("/api/v1/external-grants",
             new { name = "merger", lifetimeMinutes = 60, permissions = GrantPresets.Of("Control") }, Ct);

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { WorkItem, WorkItemStatus } from "../../types";
 import { formatBytes } from "../../utils/attachments";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -24,7 +25,7 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     id: "wi-1",
     title: "Test Work Item",
     description: "",
-    status: WorkItemStatus.Ready,
+    status: WorkItemStatus.Backlog,
     priority: 0,
     tags: [],
     loopTemplateId: "tmpl-1",
@@ -39,7 +40,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -71,7 +71,7 @@ function mockServices() {
     },
   ]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
@@ -184,7 +184,7 @@ describe("staging files on the work item form", () => {
 
     expect(form().textContent).not.toContain("drop-me.png");
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     expect((upload.mock.calls[0][1] as File).name).toBe("keep.png");
@@ -206,7 +206,7 @@ describe("staging files on the work item form", () => {
     expect(form().textContent).toContain("25 MB");
     expect(screen.queryByRole("button", { name: "Remove big.bin" })).toBeNull();
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["small.png"]);
@@ -214,19 +214,29 @@ describe("staging files on the work item form", () => {
 });
 
 describe("saving uploads the staged files", () => {
-  test("creating uploads each staged file on its own request against the new item", async () => {
+  test("creating uploads each staged file on its own request, keeping the form open until they are attempted", async () => {
     mockServices();
     const created = makeWorkItem({ id: "wi-new", title: "Fresh item" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
     vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(created);
-    const upload = vi.spyOn(authServices.workItemService, "uploadAttachment").mockResolvedValue([]);
+    const pending = deferred<never[]>();
+    const upload = vi
+      .spyOn(authServices.workItemService, "uploadAttachment")
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue([]);
     const onClose = vi.fn();
     await renderDialog(null, { onClose });
     await waitForLimits();
     await fillCreateForm();
 
     await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 20, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve([]);
+      await Promise.resolve();
+    });
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(create).toHaveBeenCalledTimes(1);
@@ -234,31 +244,6 @@ describe("saving uploads the staged files", () => {
       ["wi-new", "a.png"],
       ["wi-new", "b.pdf"],
     ]);
-  });
-
-  test("the create form stays open until the uploads have been attempted", async () => {
-    mockServices();
-    const created = makeWorkItem({ id: "wi-new" });
-    vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(created);
-    const pending = deferred<never[]>();
-    vi.spyOn(authServices.workItemService, "uploadAttachment").mockReturnValue(pending.promise);
-    const onClose = vi.fn();
-    await renderDialog(null, { onClose });
-    await waitForLimits();
-    await fillCreateForm();
-
-    await pick(fileOfSize("a.png", 10, "image/png"));
-    await click(screen.getByRole("button", { name: "Create" }));
-
-    expect(onClose).not.toHaveBeenCalled();
-
-    await act(async () => {
-      pending.resolve([]);
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   test("saving an edit uploads the staged files against the item being edited", async () => {
@@ -283,38 +268,7 @@ describe("saving uploads the staged files", () => {
 });
 
 describe("a half-failed upload batch", () => {
-  test("reports the failure, keeps the form open and re-sends only what did not land", async () => {
-    mockServices();
-    const item = makeWorkItem();
-    vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(item);
-    let failFirstB = true;
-    const upload = vi
-      .spyOn(authServices.workItemService, "uploadAttachment")
-      .mockImplementation((_id: string, file: File) => {
-        if (file.name === "b.pdf" && failFirstB) {
-          failFirstB = false;
-          return Promise.reject({ status: 503, message: "WorkItemServer unreachable" });
-        }
-        return Promise.resolve([]);
-      });
-    await renderDialog(item);
-    await openEdit();
-    await waitForLimits();
-
-    await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 10, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Update" }));
-
-    await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
-    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
-
-    await click(screen.getByRole("button", { name: "Update" }));
-
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
-    expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["a.png", "b.pdf", "b.pdf"]);
-  });
-
-  test("publishes the item as reread, with the files that did land", async () => {
+  test("reports the failure, publishes what landed, keeps the form open and re-sends only the rest", async () => {
     mockServices();
     const item = makeWorkItem();
     const landed = { id: "att-1", fileName: "a.png", contentType: "image/png", sizeBytes: 10 };
@@ -323,12 +277,16 @@ describe("a half-failed upload batch", () => {
       ...item,
       attachments: [landed],
     });
-    vi.spyOn(authServices.workItemService, "uploadAttachment").mockImplementation(
-      (_id: string, file: File) =>
-        file.name === "b.pdf"
-          ? Promise.reject({ status: 503, message: "WorkItemServer unreachable" })
-          : Promise.resolve([landed]),
-    );
+    let failFirstB = true;
+    const upload = vi
+      .spyOn(authServices.workItemService, "uploadAttachment")
+      .mockImplementation((_id: string, file: File) => {
+        if (file.name === "b.pdf" && failFirstB) {
+          failFirstB = false;
+          return Promise.reject({ status: 503, message: "WorkItemServer unreachable" });
+        }
+        return Promise.resolve([landed]);
+      });
     const onSave = vi.fn();
     await renderDialog(item, { onSave });
     await openEdit();
@@ -338,7 +296,13 @@ describe("a half-failed upload batch", () => {
     await click(screen.getByRole("button", { name: "Update" }));
 
     await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
     expect(onSave).toHaveBeenLastCalledWith({ ...item, attachments: [landed] });
+
+    await click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
+    expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["a.png", "b.pdf", "b.pdf"]);
   });
 
   test("a retry in create mode saves onto the item already created instead of a second one", async () => {
@@ -346,6 +310,9 @@ describe("a half-failed upload batch", () => {
     const created = makeWorkItem({ id: "wi-new", title: "Fresh item" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
     const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
+    vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue(
+      DEFAULT_WORK_ITEM_PERMISSIONS,
+    );
     const transition = vi
       .spyOn(authServices.workItemService, "transition")
       .mockResolvedValue(undefined);
@@ -366,12 +333,12 @@ describe("a half-failed upload batch", () => {
     await fillCreateForm();
 
     await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 10, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
     expect(onClose).not.toHaveBeenCalled();
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     // One work item, saved twice: the second press carries the form values onto

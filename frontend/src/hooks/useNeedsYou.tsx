@@ -13,6 +13,7 @@ import { onRequestDecided } from "../services/requestDecisions";
 import { WorkItemStatus } from "../types";
 import type { SignalREventName } from "../types/signalr";
 import { NeedsYouStore, type NeedsYou, type NeedsYouRead } from "./needsYouStore";
+import { useChangeRefused } from "./useChangeRefused";
 import { useJoinThenRefresh } from "./useJoinThenRefresh";
 import { useSharedWorkItemHub } from "./useWorkItemHub";
 
@@ -20,7 +21,12 @@ export { needsYouEntries, type NeedsYouEntry } from "../utils/needsYou";
 export type { NeedsYou } from "./needsYouStore";
 
 /** The board events that make what waits for a person worth reading again. */
-const HINTS: SignalREventName[] = ["RequestCreated", "RequestDecided", "WorkItemStateChanged"];
+const HINTS: SignalREventName[] = [
+  "RequestCreated",
+  "RequestDecided",
+  "WorkItemStateChanged",
+  "WorkItemPrStatusChanged",
+];
 
 /** The server's answer to what waits for a person: all of it for the page, or only what the number needs. */
 async function readNeedsYou(full: boolean): Promise<NeedsYouRead> {
@@ -52,6 +58,11 @@ export function NeedsYouProvider({ children }: { children: ReactNode }) {
 
   useJoinThenRefresh(hub, null, refreshNow);
 
+  // Without the WorkItem Server the list could not be read either, and what is shown would go.
+  useChangeRefused(({ claimedBy }) => {
+    if (claimedBy) store.request();
+  });
+
   useEffect(() => {
     const onHint = () => store.request();
     for (const hint of HINTS) on(hint, onHint);
@@ -82,7 +93,13 @@ export function useNeedsYou(): NeedsYou {
   return useSyncExternalStore(store.subscribe, () => store.getSnapshot().entries);
 }
 
-/** How many entries the Needs you list holds: the one number the header and the tab bar show; none until read, or when it cannot be. */
+/** Reads what waits for a person at once; resolves to false when it could not be read. */
+export function useNeedsYouRefresh(): () => Promise<boolean> {
+  const store = useNeedsYouStore();
+  return useCallback(() => store.refreshNow(), [store]);
+}
+
+/** How many entries on the Needs you list wait for a person here: the one number the header and the tab bar show; none until read, or when it cannot be. */
 export function useNeedsYouCount(): number | null {
   const store = useNeedsYouStore();
   return useSyncExternalStore(store.subscribe, () => store.getSnapshot().count);

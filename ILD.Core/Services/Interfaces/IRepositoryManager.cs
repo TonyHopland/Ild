@@ -4,7 +4,14 @@ using ILD.Data.Enums;
 using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
-public sealed record GitAuthOptions(string RemoteUrl, string? ApiKey, string? ProviderType = null);
+public sealed record GitAuthOptions(string RemoteUrl, string? ApiKey, string? ProviderType = null)
+{
+    /// <summary>
+    /// Asked by a push as the last thing before the remote is written to, since the pre-push hook ahead of it can run for
+    /// minutes. It throws to keep the push from going out, and the push throws the same.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforePush { get; init; }
+}
 
 /// <summary>
 /// Details inferred from a remote when adding a repository: the default branch
@@ -184,6 +191,13 @@ public interface IRepositoryManager
     /// other user can plant repository config or hooks.
     /// </summary>
     Task<GitRemoteProbe> ProbeRemoteAsync(string cloneUrl, string? branch, CancellationToken cancellationToken = default, GitAuthOptions? auth = null);
+
+    /// <summary>
+    /// Whether commit <paramref name="ancestor"/> is <paramref name="descendant"/> or one of its ancestors, asked of
+    /// ILD's own mirror of <paramref name="cloneUrl"/> without contacting the remote. Null when the mirror cannot say,
+    /// as when it does not hold <paramref name="descendant"/>.
+    /// </summary>
+    Task<bool?> IsAncestorAsync(string cloneUrl, string ancestor, string descendant, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Rename the branch <paramref name="oldName"/> checked out in <paramref name="worktreePath"/> to <paramref name="newName"/>

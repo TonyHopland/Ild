@@ -132,6 +132,7 @@ export const SidebarRowNarrow: Story = {
         currentChatId={null}
         full
         onOpen={fn()}
+        onShowRequest={fn()}
         onNewChat={fn()}
         onDelete={fn()}
         onDeleteMany={fn()}
@@ -210,6 +211,7 @@ export const SidebarRowsInOrder: Story = {
         currentChatId={null}
         full
         onOpen={fn()}
+        onShowRequest={fn()}
         onNewChat={fn()}
         onDelete={fn()}
         onDeleteMany={fn()}

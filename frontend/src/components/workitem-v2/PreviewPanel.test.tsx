@@ -47,7 +47,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
     worktreePath: "/tmp/wt",
     branchName: "ild/wi-1",
     ...overrides,
@@ -105,6 +104,29 @@ describe("PreviewPanel controls", () => {
     exitCode: status === "exited" ? 1 : null,
   });
 
+  test("Open App opens the public service, not one listed before it that has a fixed address", () => {
+    const detail = {
+      ...makeDetail(),
+      preview: {
+        state: "running",
+        services: [
+          { ...service("running"), name: "api", publicUrl: "http://backend.example.test" },
+          { ...service("running"), public: true, publicUrl: "http://wi-1.example.test" },
+        ],
+      },
+    } as unknown as WorkItemDetail;
+
+    render(
+      <MemoryRouter>
+        <PreviewPanel workItem={makeWorkItem()} detail={detail} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Open App" }).getAttribute("href")).toBe(
+      "http://wi-1.example.test",
+    );
+  });
+
   function renderWith(status: string, state: string) {
     const detail = {
       ...makeDetail(),
@@ -154,7 +176,7 @@ describe("PreviewPanel against the services", () => {
       { ...repo("repo-1", "my-repo"), hasPreviewEnv: false },
     ]);
     vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
@@ -280,8 +302,8 @@ describe("PreviewPanel against the services", () => {
     await renderPreview();
 
     const warning = await screen.findByRole("note");
-    expect(warning.textContent).toMatch(/Repository-wide/);
-    expect(warning.textContent).toMatch(/every.*work item that uses it, not just this one/);
+    expect(warning.textContent).toMatch(/Stored encrypted/);
+    expect(warning.textContent).toMatch(/every work item of the .* repository, not just this one/);
 
     // Egress out of the container is dropped silently, so the .env editor says
     // where a connection string is actually meant to point.

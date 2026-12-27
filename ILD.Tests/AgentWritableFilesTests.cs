@@ -188,13 +188,20 @@ public sealed class AgentWritableFilesTests : IDisposable
         File.CreateSymbolicLink(link, file);
         var read = new MemoryStream();
 
-        await AgentWritableFiles.ReadFileRangeAsync(file, 3, 4, range => range.CopyToAsync(read, ct));
+        await AgentWritableFiles.ReadFileRangeAsync(file, 3, 4, range => range.CopyToAsync(read, ct), ct);
 
         Assert.Equal(10, await AgentWritableFiles.GetFileLengthAsync(file, ct));
         Assert.Null(await AgentWritableFiles.GetFileLengthAsync(link, ct));
         Assert.Null(await AgentWritableFiles.GetFileLengthAsync(Path.Combine(_dir, "missing.jsonl"), ct));
         Assert.Equal("3456", Encoding.UTF8.GetString(read.ToArray()));
-        await Assert.ThrowsAsync<IOException>(() => AgentWritableFiles.ReadFileRangeAsync(link, 0, 10, range => range.CopyToAsync(Stream.Null, ct)));
+        await Assert.ThrowsAsync<IOException>(() => AgentWritableFiles.ReadFileRangeAsync(link, 0, 10, range => range.CopyToAsync(Stream.Null, ct), ct));
+
+        // Written again at the same length, as a database can be.
+        File.SetLastWriteTimeUtc(file, DateTime.UnixEpoch.AddSeconds(1));
+        Assert.Equal(1_000_000_000, await AgentWritableFiles.GetFileModifiedAsync(file, ct));
+        File.WriteAllText(file, "9876543210");
+        Assert.True(await AgentWritableFiles.GetFileModifiedAsync(file, ct) > 1_000_000_000);
+        Assert.Null(await AgentWritableFiles.GetFileModifiedAsync(link, ct));
     }
 
     [Fact]
@@ -331,4 +338,20 @@ public sealed class AgentWritableFilesTests : IDisposable
         if (OperatingSystem.IsLinux())
             File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
     }
+
+#pragma warning disable CA1416 // ILD runs on Linux
+    [Fact]
+    public async Task WritePrivateFileAsync_leaves_the_file_and_its_folder_to_their_owner_alone()
+    {
+        var folder = Path.Combine(_dir, "home");
+        Directory.CreateDirectory(folder);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        var path = Path.Combine(folder, "mcp.json");
+
+        await AgentWritableFiles.WritePrivateFileAsync(path, "{}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+    }
+#pragma warning restore CA1416
 }

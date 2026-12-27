@@ -36,8 +36,6 @@ namespace ILD.Tests.Integration;
 /// </summary>
 internal sealed class ChatScheduleTestHost : IAsyncDisposable
 {
-    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     public TestClock Clock { get; }
     public ScriptedChatAdapter Adapter { get; } = new();
     public ScriptedAdapterRegistry Registry { get; }
@@ -155,11 +153,10 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
             Type = "claude-code",
             BaseUrl = string.Empty,
             Model = string.Empty,
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await store.CreateAiProviderAsync(provider, tags);
+        await store.CreateWithAgentAsync(provider, tags, isDefault);
         return provider.Id;
     }
 
@@ -167,6 +164,7 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
     {
         using var scope = Factory.Services.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IProviderStore>();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().AiAgents.Where(a => a.AiProviderId == id).ExecuteDeleteAsync();
         await store.DeleteAiProviderAsync((await store.GetAiProviderByIdAsync(id))!);
     }
 
@@ -321,7 +319,7 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
 
     public static async Task EventuallyAsync(Func<Task<bool>> condition, string waitingFor, Func<string>? lastSeen = null)
     {
-        var deadline = DateTime.UtcNow + Patience;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!await condition())
         {
             Assert.True(DateTime.UtcNow < deadline,
@@ -352,7 +350,7 @@ internal sealed class ScriptedChatAdapter : IAgentAdapter
     public string[] SupportedProviderTypes => ["claude-code", "opencode", "pi", "copilot"];
     public ConfigFieldDescriptor[] ConfigSchema => [];
     public AdapterModelSupport ModelSupport => AdapterModelSupport.Unsupported;
-    public AgentAdapterTraits Traits => AgentAdapterTraits.None;
+    public AgentAdapterTraits Traits { get; set; } = AgentAdapterTraits.None;
 
     public async Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context)
     {
@@ -376,7 +374,7 @@ internal sealed class ScriptedChatAdapter : IAgentAdapter
 
     /// <summary>The next chat turn to start.</summary>
     public async Task<AgentExecutionContext> NextTurnAsync()
-        => await _started.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(ChatScheduleTestHost.Patience);
+        => await _started.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TestLimits.Wait);
 
     public void ReleaseHung()
         => Interlocked.Exchange(ref _release, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
@@ -398,7 +396,7 @@ internal sealed class ScriptedAdapterRegistry(ScriptedChatAdapter adapter) : IAg
 
     public Task EnteredAsync(Guid providerId)
     {
-        lock (_blocked) return _blocked[providerId].Entered.Task.WaitAsync(ChatScheduleTestHost.Patience);
+        lock (_blocked) return _blocked[providerId].Entered.Task.WaitAsync(TestLimits.Wait);
     }
 
     public void Release(Guid providerId)
@@ -426,7 +424,7 @@ internal sealed class ScriptedAdapterRegistry(ScriptedChatAdapter adapter) : IAg
         if (blocked)
         {
             gate.Entered.TrySetResult();
-            gate.Release.Wait(ChatScheduleTestHost.Patience);
+            gate.Release.Wait(TestLimits.Wait);
         }
         return () => adapter;
     }

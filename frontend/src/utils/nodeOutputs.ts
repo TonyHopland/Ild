@@ -4,6 +4,8 @@ import {
   NodeType,
   type AiMatchRule,
   type ConditionCase,
+  type LoopNode,
+  type LoopNodeEdge,
   type NodeOutput,
 } from "../types";
 import { nodeHasNamedOutputs } from "./edgeUtils";
@@ -518,4 +520,33 @@ export function wiredSuccessFailureOf(sourceId: string, edges: Edge[]): string[]
     const edgeType = (edge.data as { edgeType?: EdgeType } | undefined)?.edgeType;
     return edge.source === sourceId && edgeType && isSuccessOrFailure(edgeType) ? [edgeType] : [];
   });
+}
+
+// The PR merge in a parked node's list of answers. It holds a comma, which no
+// output name can, as the actions string is split on commas: an output called
+// "Merge" is its own answer.
+export const PR_MERGE = ",pr-merge";
+
+/** What a node's outputs lead to: where each one goes next, as a short line for its button. */
+export function destinationOf(
+  graph: { nodes: LoopNode[]; edges: LoopNodeEdge[] },
+  nodeId: string,
+): (output: string) => string {
+  const edgeOf = (output: string) =>
+    graph.edges.find(
+      (candidate) =>
+        candidate.sourceNodeId === nodeId &&
+        (output === EdgeType.OnSuccess || output === EdgeType.OnFailure
+          ? candidate.edgeType === output
+          : candidate.edgeType === EdgeType.Custom && candidate.name === output),
+    );
+  return (output) => {
+    // A merge goes where the server's WorkItemMerges takes it: along on_merged,
+    // or along OnSuccess when that is not wired.
+    const edge =
+      output === PR_MERGE ? (edgeOf("on_merged") ?? edgeOf(EdgeType.OnSuccess)) : edgeOf(output);
+    if (!edge) return "→ run stops";
+    const target = graph.nodes.find((node) => node.id === edge.targetNodeId);
+    return `→ ${target?.label || edge.targetNodeId}`;
+  };
 }

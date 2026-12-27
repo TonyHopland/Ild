@@ -189,7 +189,7 @@ public class AiFailureClassifierTests
                     Name = $"{providerType}-test",
                     Type = providerType,
                     BaseUrl = string.Empty,
-                    Model = string.Empty,
+                    Model = "openai/gpt-5",
                     Config = $"{{\"binaryPath\":\"{scriptPath}\"}}",
                 },
                 Prompt: "do the work",

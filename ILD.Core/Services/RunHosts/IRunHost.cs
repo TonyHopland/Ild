@@ -84,6 +84,12 @@ public sealed record RunCommand
     /// <summary>Those of <see cref="Files"/> the command runs: a host that copied them in makes them executable.</summary>
     public IReadOnlyList<string> FilesExecutable { get; init; } = [];
 
+    /// <summary>The <c>HOME</c> the local host gives the command in place of ILD's own, for a launch in a throwaway home; an isolated host ignores it.</summary>
+    public string? Home { get; init; }
+
+    /// <summary>Whether the command belongs to no run or chat but to a provider's own terminal, which its traffic is logged as.</summary>
+    public bool SignIn { get; init; }
+
     /// <summary>Whether <see cref="OwnerId"/> is a chat session rather than a run, which decides whose traffic the network log shows it as.</summary>
     public bool OwnerIsChat { get; init; }
 

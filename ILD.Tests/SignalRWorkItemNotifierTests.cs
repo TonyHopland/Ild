@@ -1,5 +1,6 @@
 using ILD.Api.Configuration;
 using ILD.Api.Hubs;
+using ILD.Core.Services.Remote;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 
@@ -34,4 +35,21 @@ public class SignalRWorkItemNotifierTests
         Assert.Equal(new[] { "b", "c" }, payload.GetProperty("affectedIds").EnumerateArray().Select(e => e.GetString()).ToArray());
     }
 
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Done, "Done")]
+    [InlineData(RemoteWorkItemStatus.WaitingForIld, "WaitingForIld")]
+    public async Task WorkItemStateChangedAsync_sends_each_status_by_its_name(RemoteWorkItemStatus status, string name)
+    {
+        var (ctx, proxy) = BuildHubContext();
+        object?[]? capturedArgs = null;
+        proxy.Setup(p => p.SendCoreAsync("WorkItemStateChanged", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object?[], CancellationToken>((_, args, _) => capturedArgs = args)
+            .Returns(Task.CompletedTask);
+
+        await new SignalRWorkItemNotifier(ctx.Object).WorkItemStateChangedAsync("a", status, status);
+
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(
+            Assert.Single(capturedArgs!), new Microsoft.AspNetCore.SignalR.JsonHubProtocolOptions().PayloadSerializerOptions);
+        Assert.Equal((name, name), (payload.GetProperty("oldStatus").GetString(), payload.GetProperty("newStatus").GetString()));
+    }
 }

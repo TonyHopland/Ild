@@ -5,7 +5,6 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
@@ -49,10 +48,12 @@ public sealed class IssueLinkTests : IDisposable
         var events = new RequestEvents(_requestStore, _notifier.Object);
         var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
         _links = new IssueLinkService(tracker, _requestStore, events);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, requests: _requestStore,
-            notifier: _notifier.Object);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            IssueLinks = _links,
+            Requests = _requestStore,
+            Notifier = _notifier.Object,
+        }.Build();
         _requests = new RequestService(
             _requestStore, events, _manager, tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
     }
@@ -92,7 +93,7 @@ public sealed class IssueLinkTests : IDisposable
     {
         var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(() => CreateAsync("https://elsewhere.test/o/r/issues/1"));
 
-        Assert.Equal("This issue is not on GitHub, the provider of main-repo.", error.Message);
+        Assert.StartsWith("https://elsewhere.test/o/r/issues/1 is not on a provider of main-repo", error.Message);
         Assert.Empty(await _manager.ListSummariesAsync(new WorkItemListQuery()));
     }
 
@@ -126,12 +127,12 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkIssue_with_a_url_on_another_provider_is_refused_and_keeps_the_link()
+    public async Task LinkIssue_with_a_covered_address_that_is_no_issue_is_refused_and_keeps_the_link()
     {
         var id = await CreateAsync(Linked);
 
         await Assert.ThrowsAsync<IssueLinkRefusedException>(
-            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://elsewhere.test/o/r/issues/1"));
+            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://github.com/o/tracker/pull/12"));
 
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
@@ -156,7 +157,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task Moving_a_linked_item_to_a_repository_on_another_provider_is_refused_until_the_link_is_changed()
+    public async Task Moving_a_linked_item_to_a_repository_on_another_provider_keeps_the_link()
     {
         var id = await CreateAsync(Linked);
         var otherProvider = new RemoteProvider { Id = Guid.NewGuid(), Name = "Forge", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
@@ -165,11 +166,21 @@ public sealed class IssueLinkTests : IDisposable
         _db.Context.Repositories.Add(new Repository { Id = otherRepository, Name = "forge-repo", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = otherProvider.Id });
         await _db.Context.SaveChangesAsync(Ct);
 
-        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
-            () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository));
 
-        Assert.Contains("not on Forge, the provider of forge-repo", error.Message);
-        Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
+        var view = await ReadAsync(id);
+        Assert.Equal((otherRepository, Linked), (view.RepositoryId, view.IssueUrl));
+    }
+
+    [Fact]
+    public async Task A_person_may_link_an_address_no_provider_covers_and_no_provider_is_called()
+    {
+        const string unknown = "https://jira.test/browse/ABC-1";
+
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, true, issueUrl: unknown, issueUrlByPerson: true);
+
+        Assert.Equal(unknown, (await ReadAsync(id)).IssueUrl);
+        Assert.Empty(_http.Calls);
     }
 
     [Fact]
@@ -199,9 +210,9 @@ public sealed class IssueLinkTests : IDisposable
     private async Task<Request> AskEditAsync(string id, string? issueUrl, string? title = null)
     {
         var item = await ReadAsync(id);
-        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, null, issueUrl, null, null, null);
+        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, issueUrl, null, null, null);
         var snapshot = new RequestPayloads.WorkItemEditSnapshot(
-            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.UseExistingBranch, item.IssueUrl, null);
+            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.IssueUrl, null);
         var created = await _requests.CreateAsync(new NewRequest(
             RequestKinds.WorkItemEdit, id, RequestTargets.WorkItemEdit(id), payload.ToJson(), snapshot.ToJson(),
             RequesterKinds.Run, _runId, null), Ct);
@@ -433,6 +444,7 @@ public sealed class IssueLinkTests : IDisposable
             return seen;
         }
 
+        public Task<bool> IsOfAnotherServerAsync(Request request, CancellationToken ct) => inner.IsOfAnotherServerAsync(request, ct);
         public Task<RequestCreation> CreateAsync(Request request, CancellationToken ct) => inner.CreateAsync(request, ct);
         public Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
         public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, ct);
@@ -497,21 +509,23 @@ public sealed class IssueLinkTests : IDisposable
         var server = new Mock<IWorkItemServerClient>();
         server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "WI-1", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RemoteWorkItem { Id = "WI-1" });
-        var manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            IssueLinks = links.Object,
+        }.Build();
 
         Assert.True(await manager.UpdateAsync(TestActors.Human, "WI-1", "Fix it", "body"));
 
         server.Verify(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
 
     // ---- the people's side of comment requests ----
 
     private RequestsController Decisions()
-        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance))
+        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance), _manager)
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
             {
@@ -546,7 +560,7 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-1", approved.GetProperty("outcome").GetString());
 
         var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(request.Id, null, Ct));
-        Assert.Contains("already decided", Body(again).GetProperty("error").GetString());
+        Assert.Contains("no longer waiting for an answer", Body(again).GetProperty("error").GetString());
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest(), Ct));
         Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), null, Ct));
         Assert.Equal(1, Posts);
@@ -636,7 +650,7 @@ public sealed class IssueLinkTests : IDisposable
         var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
             () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository, issueUrl: Linked));
 
-        Assert.Contains("not on Forge", error.Message);
+        Assert.Contains("not on a provider of forge-repo", error.Message);
         Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
         Assert.Null((await ReadAsync(id)).IssueUrl);
     }

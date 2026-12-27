@@ -1,0 +1,490 @@
+import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
+import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
+import type { Locator } from "playwright/test";
+import { expect, test } from "./support/app";
+import {
+  box,
+  expectClearOfChat,
+  expectInside,
+  expectNoSidewaysScroll,
+  expectOnScreen,
+} from "./support/geometry";
+
+const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
+
+test.describe("work item dialog, Overview", () => {
+  test.beforeEach(async ({ server, page }) => {
+    server.items = [
+      workItem({
+        status: WorkItemStatus.Backlog,
+        description,
+        currentLoopRunId: null,
+        latestLoopRunId: null,
+      }),
+    ];
+    await page.goto("/taskboard/wi-1");
+  });
+
+  test("the description fills its container's width", { tag: "@phone" }, async ({ page }) => {
+    const panel = page.getByRole("tabpanel", { name: "Overview" });
+    const container = await box(panel.locator(".wiv2-overview-main"));
+    const text = await box(panel.locator(".wiv2-description p"));
+    expect(text.width).toBeGreaterThan(container.width * 0.95);
+  });
+
+  test(
+    "Edit belongs to the Overview and the footer stays put",
+    { tag: "@phone" },
+    async ({ page }) => {
+      const dialog = page.getByRole("dialog", { name: "Work item details" });
+      const footer = dialog.locator(".wiv2-footer");
+      const edit = dialog.getByRole("button", { name: "Edit" });
+      const move = footer.getByRole("button", { name: "Move to Work queue" });
+      await expectInside(edit, footer);
+      const [left, before] = [await box(edit), await box(move)];
+      expect(left.y).toBe(before.y);
+      expect(left.x + left.width).toBeLessThanOrEqual(before.x);
+      await expectClearOfChat(page, footer.getByRole("button"));
+
+      await dialog.getByRole("tab", { name: "History" }).click();
+
+      await expect(edit).toBeHidden();
+      const after = await box(move);
+      // A phone's buttons share the row, so Move takes over Edit's room there.
+      if (page.viewportSize()!.width < 768) {
+        expect(after.x + after.width).toBeCloseTo(before.x + before.width, 0);
+        expect(after.y).toBe(before.y);
+      } else expect(after).toEqual(before);
+    },
+  );
+
+  test("Edit keeps each column where the Overview has it", async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    const columns = async () =>
+      Promise.all(
+        [".wiv2-overview-main", ".wiv2-overview-aside"].map(async (column) => {
+          const { x, width } = await box(dialog.locator(`${column}:visible`));
+          return { x, width };
+        }),
+      );
+    await expect(dialog.locator(".wiv2-description")).toBeVisible();
+    const viewed = await columns();
+    const bar = async () => {
+      const { y, height } = await box(dialog.locator(".wiv2-footer"));
+      return { y, height };
+    };
+    const edit = dialog.getByRole("button", { name: "Edit" });
+    const viewedBar = await bar();
+    const { height } = await box(edit);
+
+    await edit.click();
+
+    await expect(dialog.getByLabel("Title")).toBeVisible();
+    expect(await columns()).toEqual(viewed);
+    expect(await bar()).toEqual(viewedBar);
+    expect((await box(dialog.getByRole("button", { name: "Update" }))).height).toBe(height);
+    const [main, aside] = [".wiv2-overview-main", ".wiv2-overview-aside"].map((c) =>
+      dialog.locator(`${c}:visible`),
+    );
+    for (const label of ["Title", "Description"])
+      await expect(main.getByLabel(label)).toBeVisible();
+    await expect(main.getByRole("radiogroup", { name: "Loop" })).toBeVisible();
+    for (const label of ["Repository", "Branch name (optional)", "Tags", "Linked issue (optional)"])
+      await expect(aside.getByLabel(label)).toBeVisible();
+  });
+
+  test("Edit's buttons stay on the screen", { tag: "@phone" }, async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    await expectOnScreen(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
+    await expectNoSidewaysScroll(page, dialog);
+  });
+
+  test(
+    "each attachment keeps its actions on one line, with Remove in one column",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      const file = (id: string, fileName: string, contentType: string) => ({
+        id,
+        fileName,
+        contentType,
+        sizeBytes: 12_345,
+        createdAt: "2026-06-01T10:00:00Z",
+      });
+      const long = "screenshot-of-the-export-dialog-with-every-option-expanded-".repeat(2);
+      server.items[0].attachments = [
+        file("a", "a.png", "image/png"),
+        file("b", `${long}.png`, "image/png"),
+        file("c", "b.log", "text/plain"),
+        file("d", `${long}.log`, "text/plain"),
+      ];
+      server.items[0].agentUploadedAttachmentIds = ["b"];
+      await page.reload();
+
+      const rows = page.locator(".wiv2-attach-list-entry");
+      await expect(rows).toHaveCount(4);
+      const removeAt: number[] = [];
+      for (const row of await rows.all()) {
+        await expectInside(row.getByRole("button"), row);
+        const tops = [];
+        for (const button of await row.getByRole("button").all()) tops.push((await box(button)).y);
+        expect(new Set(tops).size).toBe(1);
+        removeAt.push((await box(row.getByRole("button", { name: /^Remove/ }))).x);
+      }
+      expect(new Set(removeAt).size).toBe(1);
+    },
+  );
+
+  test(
+    "a refused save leaves Edit's actions on one row, clear of the chat button",
+    { tag: "@phone" },
+    async ({ page }) => {
+      await page.route("**/api/v1/workitems/wi-1", (route) =>
+        route.request().method() === "PUT"
+          ? route.fulfill({ status: 400, json: { error: "Limit reached." } })
+          : route.fallback(),
+      );
+      const dialog = page.getByRole("dialog", { name: "Work item details" });
+      await dialog.getByRole("button", { name: "Edit" }).click();
+      await dialog.getByRole("button", { name: "Update" }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Limit reached.");
+
+      const actions = dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ });
+      await expect(actions).toHaveCount(3);
+      const rows = await Promise.all((await actions.all()).map(async (a) => (await box(a)).y));
+      expect(new Set(rows).size).toBe(1);
+      await expectClearOfChat(page, actions);
+    },
+  );
+
+  test("the footer makes room on the left for a chat button moved there", async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    const remove = dialog.getByRole("button", { name: "Delete" });
+    const from = await box(page.getByRole("button", { name: "Open chat" }));
+    const onto = await box(remove);
+
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expectClearOfChat(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
+    const update = await box(dialog.getByRole("button", { name: "Update" }));
+    const content = await box(dialog.locator(".wiv2-overview-aside:visible"));
+    expect(Math.abs(update.x + update.width - (content.x + content.width))).toBeLessThanOrEqual(1);
+  });
+
+  test("nothing overflows horizontally", { tag: "@phone" }, async ({ server, page }) => {
+    const branch = `feature/${"export-every-row-of-the-table-".repeat(4)}`;
+    server.items[0].branchNameOverride = branch;
+    await page.reload();
+
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await expect(dialog.locator(".wiv2-description")).toBeVisible();
+    await expectInside(dialog.getByText(branch), dialog.locator(".wiv2-overview-aside:visible"));
+    await expectNoSidewaysScroll(page, dialog);
+  });
+});
+
+test(
+  "on a phone, at the answers of a pull request, half the screen shows what they answer",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+    const title = "Export every row of the table, also the ones the filter hides from view";
+    server.items = [
+      workItem({
+        title,
+        status: WorkItemStatus.HumanFeedback,
+        humanFeedbackReason: "PR Awaiting Merge",
+        humanFeedbackActions: "Needs Work,OnFailure",
+      }),
+    ];
+    server.loops[0] = {
+      ...server.loops[0],
+      nodes: [
+        {
+          id: "pr",
+          type: NodeType.PR,
+          label: "Pull request",
+          config: { outputs: [{ name: "Needs Work", confirm: true }] },
+        },
+        { id: "build", type: NodeType.AI, label: "Develop", config: {} },
+      ],
+      edges: [
+        {
+          id: "e",
+          sourceNodeId: "pr",
+          targetNodeId: "build",
+          edgeType: EdgeType.Custom,
+          name: "Needs Work",
+        },
+      ],
+    };
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.WaitingHuman,
+        currentNodeId: "pr",
+        waitingRunNodeId: "exec-pr",
+      }),
+    ];
+    server.message = "The export button downloads every row of the table. ".repeat(40);
+    server.prompt = "Does the export cover what the filter hides?\n\n".repeat(30);
+    await page.goto("/taskboard/wi-1");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    const heading = dialog.getByRole("heading", { name: title });
+    const answers = dialog.getByRole("button", { name: /^(Merge|Needs Work|Reject)$/ });
+    const field = dialog.getByRole("textbox");
+    await expect(answers).toHaveCount(3);
+    // The thread above the answers is read on its own, after them.
+    await expect(dialog.getByText("The export button downloads")).toBeVisible();
+
+    const tabs = await box(dialog.getByRole("tablist"));
+    await expect
+      .poll(async () => (await box(field)).y - (tabs.y + tabs.height))
+      .toBeGreaterThanOrEqual(page.viewportSize()!.height / 2);
+    await expectOnScreen(page, answers);
+    await expectClearOfChat(page, answers);
+    const panel = dialog.getByRole("tabpanel", { name: "Action" });
+    const scrollers = () =>
+      panel.evaluate((root) =>
+        [...root.querySelectorAll("*")]
+          .filter(
+            (e) =>
+              ["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
+              e.scrollHeight > e.clientHeight + 1,
+          )
+          .map((e) => e.className),
+      );
+    expect(await scrollers()).toEqual([]);
+    // Only the dialog's own 12px on each side lie between the screen and the answer box.
+    expect((await box(panel)).width).toBe(page.viewportSize()!.width - 24);
+    // Less a scrollbar, where the browser draws one that takes room. No gap beside a message.
+    const usable = await panel.evaluate((e) => e.clientWidth);
+    for (const bubble of [".wiv2-bubble-ai", ".wiv2-bubble-human"])
+      expect((await box(panel.locator(bubble).filter({ visible: true }).first())).width).toBe(
+        usable,
+      );
+    const titleHeight = (await box(heading)).height;
+    const empty = await box(field);
+    const [merge, needsWork, reject] = await Promise.all(
+      ["Merge", "Needs Work", "Reject"].map((name) =>
+        box(dialog.getByRole("button", { name, exact: true })),
+      ),
+    );
+    expect(merge.width).toBeCloseTo(empty.width, 0);
+    expect(needsWork.y).toBe(reject.y);
+    expect(needsWork.y).toBeGreaterThanOrEqual(merge.y + merge.height);
+    for (const answer of await answers.all())
+      expect((await box(answer)).height).toBeGreaterThanOrEqual(44);
+    expect(empty.height).toBe(44);
+
+    await field.fill("One more line\n".repeat(3));
+    const grown = (await box(field)).height;
+    expect(grown).toBeGreaterThan(empty.height);
+    await field.fill("One more line\n".repeat(30));
+    expect((await box(field)).height).toBeGreaterThan(30 * 16);
+    expect(await scrollers()).toEqual([]);
+    expect(await field.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    await field.fill("");
+
+    const expectThumbSized = async (controls: Locator) => {
+      for (const control of await controls.all())
+        expect((await box(control)).height, await control.innerText()).toBeGreaterThanOrEqual(44);
+    };
+    const press = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+    const confirmation = (name: string) =>
+      dialog.getByRole("button", { name: new RegExp(`^(${name}|Cancel)$`) });
+    await press("Merge");
+    await expectThumbSized(confirmation("Confirm Merge"));
+    await expectThumbSized(dialog.locator(".merge-confirm-option"));
+    await press("Cancel");
+    await press("Needs Work");
+    await expectThumbSized(confirmation("Needs Work"));
+    await press("Cancel");
+
+    await dialog.getByRole("tab", { name: "Overview" }).click();
+    expect((await box(heading)).height).toBe(titleHeight);
+    expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+    server.items[0].humanFeedbackReason = "Node Failed";
+    server.runs[0] = {
+      ...server.runs[0],
+      currentNodeId: "build",
+      waitingRunNodeId: null,
+      nodes: visits(["build", LoopRunNodeStatus.Failed]).map((n) => ({
+        ...n,
+        error: "Assertion failed in the export test\n".repeat(40),
+      })),
+    };
+    await page.reload();
+    await dialog.getByRole("tab", { name: "Action" }).click();
+    await expectClearOfChat(page, dialog.getByRole("button", { name: /^(Retry|Resume) node$/ }));
+    expect(await scrollers()).toEqual([]);
+    await press("Retry node");
+    await expectThumbSized(confirmation("Confirm retry"));
+    await expectThumbSized(dialog.locator(".wiv2-footer .btn"));
+  },
+);
+
+test.describe("work item dialog, Runs", () => {
+  test.beforeEach(async ({ server, page }) => {
+    // The map is fitted to the nodes the run visited, so the run visits every one.
+    const steps = ["start", "plan", "unused", "build", "test", "cleanup"];
+    server.items = [workItem({ status: WorkItemStatus.Done, description })];
+    server.loops[0] = { ...server.loops[0], ...graph };
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.Completed,
+        completedAt: "2026-06-01T11:00:00Z",
+        currentNodeId: "cleanup",
+        nodes: visits(
+          ...steps.map((id): [string, LoopRunNodeStatus] => [id, LoopRunNodeStatus.Succeeded]),
+        ),
+      }),
+    ];
+    // As an operator does: the dialog opens on another tab, then Runs.
+    await page.goto("/taskboard/wi-1");
+    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The map is there, hidden, before the tab is opened.
+    await expect(page.locator(".wiv2-run-map .loop-node")).toHaveCount(graph.nodes.length);
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+  });
+
+  test("the run loop map is at least 200px high", async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    expect((await box(map)).height).toBeGreaterThanOrEqual(200);
+  });
+
+  test("every node lies inside the map's visible area", { tag: "@phone" }, async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    await expectInside(map.locator(".loop-node"), map);
+  });
+
+  test("a view the person panned stays put across tab switches and resizes", async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expectInside(map.locator(".loop-node"), map);
+    const first = map.locator(".loop-node").first();
+    const fitted = await box(first);
+    const area = await box(map);
+    // An empty corner of the map, so the drag takes the view and not a node.
+    await page.mouse.move(area.x + 10, area.y + area.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 90, area.y + area.height - 40, { steps: 5 });
+    await page.mouse.up();
+    const panned = await box(first);
+    expect(panned.x).toBeGreaterThan(fitted.x + 50);
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+    await expect(first).toBeVisible();
+    expect(await box(first)).toEqual(panned);
+
+    // A resize is what would fit the map again.
+    const inMap = async () => {
+      const [node, frame] = [await box(first), await box(map)];
+      return { x: node.x - frame.x, y: node.y - frame.y, width: node.width, frame: frame.width };
+    };
+    const before = await inMap();
+    const screen = page.viewportSize()!;
+    await page.setViewportSize({ width: screen.width - 300, height: screen.height });
+    await expect.poll(async () => (await inMap()).frame).toBeLessThan(before.frame);
+    // The map learns its new size in one frame, so a fit would be drawn by the second.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const after = await inMap();
+    expect(after).toEqual({ ...before, frame: after.frame });
+  });
+
+  test(
+    "the open ••• menu of a run lies inside the screen",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      // A parked run has the buttons that wrap ••• towards the left of a phone.
+      server.runs[0] = { ...server.runs[0], status: LoopRunStatus.WaitingHuman, completedAt: null };
+      await page.reload();
+      await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+      await page.getByRole("button", { name: "Run actions" }).click();
+      const menu = page.getByRole("menu", { name: "Run actions" });
+      await expectOnScreen(page, menu);
+      await expectOnScreen(page, menu.getByRole("menuitem"));
+    },
+  );
+
+  test("Expand opens and closes the large map", async ({ page }) => {
+    const enlarged = page.getByRole("dialog", { name: "Loop map of this run, enlarged" });
+    await page.getByRole("button", { name: "Expand" }).click();
+    const large = await box(enlarged);
+    expect(large.width).toBeGreaterThan(page.viewportSize()!.width * 0.8);
+    expect(large.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
+    await expect(enlarged.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    await enlarged.getByRole("button", { name: "Close map" }).click();
+    await expect(enlarged).toBeHidden();
+  });
+});
+
+test("a card dropped on the Work queue without a loop goes back and says why", async ({
+  server,
+  page,
+}) => {
+  server.items = [
+    workItem({ status: WorkItemStatus.Backlog, currentLoopRunId: null, latestLoopRunId: null }),
+  ];
+  await page.route("**/api/v1/workitems/*/transition", (route) =>
+    route.fulfill({ status: 400, json: { error: "Pick a loop first." } }),
+  );
+  await page.goto("/taskboard");
+  const column = (status: string) => page.locator(`.taskboard-column[data-status="${status}"]`);
+  const card = column("Backlog").getByText(server.items[0].title);
+
+  await card.dragTo(column("WorkQueue"));
+
+  await expect(page.getByText("Pick a loop first.")).toBeVisible();
+  await expect(card).toBeVisible();
+});
+
+test("an agent opens in the run's terminal from the Container tab", async ({ server, page }) => {
+  server.items = [workItem({ status: WorkItemStatus.HumanFeedback, worktreePath: "/work/tree" })];
+  server.runs = [
+    runOf({
+      status: LoopRunStatus.WaitingHuman,
+      nodes: visits(["start", LoopRunNodeStatus.Succeeded]),
+    }),
+  ];
+  server.answerAgentTerminalOptions({
+    agents: [
+      {
+        id: "agent-1",
+        name: "Claude",
+        cli: "Claude Code",
+        unavailableReason: null,
+        sessions: [],
+      },
+    ],
+    preselectedAgentId: "agent-1",
+    unavailableReason: null,
+  });
+  const opened: URL[] = [];
+  await page.routeWebSocket(/\/agent-terminal\?/, (socket) => {
+    opened.push(new URL(socket.url()));
+    socket.send("agent ready");
+  });
+  await page.goto("/taskboard/wi-1");
+  await page.getByRole("tab", { name: "Container" }).click();
+  await page.getByRole("button", { name: "Open agent" }).click();
+
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+
+  const terminal = page.getByRole("group", { name: /Agent terminal for Claude/ });
+  await expect(terminal).toContainText("agent ready");
+  await expectInside(terminal, page.getByRole("tabpanel", { name: "Container" }));
+  expect((await box(terminal)).height).toBeGreaterThan(200);
+  // One socket per open: a second would be refused while the first holds the run.
+  expect(opened.map((url) => url.searchParams.get("agentId"))).toEqual(["agent-1"]);
+});

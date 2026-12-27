@@ -1,0 +1,135 @@
+.setup-checklist {
+  max-width: 720px;
+  margin: 1.5rem auto;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.setup-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.setup-header h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+
+.setup-progress {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.setup-bar {
+  height: 6px;
+  margin: 0.75rem 0 1rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.setup-bar-fill {
+  height: 100%;
+  background: var(--success);
+  transition: width 0.2s;
+}
+
+.setup-error {
+  color: var(--danger-text, #fca5a5);
+  font-size: var(--fs-sm);
+}
+
+.setup-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.setup-tick {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.setup-tick.is-done {
+  border-color: var(--success);
+  background: var(--success);
+  color: #fff;
+}
+
+.setup-step-body {
+  min-width: 0;
+}
+
+.setup-step-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--fs-md);
+}
+
+.setup-step.is-done .setup-step-title {
+  color: var(--text-2);
+}
+
+.setup-step-body p {
+  margin: 0 0 0.5rem;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.setup-loops {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  font-size: var(--fs-sm);
+}
+
+.setup-dismiss {
+  display: block;
+  margin: 1.5rem 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.setup-dismiss:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.setup-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

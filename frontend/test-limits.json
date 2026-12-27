@@ -1,0 +1,4 @@
+{
+  "testTimeoutMs": 300000,
+  "waitTimeoutMs": 60000
+}

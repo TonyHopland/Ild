@@ -5,7 +5,7 @@ namespace ILD.Api.Contracts;
 
 /// <summary>
 /// The single HTTP shaping of a <see cref="PullBranchResult"/>, shared by the human
-/// surface (<c>WorkItemsController</c>) and the agent surface (<c>AgentController</c>)
+/// surface (<c>WorkItemsController</c>) and the agent surface (<c>AgentWorktreeController</c>)
 /// so the same pull can never be reported two different ways.
 /// </summary>
 public static class PullBranchHttpResult

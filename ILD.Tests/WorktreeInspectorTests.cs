@@ -9,7 +9,6 @@ using Moq;
 
 namespace ILD.Tests;
 
-[Collection(GitBundleScratchCollection.Name)]
 public sealed class WorktreeInspectorTests : IDisposable
 {
     private const string ItemId = "wi-1";

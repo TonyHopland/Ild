@@ -1,6 +1,4 @@
 using ILD.Core.Services.RunHosts.Local;
-using System.Net;
-using System.Net.Sockets;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using Microsoft.Extensions.Configuration;
@@ -36,14 +34,14 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private WorktreePreviewService BuildService()
+    private WorktreePreviewService BuildService(string? proxyBase = null)
     {
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
         _service = new WorktreePreviewService(
             factory.Object,
             new ConfigurationBuilder().Build(),
-            PreviewProxyBase.Disabled,
+            PreviewProxyBase.Parse(proxyBase),
             NullLogger<WorktreePreviewService>.Instance, new PreviewDataClaims(), LocalRunHost.Shared);
         return _service;
     }
@@ -77,7 +75,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   {
                     "name": "app",
                     "port": "frontend",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "public": true,
@@ -85,8 +83,9 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   },
                   {
                     "name": "api",
+                    "hostname": "backend",
                     "port": "backend",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/",
                     "public": {{(alsoPublic == "api" ? "true" : "false")}}
@@ -94,7 +93,7 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
                   {
                     "name": "work-item-server",
                     "port": "workitems",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "PORT=${PORT} {{command}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/"
                   }
@@ -124,6 +123,19 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         // Host rewriting is on unless a service opts out, because host-checking dev
         // servers reject the preview hostname outright.
         Assert.True(target.RewriteHost);
+    }
+
+    [Fact]
+    public async Task A_hostname_resolves_to_the_service_that_has_it()
+    {
+        WriteConfig();
+        var service = BuildService("http://ild.test");
+        var started = await service.StartAsync(_worktree, cancellationToken: TestContext.Current.CancellationToken);
+
+        var target = await service.ResolvePreviewTargetAsync("Backend", WorkItemsPointingAtThisWorktree(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PreviewTargetOutcome.Resolved, target.Outcome);
+        Assert.Equal(started.Services.Single(s => s.Name == "api").Port, target.Port);
     }
 
     [Theory]
@@ -340,14 +352,5 @@ public class WorktreePreviewServiceProxyTargetTests : IDisposable
         // Both forms: one filters the collection, the other scans it.
         Assert.Equal(PreviewTargetOutcome.Resolved, (await service.ResolvePreviewTargetAsync("wi-7", workItems, TestContext.Current.CancellationToken)).Outcome);
         Assert.Equal(PreviewTargetOutcome.Resolved, (await service.ResolvePreviewTargetAsync("wi-7-api", workItems, TestContext.Current.CancellationToken)).Outcome);
-    }
-
-    private static int FindFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

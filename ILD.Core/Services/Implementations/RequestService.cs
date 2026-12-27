@@ -14,9 +14,12 @@ namespace ILD.Core.Services.Implementations;
 public sealed class RequestService : IRequestService
 {
     private const string LinkChanged = "The work item's linked issue changed, so the comment was not posted.";
-    private const string Unexpected = "Doing what was asked failed unexpectedly. Nothing is known to have been done.";
+    private const string Unexpected = "This failed unexpectedly, and part of it may have been done. Check before asking for it again.";
     private const string LeftTheAsk = "The run has left the question this was asked at, so nothing was sent.";
-    private const string WorkItemServerUnreachable = "The WorkItem server cannot be reached; nothing was changed. Try again.";
+    private const string WorkItemServerUnreachable = "The WorkItem Server cannot be reached; nothing was changed. Try again.";
+
+    private const string OfAnotherServer =
+        "This request is about a work item on another WorkItem Server than the one ILD uses now, so nothing was done. It can be decided once ILD uses that server again.";
 
     private readonly IRequestStore _requests;
     private readonly IRequestEvents _events;
@@ -29,12 +32,14 @@ public sealed class RequestService : IRequestService
     private readonly IEventLogService? _eventLog;
     private readonly ILogger<RequestService>? _logger;
     private readonly IServiceProvider? _services;
+    private readonly IWorkItemClaims? _claims;
 
     public RequestService(
         IRequestStore requests, IRequestEvents events, IWorkItemManager workItems, IIssueTracker tracker,
         IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs,
-        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null, IServiceProvider? services = null)
+        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null, IServiceProvider? services = null, IWorkItemClaims? claims = null)
     {
+        _claims = claims;
         _logger = logger;
         _services = services;
         _queue = new PrWriteQueueEditor(runs, notifier);
@@ -119,6 +124,10 @@ public sealed class RequestService : IRequestService
         }
         if (request.State != RequestStates.Pending)
             return new(RequestDecisionOutcome.NotPending, request);
+        if (await _requests.IsOfAnotherServerAsync(request, ct))
+            return new(RequestDecisionOutcome.StillPending, request, OfAnotherServer);
+
+        await RequireNoOtherHolderAsync(request, ct);
 
         // Claimed before acting so that of two approvals only one acts; a refused or failed action gives the claim back.
         if (await _requests.ClaimApprovalAsync(id, DeciderName(decider), approvedPayload, ct, DeciderKind(decider)) == 0)
@@ -129,6 +138,12 @@ public sealed class RequestService : IRequestService
         try
         {
             applied = await ApplyAsync(request, decider, releasedBy, input);
+        }
+        catch (Exception ex) when (ex is WorkItemClaimedException or WorkItemServerNoAnswerException)
+        {
+            await _requests.RevertToPendingAsync(id, ex.Message, CancellationToken.None);
+            await _events.DecidedAsync((await _requests.GetAsync(id, CancellationToken.None))!);
+            throw;
         }
         catch
         {
@@ -154,7 +169,16 @@ public sealed class RequestService : IRequestService
             applied.Error is null ? RequestDecisionOutcome.Approved
                 : after.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending
                 : RequestDecisionOutcome.Stale,
-            after, applied.Error);
+            after, applied.Error, applied.Code);
+    }
+
+    /// <summary>
+    /// Another ILD holds the item, or the server does not say: the decision throws that and the request stays as it is. Asked before
+    /// the request is claimed, so that a run which is ended because it lost the item still takes its pending requests with it.
+    /// </summary>
+    private async Task RequireNoOtherHolderAsync(Request request, CancellationToken ct)
+    {
+        if (_claims is not null && request.WorkItemId is { } workItemId) await _claims.RequireUnlessGoneAsync(workItemId, ct: ct);
     }
 
     public async Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct)
@@ -164,6 +188,10 @@ public sealed class RequestService : IRequestService
             return new(RequestDecisionOutcome.NotHuman, found);
         if (found is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
+        if (request.State == RequestStates.Pending && await _requests.IsOfAnotherServerAsync(request, ct))
+            return new(RequestDecisionOutcome.StillPending, request, OfAnotherServer);
+        if (request.Kind == RequestKinds.OpenPr && request.State == RequestStates.Pending)
+            await RequireNoOtherHolderAsync(request, ct);
         if (await _requests.RejectAsync(id, reason, DeciderName(decider), ct, DeciderKind(decider)) == 0)
             return await RefusedAsync(id, ct);
 
@@ -174,7 +202,8 @@ public sealed class RequestService : IRequestService
             await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
             var reopened = (await _requests.GetAsync(id, CancellationToken.None))!;
             await _events.DecidedAsync(reopened);
-            return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered);
+            return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered,
+                undelivered == AgentTerminalOpenException.Text ? AgentTerminalOpenException.Code : null);
         }
 
         await _queue.RemoveHeldByAsync(request);
@@ -188,8 +217,11 @@ public sealed class RequestService : IRequestService
     /// </summary>
     public async Task<RequestDecision> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct)
     {
-        if (await _requests.GetAsync(id, ct) is { Kind: RequestKinds.OpenPr, State: RequestStates.Pending } openPr
-            && openPr.RequesterKind == requesterKind && openPr.RequesterId == requesterId)
+        var own = await _requests.GetAsync(id, ct) is { State: RequestStates.Pending } found
+            && found.RequesterKind == requesterKind && found.RequesterId == requesterId ? found : null;
+        if (own is not null && await _requests.IsOfAnotherServerAsync(own, ct))
+            return new(RequestDecisionOutcome.StillPending, own, OfAnotherServer);
+        if (own is { Kind: RequestKinds.OpenPr } openPr)
             return new(RequestDecisionOutcome.CannotWithdraw, openPr, "A request to open a pull request is answered by a person; it cannot be taken back.");
         if (await _requests.WithdrawAsync(id, requesterKind, requesterId, ct) == 0)
             return await RefusedAsync(id, ct);
@@ -200,10 +232,11 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>The ask to open a pull request that the run is parked on at this visit, if it has one: nothing else answers it.</summary>
-    public async Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct)
+    public async Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, Guid? expectedRunNodeId, CancellationToken ct)
     {
         if (await _runs.GetByIdAsync(runId) is not { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } run
-            || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit)
+            || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit
+            || (expectedRunNodeId is { } expected && visit.Id != expected))
             return null;
 
         // An ask made with no visit recorded is the run's ask while it is parked here.
@@ -285,7 +318,7 @@ public sealed class RequestService : IRequestService
         if (workItem.IssueUrl != payload.IssueUrl)
             return new(LinkChanged);
 
-        var posted = await _tracker.CommentAsync(workItem.RepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
+        var posted = await _tracker.CommentAsync(workItem.IssueRepositoryId, payload.IssueUrl, payload.Body, CancellationToken.None);
         return posted.Ok ? new(null, posted.Url) : new(posted.Message ?? "The provider refused the comment.");
     }
 
@@ -304,6 +337,14 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
+        }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -347,9 +388,17 @@ public sealed class RequestService : IRequestService
         {
             return WorkItemServerUnreachable;
         }
+        catch (AgentTerminalOpenException ex)
+        {
+            return ex.Message;
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return ex.Message;
+        }
     }
 
-    /// <summary>A failed call or a timeout of the WorkItem server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
+    /// <summary>A failed call or a timeout of the WorkItem Server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
     private static bool IsOutage(Exception ex)
         => ex is HttpRequestException or TaskCanceledException;
 
@@ -363,6 +412,14 @@ public sealed class RequestService : IRequestService
                 ? null
                 : await _workItems.MergePullRequestAsync(decider, request.WorkItemId, payload.DeleteBranch, payload.HeadSha);
         }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
+        }
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
@@ -372,7 +429,7 @@ public sealed class RequestService : IRequestService
         if (result.Merged || result.FiredEdge == LoopOutputs.OnMerged)
             return new(null, payload.PrUrl);
         if (result.FiredEdge is { } fired)
-            return new($"The run continued along {fired} instead of merging.");
+            return new($"The pull request was not merged: the run went on along {fired} to deal with it.");
         return new(result.Error ?? "The pull request was not merged.", KeepPending: !result.NoLongerHolds);
     }
 
@@ -391,7 +448,7 @@ public sealed class RequestService : IRequestService
                     return new("The question this answer was for is no longer open, so nothing was sent.");
                 if (await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
                     return new(notWired + " Nothing was sent.");
-                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)
+                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, null, CancellationToken.None) is not { } openPr)
                     return new("The ask to open the pull request is being decided right now, so nothing was sent; approve this again once it is settled.", KeepPending: true);
                 if (openPr.RunNodeId is { } asked && asked != payload.RunNodeId)
                     return new("The question this answer was for is no longer open, so nothing was sent.");
@@ -399,7 +456,7 @@ public sealed class RequestService : IRequestService
                 return rejected.Outcome switch
                 {
                     RequestDecisionOutcome.Rejected => new(null),
-                    RequestDecisionOutcome.StillPending => new(rejected.Error, KeepPending: true),
+                    RequestDecisionOutcome.StillPending => new(rejected.Error, KeepPending: true, Code: rejected.Code),
                     _ => new(rejected.Error ?? "The question this answer was for is no longer open, so nothing was sent."),
                 };
             }
@@ -416,6 +473,14 @@ public sealed class RequestService : IRequestService
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
+        }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -456,7 +521,7 @@ public sealed class RequestService : IRequestService
         };
     }
 
-    /// <summary>Applies the edit if the item still holds what it did when asked, atomically on the WorkItem server.</summary>
+    /// <summary>Applies the edit if the item still holds what it did when asked, atomically on the WorkItem Server.</summary>
     private async Task<Applied> EditWorkItemAsync(Request request, WorkItemActor decider)
     {
         if (request.WorkItemId is null)
@@ -500,7 +565,7 @@ public sealed class RequestService : IRequestService
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
-                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
+                issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
                 issueLinkChecked: request.WriteUnansweredAt is not null);
             var created = $"Created work item {id}";
             var notAdded = await AddDependenciesAsync(actor, id, payload.Dependencies ?? []);
@@ -510,6 +575,10 @@ public sealed class RequestService : IRequestService
         {
             return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
+        catch (Exception ex) when (ex is RepositoryAddressException or IssueLinkRefusedException)
+        {
+            return new(ex.Message, KeepPending: true);
+        }
         catch (InvalidOperationException ex)
         {
             return new(ex.Message);
@@ -517,7 +586,7 @@ public sealed class RequestService : IRequestService
         catch (WorkItemCreateRefusedException ex)
         {
             // Answered, so this approval made nothing; the person may fix what was refused (an API key, say) and approve again.
-            return new($"The WorkItem server refused to create the work item: {ex.Message}", KeepPending: true);
+            return new($"The WorkItem Server refused to create the work item: {ex.Message}", KeepPending: true);
         }
         catch (WorkItemCreateUnansweredException ex)
         {
@@ -532,7 +601,7 @@ public sealed class RequestService : IRequestService
     }
 
     private const string CreateMayHaveBeenMade =
-        "The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.";
+        "The WorkItem Server cannot be reached, so the work item may have been created. Approve again to finish.";
 
     /// <summary>The work item exists by now, so a dependency that cannot be added is reported in the outcome and never makes the request ask to be approved again.</summary>
     private async Task<List<string>> AddDependenciesAsync(WorkItemActor actor, string id, IEnumerable<string> dependencies)
@@ -587,6 +656,18 @@ public sealed class RequestService : IRequestService
                 { Result: RunControlResult.WorkItemNotFound } => new("The work item no longer exists."),
                 var refused => new(refused.Error ?? $"The {payload.Action} was refused."),
             };
+        }
+        catch (AgentTerminalOpenException ex)
+        {
+            return TerminalOpen(ex);
+        }
+        catch (RunBeingRemovedException ex)
+        {
+            return BeingRemoved(ex);
+        }
+        catch (LoopRequiredException ex)
+        {
+            return new(ex.Message);
         }
         catch (Exception ex) when (IsOutage(ex))
         {
@@ -702,5 +783,10 @@ public sealed class RequestService : IRequestService
 
     /// <param name="Error">Why it was not done; null when it was.</param>
     /// <param name="KeepPending">An error that is not final: the request stays pending.</param>
-    private readonly record struct Applied(string? Error, string? Outcome = null, bool KeepPending = false);
+    private readonly record struct Applied(string? Error, string? Outcome = null, bool KeepPending = false, string? Code = null);
+
+    // Not final: a removal can fail, which leaves the run parked and still to be decided for.
+    private static Applied BeingRemoved(RunBeingRemovedException ex) => new(ex.Message, KeepPending: true);
+
+    private static Applied TerminalOpen(AgentTerminalOpenException ex) => new(ex.Message, KeepPending: true, Code: AgentTerminalOpenException.Code);
 }

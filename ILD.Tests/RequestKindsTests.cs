@@ -508,7 +508,7 @@ public sealed class RequestKindsTests : IDisposable
     {
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item, Title = "Old", Description = "d", Tags = [] });
         _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync(dependsOn.Select(d => new WorkItemView { Id = d, Title = d }).ToList());
-        var service = new WorkItemEditRequestService(_manager.Object, _asker, NoIssueLinks.Instance);
+        var service = new WorkItemEditRequestService(_manager.Object, _asker, NoIssueLinks.Instance, new TestDb().Providers);
         var result = await service.AskAsync(
             Item, new AgentWorkItemEditRequest { Title = title, AddDependencies = add, RemoveDependencies = remove, Rationale = "clearer" }, proposer ?? _grant, Ct);
         Assert.Equal(WorkItemEditRequestOutcome.Created, result.Outcome);

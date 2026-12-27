@@ -99,6 +99,13 @@ public sealed record ExtraCliArgsRules
     /// </summary>
     public required bool AttachedShortValues { get; init; }
 
+    /// <summary>
+    /// For the flags a user may set that the CLI spells two ways (short and long, or two
+    /// long ones), from its <c>--help</c>: each other spelling to the one that merging
+    /// counts it as. Null when it has none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? LongForms { get; init; }
+
     /// <summary>No type-specific rules.</summary>
     public static ExtraCliArgsRules None { get; } = new()
     {

@@ -58,10 +58,10 @@ public class WorkItemSchedulerPauseTests
             NullLogger<WorkItemScheduler>.Instance,
             TimeProvider.System);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         await scheduler.StartAsync(cts.Token);
 
-        try { await tcs.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken); }
+        try { await tcs.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken); }
         finally { await scheduler.StopAsync(CancellationToken.None); }
 
         Assert.All(claimReadyValues, v => Assert.False(v));
@@ -109,9 +109,9 @@ public class WorkItemSchedulerPauseTests
         var scheduler = new WorkItemScheduler(
             sp.GetRequiredService<IServiceScopeFactory>(), monitor, log, TimeProvider.System);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
         await scheduler.StartAsync(cts.Token);
-        try { await tcs.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken); }
+        try { await tcs.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken); }
         finally { await scheduler.StopAsync(CancellationToken.None); }
 
         Assert.Contains(log.Entries, m =>

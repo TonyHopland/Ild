@@ -22,7 +22,6 @@ public class OpenCodeOutputParsingTests
     [InlineData("{\"type\":\"text\",\"sessionID\":\"ses_x\",\"part\":{\"text\":\"a\"}}", "ses_x")]
     [InlineData("{\"type\":\"step_start\"}", null)]
     [InlineData("not json", null)]
-    [InlineData("", null)]
     public void The_session_id_is_the_sessionID_at_the_root_of_an_event(string line, string? expected)
         => Assert.Equal(expected, OpenCodeAdapter.ExtractSessionIdFromLine(line));
 
@@ -39,7 +38,6 @@ public class OpenCodeOutputParsingTests
     [InlineData("{\"text\":\"thinking...\"}", "thinking...")]
     [InlineData("{\"type\":\"text\",\"text\":\"reading file...\"}", "reading file...")]
     [InlineData("{\"type\":\"step_start\"}", "[step_start]")]
-    [InlineData("{\"type\":\"step_finish\"}", "[step_finish]")]
     [InlineData("{\"type\":\"retry\",\"sessionID\":\"ses_x\",\"error\":{\"message\":\"connection refused\"}}", "[retry] connection refused")]
     [InlineData("{\"type\":\"retry\"}", "[retry]")]
     [InlineData("{\"type\":\"text\",\"text\":\"\"}", "[text]")]

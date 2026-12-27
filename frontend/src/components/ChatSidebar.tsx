@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNow } from "../hooks/useNow";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { chatService } from "../services/auth";
 import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
 import ChatStatusIcons from "./ChatStatusIcons";
-import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
+import { NeedsYouButton, NeedsYouMark, UnreadDot, WorkingDot } from "./ChatMarks";
+import { RenameForm, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
@@ -30,6 +32,7 @@ function ChatSessionRow({
   menuOpen,
   onMenu,
   onOpen,
+  onShowRequest,
   onDelete,
   renameChat,
   renaming,
@@ -48,6 +51,7 @@ function ChatSessionRow({
   menuOpen: boolean;
   onMenu: (chatSessionId: string, open: boolean) => void;
   onOpen: () => void;
+  onShowRequest: () => void;
   onDelete: () => void;
   renameChat: RenameChat;
   renaming: boolean;
@@ -95,10 +99,8 @@ function ChatSessionRow({
         )}
         <span className="chat-history-name">{name}</span>
         {chat.hasUnread && <UnreadDot />}
-        {chat.isBusy && (!current || full) && (
-          <span className="chat-busy" role="img" aria-label="Working" />
-        )}
-        {chat.needsYou && <span className="chat-needs-you" role="img" aria-label="Needs you" />}
+        {chat.isBusy && (!current || full) && <WorkingDot />}
+        {selecting && chat.needsYou && <NeedsYouMark />}
       </span>
       <span className="chat-history-meta">
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
@@ -156,6 +158,7 @@ function ChatSessionRow({
           >
             {content}
           </button>
+          {chat.needsYou && <NeedsYouButton onClick={onShowRequest} />}
           <div
             className="chat-row-actions"
             ref={actionsRef}
@@ -318,6 +321,7 @@ export default function ChatSidebar({
   currentChatId,
   full,
   onOpen,
+  onShowRequest,
   onNewChat,
   onDelete,
   onDeleteMany,
@@ -334,6 +338,8 @@ export default function ChatSidebar({
   /** Fills the panel rather than sitting beside the chat. */
   full: boolean;
   onOpen: (chatSessionId: string) => void;
+  /** The "Needs you" mark was clicked: open the chat at its pending request. */
+  onShowRequest: (chatSessionId: string) => void;
   onNewChat: () => void;
   onDelete: (chatSessionId: string) => void;
   onDeleteMany: (chatSessionIds: string[]) => void;
@@ -358,18 +364,13 @@ export default function ChatSidebar({
     query: string;
     ids: Set<string> | null;
   } | null>(null);
-  const [now, setNow] = useState(Date.now);
+  const now = useNow(CLOCK_TICK_MS);
   const term = query.trim();
   // The row whose actions are showing. A row closes only its own, so a close that
   // lands after another row has opened leaves that one alone.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const onMenu = useCallback((chatSessionId: string, open: boolean) => {
     setMenuFor((shown) => (open ? chatSessionId : shown === chatSessionId ? null : shown));
-  }, []);
-
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
-    return () => clearInterval(tick);
   }, []);
 
   useEffect(() => {
@@ -550,6 +551,7 @@ export default function ChatSidebar({
                 menuOpen={menuFor === c.id}
                 onMenu={onMenu}
                 onOpen={() => onOpen(c.id)}
+                onShowRequest={() => onShowRequest(c.id)}
                 onDelete={() => onDelete(c.id)}
                 renameChat={renameChat}
                 renaming={renamesInFlight.has(c.id)}

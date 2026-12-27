@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
@@ -47,6 +48,11 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRequestEvents? _requestEvents;
     private readonly ProviderAutoMergeCancels _cancels;
+    private readonly IProviderStore? _providers;
+    private readonly IRepositoryManager? _repositories;
+    private readonly IWorkItemClaims? _claims;
+
+    private readonly AgentTerminalHolds _holds;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -54,13 +60,21 @@ public sealed class PrStatusPollService : IPrStatusPollService
         ILoopEngine engine,
         IRunNotifier notifier,
         ILogger<PrStatusPollService> log,
+        AgentTerminalHolds holds,
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
         IWorkItemNotifier? boardNotifier = null,
         IWorkItemChangeFeed? changeFeed = null,
         IRequestEvents? requestEvents = null,
-        ProviderAutoMergeCancels? cancels = null)
+        ProviderAutoMergeCancels? cancels = null,
+        IProviderStore? providers = null,
+        IRepositoryManager? repositories = null,
+        IWorkItemClaims? claims = null)
     {
+        _claims = claims;
+        _providers = providers;
+        _repositories = repositories;
+        _holds = holds;
         _runs = runs;
         _remote = remote;
         _engine = engine;
@@ -106,6 +120,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
     private async Task PollRunAsync(LoopRun run, CancellationToken ct)
     {
+        // Left as it is until the agent terminal closes: with nothing stored, what happened meanwhile is still new then.
+        if (_holds.IsHeld(run.Id))
+            return;
+
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
         var prNumber = RemotePrUrl.ExtractPrNumber(run.PrUrl);
         if (repoUrl is null || prNumber is null)
@@ -116,18 +134,27 @@ public sealed class PrStatusPollService : IPrStatusPollService
             return;
 
         // A push by the PR node cleared the stored result and recorded the commit it
-        // pushed. Until the forge reports that commit as the head, this read may still
-        // describe the previous one, so the whole tick waits: nothing stored, no edge,
-        // no merge, no event. There is no timeout; a head that never matches (a force
-        // push over that commit) leaves the card blank until a person steps in.
+        // pushed. Until the forge reports that commit, or one that moved past it, as the
+        // head, this read may still describe the previous one, so the whole tick waits:
+        // nothing stored, no edge, no merge, no event. A merged or closed pull request
+        // does not wait, but is read without its CI result. There is no timeout; a head
+        // forced back to an older commit waits until the pull request is merged or closed.
         if (run.PrPushedCommit is { } pushed)
         {
-            if (!string.Equals(snapshot.HeadSha, pushed, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(snapshot.HeadSha, pushed, StringComparison.OrdinalIgnoreCase)
+                || await HasMovedPastAsync(run, snapshot.HeadSha, pushed, ct))
+            {
+                await _runs.ClearPrPushedCommitAsync(run.Id, pushed);
+                run.PrPushedCommit = null;
+            }
+            else if (snapshot.Merged || !string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
+                snapshot = snapshot with { Ci = RemotePrCiStatus.None, FailedChecks = [] };
+            else
                 return;
-            await _runs.ClearPrPushedCommitAsync(run.Id, pushed);
-            run.PrPushedCommit = null;
         }
 
+        if (snapshot.Merged && !run.IsPrMerged)
+            await RecordMergeAsync(run);
         await StaleMergeRequestsAsync(run.WorkItemId, snapshot);
 
         var runNode = await ResolveRunNodeAsync(run);
@@ -172,7 +199,14 @@ public sealed class PrStatusPollService : IPrStatusPollService
             && announced != ChecksMarker(snapshot.HeadSha, standing);
         if (announce)
             announced = ChecksMarker(snapshot.HeadSha!, standing!);
-        var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
+        string Baseline(IEnumerable<string> states) => string.Join(",", announced is null ? states : states.Append(announced));
+        // A newly true state with an edge counts as seen only once the run was told: the run leaves the node on it, and
+        // parking there again resets the baseline, so an interruption before that tells it again and nothing else does.
+        var storedStates = Baseline(newStates.Where(s => !(newlyTrue.Contains(s) && connected.Contains(s))));
+        // Claimed before the baseline moves, so no terminal opens between recording a state and acting on it.
+        using var advancing = _holds.TryAdvance(run.Id);
+        if (advancing is null)
+            return;
         if (!await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, storedStates))
             return;
         // Later code in this pass reads these; the store has already written them.
@@ -185,7 +219,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // A run with no ledger yet records what is already on the pull request
         // and fires nothing this tick, whichever edge wins below.
         if (review is { Seeding: true })
-            await RecordHandoverAsync(run, review);
+            await RecordHandoverAsync(_runs, run.Id, review);
 
         // Ahead of the edges, so on the tick the pull request may be merged one
         // that went true alongside (a green CI, an approval) cannot take the
@@ -195,6 +229,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         switch (await TryAutoMergeAsync(run, snapshot, repoUrl, prNumber))
         {
             case AutoMergeOutcome.Merged:
+                // All of it seen: a read lagging behind the merge must not fire on what was true before it.
+                await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, Baseline(newStates));
                 return;
             case AutoMergeOutcome.HeadMoved:
                 // This snapshot, and the edge states worked out from it, belong to a commit that is
@@ -216,67 +252,85 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (review is { Seeding: false } && review.Decision.Items.Count > 0)
             candidates.Add(LoopOutputs.OnComment);
 
-        // Only the round that is actually being handed the items consumes them:
-        // a higher-priority state winning this tick leaves them outstanding.
-        string? detail = null;
-        IReadOnlyList<RemotePrReviewItem> handedItems = Array.Empty<RemotePrReviewItem>();
-        if (PrNodeEdges.HighestPriority(candidates) == LoopOutputs.OnComment)
-        {
-            // Describe what the WRITE handed over, not what this pass decided
-            // before the forge fetch. The write re-decides against the ledger as
-            // it stands, so the two disagree whenever the row moved inside that
-            // window — a drop putting a finding back, another writer taking one.
-            // Announcing the older batch records items as delivered that the
-            // agent was never told about, and on this head they never fire again.
-            // A write that never landed recorded nothing, so it consumed
-            // nothing, and this tick behaves exactly as it did before there was
-            // an effective batch to ask about.
-            var handed = await RecordHandoverAsync(run, review!) ?? review!.Decision.Items;
-            if (handed.Count == 0)
-            {
-                // The batch was gone by the time the write ran — another writer
-                // took it inside the window. Firing on_comment now would start a
-                // round on a reason naming findings it will never be handed, so
-                // it drops out of the running; but returning outright would
-                // strand whatever else went true this tick. The baseline was
-                // saved above, so an approval or a green CI that lost the
-                // priority contest to a batch which then vanished is already
-                // counted as seen, and nothing clears that until a re-park.
-                candidates.Remove(LoopOutputs.OnComment);
-            }
-            else
-            {
-                handedItems = handed;
-                detail = PrCommentDelivery.Describe(handed);
-            }
-        }
-
         var edge = PrNodeEdges.HighestPriority(candidates);
-        if (edge is null)
+        if (edge is LoopOutputs.OnRejected or LoopOutputs.OnComment)
         {
-            // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
-            if (announce)
-                await PublishChecksFinishedAsync(run, snapshot);
-            return;
+            // These two hand the run something that counts once, a comment or a person's review, so it is written
+            // with the signal: an interruption or a refusal leaves it to be handed over again.
+            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, async (row, runs) =>
+            {
+                // Only the round that is actually being handed the items consumes them:
+                // a higher-priority state winning this tick leaves them outstanding.
+                IReadOnlyList<RemotePrReviewItem> handed = Array.Empty<RemotePrReviewItem>();
+                if (edge == LoopOutputs.OnComment)
+                {
+                    // Describe what the WRITE handed over, not what this pass decided
+                    // before the forge fetch. The write re-decides against the ledger as
+                    // it stands, so the two disagree whenever the row moved inside that
+                    // window — a drop putting a finding back, another writer taking one.
+                    // Announcing the older batch records items as delivered that the
+                    // agent was never told about, and on this head they never fire again.
+                    // A write that never landed recorded nothing, so it consumed
+                    // nothing, and this tick behaves exactly as it did before there was
+                    // an effective batch to ask about.
+                    handed = await RecordHandoverAsync(runs, run.Id, review!) ?? review!.Decision.Items;
+                    if (handed.Count == 0)
+                    {
+                        // The batch was gone by the time the write ran — another writer
+                        // took it inside the window. Firing on_comment now would start a
+                        // round on a reason naming findings it will never be handed, so
+                        // it drops out of the running; but sending nothing outright would
+                        // strand whatever else went true this tick.
+                        candidates.Remove(LoopOutputs.OnComment);
+                        edge = PrNodeEdges.HighestPriority(candidates);
+                    }
+                }
+
+                return edge is null ? null : SignalFor(edge, row, snapshot, handed);
+            });
+        }
+        else if (edge is not null)
+        {
+            var (signal, byPerson) = SignalFor(edge, run, snapshot, Array.Empty<RemotePrReviewItem>());
+            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
         }
 
+        // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
+        if (edge is null && announce)
+            await PublishChecksFinishedAsync(run, snapshot);
+    }
+
+    /// <summary>
+    /// The signal for <paramref name="edge"/> and whether a person caused it. A person acting on the pull request is an
+    /// answer in the sense of ADR-0018 and refills the AI traversal budget as the run leaves the node; a bot's review, a
+    /// failing check or a conflict is not. A review that does is counted on <paramref name="row"/>, so it refills once.
+    /// </summary>
+    private static (NodeSignal Signal, bool ByPerson) SignalFor(
+        string edge, LoopRun row, RemotePrSnapshot snapshot, IReadOnlyList<RemotePrReviewItem> handed)
+    {
         // Carry why: the signal's output becomes the resumed node's output, so a
         // node wired to on_ci_failed reads the failing checks out of
         // {{Node.Input}} instead of guessing at red CI.
-        var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, run.WorkItemId));
-        // A person acting on the pull request is an answer in the sense of ADR-0018 and refills the AI traversal
-        // budget as the run leaves the node; a bot's review, a failing check or a conflict is not.
-        var countedReview = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt) : null;
-        var byPerson = edge switch
-        {
-            LoopOutputs.OnRejected => countedReview is not null,
-            LoopOutputs.OnComment => handedItems.Any(PrAuthor.IsPerson),
-            _ => false,
-        };
-        // The review is counted before the run leaves the node, so it can refill the budget only once.
-        if (countedReview is { } counted)
-            await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
-        await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+        var detail = handed.Count > 0 ? PrCommentDelivery.Describe(handed) : null;
+        var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, row.WorkItemId));
+        var counted = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, row.PrReviewCountedAt) : null;
+        row.PrReviewCountedAt = counted ?? row.PrReviewCountedAt;
+        return (signal, counted is not null || handed.Any(PrAuthor.IsPerson));
+    }
+
+    private async Task<bool> HasMovedPastAsync(LoopRun run, string? head, string pushed, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(head) || run.RepositoryId is not { } repositoryId || _providers is null || _repositories is null)
+            return false;
+        var repository = await _providers.GetRepositoryByIdAsync(repositoryId);
+        // ILD's push is never forced, so every older head is an ancestor of what it pushed.
+        return repository is not null && await _repositories.IsAncestorAsync(repository.CloneUrl, head, pushed, ct) == false;
+    }
+
+    private async Task RecordMergeAsync(LoopRun run)
+    {
+        if (_workItems is not null)
+            await _workItems.RecordMergeAsync(run.WorkItemId, run.Id, run.PrUrl!, createdAt: WorkItemReader.RunPrCreatedAt(run));
     }
 
     /// <summary>A merge request is only for the pull request as it was asked about: it goes stale once that is closed or merged, or its head moves on.</summary>
@@ -290,7 +344,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             await _requestEvents.StaleAsync(
                 RequestKinds.Merge, workItemId,
                 r => !string.Equals(RequestPayloads.MergeSnapshot.HeadOf(r.Snapshot), snapshot.HeadSha, StringComparison.OrdinalIgnoreCase),
-                "The pull request's head moved past the commit that was asked to be merged.");
+                WorkItemMerges.HeadMovedRefusal);
     }
 
     /// <summary>
@@ -329,6 +383,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
                 MergeRefusal: passed ? PrMergeGate.Refusal(snapshot) : null));
     }
+
+    /// <summary>Asked directly before each write to the pull request. When it is false this pass leaves the write out.</summary>
+    private async Task<bool> MayActAsync(LoopRun run)
+        => _claims is null || await _claims.ConfirmAsync(run.WorkItemId, run.Id) is ClaimCheck.Held;
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>
     private enum AutoMergeOutcome { NotMerged, Merged, HeadMoved }
@@ -400,7 +458,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         bool allowed;
         try
         {
-            allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId);
+            allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId) && await MayActAsync(run);
         }
         // The WorkItem server failing or timing out; anything else is a fault in ILD and surfaces, with the claim given back.
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -455,11 +513,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         }
 
         await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldMerged, null);
+        await RecordMergeAsync(run);
         await _eventLog.TryAppendAsync(run.Id, EventType.PrMerged, $"PR {run.PrUrl} merged by ILD (Merge permission)", _log);
         await _notifier.PrSnapshotChangedAsync(run.Id);
 
         var branch = run.BranchName ?? workItem.BranchName ?? RunWorktreeNaming.BranchFor(workItem.Id, run.Id);
-        await MergedBranch.TryDeleteAsync(_remote, _eventLog, _log, run.Id, repoUrl, branch);
+        await MergedBranch.TryDeleteAsync(_remote, _claims, _eventLog, _log, run.WorkItemId, run.Id, repoUrl, branch);
         return AutoMergeOutcome.Merged;
     }
 
@@ -519,9 +578,18 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
         var prNumber = RemotePrUrl.ExtractPrNumber(run.PrUrl);
         // A pull request URL that names no pull request was never armed: the arming needed its number.
+        RemotePrStatus? status = repoUrl is null || prNumber is null
+            ? null
+            : await _remote.GetPullRequestStatusAsync(repoUrl, prNumber);
+        if (status == RemotePrStatus.Merged && !run.IsPrMerged)
+            await RecordMergeAsync(run);
         var cancelled = repoUrl is null || prNumber is null
-            || await _remote.GetPullRequestStatusAsync(repoUrl, prNumber) is RemotePrStatus.Merged or RemotePrStatus.Closed
-            || await _remote.DisablePullRequestAutoMergeAsync(repoUrl, prNumber);
+            || status is RemotePrStatus.Merged or RemotePrStatus.Closed;
+        if (!cancelled)
+        {
+            if (!await MayActAsync(run)) return;
+            cancelled = await _remote.DisablePullRequestAutoMergeAsync(repoUrl!, prNumber!);
+        }
         if (cancelled)
         {
             _cancels.Forget(run.Id);
@@ -573,10 +641,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
     /// round handed". Reports the items the winning write recorded, or null when
     /// no write landed at all.
     /// </summary>
-    private async Task<IReadOnlyList<RemotePrReviewItem>?> RecordHandoverAsync(LoopRun run, ReviewPass review)
+    private static async Task<IReadOnlyList<RemotePrReviewItem>?> RecordHandoverAsync(ILoopRunStore runs, Guid runId, ReviewPass review)
     {
         IReadOnlyList<RemotePrReviewItem> handed = Array.Empty<RemotePrReviewItem>();
-        var recorded = await PrCommentLedgerWriter.MutateAsync(_runs, run.Id, state =>
+        var recorded = await PrCommentLedgerWriter.MutateAsync(runs, runId, state =>
         {
             var decision = PrCommentDelivery.Decide(review.Fetched, review.Fetched.HeadSha, state);
             handed = decision.Items;

@@ -307,6 +307,7 @@ public class ThrottledRunResumeSweeperTests
     private static Task SweepAsync(TestDb db, ILoopEngine engine)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton(db.LoopRuns);
         services.AddSingleton<ISchedulerSettingsService>(new SchedulerSettingsService(db.Settings));
         var provider = services.BuildServiceProvider();

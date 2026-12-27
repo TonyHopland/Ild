@@ -16,7 +16,7 @@ interface AiSessionControlsProps {
 type SessionMode = "none" | "continue" | "fork";
 
 const MODES: { value: SessionMode; label: string; hint: string }[] = [
-  { value: "none", label: "None", hint: "Each run starts a fresh, throwaway conversation." },
+  { value: "none", label: "None", hint: "Starts a new conversation every time the node runs." },
   {
     value: "continue",
     label: "Continue a session",
@@ -29,11 +29,10 @@ const MODES: { value: SessionMode; label: string; hint: string }[] = [
   },
 ];
 
-const BINDING_HELP =
-  "This is a design-time name. ILD binds it to the real adapter-generated session id for each run.";
+const BINDING_HELP = "Each run keeps its own conversation under this name.";
 
 const TEMPLATE_HELP =
-  "Interpolate a loop variable — e.g. ticket_{{Var.current_ticket}} — to get one session per value instead of one per loop. The variable must be set before this node runs, or the node fails.";
+  "Add a loop variable, e.g. ticket_{{Var.current_ticket}}, to get one session per value instead of one per run. It must be set before this node runs, or the node fails.";
 
 function deriveMode(useSession: boolean, forkFrom: string): SessionMode {
   if (!useSession) return "none";

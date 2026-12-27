@@ -9,6 +9,7 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>
 /// Makes a run's lost pod or container again before something is run in it, and records on the run what of its work came back (ADR-0040).
 /// Never throws for a host that cannot: the command that follows then fails with <see cref="RunPodLostException"/>, which says what to do.
+/// An environment that could not be prepared is the exception: nothing may follow in it, so <see cref="RunEnvironmentUnpreparedException"/> is thrown.
 /// </summary>
 internal static class LostRunEnvironment
 {
@@ -20,7 +21,7 @@ internal static class LostRunEnvironment
             if (await host.RecoverAsync(run.Id, ct) is not { } recovered) return;
             await RecordAsync(events, logger, LogLevel.Warning, run.Id, recovered, nodeId);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or RunEnvironmentUnpreparedException))
         {
             logger.LogWarning(ex, "Run {RunId}: its lost environment could not be made again", run.Id);
         }

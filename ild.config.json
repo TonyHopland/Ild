@@ -1,4 +1,7 @@
 {
+  "run": {
+    "tools": ["npm:vite-plus@1.10.0"]
+  },
   "preview": {
     "defaultProfile": "app",
     "profiles": {
@@ -102,10 +105,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test --run",
-        "vp test --run --project jsdom --project node"
-      ],
+      "aliases": ["vp test", "vp test --run", "vp test --run --project jsdom --project node"],
       "report": {
         "format": "junit",
         "path": "frontend/test-results.xml"
@@ -121,12 +121,26 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test --run --project storybook"
-      ],
+      "aliases": ["vp test --run --project storybook"],
       "report": {
         "format": "junit",
         "path": "frontend/storybook-results.xml"
+      }
+    },
+    "e2e": {
+      "cwd": "frontend",
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp run e2e",
+      "paths": [
+        "frontend/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "vite.config.ts"
+      ],
+      "aliases": ["vp run e2e"],
+      "report": {
+        "format": "junit",
+        "path": "frontend/e2e-results.xml"
       }
     },
     "lint": {
@@ -139,18 +153,42 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp check"
-      ]
+      "aliases": ["vp check"]
+    },
+    "docs": {
+      "cwd": ".",
+      "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --filter-namespace ILD.Tests.RepositoryRules --results-directory ILD.Tests/TestResults/docs --report-xunit-trx --report-xunit-trx-filename ild-docs.trx",
+      "paths": [
+        "**/*.md",
+        "docs/**",
+        "example-loops/**",
+        "ILD.Tests/RepositoryRules/**",
+        "frontend/**/*.ts",
+        "frontend/**/*.tsx",
+        "docker-compose.yml",
+        "Dockerfile",
+        "Dockerfile.WorkItemServer",
+        ".env.example",
+        "entrypoint.sh",
+        "docker-entrypoint-initdb.d/**",
+        "LICENSE",
+        ".github/**"
+      ],
+      "report": {
+        "format": "trx",
+        "path": "ILD.Tests/TestResults/docs/*.trx"
+      }
     },
     "dotnet": {
       "cwd": ".",
-      "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
+      "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
       "paths": [
         "ILD.*/**",
         "Directory.Build.props",
         "global.json",
-        "ILD.sln"
+        "ILD.sln",
+        "ild.config.json",
+        "pnpm-workspace.yaml"
       ],
       "aliases": [
         "dotnet test --project ILD.Tests/ILD.Tests.csproj",

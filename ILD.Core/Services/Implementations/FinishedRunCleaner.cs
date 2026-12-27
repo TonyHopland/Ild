@@ -33,10 +33,10 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
     private sealed class Request
     {
         public bool Again;
-        public bool AllowFailed;
+        public bool IncludeKept;
     }
 
-    public async Task<bool> RemoveLocalStateAsync(Guid runId, bool allowFailed = false)
+    public async Task<bool> RemoveLocalStateAsync(Guid runId, bool includeKept = false)
     {
         Request mine;
         lock (_gate)
@@ -44,15 +44,15 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
             if (_inFlight.TryGetValue(runId, out var running))
             {
                 running.Again = true;
-                running.AllowFailed |= allowFailed;
+                running.IncludeKept |= includeKept;
                 return false;
             }
-            _inFlight[runId] = mine = new Request { AllowFailed = allowFailed };
+            _inFlight[runId] = mine = new Request { IncludeKept = includeKept };
         }
 
         while (true)
         {
-            var removed = await RemoveOnceAsync(runId, allowFailed);
+            var removed = await RemoveOnceAsync(runId, includeKept);
             lock (_gate)
             {
                 if (removed || !mine.Again)
@@ -61,12 +61,12 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
                     return removed;
                 }
                 mine.Again = false;
-                allowFailed = mine.AllowFailed;
+                includeKept = mine.IncludeKept;
             }
         }
     }
 
-    private async Task<bool> RemoveOnceAsync(Guid runId, bool allowFailed)
+    private async Task<bool> RemoveOnceAsync(Guid runId, bool includeKept)
     {
         try
         {
@@ -79,8 +79,17 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
             var runs = sp.GetRequiredService<ILoopRunStore>();
             var run = await runs.GetByIdAsync(runId);
             if (run is null) return false;
-            if (!RunCleanup.HasEnded(run) && !(allowFailed && run.Status == LoopRunStatus.Failed))
+            if (!RunCleanup.HasEnded(run) && !(includeKept && run.Status == LoopRunStatus.Failed))
                 return false;
+            if (run.WorkKept && !includeKept)
+            {
+                // An item that is elsewhere offers no way to stop it.
+                await sp.GetRequiredService<IRunReclaimer>().StopPreviewAsync(run);
+                // The branch name goes to whichever run needs it next, and the kept work stays under the run's own.
+                if (sp.GetService<IRunBranchRenameService>() is { } names)
+                    await names.FreeCustomNameAsync(runId);
+                return false;
+            }
 
             // A check the run started ends with it, before its worktree goes.
             if (sp.GetService<IRunChecks>() is { } checks)
@@ -88,7 +97,8 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
             if (run.Retain) return false;
 
             var outcome = await RunCleanup.CleanUpAsync(
-                run, sp.GetRequiredService<IRunReclaimer>(), runs, sp.GetRequiredService<IAdapterSessionSnapshotStore>(), _claudeProjects);
+                run, sp.GetRequiredService<IRunReclaimer>(), runs, sp.GetRequiredService<IAdapterSessionSnapshotStore>(), _claudeProjects,
+                sp.GetRequiredService<AgentTerminalHolds>());
             if (outcome == RunCleanupOutcome.ReclaimFailed)
                 _log.LogWarning("Run {RunId} ended but its worktree or branch could not be removed; the retention sweeper retries", runId);
             return outcome == RunCleanupOutcome.Cleaned;

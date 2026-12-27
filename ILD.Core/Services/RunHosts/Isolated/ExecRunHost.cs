@@ -1,3 +1,4 @@
+using System.Globalization;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using System.Collections.Concurrent;
@@ -33,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -61,7 +62,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// The relay adds the launch's proxy credential to each request, so a client that sends none (a browser, a JVM) is still the launch's
     /// to the proxy. One relay per credential, kept for the next launch that holds the same one, so it carries nothing of a launch. The credential reaches the relay in its
     /// environment, set by the shell itself: never in a command line. Without socat or bash the variables stay as they are, naming the
-    /// proxy with the credential.
+    /// proxy with the credential. The relay's port, its retries included, stays in 10000-19999: previews choose theirs from 20000-29999
+    /// on the same loopback.
     /// </summary>
     internal const string EgressRelayScript = $$"""
         case "${HTTP_PROXY:-}" in "http://{{ILD.Core.Services.Implementations.Network.EgressCredentials.User}}:"*@*)
@@ -76,7 +78,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         exec 3<>"/dev/tcp/${ILD_RELAY_UPSTREAM%:*}/${ILD_RELAY_UPSTREAM##*:}" || exit 0
         printf "%s\nProxy-Authorization: Basic %s\r\n" "$line" "$ILD_RELAY_AUTH" >&3
         exec socat STDIO FD:3' > "$relay_dir/relay.sh"
-                    relay_port=$(( 20000 + relay_key % 10000 )); relay_try=0; relay_up=
+                    relay_port=$(( 10000 + relay_key % 9900 )); relay_try=0; relay_up=
                     while [ -z "$relay_up" ] && [ "$relay_try" -lt 20 ]; do
                         if ! bash -c "exec 3<>/dev/tcp/127.0.0.1/$relay_port" 2>/dev/null; then
                             (
@@ -113,32 +115,53 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         rm -f -- "$1" && cat > "$1" && chmod 0600 -- "$1"
         """;
 
-    private const string TerminalWrapper = $$"""
+    internal const string TerminalWrapper = $$"""
         cd -- "$1" || { [ -z "$2" ] || rm -f -- "$2"; exit 126; }
         envfile=$2; pathprefix=$3; session=$4; shift 4
         {{EnvironmentPrologue}}
         {{EgressRelayScript}}
         if [ "$(ps -o sid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ] && mkdir -p -- "{{RunPaths.ProcessDirectory}}/${session%/*}" 2>/dev/null; then
             f={{RunPaths.ProcessDirectory}}/$session; echo $$ > "$f"
+            if [ -e "$f.end" ]; then rm -f -- "$f" "$f.end"; exit 0; fi
             "$@"; rc=$?; rm -f -- "$f"; exit $rc
         fi
+        [ ! -e "{{RunPaths.ProcessDirectory}}/$session.end" ] || exit 0
         exec "$@"
         """;
 
     /// <summary>
     /// Ends the terminal whose session the wrapper recorded under <c>$1</c>: the shell and everything it started. Closing the
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
+    /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
+    /// What an agent's CLI started in sessions of its own is found by <see cref="AgentTerminalMark"/>, which a shell's has not.
+    /// Those are looked for again until none is left, as one may start another meanwhile; exits 1 when some outlast that.
     /// </summary>
     internal const string EndTerminalScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
-        [ -f "$f" ] || exit 0
-        sid=$(cat -- "$f"); rm -f -- "$f"
-        case "$sid" in ''|*[!0-9]*) exit 0 ;; esac
-        pkill -HUP -s "$sid" 2>/dev/null
-        i=0
-        while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
-        pkill -KILL -s "$sid" 2>/dev/null
-        exit 0
+        mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"
+        sid=
+        if [ -f "$f" ]; then sid=$(cat -- "$f"); rm -f -- "$f" "$f.end"; fi
+        case "$sid" in *[!0-9]*) sid= ;; esac
+        if [ -n "$sid" ]; then
+            pkill -HUP -s "$sid" 2>/dev/null
+            i=0
+            while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
+            pkill -KILL -s "$sid" 2>/dev/null
+        fi
+        pass=0
+        while [ "$pass" -lt 50 ]; do
+            left=
+            for e in /proc/[0-9]*/environ; do
+                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
+                p=${e%/environ}
+                kill -s KILL "${p#/proc/}" 2>/dev/null
+                left="$left ${p#/proc/}"
+            done
+            [ -n "$left" ] || exit 0
+            sleep 0.1; pass=$((pass+1))
+        done
+        echo "processes still running:$left" >&2
+        exit 1
         """;
 
     private const string KillCommandScript = $$"""
@@ -176,17 +199,36 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// <summary>
     /// Writes stdin to <c>$1</c>. A normal write (<c>$2</c> = rw) truncates and writes the file in place, so its mode and
     /// hard links stay, and refuses a symbolic link, whose target ILD cannot check from outside. A read-only write
-    /// (<c>$2</c> = ro) replaces the file with a 0444 one, and an executable one (<c>$2</c> = rx) with a 0555 one.
+    /// (<c>$2</c> = ro) replaces the file with a 0444 one, and an executable one (<c>$2</c> = rx) with a 0555 one. One for its
+    /// owner alone (<c>$2</c> = own) replaces the file and closes its folder to everyone else.
     /// </summary>
     internal const string WriteFileScript = """
         mkdir -p -- "$(dirname -- "$1")" || exit
         if [ "$2" = ro ] || [ "$2" = rx ]; then
             mode=0444; [ "$2" = rx ] && mode=0555
             rm -f -- "$1" && cat > "$1" && chmod "$mode" -- "$1"
+        elif [ "$2" = own ]; then
+            umask 077
+            rm -f -- "$1" && cat > "$1" && { chmod go-rwx -- "$(dirname -- "$1")" 2>/dev/null || :; }
         else
             [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
             cat > "$1"
         fi
+        """;
+
+    // $1 the file, $2 a new file beside it: given the old one's mode by copying it first, then filled from stdin.
+    internal const string WriteBesideScript = """
+        mkdir -p -- "$(dirname -- "$1")" || exit
+        [ ! -L "$1" ] || { echo "$1 is a symbolic link" >&2; exit 4; }
+        [ ! -f "$1" ] || cp -p -- "$1" "$2" || exit
+        cat > "$2"
+        """;
+
+    // $1 the file, $2 what was written beside it, $3 the bytes it must hold.
+    internal const string MoveIntoPlaceScript = """
+        [ "$(wc -c < "$2")" -eq "$3" ] || { echo "$1 did not arrive whole" >&2; exit 5; }
+        [ ! -L "$1" ] && [ ! -d "$1" ] || { echo "$1 is not a file" >&2; exit 4; }
+        mv -f -- "$2" "$1"
         """;
 
     /// <summary>
@@ -515,7 +557,10 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested) await RememberEndingAsync(owner.Id, ct);
-            if (!await ReviveRunAsync(owner.Id, ex, ct))
+            bool revived;
+            using (BeingMade(owner.Id))
+                revived = await ReviveRunAsync(owner.Id, ex, ct);
+            if (!revived)
             {
                 if (!ct.IsCancellationRequested && !(await ReadRunStateAsync(owner.Id, ct)).Found)
                     throw new RunPodLostException(owner.Id, RunTermination.LostText(Noun));
@@ -545,25 +590,88 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public async Task<RunEnvironment> CreateAsync(RunEnvironmentRequest request, CancellationToken ct = default)
         => (await CreateCoreAsync(request, ct)).Environment;
 
-    private async Task<(RunEnvironment Environment, RunCheckout Checkout)> CreateCoreAsync(RunEnvironmentRequest request, CancellationToken ct)
+    private async Task<(RunEnvironment Environment, RunCheckout Checkout)> CreateCoreAsync(RunEnvironmentRequest request, CancellationToken ct, bool recovering = false)
     {
         var owner = request.OwnerId;
         var environment = new RunEnvironment(owner, RunPaths.WorkingDirectory(owner));
-        if (await IsRunReadyAsync(owner, ct)) return (environment, RunCheckout.Kept);
+        if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
-        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), request.RepositoryId, ct);
+        using var making = BeingMade(owner);
+        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, ct, agentsZoneAlways: true);
         await RememberEndingAsync(owner, ct);
         var undo = await MakeRunAsync(request, tools, ct);
         try
         {
             return (environment, await PrepareAsync(owner, request, ct));
         }
-        catch
+        catch (Exception ex)
         {
             await undo();
+            if (recovering && ex is not OperationCanceledException) throw Unprepared(ex);
             throw;
         }
     }
+
+    private RunEnvironmentUnpreparedException Unprepared(Exception failure)
+        => new($"The run's {Noun} could not be prepared, so nothing is run in it until a retry prepares it: {failure.Message}", failure);
+
+    // The runs whose environment is being made or revived now, counted: their pod is missing for a while without being lost.
+    private readonly ConcurrentDictionary<Guid, int> _beingMade = new();
+
+    public bool IsBeingMade(Guid run) => _beingMade.GetValueOrDefault(run) > 0;
+
+    private Making BeingMade(Guid run)
+    {
+        _beingMade.AddOrUpdate(run, 1, (_, count) => count + 1);
+        return new Making(_beingMade, run);
+    }
+
+    private readonly struct Making(ConcurrentDictionary<Guid, int> counts, Guid run) : IDisposable
+    {
+        public void Dispose()
+        {
+            // Removed at zero, unless another one started in between.
+            if (counts.AddOrUpdate(run, 0, (_, count) => count - 1) == 0)
+                counts.TryRemove(KeyValuePair.Create(run, 0));
+        }
+    }
+
+    // Exit 0 when the run's preparation finished: its checkout is there and no preparation is marked as under way. Exit 1 when not.
+    private const string PreparedScript = $$"""
+        [ -e "$1/.git" ] && [ ! -e "$1/../{{RunPaths.PreparingMarker}}" ]
+        """;
+
+    // What an earlier preparation left half done goes, and this one is marked as under way. $1 the marker, then what preparing makes.
+    private const string BeginPreparationScript = """
+        marker=$1; shift
+        [ ! -e "$marker" ] || rm -rf -- "$@" || exit 1
+        mkdir -p -- "$(dirname -- "$marker")" && : > "$marker"
+        """;
+
+    // Whether the run's preparation finished; null when it cannot be told, which counts as neither answer: taken for finished,
+    // a half-made checkout is worked in, and taken for unfinished, one with work in it is deleted. Asked twice before giving up.
+    private async Task<bool?> ProbePreparedAsync(Guid run, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                var probed = await RunScriptAsync(run, PreparedScript, [RunPaths.WorkingDirectory(run)], ct);
+                if (probed.ExitCode is 0 or 1) return probed.ExitCode == 0;
+                Logger?.LogWarning("The {Noun} of {Owner} gave no answer to whether its preparation finished: {Error}", Noun, run, probed.StdErr.Trim());
+            }
+            // A pod that is gone is not an unanswered question: it is said as it is.
+            catch (Exception ex) when (ex is not (OperationCanceledException or RunPodLostException))
+            {
+                Logger?.LogWarning(ex, "Could not ask the {Noun} of {Owner} whether its preparation finished", Noun, run);
+            }
+        }
+        return null;
+    }
+
+    private async Task<bool> IsPreparedAsync(Guid run, CancellationToken ct)
+        => await ProbePreparedAsync(run, ct)
+            ?? throw new InvalidOperationException($"could not ask the run's {Noun} whether its preparation finished");
 
     public async Task DeleteAsync(RunEnvironment environment, CancellationToken ct = default)
     {
@@ -571,6 +679,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var request = await ReadRunRequestAsync(environment.OwnerId, ct);
         await RemoveRunAsync(environment.OwnerId, ct);
         await DropCheckpointAsync(environment.OwnerId, request, ct);
+        ForgetAddedAgents(environment.OwnerId);
         _terminations.TryRemove(environment.OwnerId, out _);
     }
 
@@ -662,13 +771,26 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// What a run or chat gets from the store (docs/adr/0035-run-toolchains.md), each zone installed first when it lacks
     /// what is asked: the agents and their Node in the agents' zone, the plan's core tools in the shared toolchain zone,
     /// and every other tool of the plan in the zone of <paramref name="repositoryId"/> alone. With no repository (a chat),
-    /// those other tools are not installed.
+    /// those other tools are not installed. With <paramref name="agentsZoneAlways"/> the agents' zone is there even with no agent,
+    /// so that one installed later can be added to what mounts it.
     /// </summary>
-    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct)
+    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct)
     {
         RunToolEnvironment? agentZone = null, toolchainZone = null, repositoryZone = null;
         if (agents.Count > 0)
             agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.Arguments([], agents), true, null, ct);
+        else if (agentsZoneAlways)
+        {
+            try
+            {
+                agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [RunToolStore.AgentNodeArgument], true, null, ct);
+            }
+            // A run that needs no agent must still start.
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                Logger?.LogWarning(ex, "{Owner} is made without the agents' zone of the toolchain store, so an agent installed later cannot be added to it", label);
+            }
+        }
 
         var core = plan.Toolchains;
         if (core.Count > 0)
@@ -701,8 +823,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, Guid? repositoryId, CancellationToken ct)
         => ToolsForAsync(label, plan, Agents(), repositoryId, ct);
 
-    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct)
-        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, ct) : null;
+    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct, bool agentsZoneAlways = false)
+        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, agentsZoneAlways, ct) : null;
 
     private string? _agentsNotWarmed;
 
@@ -837,7 +959,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         IReadOnlyList<string> keep;
         try
         {
-            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse()];
+            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse(), .. AddedAgentPaths()];
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -965,13 +1087,26 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var home = await ExecAsync(owner, ["/bin/bash", "-c", HomeScript, "bash", RunPaths.HomeDirectory(owner)], null, null, ct);
         if (!home.Success)
             throw new InvalidOperationException($"could not make the run's home in its {Noun}: {home.StdErr.Trim()}");
-        if (request.KeepPreviewData)
-            await FillPreviewDataAsync(owner, request.RepositoryId, ct);
         // A retry reaches an environment that already holds the run's checkout, with commits the bundle does not have:
         // cloning into it would fail and checking the branch out again would throw those commits away.
         var workingDirectory = RunPaths.WorkingDirectory(owner);
-        if ((await RunScriptAsync(owner, "[ -e \"$1/.git\" ]", [workingDirectory], ct)).Success) return RunCheckout.Kept;
-        return await PopulateAsync(owner, request, workingDirectory, ct);
+        var finished = await IsPreparedAsync(owner, ct);
+        var marker = $"{RunPaths.RunRoot(owner)}/{RunPaths.PreparingMarker}";
+        if (!finished)
+        {
+            var begun = await RunScriptAsync(owner, BeginPreparationScript, [marker, workingDirectory, RunPaths.PreviewData(owner)], ct);
+            if (!begun.Success)
+                throw new InvalidOperationException($"could not start preparing the run's {Noun}: {begun.StdErr.Trim()}");
+        }
+        if (request.KeepPreviewData)
+            await FillPreviewDataAsync(owner, request.RepositoryId, ct);
+        if (finished) return RunCheckout.Kept;
+
+        var checkout = await PopulateAsync(owner, request, workingDirectory, ct);
+        var ended = await RunScriptAsync(owner, "rm -f -- \"$1\"", [marker], ct);
+        if (!ended.Success)
+            throw new InvalidOperationException($"could not finish preparing the run's {Noun}: {ended.StdErr.Trim()}");
+        return checkout;
     }
 
     // The base repository's branches come in as a bundle, the same way a bundle from the mirror does: the run holds
@@ -1029,8 +1164,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             await runner.RunAsync("git", ["-C", request.BasePath, "update-ref", "-d", CheckpointRef(run)], "/", ct);
     }
 
-    internal const string CheckpointScript = """
+    internal const string CheckpointScript = $$"""
         cd -- "$1" || exit 1
+        [ ! -e "../{{RunPaths.PreparingMarker}}" ] || { echo "the run's environment is not fully prepared" >&2; exit 1; }
         d=$(mktemp -d) || exit 1
         trap 'rm -rf -- "$d"' EXIT
         cp -- "$(git rev-parse --git-path index)" "$d/index" 2>/dev/null || GIT_INDEX_FILE="$d/index" git read-tree HEAD || exit 1
@@ -1088,20 +1224,24 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private async Task<bool> RestoreCheckpointAsync(Guid owner, RunEnvironmentRequest request, string workingDirectory, CancellationToken ct)
     {
         var has = await runner.RunAsync("git", ["-C", request.BasePath, "rev-parse", "--verify", "--quiet", CheckpointRef(owner)], "/", ct);
-        if (!has.Success) return false;
+        // 1 is git saying there is no such ref; anything else is not knowing, and going on would overwrite a checkpoint there is.
+        if (has.ExitCode == 1) return false;
+        if (!has.Success)
+            throw new InvalidOperationException($"could not look for the run's checkpoint in {request.BasePath}: {has.StdErr.Trim()}");
         using var bundleFile = PrivateTempFile.Create("ild-restore-");
         await using (var sink = bundleFile.OpenWrite())
         {
             var created = await runner.RunAsync(
                 "git", ["-C", request.BasePath, "bundle", "create", "--quiet", "-", CheckpointRef(owner)], "/", ct, null,
                 new ProcessRunOptions(StandardOutputTo: sink));
-            if (!created.Success) return false;
+            if (!created.Success)
+                throw new InvalidOperationException($"could not read the run's checkpoint from {request.BasePath}: {created.StdErr.Trim()}");
         }
         await using var bundle = bundleFile.OpenRead();
         var restored = await ExecAsync(owner, IldScript("/bin/bash", RestoreScript, workingDirectory, request.BranchName, CheckpointRef(owner)), bundle, null, ct);
         if (!restored.Success)
-            Logger?.LogWarning("Could not put the checkpoint of run {Run} back: {Error}", owner, restored.StdErr.Trim());
-        return restored.Success;
+            throw new InvalidOperationException($"could not put the run's checkpoint back, which is kept: {restored.StdErr.Trim()}");
+        return true;
     }
 
     /// <summary>
@@ -1129,18 +1269,34 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     public async Task<string?> RecoverAsync(Guid run, CancellationToken ct = default)
     {
-        if ((await ReadRunStateAsync(run, ct)).Found || await ReadRunRequestAsync(run, ct) is not { } request) return null;
+        var found = (await ReadRunStateAsync(run, ct)).Found;
+        if (await ReadRunRequestAsync(run, ct) is not { } request || found && await ProbePreparedAsync(run, ct) == true) return null;
+        using var making = BeingMade(run);
         // As the start of a run does: the base repository is held while its branches are bundled into the new checkout.
         using var held = await BaseRepoClone.LockAsync(request.RepositoryId, ct);
-        if ((await ReadRunStateAsync(run, ct)).Found) return null;
-        var (_, checkout) = await CreateCoreAsync(request, ct);
+        found = (await ReadRunStateAsync(run, ct)).Found;
+        RunCheckout checkout;
+        try
+        {
+            if (found && await IsPreparedAsync(run, ct)) return null;
+            (_, checkout) = await CreateCoreAsync(request, ct, recovering: true);
+        }
+        // With no pod at all, a failure to make one is left to the command that finds none.
+        catch (Exception ex) when (found && ex is not (OperationCanceledException or RunEnvironmentUnpreparedException))
+        {
+            throw Unprepared(ex);
+        }
         var recovered = checkout switch
         {
             RunCheckout.Kept => "its worktree was on the volume that survived, so its commits and uncommitted edits are back",
             RunCheckout.RestoredFromCheckpoint => "its volume was gone too; the worktree was restored from the last checkpoint (commits and edits up to it), and what the run did after it is lost",
             _ => "its volume was gone too and no checkpoint was kept; the worktree was checked out again from the base repository, and commits and edits the run had not pushed are lost",
         };
-        return $"The run {Noun} no longer existed and was made again: {recovered}.";
+        if (!found) return $"The run {Noun} no longer existed and was made again: {recovered}.";
+        var from = checkout == RunCheckout.RestoredFromCheckpoint
+            ? "the worktree was restored from the last checkpoint (commits and edits up to it)"
+            : "the worktree was checked out from the base repository";
+        return $"The run {Noun} had not been fully prepared and was prepared again: {from}.";
     }
 
     // -- Commands ----------------------------------------------------------------
@@ -1190,6 +1346,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var merged = await EnvironmentForAsync(command, owner, ct);
         if (command.AsAgent && Path.IsPathRooted(fileName)) fileName = Path.GetFileName(fileName);
         (arguments, var environment, var readOnce, var pathPrefix) = await StageAgentFilesAsync(owner, command, arguments, merged, ct);
+        if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
 
         var directory = string.IsNullOrEmpty(psi.WorkingDirectory) ? RunPaths.WorkingDirectory(owner.Id) : psi.WorkingDirectory;
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
@@ -1454,7 +1611,6 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
-        var ptyHoldsRoute = false;
         RouteHold? hold = null;
         if (mode == ILD.Data.Enums.NetworkMode.Off)
             hold = await Routes.OpenForProcessAsync(owner, ct);
@@ -1470,43 +1626,118 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var variables = ThroughIld(merged.Variables, hostOwned.Keys);
             await SyncForwardsAsync(owner, ct);
 
-            // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
-            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-{Guid.NewGuid():N}", variables, ct);
-            var session = $"terminals/{Guid.NewGuid():N}";
-            var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", options.Cwd, envFile, merged.PathPrefix, session, options.App };
-            command.AddRange(options.CommandLine ?? []);
-
-            var exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
-            var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, () => EndTerminalAsync(owner, session));
-            ptyHoldsRoute = true;
-            try
-            {
-                pty.Resize(options.Cols, options.Rows);
-            }
-            catch
-            {
-                pty.Dispose();
-                throw;
-            }
-            return pty;
+            return await OpenPtyAsync(
+                owner, options.Cwd, $"terminals/{Guid.NewGuid():N}", variables, merged.PathPrefix, options.App, options.CommandLine ?? [], hold, options.Cols, options.Rows, ct);
         }
         catch
         {
-            if (!ptyHoldsRoute) hold?.Dispose();
+            hold?.Dispose();
             throw;
         }
     }
 
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var holder = await RunHolders.ForCommandAsync(command, HostsChats, routed: false, Kind.ToString().ToLowerInvariant(), HeldOwnerAsync, ct);
+        if (holder.IsOwnDisk) throw new InvalidOperationException($"a terminal for a {Noun} needs the run it belongs to");
+        var owner = holder.ToExecOwner();
+
+        // The route as StartCommandAsync takes it, held until the terminal ends.
+        RouteHold? hold = null;
+        if (command.NetworkMode == ILD.Data.Enums.NetworkMode.Off)
+            hold = await Routes.OpenForProcessAsync(owner, ct);
+        else
+            await Routes.CloseIfUnusedAsync(owner, ct);
+        try
+        {
+            var psi = command.Start;
+            await SyncForwardsAsync(owner, ct);
+            var fileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
+            var merged = await EnvironmentForAsync(command, owner, ct);
+            var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
+            environment.TryAdd("TERM", "xterm-256color");
+            if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
+            try
+            {
+                // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
+                // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
+                var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+                environment[AgentTerminalMark.Variable] = session;
+                var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
+                return new AgentTerminal(pty, async () =>
+                {
+                    try { await pty.EndAsync(); }
+                    finally { await RemoveStagedAsync(owner, readOnce); }
+                });
+            }
+            catch
+            {
+                await RemoveStagedAsync(owner, readOnce);
+                throw;
+            }
+        }
+        catch
+        {
+            hold?.Dispose();
+            throw;
+        }
+    }
+
+    // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
+    // The route hold is the pty's once it is made.
+    private async Task<ExecPty> OpenPtyAsync(
+        ExecOwner owner, string directory, string session, IReadOnlyDictionary<string, string> variables, string pathPrefix,
+        string fileName, IReadOnlyList<string> arguments, RouteHold? hold, int cols, int rows, CancellationToken ct)
+    {
+        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, $"{owner.Id:N}/terminal-env-{Guid.NewGuid():N}", variables, ct);
+        var command = new List<string> { "/bin/sh", "-c", TerminalWrapper, "sh", directory, envFile, pathPrefix, session, fileName };
+        command.AddRange(arguments);
+
+        IExecStream exec;
+        try
+        {
+            exec = await OpenExecOrRemoveFileAsync(owner, command, execEnvironment, envFile, stdin: true, tty: true, ct);
+        }
+        catch
+        {
+            // The engine may have started it before the open was cancelled or lost.
+            await TryEndTerminalAsync(owner, session, variables.ContainsKey(AgentTerminalMark.Variable) ? LogLevel.Warning : LogLevel.Debug);
+            throw;
+        }
+        // What outlives an agent's terminal holds its token and may still write in the worktree, so its caller is told.
+        Func<Task> end = variables.ContainsKey(AgentTerminalMark.Variable)
+            ? () => EndTerminalAsync(owner, session)
+            : () => TryEndTerminalAsync(owner, session, LogLevel.Debug);
+        var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, end);
+        try
+        {
+            pty.Resize(cols, rows);
+        }
+        catch
+        {
+            pty.Dispose();
+            throw;
+        }
+        return pty;
+    }
+
     private async Task EndTerminalAsync(ExecOwner owner, string session)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var result = await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+        if (!result.Success)
+            throw new IOException($"the terminal's processes in the run's {Noun} could not all be ended (exit {result.ExitCode}): {result.StdErr.Trim()}");
+    }
+
+    private async Task TryEndTerminalAsync(ExecOwner owner, string session, LogLevel level)
     {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await RunScriptAsync(owner, EndTerminalScript, [session], limit.Token);
+            await EndTerminalAsync(owner, session);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Logger?.LogDebug(ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
+            Logger?.Log(level, ex, "Could not end the terminal {Session} of {Owner}; it ends with its {Noun}", session, owner.Id, Noun);
         }
     }
 
@@ -1591,7 +1822,19 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public async Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
     {
         var result = await RunScriptAsync(OwnerFor(path), "[ -f \"$1\" ] || exit 3; stat -c %s -- \"$1\"", [path], ct);
-        return result.Success && long.TryParse(result.StdOut.Trim(), out var length) ? length : null;
+        if (result.ExitCode == 3) return null;
+        if (!result.Success || !long.TryParse(result.StdOut.Trim(), out var length))
+            throw new IOException($"could not measure {path} in the run's {Noun}: {result.StdErr.Trim()} (exit {result.ExitCode})");
+        return length;
+    }
+
+    public async Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+    {
+        var result = await RunScriptAsync(OwnerFor(path), "[ -f \"$1\" ] || exit 3; stat -c %.9Y -- \"$1\"", [path], ct);
+        if (result.ExitCode == 3) return null;
+        return result.Success && AgentWritableFiles.ParseModified(result.StdOut) is { } modified
+            ? modified
+            : throw new IOException($"could not read when {path} in the run's {Noun} was written: {result.StdErr.Trim()} (exit {result.ExitCode})");
     }
 
     private async Task<Stream?> ReadRangeAsync(string path, long offset, long count, CancellationToken ct = default)
@@ -1607,10 +1850,35 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         return content;
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
     {
-        await using var range = await ReadRangeAsync(path, offset, count) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
+        await using var range = await ReadRangeAsync(path, offset, count, ct) ?? throw new FileNotFoundException($"{path} is not a file in the run's {Noun}", path);
         await consume(range);
+    }
+
+    public async Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+    {
+        var owner = OwnerFor(path);
+        var temporary = $"{path}.ild-write-{Guid.NewGuid():N}";
+        var counted = new CountingStream(content);
+        try
+        {
+            var result = await ExecAsync(owner, IldScript("/bin/sh", WriteBesideScript, path, temporary), counted, null, ct);
+            if (result.Success)
+            {
+                // The command ends alike when its input was cut off, so what arrived is checked against what was sent.
+                if (!counted.Ended) throw new IOException($"could not write {path} in the run's {Noun}: its content was not all sent");
+                result = await ExecAsync(owner, IldScript("/bin/sh", MoveIntoPlaceScript, path, temporary, counted.Count.ToString(CultureInfo.InvariantCulture)), null, null, ct);
+            }
+            if (!result.Success) throw WriteFailed(path, result.StdErr);
+        }
+        catch
+        {
+            using var limit = new CancellationTokenSource(CleanupLimit);
+            try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [temporary], limit.Token); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A part-written file could not be removed from the run's {Noun}", Noun); }
+            throw;
+        }
     }
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
@@ -1622,21 +1890,60 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: false, ct);
     }
 
+    public async Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default)
+    {
+        await using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: false, ct, ownerOnly: true);
+    }
+
     public async Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default)
     {
         await using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(content));
         await WriteFileInRunAsync(OwnerFor(path), path, bytes, readOnly: true, ct);
     }
 
-    private async Task WriteFileInRunAsync(ExecOwner owner, string path, Stream content, bool readOnly, CancellationToken ct, bool executable = false)
+    private async Task WriteFileInRunAsync(ExecOwner owner, string path, Stream content, bool readOnly, CancellationToken ct, bool executable = false, bool ownerOnly = false)
     {
         var result = await ExecAsync(
             owner,
-            IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : "rw"),
+            IldScript("/bin/sh", WriteFileScript, path, executable ? "rx" : readOnly ? "ro" : ownerOnly ? "own" : "rw"),
             content, null, ct);
-        if (result.Success) return;
-        var message = $"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}";
-        throw RunFileDoesNotFitException.Matches(result.StdErr) ? new RunFileDoesNotFitException(message) : new IOException(message);
+        if (!result.Success) throw WriteFailed(path, result.StdErr);
+    }
+
+    private IOException WriteFailed(string path, string error)
+    {
+        var message = $"could not write {path} in the run's {Noun}: {error.Trim()}";
+        return RunFileDoesNotFitException.Matches(error) ? new RunFileDoesNotFitException(message) : new IOException(message);
+    }
+
+    /// <summary>A stream read on to its end, counting what it gave.</summary>
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        public long Count { get; private set; }
+        public bool Ended { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            Count += read;
+            Ended |= read == 0 && !buffer.IsEmpty;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Count; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     public async Task CreateDirectoryAsync(string path, CancellationToken ct = default)
@@ -1791,7 +2098,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             RunHostOutput packed;
             await using (var sink = file.OpenWrite())
                 packed = await ExecAsync(
-                    owner, IldScript("/bin/bash", $"[ -d \"$1\" ] || exit {NoPreviewDataCopy}; exec tar -c -C \"$1\" .", RunPaths.PreviewData(owner)),
+                    owner, IldScript("/bin/bash", $"[ -d \"$1\" ] && [ ! -e \"$1/../{RunPaths.PreparingMarker}\" ] || exit {NoPreviewDataCopy}; exec tar -c -C \"$1\" .", RunPaths.PreviewData(owner)),
                     null, new CappedWriteStream(sink, ReadLimits.MaxPreviewDataBytes), ct);
             if (packed.ExitCode == NoPreviewDataCopy) return;
             if (!packed.Success)
@@ -1871,6 +2178,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
                     var request = await ReadRunRequestAsync(run.Id, ct);
                     if (!await DeleteRunAsync(run.Id, ct)) return false;
                     await DropCheckpointAsync(run.Id, request, ct);
+                    ForgetAddedAgents(run.Id);
                     return true;
                 case LeftoverTarget.SideEnvironment side:
                     return await DeleteSideEnvironmentAsync(side.Name, side.IsInstaller, ct);
@@ -2080,13 +2388,110 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         base64 -w0 -- "$f"
         """;
 
+    public string SignInHomeDirectory => SignInHome;
+
+    public string SignInIldUrl => IldUrl;
+
+    // Prints "F name base64" for a file, "U name" for one not to be read and "E name" for a folder's entry.
+    internal const string SnapshotScript = """
+        cd -- "$1" || exit 1
+        real=$(pwd -P) || exit 1
+        max=$2; shift 2
+        while [ $# -gt 0 ] && [ "$1" != -- ]; do
+            f=$1; shift
+            { [ -e "$f" ] || [ -L "$f" ]; } || continue
+            if [ -f "$f" ] && [ "$(readlink -f -- "$f")" = "$real/$f" ] && [ "$(stat -c %s -- "$f")" -le "$max" ] \
+                && text=$(base64 -w0 < "$f"); then
+                printf 'F %s %s\n' "$f" "$text"
+            else
+                printf 'U %s\n' "$f"
+            fi
+        done
+        [ $# -eq 0 ] || shift
+        for d; do
+            for e in "$d"/* "$d"/.[!.]*; do
+                [ ! -e "$e" ] || printf 'E %s\n' "$e"
+            done
+        done
+        """;
+
+    private const string CommandsScript = """IFS=:; for d in $PATH; do for f in "$d"/*; do [ ! -x "$f" ] || printf '%s\n' "$f"; done; done""";
+
+    // Writes stdin to "$1", making its folder. A read-only file is restricted once written: a umask doing it would also
+    // make the folder one that nothing can be written into.
+    internal static string WriteSignInFileScript(bool readOnly)
+        => """umask 077; mkdir -p -- "$(dirname -- "$1")" && cat > "$1" """ + (readOnly ? """&& chmod 0400 -- "$1" """ : "");
+
+    private const string SignInEnvironmentFile = ".ild/env";
+
+    private async Task<HomeSnapshot> SnapshotSignInAsync(Guid id, IReadOnlyList<string> files, IReadOnlyList<string> folders, CancellationToken ct)
+    {
+        var result = await RunScriptAsync(id, SnapshotScript,
+            [SignInHome, SettingsReadLimit.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), .. files, "--", .. folders], ct);
+        if (!result.Success)
+            throw new InvalidOperationException($"could not read the CLI's settings in the sign-in {Noun}: {result.StdErr.Trim()}");
+
+        var content = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unreadable = new List<string>();
+        var entries = new List<string>();
+        foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var rest = line[2..];
+            if (line[0] == 'E') entries.Add(rest);
+            else if (line[0] == 'U') unreadable.Add(rest);
+            else
+            {
+                var split = rest.IndexOf(' ');
+                content[rest[..split]] = Encoding.UTF8.GetString(Convert.FromBase64String(rest[(split + 1)..]));
+            }
+        }
+        return new HomeSnapshot(content, unreadable, entries);
+    }
+
+    private async Task WriteSignInFileAsync(Guid id, string relativePath, string text, CancellationToken ct, bool readOnly = false)
+    {
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes(text));
+        var written = await ExecAsync(id, IldScript("/bin/sh", WriteSignInFileScript(readOnly), $"{SignInHome}/{relativePath}"), content, null, ct);
+        if (!written.Success)
+            throw new IOException($"could not write {relativePath} in the sign-in {Noun}: {written.StdErr.Trim()}");
+    }
+
+    // The files the CLI starts from and, in a file its wrapper removes, its environment: nothing of it goes in a command line.
+    private async Task PrepareSignInAsync(Guid id, SignInSetup setup, CancellationToken ct)
+    {
+        foreach (var (path, text) in setup.Files)
+            await WriteSignInFileAsync(id, path, text, ct, setup.ReadOnlyFiles.Contains(path));
+
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal) { ["ILD_API_URL"] = IldUrl };
+        var proxied = new List<string>();
+        if (setup.Mode != ILD.Data.Enums.NetworkMode.Off
+            && new ILD.Core.Services.Implementations.Network.EgressProxyOptions(EgressProxyPort > 0, EgressProxyPort)
+                .ClientUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(ILD.Core.Services.Implementations.Network.LaunchKind.SignIn, Provider: setup.ProviderId)) is { } proxy)
+            foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))
+            {
+                variables[name] = value;
+                proxied.Add(name);
+            }
+        foreach (var (name, value) in setup.Environment)
+            if (value is not null) variables[name] = value;
+
+        var unset = string.Concat(setup.Environment.Where(e => e.Value is null).Select(e => $"unset {e.Key}\n"));
+        await WriteSignInFileAsync(id, SignInEnvironmentFile, unset + CommandEnvironment.ShellExports(ThroughIld(variables, proxied)), ct);
+    }
+
+    private async Task<IReadOnlySet<string>> SignInCommandsAsync(Guid id, CancellationToken ct)
+    {
+        var result = await ExecAsync(id, ["/bin/sh", "-c", CommandsScript], null, null, ct);
+        return result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>
     /// A terminal for a provider's login in a short-lived pod or container of the runner image of its own: the agent from the
     /// toolchain store (installed first if it is missing), a way out to the provider for the OAuth flow, and none of what a chat or
     /// run has. It writes the credentials that the model gateway keeps from agents, so nothing else shares it. It goes when the
     /// result is disposed, or on a failure to start.
     /// </summary>
-    public async Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct)
+    public async Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null)
     {
         var id = Guid.NewGuid();
         var name = RunNames.SignIn(id);
@@ -2106,13 +2511,20 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
             var tools = await ToolsForAsync("The provider sign-in", new RunToolPlan([], []), agents, null, ct);
-            await StartSignInAsync(name, id, tools, ct);
+            await StartSignInAsync(name, id, tools, setup, ct);
+            IReadOnlySet<string>? commands = null;
+            if (setup is not null)
+            {
+                await PrepareSignInAsync(id, setup, ct);
+                commands = await SignInCommandsAsync(id, ct);
+            }
 
             var exec = await OpenExecAsync(id, SignInTerminalCommand(command, arguments), environment: null, stdin: true, tty: true, ct);
             var pty = new ExecPty(exec);
             pty.Resize(cols, rows);
 
-            return new SignInTerminal(pty, (path, token) => ReadSignInFileAsync(id, path, token), RemoveAsync);
+            return new SignInTerminal(pty, (path, token) => ReadSignInFileAsync(id, path, token), RemoveAsync,
+                (files, folders, token) => SnapshotSignInAsync(id, files, folders, token), commands);
         }
         catch
         {
@@ -2125,7 +2537,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// Make the sign-in's pod or container under <paramref name="name"/>, with <see cref="SignInHome"/> as its home and
     /// <paramref name="tools"/> mounted read-only, and wait until it runs. No volume of a run or chat, and no run label.
     /// </summary>
-    protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct);
+    protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct);
 
     /// <summary>Remove the sign-in and what was made for it, whether or not it started. Never throws: what cannot be removed is logged and left to the sweep.</summary>
     protected abstract Task RemoveSignInAsync(string name);
@@ -2142,7 +2554,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     // The command that starts a sign-in CLI in its home, in a terminal.
     private static IReadOnlyList<string> SignInTerminalCommand(string command, IReadOnlyList<string> arguments)
-        => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && exec env TERM=xterm-256color \"$@\"", "sh",
+        => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && { [ ! -f .ild/env ] || { . ./.ild/env; rm -f .ild/env; }; } && exec env TERM=xterm-256color \"$@\"", "sh",
             Path.IsPathRooted(command) ? Path.GetFileName(command) : command, .. arguments];
 
     // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read

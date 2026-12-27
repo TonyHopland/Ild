@@ -29,6 +29,8 @@ export default function TagAutocomplete({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
 
   // The "current segment" is everything after the last comma up to the
   // cursor. We replace just that on selection so earlier tags are kept.
@@ -111,7 +113,7 @@ export default function TagAutocomplete({
 
   const handleBlur = () => {
     // Delay so a click on a suggestion item is registered first.
-    setTimeout(() => {
+    hideTimer.current = setTimeout(() => {
       setShowSuggestions(false);
       setFiltered([]);
     }, 150);

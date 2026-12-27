@@ -58,31 +58,10 @@ public class SignalRRunNotifier : IRunNotifier
         }
     }
 
-    public async Task PausedAsync(Guid runId)
-    {
-        try
-        {
-            await _runHub.Clients.Group(runId.ToString())
-                .SendAsync("Paused", new RunPausedPayload(runId));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to send Paused for run {RunId}", runId);
-        }
-    }
+    // The browser listens for neither: a run's pause and resume reach it as EventLogged.
+    public Task PausedAsync(Guid runId) => Task.CompletedTask;
 
-    public async Task ResumedAsync(Guid runId)
-    {
-        try
-        {
-            await _runHub.Clients.Group(runId.ToString())
-                .SendAsync("Resumed", new RunResumedPayload(runId));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to send Resumed for run {RunId}", runId);
-        }
-    }
+    public Task ResumedAsync(Guid runId) => Task.CompletedTask;
 
     public async Task HaltedAsync(Guid runId)
     {

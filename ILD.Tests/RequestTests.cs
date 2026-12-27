@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -78,13 +79,35 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestStates.Pending, created.State);
         _notifier.Verify(n => n.RequestCreatedAsync(created.Id, RequestKinds.OpenPr, Item), Times.Once);
 
-        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
         var rejected = await _service.RejectAsync(created.Id, " later ", TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Rejected, rejected.Outcome);
         Assert.Equal((RequestStates.Rejected, "later", DeciderKinds.Human, "tester"), (rejected.Request!.State, rejected.Request.Reason, rejected.Request.DecidedByKind, rejected.Request.DecidedBy));
         Assert.NotNull(rejected.Request.DecidedAt);
         _notifier.Verify(n => n.RequestDecidedAsync(created.Id, RequestKinds.OpenPr, Item, RequestStates.Rejected), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_request_about_an_item_of_another_server_is_not_carried_out_and_stays_pending()
+    {
+        var (one, another) = (Guid.NewGuid(), Guid.NewGuid());
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, one.ToString(), Ct);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, another.ToString(), Ct);
+
+        var decisions = new[]
+        {
+            await _service.ApproveAsync(created.Id, TestActors.Human, Ct),
+            await _service.RejectAsync(created.Id, null, TestActors.Human, Ct),
+            await _service.WithdrawAsync(created.Id, created.RequesterKind, created.RequesterId, Ct),
+        };
+
+        Assert.All(decisions, d => Assert.Equal(RequestDecisionOutcome.StillPending, d.Outcome));
+        Assert.All(decisions, d => Assert.Contains("another WorkItem Server", d.Error));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
+        _manager.Verify(m => m.MoveAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>()), Times.Never);
     }
 
     [Fact]
@@ -138,7 +161,7 @@ public sealed class RequestTests : IDisposable
         Task<RequestCreateResult> AskCreateAsync(Guid requester)
             => _service.CreateAsync(new NewRequest(
                 RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
-                new RequestPayloads.CreateWorkItem("t", "", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), null,
+                new RequestPayloads.CreateWorkItem("t", "", Guid.NewGuid(), null, null, null, null, null).ToJson(), null,
                 RequesterKinds.Chat, requester, null), Ct);
         for (var i = 0; i < Request.MaxWorkItemRequests; i++)
             Assert.NotNull((await AskCreateAsync(chat)).Request);
@@ -197,7 +220,7 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestDecisionOutcome.NotHuman, approved.Outcome);
         Assert.Equal(RequestDecisionOutcome.NotHuman, rejected.Outcome);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     // ---- the asker is told ----
@@ -227,9 +250,9 @@ public sealed class RequestTests : IDisposable
         await _service.RejectAsync(mine.Id, "not yet", TestActors.Human, Ct);
 
         var controller = AgentAs(AgentTokenSource.Grant, grant);
-        var listed = Json(Assert.IsType<OkObjectResult>(await controller.ListOwnRequests(_store, cancellationToken: Ct)).Value);
-        var read = Assert.IsType<OkObjectResult>(await controller.GetOwnRequest(mine.Id, _store, Ct));
-        var someoneElses = await AgentAs(AgentTokenSource.Grant, await SeedGrantAsync()).GetOwnRequest(mine.Id, _store, Ct);
+        var listed = Json(Assert.IsType<OkObjectResult>(await controller.Requests.ListOwnRequests(_store, cancellationToken: Ct)).Value);
+        var read = Assert.IsType<OkObjectResult>(await controller.Requests.GetOwnRequest(mine.Id, _store, Ct));
+        var someoneElses = await AgentAs(AgentTokenSource.Grant, await SeedGrantAsync()).Requests.GetOwnRequest(mine.Id, _store, Ct);
 
         var row = Assert.Single(listed.EnumerateArray());
         Assert.Equal(("rejected", "not yet"), (row.GetProperty("state").GetString(), row.GetProperty("reason").GetString()));
@@ -547,7 +570,7 @@ public sealed class RequestTests : IDisposable
             It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
-    private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))?.Id;
+    private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))?.Id;
 
     [Fact]
     public async Task Approving_an_open_pr_request_whose_run_moved_on_makes_it_stale_with_the_reason()
@@ -570,12 +593,12 @@ public sealed class RequestTests : IDisposable
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true))
             .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
 
-        var found = await _service.PendingOpenPrAsync(Item, parked.Run, Ct);
+        var found = await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct);
         var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct);
 
         Assert.Null(found);
         Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Never);
         _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.Is<Guid>(v => v != parked.Visit), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
@@ -597,8 +620,8 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
 
-        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))!.Id);
-        Assert.Null(await _service.PendingOpenPrAsync(Item, Guid.NewGuid(), Ct));
+        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))!.Id);
+        Assert.Null(await _service.PendingOpenPrAsync(Item, Guid.NewGuid(), null, Ct));
     }
 
     [Fact]
@@ -717,7 +740,7 @@ public sealed class RequestTests : IDisposable
         var parked = await ParkedOnTheAskAsync(recordVisit: false);
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true)).ReturnsAsync(true);
 
-        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))!.Id);
+        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct))!.Id);
         Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "" }));
 
         Assert.Equal(RequestStates.Approved, (await StoredAsync(parked.Asked.Id)).State);
@@ -730,7 +753,7 @@ public sealed class RequestTests : IDisposable
         var parked = await ParkedOnTheAskAsync(recordVisit: false);
         await MoveToAHumanNodeAsync(parked.Run);
 
-        Assert.Null(await _service.PendingOpenPrAsync(Item, parked.Run, Ct));
+        Assert.Null(await _service.PendingOpenPrAsync(Item, parked.Run, null, Ct));
     }
 
     public static TheoryData<string> KindsThatTimeOut() => new()
@@ -757,14 +780,14 @@ public sealed class RequestTests : IDisposable
                 _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, run, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<WorkItemActor?>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.WorkItemEdit:
-                payload = new RequestPayloads.WorkItemEdit("T", null, null, null, null, null, null, null, null, null).ToJson();
-                snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", null, [], null, null, false, null, null).ToJson();
+                payload = new RequestPayloads.WorkItemEdit("T", null, null, null, null, null, null, null, null).ToJson();
+                snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", null, [], null, null, null, null).ToJson();
                 _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.CreateWorkItem:
-                payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson();
+                payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson();
                 _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
-                    It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(timeout);
+                    It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(timeout);
                 break;
             case RequestKinds.IssueComment:
                 payload = new RequestPayloads.IssueComment("https://example.test/i/1", "hi").ToJson();
@@ -827,7 +850,7 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>(), true)).ReturnsAsync(true);
-        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
         var controller = ActionTab();
 
         Assert.IsType<OkResult>(await controller.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "" }));
@@ -835,7 +858,21 @@ public sealed class RequestTests : IDisposable
         Assert.Equal((RequestStates.Approved, "tester"), ((await StoredAsync(parked.Asked.Id)).State, (await StoredAsync(parked.Asked.Id)).DecidedBy));
         var other = Guid.NewGuid();
         Assert.IsType<OkResult>(await controller.HumanFeedbackReject(Item, new HumanFeedbackRejectRequest { RunId = other, Input = "no" }));
-        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, other, "no", null), Times.Once);
+        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, other, "no", null, It.IsAny<Guid?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_answer_naming_an_earlier_visit_of_the_open_pr_park_is_a_409_and_leaves_its_request_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var old = Guid.NewGuid();
+        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, string.Empty, null, old))
+            .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
+
+        var result = await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, RunNodeId = old, Input = "" });
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
 
     [Fact]
@@ -854,11 +891,11 @@ public sealed class RequestTests : IDisposable
     {
         var parked = await ParkedOnTheAskAsync();
         await MoveToAHumanNodeAsync(parked.Run);
-        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+        _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>())).ReturnsAsync(true);
 
         Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "use the blue one" }));
 
-        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>()), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(Item, parked.Run, "use the blue one", It.IsAny<WorkItemActor?>(), It.IsAny<Guid?>()), Times.Once);
         _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
@@ -990,6 +1027,50 @@ public sealed class RequestTests : IDisposable
         Assert.Equal("https://example.test/pr/1", decision.Request!.Outcome);
     }
 
+    [Theory]
+    [InlineData(RequestKinds.Merge, false)]
+    [InlineData(RequestKinds.ControlRun, false)]
+    [InlineData(RequestKinds.Merge, true)]
+    [InlineData(RequestKinds.ControlRun, true)]
+    public async Task A_request_approved_while_a_run_is_held_stays_pending_and_says_so(string kind, bool beingRemoved)
+    {
+        var run = Guid.NewGuid();
+        Exception held = beingRemoved ? new RunBeingRemovedException() : new AgentTerminalOpenException();
+        var control = new Mock<IRunControl>();
+        control.Setup(c => c.ResumeAsync(It.IsAny<WorkItemActor>(), Item, run)).ThrowsAsync(held);
+        _manager.Setup(m => m.MergePullRequestAsync(TestActors.Human, Item, true, "abc")).ThrowsAsync(held);
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns,
+            services: new ServiceCollection().AddSingleton(control.Object).BuildServiceProvider());
+        var created = kind == RequestKinds.Merge
+            ? await AskMergeAsync()
+            : (await AskAsync(kind, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Resume, run, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, beingRemoved ? null : AgentTerminalOpenException.Code), (decision.Outcome, decision.Code));
+        Assert.Equal(held.Message, decision.Error);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+    }
+
+    // The removal can fail and leave the run parked, so the no must still be there to deliver.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_decision_on_an_open_pr_request_made_while_the_run_is_being_removed_stays_pending(bool approve)
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true))
+            .ThrowsAsync(new RunBeingRemovedException());
+
+        var decision = approve
+            ? await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct)
+            : await _service.RejectAsync(parked.Asked.Id, "no", TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, null), (decision.Outcome, decision.Code));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
     [Fact]
     public async Task A_merge_whose_gate_is_not_met_leaves_the_request_pending_with_the_reason_and_can_be_approved_again()
     {
@@ -1063,12 +1144,12 @@ public sealed class RequestTests : IDisposable
 
     private static JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value);
 
-    private AgentController AgentAs(AgentTokenSource source, Guid id)
+    private AgentControllers AgentAs(AgentTokenSource source, Guid id)
     {
         var sessions = AgentSessions.Resolver(_db, _manager.Object);
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, AgentSessions.Actors(_db, _manager.Object));
+            sessions, AgentSessions.Actors(_db, _manager.Object));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(source, id) },
@@ -1114,7 +1195,7 @@ public sealed class RequestTests : IDisposable
         var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.ReadPullRequestHeadAsync(Item)).ReturnsAsync(new PullRequestHeadRead("https://example.test/pr/1", "abc", null));
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         var accepted = Assert.IsAssignableFrom<ObjectResult>(result);
         Assert.Equal(202, accepted.StatusCode);
@@ -1133,7 +1214,7 @@ public sealed class RequestTests : IDisposable
         ItemWith(WorkItemPermissionState.Allow, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true)).ReturnsAsync(new MergePullRequestResult(true, null, true, null));
 
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -1146,7 +1227,7 @@ public sealed class RequestTests : IDisposable
         var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
 
-        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, Asker);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).RunControl.MergePullRequest(Item, Asker);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -1161,12 +1242,12 @@ public sealed class RequestTests : IDisposable
         var agent = AgentAs(AgentTokenSource.Run, run);
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Allow, run);
-        var allowed = Assert.IsType<OkObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
+        var allowed = Assert.IsType<OkObjectResult>(await agent.Issues.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
         Assert.Equal("https://example.test/c/9", Json(allowed.Value).GetProperty("url").GetString());
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
-        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
+        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.Issues.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
         Assert.Equal(202, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -1180,9 +1261,9 @@ public sealed class RequestTests : IDisposable
         var repository = Guid.NewGuid();
         var chat = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, false, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            chat, null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            chat, null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
 
@@ -1200,6 +1281,18 @@ public sealed class RequestTests : IDisposable
 
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
         _manager.Verify(m => m.MoveAsync(It.Is<WorkItemActor>(a => a.Username == TestActors.Human.Username), Item, RemoteWorkItemStatus.WorkQueue), Times.Once);
+    }
+
+    [Fact]
+    public async Task Approving_a_queue_request_for_an_item_without_a_loop_goes_stale_with_the_reason()
+    {
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Grant)).Request!;
+        _manager.Setup(m => m.MoveAsync(It.IsAny<WorkItemActor>(), Item, RemoteWorkItemStatus.WorkQueue)).ThrowsAsync(new LoopRequiredException());
+
+        await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        var stored = await StoredAsync(created.Id);
+        Assert.Equal((RequestStates.Stale, LoopRequiredException.Text), (stored.State, stored.FailureMessage));
     }
 
     [Fact]
@@ -1239,9 +1332,9 @@ public sealed class RequestTests : IDisposable
     {
         var repository = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ReturnsAsync(false);
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-6")).ThrowsAsync(new HttpRequestException("down"));
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-7")).ReturnsAsync(true);
@@ -1257,7 +1350,7 @@ public sealed class RequestTests : IDisposable
         Assert.DoesNotContain("WI-7", decision.Request.Outcome);
         Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
         _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>()), Times.Once);
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
@@ -1265,9 +1358,9 @@ public sealed class RequestTests : IDisposable
     {
         var repository = Guid.NewGuid();
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5"], null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>())).ReturnsAsync("WI-9");
         _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ThrowsAsync(new TaskCanceledException("timeout"));
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
@@ -1278,16 +1371,16 @@ public sealed class RequestTests : IDisposable
         Assert.Contains("WI-5", decision.Request.Outcome);
         Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
         _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), null, null, null, false, null, null, It.IsAny<string?>()), Times.Once);
+            It.IsAny<Guid?>(), null, null, null, null, null, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
     public async Task A_create_request_whose_create_call_times_out_says_the_item_may_exist_and_stays_pending()
     {
         var created = (await AskAsync(RequestKinds.CreateWorkItem,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
         _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
-            It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(new TaskCanceledException("timeout"));
+            It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>(), It.IsAny<string?>())).ThrowsAsync(new TaskCanceledException("timeout"));
 
         var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
 

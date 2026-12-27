@@ -16,7 +16,7 @@ namespace ILD.McpServer.Tools;
 /// which itself requires the work item to have an active worktree.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentPreviewController</c>) they call.
 /// </summary>
 [McpServerToolType]
 public sealed class PreviewTools
@@ -35,7 +35,7 @@ public sealed class PreviewTools
     private static string Svc(string service) => Uri.EscapeDataString(service);
 
     [McpServerTool(Name = "get_preview")]
-    [Description("Get the worktree preview status for a work item: whether it is configured, the resolved profile, and each service's state (port, health URL, public URL, local URL, agentUrl, process/exit info). To open a service yourself, use agentUrl: it is the address that works from where you run — http://127.0.0.1:<port> inside this work item's own run, otherwise http://wi-<id>.preview.ild/, which your HTTP proxy (HTTP_PROXY, which ILD sets) carries to ILD; a *.localhost URL is your own machine, not ILD. While a start is running the state is \"installing\" (with the install step) or \"starting\", and each service reads pending, starting, waitingForHealth, running or failed (with its exit code and error); a failed start keeps that failure until the preview or one of its services is next started or stopped.")]
+    [Description("Get the worktree preview status for a work item: whether it is configured, the resolved profile, and each service's state (port, health URL, public URL, local URL, agentUrl, process/exit info). To open a service yourself, use agentUrl: it is the address that works from where you run — http://127.0.0.1:<port> inside this work item's own run, otherwise http://wi-<id>.preview.ild/ (http://<hostname>.preview.ild/ for a service that has its hostname and sets no publicUrl), which your HTTP proxy (HTTP_PROXY, which ILD sets) carries to ILD; a *.localhost URL is your own machine, not ILD. A service with a \"hostname\" in ild.config.json also reads hostname, and then either hostnameUrl, the fixed address it has while it runs (http://<hostname>.preview.ild/), or hostnameTakenBy, the work item that had the name when it started. While a start is running the state is \"installing\" (with the install step) or \"starting\", and each service reads pending, starting, waitingForHealth, running or failed (with its exit code and error); a failed start keeps that failure until the preview or one of its services is next started or stopped.")]
     public Task<string> GetPreview([Description("Work item GUID. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview");
 

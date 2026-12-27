@@ -7,6 +7,24 @@ namespace ILD.Data.Stores.Interfaces;
 public interface ILoopRunStore
 {
     Task<LoopRun?> GetByIdAsync(Guid id);
+
+    /// <summary>
+    /// Records what the sessions of one agent terminal have used since it opened. What earlier days hold of a session is
+    /// taken off, so the rest is that of the day of <paramref name="now"/>.
+    /// </summary>
+    Task RecordAgentTerminalUsageAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<(string SessionId, TokenUsage Used)> sessions,
+        DateTime now, CancellationToken ct = default);
+
+    /// <summary>Records that the agent ran these sessions in one agent terminal, whether or not anything is known to be used.</summary>
+    Task RecordAgentTerminalSessionsAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<string> sessionIds, DateTime now, CancellationToken ct = default);
+
+    /// <summary>What the agent terminals of the run used, one row per terminal, session and day.</summary>
+    Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId);
+
+    /// <summary>Every session row of the run's agent terminals, those with nothing used included.</summary>
+    Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId);
     Task<LoopRun?> GetByPrUrlAsync(string prUrl);
 
     /// <summary>
@@ -69,6 +87,16 @@ public interface ILoopRunStore
     /// </summary>
     Task<IReadOnlyList<LoopRun>> GetActiveRunsAsync();
 
+    /// <summary>Puts the server on the runs that name none: those given, or all of them and every other record kept by item number.</summary>
+    Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null);
+
+    /// <summary>The cancelled runs whose item is still to be moved (<see cref="LoopRun.ItemToMove"/>).</summary>
+    Task<IReadOnlyList<LoopRun>> GetRunsWithItemToMoveAsync();
+
+    Task SetItemToMoveAsync(Guid runId, bool toMove);
+
+    Task SetServerWaitAsync(Guid runId, string? waitsFor);
+
     /// <summary>
     /// Runs that need a driver again and nobody else is coming for
     /// (<see cref="LoopRun.Recoverable"/>): a crash left them Running, or the
@@ -76,7 +104,7 @@ public interface ILoopRunStore
     /// every minute and only reads — hence untracked and filtered in SQL rather
     /// than <see cref="GetActiveRunsAsync"/> sifted in memory, which would drag
     /// every parked run into the change tracker each pass. A run it goes on to
-    /// heal is written through <see cref="UpdateRunAsync"/>, which attaches.
+    /// heal is written through <see cref="TryChangeRunAsync"/>, which attaches.
     /// </summary>
     Task<IReadOnlyList<LoopRun>> GetRecoverableRunsAsync();
 
@@ -107,6 +135,9 @@ public interface ILoopRunStore
     /// snapshot instead of the database.
     /// </summary>
     Task<IReadOnlyList<string>> GetActiveWorkItemIdsAsync();
+
+    /// <summary>The repository each live run is pinned to, by work item id. A run that pinned none is left out.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync();
 
     /// <summary>
     /// Terminal runs (Completed/Failed/Cancelled) that completed before
@@ -188,8 +219,9 @@ public interface ILoopRunStore
 
     /// <summary>
     /// The loop node that execution <paramref name="runNodeId"/> of the run is
-    /// of, while that execution waits on a person; null otherwise. Read from the
-    /// database, not from an instance this context already tracks.
+    /// of, while that execution waits on a person and is that node's latest; null
+    /// otherwise. Read from the database, not from an instance this context
+    /// already tracks.
     /// </summary>
     Task<Guid?> GetWaitingHumanLoopNodeIdAsync(Guid runId, Guid runNodeId);
 
@@ -200,6 +232,7 @@ public interface ILoopRunStore
     Task<IReadOnlyList<TurnVariableChange>> GetTurnVariableChangesForWorkItemAsync(string workItemId);
     Task<LoopRunNode?> GetRunNodeAsync(Guid runId, Guid nodeId);
     Task<LoopRunNode?> GetRunNodeByIdAsync(Guid runNodeId);
+    /// <summary>A run that does not name its server gets the one in use.</summary>
     Task CreateRunAsync(LoopRun run);
     Task UpdateRunAsync(LoopRun run);
 
@@ -284,15 +317,23 @@ public interface ILoopRunStore
     Task<bool> UnderRunLockAsync(Guid runId, Func<Task> body);
 
     /// <summary>
+    /// Change a run only while it is still as the caller expects: under the
+    /// run's lock, <paramref name="run"/> is reloaded, asked of
+    /// <paramref name="stillValid"/>, changed and saved. Only the columns
+    /// <paramref name="change"/> alters are written, so whatever another writer
+    /// set meanwhile survives. False, with nothing written, when the run is
+    /// gone or no longer qualifies. Not for use inside
+    /// <see cref="UnderRunLockAsync"/>.
+    /// </summary>
+    Task<bool> TryChangeRunAsync(LoopRun run, Func<LoopRun, bool> stillValid, Action<LoopRun> change);
+
+    /// <summary>
     /// Overwrite what the run has been handed of its PR's review, touching only
     /// that column and without checking what was there. Every real writer goes
     /// through <see cref="TrySetPrCommentLedgerAsync"/> instead; this remains
     /// for setting the column outright, where there is nothing to lose a race to.
     /// </summary>
     Task SetPrCommentLedgerAsync(Guid runId, string? json);
-
-    /// <summary>Records the time of the newest pull request review by a person that refilled the AI step budget (ADR-0018).</summary>
-    Task SetPrReviewCountedAtAsync(Guid runId, DateTime at);
 
     /// <summary>
     /// The ledger as the row holds it now, bypassing the change tracker — what a
@@ -347,8 +388,8 @@ public interface ILoopRunStore
     /// <summary>
     /// After the PR node pushed to a pull request that already exists: drops the
     /// stored snapshot (it describes the previous commit) and records
-    /// <paramref name="pushedCommit"/>, the commit the heartbeat must see as the
-    /// pull request's head before it stores anything again. One update.
+    /// <paramref name="pushedCommit"/>, the commit the heartbeat waits to see as the
+    /// pull request's head before it stores anything of an open one again. One update.
     /// </summary>
     Task RecordPrPushAsync(Guid runId, string? pushedCommit);
 
@@ -370,8 +411,8 @@ public interface ILoopRunStore
     Task SetPrMergedAsync(Guid runId);
 
     /// <summary>
-    /// Forgets the recorded pushed commit once the heartbeat has read it as the
-    /// head. Only if the column still holds <paramref name="expected"/>, so a newer
+    /// Forgets the recorded pushed commit once the heartbeat has read it, or one past
+    /// it, as the head. Only if the column still holds <paramref name="expected"/>, so a newer
     /// push's record is never cleared by an older poll.
     /// </summary>
     Task ClearPrPushedCommitAsync(Guid runId, string expected);

@@ -61,17 +61,16 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
     private async Task<ServiceProvider> SeedAsync()
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.ChatSmartTitles, "true");
-        await _db.Providers.CreateAiProviderAsync(new AiProvider
+        await _db.Providers.CreateWithAgentAsync(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "Main",
             Type = "claude-code",
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
-        }, []);
+        }, [], isDefault: true);
 
         Directory.CreateDirectory(_scratch);
         using (var ctx = _db.Fresh())
@@ -81,7 +80,7 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
                 Id = _chatId,
                 UserId = "alice",
                 Name = "Why does the login page break?",
-                AiProviderId = Guid.NewGuid(),
+                AiAgentId = Guid.NewGuid(),
                 ProviderType = "claude-code",
                 ToolAllowlistCsv = "read",
                 ScratchPath = _scratch,
@@ -110,6 +109,8 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddSingleton(EgressPolicies.Reporting(NetworkMode.Monitor));
         services.AddScoped<ChatTitleGenerator>();
         return services.BuildServiceProvider();
     }
@@ -128,7 +129,7 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(services);
 
         var first = scheduler.Schedule(_chatId, null, replySequence: 1);
-        await _firstCallStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await _firstCallStarted.Task.WaitAsync(TestLimits.Wait, ct);
         var second = scheduler.Schedule(_chatId, null, replySequence: 3);
         var third = scheduler.Schedule(_chatId, null, replySequence: 5);
 
@@ -137,7 +138,7 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
         Assert.Single(_prompts);
 
         _firstCallAnswer.SetResult(NodeExecutionResult.Fail("rate limited"));
-        await Task.WhenAll(first, third).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await Task.WhenAll(first, third).WaitAsync(TestLimits.Wait, ct);
 
         Assert.Equal(2, _prompts.Count);
         Assert.Contains("REPLY-THREE", _prompts[1]);
@@ -155,11 +156,11 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(services);
 
         var first = scheduler.Schedule(_chatId, null, replySequence: 1);
-        await _firstCallStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await _firstCallStarted.Task.WaitAsync(TestLimits.Wait, ct);
         var waiting = scheduler.Schedule(_chatId, null, replySequence: 3);
 
         _firstCallAnswer.SetResult(NodeExecutionResult.Ok("Login page redirect"));
-        await Task.WhenAll(first, waiting).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await Task.WhenAll(first, waiting).WaitAsync(TestLimits.Wait, ct);
 
         Assert.Single(_prompts);
         Assert.Equal("Login page redirect", Read().Name);

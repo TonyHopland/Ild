@@ -23,7 +23,11 @@ const nameOf = (request: AiRequest) => String((request.payload as { name?: strin
 const existsAt = (request: AiRequest) =>
   (request.snapshot as { exists?: boolean } | null)?.exists === true;
 
-export default function GlobalVariables() {
+/**
+ * `onClose`, when given, adds a Close button beside New variable: the page is shown in a dialog,
+ * which following a "Used by" link also closes.
+ */
+export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
   const [variables, setVariables] = useState<GlobalVariable[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,16 +135,21 @@ export default function GlobalVariables() {
         <div className="settings-pane-header">
           <h2>Global variables</h2>
         </div>
-        <button className="btn btn-primary" onClick={() => setDialog({ variable: null })}>
-          New variable
-        </button>
+        <div className="gv-header-actions">
+          <button className="btn btn-primary" onClick={() => setDialog({ variable: null })}>
+            New variable
+          </button>
+          {onClose && (
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
       </div>
       <p className="gv-intro">
-        Values every loop prompt can read with <code>{"{{Global.<name>}}"}</code>, for conventions
-        that apply across all repositories. A run halts before a node that uses a global variable
-        that is missing or empty. Edits apply to the next prompt that is rendered; there is no
-        history. Agents cannot change them: they suggest a new value, which waits here for a human
-        to approve.
+        Values every loop prompt can read with <code>{"{{Global.<name>}}"}</code>. A run stops
+        before a node that uses a missing or empty one. Edits have no history. Agents can only
+        suggest changes, which you approve here.
       </p>
 
       {loadError && (
@@ -174,7 +183,12 @@ export default function GlobalVariables() {
         <div className="gv-list">
           {variables.map((v) => (
             <div key={v.id} className="gv-entry">
-              <VariableRow variable={v} onEdit={() => setDialog({ variable: v })} reload={load} />
+              <VariableRow
+                variable={v}
+                onEdit={() => setDialog({ variable: v })}
+                reload={load}
+                onFollowUsedBy={onClose}
+              />
               {suggestionCards(proposals.filter((p) => sameName(nameOf(p), v.name)))}
             </div>
           ))}
@@ -209,6 +223,11 @@ export default function GlobalVariables() {
           display: flex;
           justify-content: space-between;
           align-items: center;
+        }
+
+        .gv-header-actions {
+          display: flex;
+          gap: 0.5rem;
         }
 
         .gv-intro,

@@ -42,7 +42,7 @@ public sealed class WorktreePreviewServiceVolumeHoldTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 
-    [Fact(Timeout = 120_000)]
+    [Fact(Timeout = TestLimits.TestMilliseconds)]
     public async Task An_install_another_work_item_holds_against_is_refused_without_waiting_for_a_start_in_progress()
     {
         var ct = TestContext.Current.CancellationToken;

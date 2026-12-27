@@ -47,8 +47,11 @@ public interface IRequestService
     /// </summary>
     Task ReleasePendingPrWritesAsync(string workItemId, WorkItemActor decider, CancellationToken ct);
 
-    /// <summary>The pending request to open a pull request that a run parked on, if there is one.</summary>
-    Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct);
+    /// <summary>
+    /// The pending request to open a pull request that a run parked on, if there is one. With <paramref name="expectedRunNodeId"/>,
+    /// only while the run waits at that visit.
+    /// </summary>
+    Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, Guid? expectedRunNodeId, CancellationToken ct);
 
     /// <summary>
     /// What a person approved opening for the run's PR node <paramref name="loopNodeId"/>, as they approved it, while that
@@ -105,7 +108,8 @@ public enum RequestDecisionOutcome
 
 /// <param name="Request">The request after the decision; null only when it was not found.</param>
 /// <param name="Error">Why nothing was done, for <see cref="RequestDecisionOutcome.Stale"/> and <see cref="RequestDecisionOutcome.StillPending"/>.</param>
-public sealed record RequestDecision(RequestDecisionOutcome Outcome, Request? Request, string? Error = null);
+/// <param name="Code">What a caller tells the refusal by, such as an open agent terminal; null when it has none.</param>
+public sealed record RequestDecision(RequestDecisionOutcome Outcome, Request? Request, string? Error = null, string? Code = null);
 
 /// <summary>Tells everyone who needs to know that a request was made, decided or went stale (ADR-0048).</summary>
 public interface IRequestEvents

@@ -40,7 +40,6 @@ function makeParkedWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: "run-1",
     latestLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -54,7 +53,7 @@ function mockServices(item: WorkItem) {
   } as unknown as ReturnType<typeof signalRHook.useSignalR>);
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
@@ -138,29 +137,20 @@ describe("the Action tab's feedback pane carries no attachment control", () => {
     name: string;
     item: Partial<WorkItem>;
     textarea: boolean;
-    buttons: string[];
   }> = [
     {
-      name: "a run waiting for human input shows the prompt, textarea and buttons, but no attachments",
-      item: { humanFeedbackActions: "OnSuccess,Needs work,OnFailure" },
-      textarea: true,
-      buttons: ["Approve", "Reject", "Needs work"],
-    },
-    {
-      name: "a PR awaiting merge has no attachment control either",
+      name: "a PR awaiting merge has no attachment control",
       item: { humanFeedbackReason: "PR Awaiting Merge", prUrl: "https://example.test/pr/1" },
       textarea: true,
-      buttons: [],
     },
     {
       name: "any other feedback reason has no attachment control",
       item: { humanFeedbackReason: "Loop Failed" },
       textarea: false,
-      buttons: [],
     },
   ];
 
-  test.each(NO_ATTACHMENT_CASES)("$name", async ({ item: overrides, textarea, buttons }) => {
+  test.each(NO_ATTACHMENT_CASES)("$name", async ({ item: overrides, textarea }) => {
     const item = makeParkedWorkItem(overrides);
     const { limits } = mockServices(item);
     await renderDialog(item);
@@ -168,18 +158,18 @@ describe("the Action tab's feedback pane carries no attachment control", () => {
 
     expectNoAttachmentControl();
     if (textarea) expect(feedbackTextarea()).not.toBeNull();
-    for (const name of buttons) expect(await screen.findByRole("button", { name })).toBeTruthy();
   });
 });
 
 describe("pasting a file into the Action tab's feedback pane", () => {
-  test("stages nothing, and answering afterwards uploads nothing", async () => {
+  test("stages nothing, leaves closing unasked, and answering afterwards uploads nothing", async () => {
     const item = makeParkedWorkItem();
     const { limits, upload } = mockServices(item);
     const answer = vi
       .spyOn(authServices.workItemService, "humanFeedbackInput")
       .mockResolvedValue(undefined);
-    await renderDialog(item);
+    const onClose = vi.fn();
+    await renderDialog(item, onClose);
     await limitsLoaded(limits);
 
     await pasteFile(feedbackTextarea(), new File(["x"], "shot.png", { type: "image/png" }));
@@ -188,47 +178,16 @@ describe("pasting a file into the Action tab's feedback pane", () => {
     expect(feedback().textContent).not.toContain("shot.png");
     expect(feedback().textContent).not.toContain("other.png");
     expectNoAttachmentControl();
-
-    await type("Looks good");
-    await click(await screen.findByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Looks good");
-    expect(upload).not.toHaveBeenCalled();
-  });
-
-  test("leaves nothing that makes closing ask about unsaved changes", async () => {
-    const item = makeParkedWorkItem();
-    const { limits } = mockServices(item);
-    const onClose = vi.fn();
-    await renderDialog(item, onClose);
-    await limitsLoaded(limits);
-
-    await pasteFile(feedbackTextarea(), new File(["x"], "shot.png", { type: "image/png" }));
-
     await pressEscapeUntil(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByText(/Discard unsaved changes/)).toBeNull();
-  });
-});
-
-describe("answering from the Action tab submits exactly what was typed", () => {
-  test("approving sends the typed text and uploads nothing", async () => {
-    const item = makeParkedWorkItem({ humanFeedbackActions: null });
-    const { limits, upload } = mockServices(item);
-    const answer = vi
-      .spyOn(authServices.workItemService, "humanFeedbackInput")
-      .mockResolvedValue(undefined);
-    await renderDialog(item);
-    await limitsLoaded(limits);
 
     await type("Looks good");
     await click(await screen.findByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Looks good");
-    expect(JSON.stringify(answer.mock.calls[0])).not.toContain("Attached files");
+    expect(answer).toHaveBeenCalledWith("wi-1", "run-1", "Looks good", "exec-parked");
     expect(upload).not.toHaveBeenCalled();
   });
 });

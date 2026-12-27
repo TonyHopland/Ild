@@ -52,6 +52,7 @@ internal static class CheckShimFiles
             apiUrl,
             apiToken,
             runId,
+            worktree = Path.GetFullPath(worktree),
             aliases = aliases.Select(a => new
             {
                 check = a.Check,

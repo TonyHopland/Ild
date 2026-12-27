@@ -42,7 +42,6 @@ public class OpenCodeAdapterTests
 
         Assert.Equal("OpenCode", adapter.Name);
         Assert.Contains("opencode", adapter.SupportedProviderTypes);
-        Assert.Contains(adapter.ConfigSchema, f => f.Name == "customMcpServersJson");
         // opencode folds the model into its generated config and always passes
         // --model, so blanking it stays a validation error.
         Assert.Equal(AdapterModelSupport.Required, adapter.ModelSupport);
@@ -420,13 +419,8 @@ public class OpenCodeAdapterTests
                     Type = "opencode",
                     BaseUrl = "https://api.example.test/v1",
                     Model = "gpt-5",
-                    Config = JsonSerializer.Serialize(new
-                    {
-                        binaryPath = scriptPath,
-                        customMcpServersJson = """
-                        { "chrome-devtools": { "command": ["npx", "-y", "chrome-devtools-mcp@latest", "--headless"] } }
-                        """,
-                    }),
+                    Settings = """{ "mcp": { "servers": { "chrome-devtools": { "type": "local", "command": ["npx", "-y", "chrome-devtools-mcp@latest", "--headless"] } } } }""",
+                    Config = JsonSerializer.Serialize(new { binaryPath = scriptPath }),
                 },
                 Prompt: "prompt",
                 RunContext: new LoopRunContext(Guid.NewGuid(), Guid.NewGuid().ToString(), "Task", "Desc", worktreeDir, "main", new List<string>(), null),
@@ -465,13 +459,8 @@ public class OpenCodeAdapterTests
                     Type = "opencode",
                     BaseUrl = "https://api.example.test/v1",
                     Model = "gpt-5",
-                    Config = JsonSerializer.Serialize(new
-                    {
-                        binaryPath = scriptPath,
-                        customMcpServersJson = """
-                        { "chrome-devtools": { "command": ["npx", "-y", "chrome-devtools-mcp@latest", "--headless"] } }
-                        """,
-                    }),
+                    Settings = """{ "mcp": { "servers": { "chrome-devtools": { "type": "local", "command": ["npx", "chrome-devtools-mcp@latest"] } } } }""",
+                    Config = JsonSerializer.Serialize(new { binaryPath = scriptPath }),
                 },
                 Prompt: "prompt",
                 RunContext: new LoopRunContext(Guid.NewGuid(), string.Empty, string.Empty, string.Empty, worktreeDir, string.Empty, new List<string>(), null),
@@ -1464,7 +1453,7 @@ public class OpenCodeAdapterTests
 
     private sealed class JournalingGateway(string journalPath) : IModelGatewayRegistry
     {
-        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
+        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, bool chat = false)
         {
             File.AppendAllText(journalPath, "lease\n");
             return new ModelGatewayLease("token", apiUrl, () => { });
@@ -1475,8 +1464,6 @@ public class OpenCodeAdapterTests
             grant = null;
             return GatewayTokenState.Unknown;
         }
-
-        public bool BlocksHost(Guid? providerId, string host) => false;
     }
 
     private static async Task<SessionHarness> CreateSessionHarnessAsync(IModelGatewayRegistry? gateway = null, ILD.Core.Services.RunHosts.IRunWorkspace? host = null)

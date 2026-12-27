@@ -76,6 +76,54 @@ namespace ILD.WorkItemServer.Migrations
                     b.ToTable("EditRequestHandover", (string)null);
                 });
 
+            modelBuilder.Entity("ILD.WorkItemServer.Domain.IldInstance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Instances", (string)null);
+                });
+
+            modelBuilder.Entity("ILD.WorkItemServer.Domain.SweepState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LastSweepAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NoNewClaimsBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SweepState", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1
+                        });
+                });
+
             modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItem", b =>
                 {
                     b.Property<int>("InternalId")
@@ -97,6 +145,15 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<string>("BranchNameOverride")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("ClaimInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ClaimNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ClaimedBranch")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -137,8 +194,14 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<string>("IldJson")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("LapsedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("LastHeartbeatAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LastInstanceId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("LinkedIssueUrl")
                         .HasMaxLength(2048)
@@ -159,6 +222,10 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<string>("TagsJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -170,9 +237,6 @@ namespace ILD.WorkItemServer.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("UseExistingBranch")
-                        .HasColumnType("boolean");
 
                     b.HasKey("InternalId");
 
@@ -246,6 +310,9 @@ namespace ILD.WorkItemServer.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("InstanceId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Kind")
                         .HasColumnType("integer");

@@ -160,7 +160,8 @@ public record RemotePrSnapshot(
 
     /// <summary>
     /// What a merge rests on that the provider would not serve in full this
-    /// time ("reviews", "CI checks", "branch protection"), or null when all of
+    /// time ("reviews", "CI checks", "branch protection",
+    /// "branch policies"), or null when all of
     /// it was read. While set, nothing is known about what is missing, so no
     /// merge may go ahead.
     /// </summary>

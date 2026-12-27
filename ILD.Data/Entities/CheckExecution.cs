@@ -52,12 +52,25 @@ public class CheckExecution
     /// <summary>The longest <see cref="Error"/> kept.</summary>
     public const int MaxErrorLength = 2000;
 
-    /// <summary>Why the check could not be run at all (a bad working directory, a worktree that never held still); null otherwise. Such an execution ends Cancelled and is never a hit.</summary>
+    /// <summary>Why the check gave no result (a bad working directory, a worktree that never held still, a process killed or cut off before it ended); null otherwise. Such an execution ends Cancelled and is never a hit.</summary>
     [MaxLength(MaxErrorLength)]
     public string? Error { get; set; }
 
     /// <summary>The execution that holds the result for this one's tree, when this one was not run because that result existed by the time it could start; null otherwise. It ends Cancelled.</summary>
     public Guid? SupersededById { get; set; }
+
+    /// <summary>Given up on because the worktree kept changing while it ran.</summary>
+    public bool TreeKeptChanging { get; set; }
+
+    /// <summary>How many results of the execution passed, set when it finishes; null for one that has not, or finished before the counts were kept.</summary>
+    public int? PassedTests { get; set; }
+
+    public int? FailedTests { get; set; }
+
+    public int? SkippedTests { get; set; }
+
+    /// <summary>The passed and skipped rows of <see cref="TestResults"/> have been removed, leaving only those the run view still shows.</summary>
+    public bool TestsTrimmed { get; set; }
 
     public LoopRun? LoopRun { get; set; }
 

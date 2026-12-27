@@ -15,10 +15,13 @@ public interface IRunChecks
     /// The execution of <paramref name="check"/> at the worktree as it is now: the result already stored for that
     /// tree and check definition, the execution already running for it (joined), or a new one run in the run's
     /// container. <paramref name="rerun"/> runs again even when a result is stored, which adds an attempt. A tree that
-    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its error.
+    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at
+    /// the new tree: the tree is read every 10 seconds, and the process is killed once two readings in a row hold the
+    /// same change; a tree that differs when the process ends is run again too. One that cannot be run, is killed or
+    /// loses the connection to the run ends Cancelled with the reason in its error.
     /// Cancelling <paramref name="ct"/> stops the wait, not the execution; the run owns that.
     /// </summary>
-    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, its cwd is not a directory in the worktree, the worktree could not be hashed, or the tree kept changing.</exception>
+    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, its cwd is not a directory in the worktree, the worktree could not be hashed, the tree kept changing, or the process was killed or lost its connection.</exception>
     /// <exception cref="OperationCanceledException">The run was cancelled while the check was waiting or running.</exception>
     Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default);
 
@@ -26,11 +29,27 @@ public interface IRunChecks
     /// Starts <paramref name="check"/> at the worktree as it is now and returns at once, without waiting for it: the
     /// stored result for that tree and definition (a hit; nothing runs), the execution already running for it
     /// (joined), or a new one, queued so that it has its id when this returns. <paramref name="repeat"/> more attempts
-    /// at the same tree are queued behind it and run one after another. Wait for them with <see cref="NextFinishAsync"/>
+    /// at the same tree are queued behind it and run one after another; once the worktree holds another tree, the
+    /// repeat running is killed and the rest are cancelled, since they would no longer be attempts at that tree. Wait for them with <see cref="NextFinishAsync"/>
     /// and <see cref="ListAsync"/>.
     /// </summary>
     /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the worktree could not be hashed.</exception>
     Task<CheckStart> StartAsync(Guid runId, string check, int repeat = 0, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cancels the repeats that requests queued for <paramref name="check"/> (see <see cref="StartAsync"/>), the one running
+    /// included, and waits for them to end. The attempt each request joined or started is left alone, and attempts that
+    /// already finished keep their results. Returns how many requests had repeats left.
+    /// </summary>
+    Task<int> CancelRepeatsAsync(Guid runId, string check);
+
+    /// <summary>
+    /// Kills <paramref name="check"/> when it is running at a tree the worktree no longer holds, at once and whatever
+    /// differs, where the watch on a running check waits for a change that holds (see <see cref="RunAsync"/>). A repeat killed so is cancelled with the repeats behind it; an attempt
+    /// that a request started or joined runs again, with the same id, at the tree the worktree holds now. True when one was killed.
+    /// </summary>
+    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the worktree could not be hashed.</exception>
+    Task<bool> CancelStaleAsync(Guid runId, string check, CancellationToken ct = default);
 
     /// <summary>A task that completes the next time one of the run's executions ends (in any state). Take it before reading the executions' state, so an ending in between is not missed.</summary>
     Task NextFinishAsync(Guid runId);
@@ -50,12 +69,15 @@ public interface IRunChecks
     Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the check's definition in the run's worktree differs from the one in <c>ild.config.json</c> on
-    /// <c>origin/&lt;base&gt;</c>, the base being the run's base branch (or the repository's default). A check the base does
-    /// not define counts as changed, and so does every check when the base has no config file.
+    /// What each of <paramref name="names"/> (every check when null) is now, read together with as many commands as one
+    /// check takes: the tree hash of <see cref="CurrentTreeHashAsync"/>, and whether its definition in the run's worktree
+    /// differs from the one in <c>ild.config.json</c> on <c>origin/&lt;base&gt;</c>, the base being the run's base branch (or
+    /// the repository's default). A check the base does not define counts as changed, and so does every check when the
+    /// base has no config file. A base that is not known to the worktree, or whose config cannot be read, is each check's
+    /// <see cref="CheckCurrentTree.DefinitionError"/>.
     /// </summary>
-    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the base branch is not known to the worktree or its config cannot be read.</exception>
-    Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default);
+    /// <exception cref="CheckUnavailableException">A check is not defined or is invalid, or the worktree could not be hashed.</exception>
+    Task<IReadOnlyList<CheckCurrentTree>> ReadCurrentAsync(Guid runId, IReadOnlyList<string>? names = null, CancellationToken ct = default);
 
     /// <summary>The trees the run has run its checks at (of one check when <paramref name="check"/> is set), each labelled <c>current</c> and <c>base</c> where it is the tree of the worktree now or of the base branch.</summary>
     Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default);
@@ -63,7 +85,7 @@ public interface IRunChecks
     /// <summary>Every attempt of the run's checks, oldest first; of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid runId, string? check = null, CancellationToken ct = default);
 
-    /// <summary>How the attempts at the tree did (<c>passed 4/5</c>) and each test across them, flaky ones included, at the check's latest definition there.</summary>
+    /// <summary>How the attempts at the tree did (<c>passed 4/5</c>) at the check's latest definition there, with the tests that failed in at least one of them, flaky ones included; a test that never failed is not listed, though the counts cover it.</summary>
     Task<CheckSummary> GetSummaryAsync(Guid runId, string check, string treeHash, CancellationToken ct = default);
 
     /// <summary>
@@ -71,6 +93,7 @@ public interface IRunChecks
     /// check was run at. A test fails at a tree when it failed in every attempt there.
     /// </summary>
     /// <exception cref="CheckNotTestedException">The check has no finished execution at one of the trees.</exception>
+    /// <exception cref="CheckUnavailableException">The run is over and the passed results at one of the trees were removed.</exception>
     Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default);
 
     /// <summary>The log of an execution of the run, readable while it runs; null when there is none.</summary>
@@ -96,6 +119,9 @@ public interface IRunChecks
 /// </summary>
 public sealed record CheckStart(IReadOnlyList<CheckExecution> Executions, string TreeHash, bool Cached, bool Joined);
 
+/// <summary>One check at the worktree as it is, <see cref="Check"/> named as it was asked for.</summary>
+public sealed record CheckCurrentTree(string Check, string TreeHash, bool DefinitionChanged, string? DefinitionError);
+
 /// <summary>A tree a check was run at: its latest attempt, and how the finished attempts at the latest definition did.</summary>
 public sealed record CheckTestedTree(
     string Check, string TreeHash, IReadOnlyList<string> Labels, Guid LatestExecutionId, CheckExecutionState State,
@@ -110,4 +136,8 @@ public sealed class CheckNotTestedException(string check, string treeHash)
 /// branch cannot be read, or the tree kept changing. The message says which. Anything else thrown by the check service is
 /// a fault, not a state of the check.
 /// </summary>
-public sealed class CheckUnavailableException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
+public sealed class CheckUnavailableException(string message, Exception? inner = null) : InvalidOperationException(message, inner)
+{
+    /// <summary>The check was given up on because the worktree kept changing while it ran.</summary>
+    public bool TreeKeptChanging { get; init; }
+}

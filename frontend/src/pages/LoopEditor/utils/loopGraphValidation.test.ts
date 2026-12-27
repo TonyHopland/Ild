@@ -36,6 +36,22 @@ describe("validateLoopGraphLocally", () => {
     expect(errors).toContain("Unreachable nodes from Start: orphan");
   });
 
+  test("names a node by its label, and also by its id when another shares it", () => {
+    const labelled = (id: string, label: string) => {
+      const plain = node(id, NodeType.Cmd);
+      return { ...plain, data: { ...plain.data, label } };
+    };
+    const nodes = [
+      node("s", NodeType.Start),
+      node("c", NodeType.Cleanup),
+      labelled("a", "Build"),
+      labelled("b", "Build"),
+      labelled("t", "Test"),
+    ];
+    const errors = validateLoopGraphLocally(nodes, [edge("s", "c")]);
+    expect(errors).toContain("Unreachable nodes from Start: 'Build' (a), 'Build' (b), 'Test'");
+  });
+
   test("flags when no Start→Cleanup path exists", () => {
     const nodes = [node("s", NodeType.Start), node("c", NodeType.Cleanup)];
     // Cleanup is its own island (no edge from Start), so it's both unreachable

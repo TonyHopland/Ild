@@ -4,16 +4,16 @@
 
 ILD runs coding agents on your work items, in loops you design. You put work on a taskboard; ILD picks it up, runs it through a loop template in its own git worktree, stops wherever the loop wants a human, and usually ends in a pull request. A standalone WorkItem Server holds the board, so several ILD instances can share one.
 
-A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `PR`, `Condition` and `Cleanup` nodes. AI nodes run an agent CLI — `opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy` (Google Antigravity) — inside the worktree.
+A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes. AI nodes run an agent CLI — `opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy` (Google Antigravity) — inside the worktree.
 
 ## What ILD does
 
-- **A shared board.** Work items from Backlog to Done, with dependencies, tags and linked pull requests, on a WorkItem Server that lets several ILD instances claim work without stepping on each other.
+- **A shared board.** Work items from Backlog to Done, with dependencies, tags and linked pull requests, on a WorkItem Server that lets several ILD instances claim work without stepping on each other. A card says when another ILD has the item.
 - **Loops you design.** Versioned templates with retries, failure routing, human gates and pull request handling, built by hand or with the AI chat. A run survives a crash or restart.
-- **The agents you choose.** Each AI node picks its provider by tag, so one loop can plan with one model and review with another.
+- **The agents you choose.** Each AI node picks its agent by tag, so one loop can plan with one model and review with another.
 - **A container per run.** Every run gets its own container (a pod on Kubernetes) and its own branch against a GitHub, Forgejo or Azure DevOps repository, and a live preview of the project's own services to test before merging.
 - **An AI chat on every page**, which knows the work item you have open, plus scheduled chats for retros and recurring checks.
-- **Guardrails and numbers.** Agents reach the network through an allow/block list with a traffic log; analytics show what each provider, loop and chat costs.
+- **Guardrails and numbers.** Agents reach the network through a Whitelist or Blacklist, with a traffic log; analytics show what each agent, loop and chat costs.
 - **Hands off or hands on.** Items start themselves from the Work queue or by hand, the UI updates live, and it works on a phone.
 
 ## Quickstart
@@ -39,21 +39,23 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ### Getting started
 
-**1. Add an agent** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`), optionally a model and extra arguments, and give it tags. An AI node whose tag matches runs on this provider; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once from the provider's **Open terminal**.
+On a new install the empty taskboard shows a **Set up ILD** checklist: a code host and repository, an AI provider, a loop and a first work item.
+
+**1. Add a provider and its agents** — under **Settings → AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally its settings (the model, MCP servers and anything else, as that CLI writes them). The provider gets its first agent; add more with their own settings, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once with the provider's **Sign in** button. **Configure in CLI** opens that CLI to change its settings in its own menus, and saves what you approve.
 
 ![Add an agent](docs/screenshots/AddAgent.png)
 
-**2. Add a repository** — **Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository.
+**2. Add a repository** — **Settings → Repositories** groups repositories under the remote provider that hosts them (GitHub, Forgejo or Azure DevOps). A repository needs a name, a clone URL and a default branch; a custom `.env` is handed to its previews without ever being written into the worktree, so secrets stay out of the repository. Issues may live on another server than the code.
 
 ![Add a repository](docs/screenshots/AddRepository.png)
 
-**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags. A tag that names a loop template decides which loop runs the item. Move it to the Work queue and the scheduler starts it.
+**3. Create a work item** — **New work item** on the Taskboard takes a title, a Markdown description, attachments, the repository and tags, and you pick the loop that runs it from cards. **Create and queue** puts it in the Work queue, where the scheduler starts it; **Save to backlog** keeps it for later.
 
 ![Create a work item](docs/screenshots/NewWorkItem.png)
 
 ### Features
 
-**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready to go; the order is a preference, not a line: Ild starts the top-most item that can start, and a waiting item doesn't hold up the ones below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. Tags that name a loop template are highlighted, because that is what decides which loop the item runs.
+**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. The tag naming the loop a card will run is highlighted.
 
 ![Taskboard](docs/screenshots/TaskboardOverview.png)
 
@@ -65,37 +67,41 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Scheduled weekly retro](docs/screenshots/ScheduledChatRetro.png)
 
-**Loop Editor** — build loop templates visually by wiring together `Start`, `Prompt`, `Set Variable`, `AI`, `PR`, `Condition`, `Human`, and `Cleanup` nodes. New installs come with three loops: `Develop`, which plans, develops, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), stopping to ask you only when an agent needs a decision, with named edges — `needs_human`, `changes_requested`, `send_back` — carrying the work back to whichever step should handle it; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. The `AI` nodes of `Develop` and `Prototype` use the provider tags `Planner`, `Developer` and `Reviewer`, so each role can be routed to a different provider; with no provider holding a tag, the node runs on the default provider and the loops work without setup (`Q&A` always runs on the default provider). The screenshot shows `Develop` open in the editor. You don't have to wire it by hand: open the AI chat on the Loop Editor and it can read the loop on the canvas and build or change it with you. It edits the canvas, and saving stays with you.
+**Loop Editor** — build loop templates visually by wiring together `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `Set Variable`, `Check`, `PR`, `Condition` and `Cleanup` nodes; named groups, a minimap and **Tidy up** keep a large one readable. New installs come with three loops. `Develop` takes a work item from plan to pull request: it develops, runs the repository's checks and reviews, then runs a retro. It stops when an agent needs your answer, or before the pull request if Open PR is set to Ask. `Prototype` builds a prototype and refines it with you in a live preview. It is the one in the picture. `Q&A` is a back-and-forth between an agent and you. The first two use the agent tags `Planner`, `Developer` and `Reviewer`; with no agent holding a tag, the node runs on the default agent, so the loops work without setup. You don't have to wire by hand: the AI chat on the Loop Editor builds or changes the loop on the canvas with you, and saving stays with you.
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
-**Run timeline** — the Runs tab replays a run node by node: what each one was given, what it produced and how long it took, with what the run's AI nodes cost in dollars and tokens on top. **Retry** on a node runs the loop again from there with the same input.
+**Run timeline** — the Runs tab draws the path a run took on a map of its loop, with what it cost in dollars and tokens, and lists it node by node: open one to see what it was given and what it produced. A failed node can be retried or resumed, with a note to the agent.
 
 ![Run timeline](docs/screenshots/RunTimeline.png)
 
-**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The Action tab shows why it stopped, the pull request's state and review thread, and one button per way out of the node — here **Approve**, **Merge** and **Reject**.
+**Needs you** — one inbox for every item waiting for you: a question, a failed node or a pull request. Pick one on the left and answer it on the right; each answer says where the run goes next.
+
+![Needs you](docs/screenshots/NeedsYou.png)
+
+**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The work item's Action tab shows why, with the pull request's state and review thread and one button per way out — here **Merge**, **send_back** and **Reject**.
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 
-**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and Ild merges its pull request once every check is green. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while Ild is down.
+**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and ILD merges its pull request once its CI checks are green and no reviewer has requested changes. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while ILD is down.
 
 **Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened.
 
 ![Files diff](docs/screenshots/FilesDiffView.png)
 
-**QA preview** — the Preview tab boots the project's own services inside the run's worktree, on ports allocated for that run, and gives you a link to open and test the AI's changes live before they are merged. Which services, and how they start, comes from [`ild.config.json`](docs/configuration.md#ildconfigjson) in the repository root.
+**Preview** — the Preview tab boots the project's own services inside the run's worktree, on ports allocated for that run, and gives you a link to open and test the AI's changes live before they are merged. Which services, and how they start, comes from [`ild.config.json`](docs/configuration.md#ildconfigjson) in the repository root.
 
-![QA preview](docs/screenshots/PreviewRunning.png)
+![Preview](docs/screenshots/PreviewRunning.png)
 
-**Network** — agents reach the outside world through one proxy, and every attempt is on the record: an allow/block list, a live log of what was tried and what happened to it, and an **Allow** button on any blocked row. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
+**Network** — agents reach the outside world through one proxy, and every attempt is on the record: a Whitelist or a Blacklist, a live log of what was tried and what happened to it, and an **Allow** button on a blocked row that no rule covers yet. Forwards relay a named destination on loopback for the clients that cannot be pointed at a proxy — databases, caches, mail.
 
 ![Network](docs/screenshots/SettingsNetwork.png)
 
-**Run analytics** — what the loops and chats actually cost. Totals and per-day spend, broken down by agent provider, by loop template and by chat, so an expensive template is visible before the bill is.
+**Run analytics** — what the loops and chats actually cost. Totals and per-day spend, broken down by agent, by loop template and by chat, so an expensive template is visible before the bill is.
 
 ![Run analytics](docs/screenshots/AnalyticsCost.png)
 
-**On your phone** — on a small screen the board shows one column at a time behind a row of status tabs, with a tab bar along the bottom. A work item's Action tab keeps the review thread and the answer buttons within reach, so a pull request can be merged from the sofa, and chats open full screen.
+**On your phone** — on a small screen the board shows one column at a time behind a row of status tabs, with a tab bar along the bottom that counts what needs you. A work item's Action tab keeps the review thread and the answer buttons within reach, so a pull request can be merged from the sofa, and chats open full screen.
 
 <p>
   <img src="docs/screenshots/MobileTaskboard.png" alt="Taskboard on a phone" width="260">
@@ -112,7 +118,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 | [Configuration](docs/configuration.md)     | Environment variables and build-time container options      |
 | [API surface](docs/api.md)                 | ILD and WorkItem Server endpoints, SignalR hubs, versioning |
 | [Deployment](docs/deployment.md)           | Compose stack, volumes, images, first-startup behavior      |
-| [Development](docs/development.md)         | Running from source, validation, migrations, QA preview     |
+| [Development](docs/development.md)         | Running from source, validation, migrations, Preview        |
 | [Troubleshooting](docs/troubleshooting.md) | Common operational issues                                   |
 | [CONTEXT.md](CONTEXT.md)                   | Deep engineering reference and domain glossary              |
 | [PRD.md](docs/PRD.md)                      | Product requirements and scope                              |

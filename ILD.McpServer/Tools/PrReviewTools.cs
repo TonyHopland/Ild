@@ -20,7 +20,7 @@ namespace ILD.McpServer.Tools;
 /// an agent can correct its own writes, never anyone else's.
 ///
 /// Drift warning: this shape must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) it calls.
+/// (<c>AgentPrReviewController</c>) it calls.
 /// </summary>
 [McpServerToolType]
 public sealed class PrReviewTools

@@ -52,6 +52,7 @@ public class WorkItemPageApiTests
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(Server.Client);
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
                 services.ReplaceSingleton<ILD.Core.Services.Implementations.IWorkItemDefaultsWriter>(Defaults);
             });
         }
@@ -326,6 +327,25 @@ public class WorkItemPageApiTests
     }
 
     [Fact]
+    public async Task A_person_marks_an_item_done_from_the_menu_or_by_a_drop_and_cannot_make_one_wait_for_ILD()
+    {
+        await using var host = await StartHostAsync();
+        var picked = await host.SeedAsync("picked");
+        var dropped = await host.SeedAsync("dropped");
+        var other = await host.SeedAsync("other");
+        Task<HttpResponseMessage> PickAsync(string id, string targetStatus) => host.Human.PostAsync($"/api/v1/workitems/{id}/transition",
+            System.Net.Http.Json.JsonContent.Create(new { targetStatus }), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await PickAsync(picked, "Done")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ReorderAsync(host.Human, dropped, new { aboveId = picked, targetStatus = "Done" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PickAsync(other, "WaitingForIld")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ReorderAsync(host.Human, other, new { aboveId = picked, targetStatus = "WaitingForIld" })).StatusCode);
+
+        Assert.Equal([dropped, picked], (await GetPageAsync(host.Human, "status=Done")).Ids);
+        Assert.Equal([other], (await GetPageAsync(host.Human, "status=Backlog")).Ids);
+    }
+
+    [Fact]
     public async Task Reorder_places_the_card_between_its_drop_neighbours_and_refuses_what_it_cannot_place()
     {
         await using var host = await StartHostAsync();
@@ -482,7 +502,7 @@ public class WorkItemPageApiTests
         var counts = await GetJsonAsync(host.Human, $"/api/v1/workitems/counts?{filter}");
 
         Assert.Equal(
-            StatusNames.OrderBy(n => n, StringComparer.Ordinal),
+            StatusNames.Append("cannotStart").Append("waitingElsewhere").OrderBy(n => n, StringComparer.Ordinal),
             counts.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         foreach (var status in StatusNames)
         {
@@ -522,6 +542,30 @@ public class WorkItemPageApiTests
         var tags = await GetJsonAsync(host.Human, "/api/v1/workitems/tags");
 
         Assert.Equal(["api", "FRONTEND"], tags.EnumerateArray().Select(t => t.GetString()).ToArray());
+    }
+
+    [Fact]
+    public async Task Suggested_tags_are_those_of_all_items_most_recently_used_first_without_loop_names()
+    {
+        await using var host = await StartHostAsync();
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Developer" });
+            db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Retired loop", IsArchived = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+        await host.SeedAsync("oldest", WiStatus.Done, createdAt: Epoch, tags: ["HIL", "urgent"]);
+        await host.SeedAsync("one", createdAt: Epoch.AddDays(1), tags: ["urgent", "developer", "retired loop"]);
+        await host.SeedAsync("two", WiStatus.Ready, createdAt: Epoch.AddDays(2), tags: ["Urgent", "beta"]);
+        await host.SeedAsync("three", WiStatus.HumanFeedback, createdAt: Epoch.AddDays(3), tags: ["gamma", "Alpha", "alpha"]);
+        await host.SeedAsync("finished", WiStatus.Done, createdAt: Epoch.AddDays(4), tags: ["Maintenance"]);
+        var deleted = await host.SeedAsync("gone", createdAt: Epoch.AddDays(5), tags: ["deleted-only"]);
+        Assert.True((await host.Human.DeleteAsync($"/api/v1/workitems/{deleted}", TestContext.Current.CancellationToken)).IsSuccessStatusCode);
+
+        var tags = await GetJsonAsync(host.Human, "/api/v1/workitems/tags?suggest=true");
+
+        Assert.Equal(["Maintenance", "Alpha", "gamma", "beta", "Urgent", "HIL"], tags.EnumerateArray().Select(t => t.GetString()).ToArray());
     }
 
     [Fact]

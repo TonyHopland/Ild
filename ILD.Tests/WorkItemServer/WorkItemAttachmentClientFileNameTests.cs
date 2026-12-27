@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 using ILD.WorkItemServer.Dtos;
 
 namespace ILD.Tests.WorkItemServer;
@@ -21,7 +22,7 @@ public sealed class WorkItemAttachmentClientFileNameTests(AttachmentServer serve
     public async Task A_name_a_header_cannot_carry_is_made_safe_rather_than_refused(string sent, string stored)
     {
         var http = server.Client;
-        var client = new WorkItemServerClient(http);
+        var client = WorkItemServerClients.Over(http);
         var options = new WorkItemServerOptions { BaseUrl = "http://localhost", ApiKey = AttachmentServerFactory.ApiKey };
 
         var created = await http.PostAsJsonAsync("/workitems", new CreateWorkItemRequest { Title = "awkward names" }, cancellationToken: TestContext.Current.CancellationToken);

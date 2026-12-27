@@ -1,4 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -23,8 +23,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatInactivitySweeperTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly TestDb _db = new();
     private readonly Mock<IChatNotifier> _notifier = new();
     private readonly ChatLoopScratchpad _loopScratchpad = new();
@@ -81,7 +79,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
         {
             Id = id,
             UserId = owner,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = scratch,
@@ -116,8 +114,16 @@ public sealed class ChatInactivitySweeperTests : IDisposable
     }
 
     private ChatService NewChatService(AppDbContext ctx)
-        => new(ctx, new ProviderStore(ctx), Mock.Of<IAgentAdapterRegistry>(), _notifier.Object,
-            new ChatOptions { ScratchRoot = _scratchRoot }, new LoopRunStore(ctx), _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Providers = new ProviderStore(ctx),
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            LoopRuns = new LoopRunStore(ctx),
+            LoopScratchpad = _loopScratchpad,
+            ChatClones = _chatClones,
+        }.Build();
 
     private ChatInactivitySweeper BuildSweeper(IChatTurnRunner? runner = null)
     {
@@ -133,7 +139,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
     }
 
     private static Task SweepOnceAsync(ChatInactivitySweeper sweeper) =>
-        sweeper.SweepOnceAsync(CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        sweeper.SweepOnceAsync(CancellationToken.None).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData(null)]
@@ -203,7 +209,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
                 {
                     Id = Guid.NewGuid(),
                     UserId = "alice",
-                    AiProviderId = Guid.NewGuid(),
+                    AiAgentId = Guid.NewGuid(),
                     ProviderType = "claude-code",
                     ToolAllowlistCsv = "ild",
                     ScratchPath = Path.Combine(_scratchRoot, Guid.NewGuid().ToString("N")),
@@ -394,7 +400,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
         var gateHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource();
         var holder = _runner.DeleteAsync(held, async () => { gateHeld.TrySetResult(); await releaseGate.Task; });
-        await gateHeld.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await gateHeld.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var sweeper = BuildSweeper();
 
         await SweepOnceAsync(sweeper);
@@ -489,7 +495,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Patience;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition never held");

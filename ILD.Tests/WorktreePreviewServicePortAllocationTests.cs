@@ -78,9 +78,13 @@ public class WorktreePreviewServicePortAllocationTests : IDisposable
     }
 
     [Fact]
+    public void A_port_the_preview_chooses_lies_below_the_ones_the_system_hands_out()
+        => Assert.InRange(PreviewPorts.FindFreePort(), 20_000, 29_999);
+
+    [Fact]
     public async Task A_suggested_port_taken_by_another_socket_after_it_was_chosen_does_not_fail_the_start()
     {
-        var suggested = FindFreePort();
+        var suggested = PreviewPorts.FindFreePort();
         WriteConfig(("app", "frontend", suggested));
         // Free the first time it is probed, held by someone else from then on — what a
         // busy host does to a port between two probes.
@@ -96,7 +100,7 @@ public class WorktreePreviewServicePortAllocationTests : IDisposable
     [Fact]
     public async Task A_requested_port_that_is_in_use_fails_the_start_and_names_the_port()
     {
-        WriteConfig(("app", "frontend", FindFreePort()));
+        WriteConfig(("app", "frontend", PreviewPorts.FindFreePort()));
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
         var held = ((IPEndPoint)holder.LocalEndpoint).Port;
@@ -113,11 +117,11 @@ public class WorktreePreviewServicePortAllocationTests : IDisposable
     [Fact]
     public async Task A_requested_port_that_is_in_use_fails_a_service_added_to_a_running_preview()
     {
-        var appPort = FindFreePort();
+        var appPort = PreviewPorts.FindFreePort();
         WriteConfig(("app", "frontend", appPort));
         var service = BuildService();
         await service.StartAsync(_worktree, cancellationToken: TestContext.Current.CancellationToken);
-        WriteConfig(("app", "frontend", appPort), ("docs", "docs", FindFreePort()));
+        WriteConfig(("app", "frontend", appPort), ("docs", "docs", PreviewPorts.FindFreePort()));
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
         var held = ((IPEndPoint)holder.LocalEndpoint).Port;
@@ -129,14 +133,5 @@ public class WorktreePreviewServicePortAllocationTests : IDisposable
             TestContext.Current.CancellationToken));
 
         Assert.Equal($"Preview port '{held}' for alias 'docs' is already in use.", error.Message);
-    }
-
-    private static int FindFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

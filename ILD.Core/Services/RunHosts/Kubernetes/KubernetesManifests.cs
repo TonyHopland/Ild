@@ -166,15 +166,22 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
         };
     }
 
-    private V1NetworkPolicy Policy(V1ObjectMeta metadata, IDictionary<string, string> podLabels, bool dns)
+    private V1NetworkPolicyPeer IldPeer()
+        => new() { PodSelector = new V1LabelSelector { MatchLabels = new Dictionary<string, string>(options.IldPodSelector) }, NamespaceSelector = IldNamespaceSelector() };
+
+    // Where ILD is called: its API and gateway, the egress proxy and the gateway's HTTPS listener.
+    private List<V1NetworkPolicyPort> IldPorts()
     {
-        var ild = new V1LabelSelector { MatchLabels = new Dictionary<string, string>(options.IldPodSelector) };
         var ports = new List<V1NetworkPolicyPort> { new() { Protocol = "TCP", Port = options.IldPort } };
         if (options.EgressProxyPort > 0)
             ports.Add(new V1NetworkPolicyPort { Protocol = "TCP", Port = options.EgressProxyPort });
         if (options.GatewayTlsPort > 0)
             ports.Add(new V1NetworkPolicyPort { Protocol = "TCP", Port = options.GatewayTlsPort });
+        return ports;
+    }
 
+    private V1NetworkPolicy Policy(V1ObjectMeta metadata, IDictionary<string, string> podLabels, bool dns)
+    {
         return new V1NetworkPolicy
         {
             Metadata = metadata,
@@ -186,8 +193,8 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
                 [
                     new V1NetworkPolicyEgressRule
                     {
-                        To = [new V1NetworkPolicyPeer { PodSelector = ild, NamespaceSelector = IldNamespaceSelector() }],
-                        Ports = ports,
+                        To = [IldPeer()],
+                        Ports = IldPorts(),
                     },
                     .. dns ? new[] { DnsEgress() } : [],
                 ],
@@ -195,7 +202,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
                 [
                     new V1NetworkPolicyIngressRule
                     {
-                        FromProperty = [new V1NetworkPolicyPeer { PodSelector = ild, NamespaceSelector = IldNamespaceSelector() }],
+                        FromProperty = [IldPeer()],
                     },
                 ],
             },
@@ -208,9 +215,10 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
 
     /// <summary>
     /// What the sign-in pod needs now that the namespace denies by default: egress to anywhere, so the OAuth flow can reach the
-    /// provider, and no ingress. It is made before the pod and deleted after the pod is gone.
+    /// provider, and no ingress. It is made before the pod and deleted after the pod is gone. With
+    /// <paramref name="onlyIld"/>, for a CLI that calls its model through ILD, egress is to ILD alone.
     /// </summary>
-    public V1NetworkPolicy SignInPolicy(string name, Guid id) => new()
+    public V1NetworkPolicy SignInPolicy(string name, Guid id, bool onlyIld = false) => new()
     {
         Metadata = new V1ObjectMeta
         {
@@ -222,7 +230,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
         {
             PodSelector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { [KubernetesNames.SignInLabel] = id.ToString("N") } },
             PolicyTypes = ["Ingress", "Egress"],
-            Egress = [new V1NetworkPolicyEgressRule()],
+            Egress = onlyIld ? [new V1NetworkPolicyEgressRule { To = [IldPeer()], Ports = IldPorts() }] : [new V1NetworkPolicyEgressRule()],
             Ingress = [],
         },
     };
@@ -468,7 +476,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
     /// comes from it, and nothing of a run or chat. It carries no run label, so no run's NetworkPolicy selects it; its own SignInPolicy lets the
     /// OAuth flow reach the provider, and the sweep finds it by its role.
     /// </summary>
-    public V1Pod SignIn(string name, Guid id, string home, IEnumerable<string> toolEnvironment, IReadOnlyList<RunToolMount> zones) => new()
+    public V1Pod SignIn(string name, Guid id, string home, IEnumerable<string> toolEnvironment, IReadOnlyList<RunToolMount> zones, string? ildAddress = null) => new()
     {
         Metadata = new V1ObjectMeta
         {
@@ -482,6 +490,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
             EnableServiceLinks = false,
             RestartPolicy = "Never",
             TerminationGracePeriodSeconds = 0,
+            HostAliases = ildAddress is null ? null : [new V1HostAlias { Ip = ildAddress, Hostnames = IldNames() }],
             SecurityContext = new V1PodSecurityContext
             {
                 RunAsNonRoot = true,

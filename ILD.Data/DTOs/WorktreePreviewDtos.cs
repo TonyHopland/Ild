@@ -106,8 +106,20 @@ public sealed class WorktreePreviewServiceResponse
     public string Status { get; set; } = "stopped";
     public int? Port { get; set; }
     public int? SuggestedPort { get; set; }
+
+    /// <summary>Whether the config marks the service <c>"public": true</c>: the one a person opens as the app.</summary>
+    public bool Public { get; set; }
     public string? HealthUrl { get; set; }
     public string? PublicUrl { get; set; }
+
+    /// <summary>The <c>hostname</c> the service was launched asking for; null when it asked for none or names are off.</summary>
+    public string? Hostname { get; set; }
+
+    /// <summary>The fixed address the service answers at while it has its <see cref="Hostname"/>.</summary>
+    public string? HostnameUrl { get; set; }
+
+    /// <summary>The work item that had the name when this service started.</summary>
+    public string? HostnameTakenBy { get; set; }
 
     /// <summary><c>http://127.0.0.1:{port}</c> — the address that works from inside the run the service shares a network namespace with. Null without an allocated port.</summary>
     public string? LocalUrl { get; set; }

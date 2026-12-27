@@ -134,22 +134,6 @@ function EditContent({ request }: { request: AiRequest }) {
             </dd>
           </>
         )}
-        {proposed.useExistingBranch != null && (
-          <>
-            <dt>Continue existing branch</dt>
-            <dd>
-              <div className="edit-proposal-values">
-                <span className="edit-proposal-old">
-                  {snapshot.useExistingBranch ? "yes" : "no"}
-                </span>
-                <span aria-hidden="true">→</span>
-                <span className="edit-proposal-new">
-                  {proposed.useExistingBranch ? "yes" : "no"}
-                </span>
-              </div>
-            </dd>
-          </>
-        )}
         {proposed.linkedIssueUrl != null && (
           <>
             <dt>Linked issue</dt>
@@ -419,7 +403,6 @@ function CreateWorkItemContent({
     dependencies?: string[] | null;
     branchNameOverride?: string | null;
     baseBranchOverride?: string | null;
-    useExistingBranch?: boolean;
     issueUrl?: string | null;
     rationale?: string;
   };
@@ -445,11 +428,10 @@ function CreateWorkItemContent({
       <Chips label="Depends on" values={payload.dependencies?.map((d) => `#${d}`)} />
       {payload.branchNameOverride && (
         <p>
-          {payload.useExistingBranch ? "Works on the existing branch " : "On the new branch "}
-          <code>{payload.branchNameOverride}</code>
+          On branch <code>{payload.branchNameOverride}</code>
           {payload.baseBranchOverride && (
             <>
-              {" from "}
+              {", base "}
               <code>{payload.baseBranchOverride}</code>
             </>
           )}

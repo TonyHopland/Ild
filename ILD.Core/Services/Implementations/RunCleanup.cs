@@ -53,12 +53,15 @@ public static class RunCleanup
 
     public static async Task<RunCleanupOutcome> CleanUpAsync(
         LoopRun run, IRunReclaimer reclaimer, ILoopRunStore runs, IAdapterSessionSnapshotStore snapshots,
-        ClaudeProjectFolders claudeProjects)
+        ClaudeProjectFolders claudeProjects, AgentTerminalHolds terminals)
     {
         if (!IsFinished(run))
             return RunCleanupOutcome.NotFinished;
 
         var worktreePath = run.WorktreePath;
+
+        // A closing agent terminal saves its sessions, so it goes before they do; none opens while the worktree is removed.
+        using var removing = await terminals.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
         // Nothing resumes a finished run's sessions, so they go whether or not the
         // git state can be removed this time.

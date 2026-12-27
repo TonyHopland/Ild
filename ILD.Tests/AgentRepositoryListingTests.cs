@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Interfaces;
@@ -19,18 +20,16 @@ public class AgentRepositoryListingTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var workItems = new Mock<IWorkItemManager>().Object;
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             workItems,
             new Mock<ILoopTemplateManager>().Object,
             db.LoopRuns,
             db.Context,
             new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object,
-            new Mock<IChatNotifier>().Object,
             AgentSessions.Resolver(db, workItems),
             AgentSessions.Actors(db, workItems));
 
-        var result = Assert.IsType<OkObjectResult>(await controller.ListRepositories());
+        var result = Assert.IsType<OkObjectResult>(await controller.Repositories.ListRepositories());
         var json = JsonSerializer.Serialize(result.Value);
         Assert.DoesNotContain("secret", json);
         Assert.Contains("https://host/r.git", json);

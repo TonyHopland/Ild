@@ -11,7 +11,6 @@ public interface IWorkItemNotifier
 {
     Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus);
     Task HumanFeedbackRequiredAsync(string workItemId, string reason);
-    Task DependencyResolvedAsync(string workItemId);
     Task PreviewStateChangedAsync(string workItemId);
     Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent);
 
@@ -29,11 +28,13 @@ public interface IWorkItemNotifier
     Task PrStatusChangedAsync(string workItemId);
 
     /// <summary>
-    /// Signals that dropping a work item renumbered the whole board, keeping its
-    /// order, so a board re-reads the columns it shows instead of one announcement
-    /// per item. The dropped item itself is announced as a state change as well.
+    /// Signals that many items changed at once, so a board re-reads the columns it
+    /// shows instead of one announcement per item. Either dropping
+    /// <paramref name="workItemId"/> renumbered the whole board, keeping its order
+    /// (the dropped item itself is announced as a state change as well), or, when it
+    /// is null, which repositories the items name changed.
     /// </summary>
-    Task WorkItemBoardReorderedAsync(string workItemId);
+    Task WorkItemBoardReorderedAsync(string? workItemId);
 
     /// <summary>
     /// Signals that a request was made (ADR-0048), so inboxes and the work item's Action tab re-read them. A hint only: listeners re-fetch.
@@ -51,19 +52,24 @@ public interface IWorkItemNotifier
     /// lists changed; listeners re-fetch them.
     /// </summary>
     Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds);
+
+    /// <summary>
+    /// Signals that a dependency on a work item was added or removed, so the items it blocks are no longer the same. A hint only: listeners re-fetch.
+    /// </summary>
+    Task DependentsChangedAsync(string workItemId);
 }
 
 public sealed class NoopWorkItemNotifier : IWorkItemNotifier
 {
     public Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus) => Task.CompletedTask;
     public Task HumanFeedbackRequiredAsync(string workItemId, string reason) => Task.CompletedTask;
-    public Task DependencyResolvedAsync(string workItemId) => Task.CompletedTask;
     public Task PreviewStateChangedAsync(string workItemId) => Task.CompletedTask;
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent) => Task.CompletedTask;
     public Task RunProgressedAsync(string workItemId) => Task.CompletedTask;
     public Task PrStatusChangedAsync(string workItemId) => Task.CompletedTask;
-    public Task WorkItemBoardReorderedAsync(string workItemId) => Task.CompletedTask;
+    public Task WorkItemBoardReorderedAsync(string? workItemId) => Task.CompletedTask;
     public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => Task.CompletedTask;
     public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state) => Task.CompletedTask;
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds) => Task.CompletedTask;
+    public Task DependentsChangedAsync(string workItemId) => Task.CompletedTask;
 }

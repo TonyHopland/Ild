@@ -35,7 +35,7 @@ public class InteractiveProviderSessionLeaseTests
         var usage = new ManagedAgentUsage();
         var (server, client) = WebSocketPair.Create();
         var service = new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance, usage: usage);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
 
         var run = service.RunAsync(server, Provider("pi", "/bin/cat"), 80, 24, cts.Token);
         await client.SendAsync(Encoding.UTF8.GetBytes("hello\n"), WebSocketMessageType.Binary, true, CancellationToken.None);
@@ -63,7 +63,7 @@ public class InteractiveProviderSessionLeaseTests
         var usage = new ManagedAgentUsage();
         var (server, client) = WebSocketPair.Create();
         var service = new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance, usage: usage);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(TestLimits.Test);
 
         var run = service.RunAsync(server, Provider("pi", "/no/such/binary/here"), 80, 24, cts.Token);
         var buffer = new byte[1024];
@@ -92,7 +92,7 @@ public class InteractiveProviderSessionLeaseTests
         Assert.True(usage.IsBusy("opencode"));
 
         cts.Cancel();
-        try { await run.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken); }
+        try { await run.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken); }
         catch (OperationCanceledException) { }
 
         Assert.False(usage.IsBusy("opencode"));

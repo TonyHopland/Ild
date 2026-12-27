@@ -52,12 +52,12 @@ public sealed class PreviewResult<T>
     public async Task<PreviewResult<TOut>> MapAsync<TOut>(Func<T, Task<TOut>> map)
         => Refusal is { } refusal ? PreviewResult<TOut>.Failed(refusal, Message) : PreviewResult<TOut>.Ok(await map(_value!));
 
-    public IActionResult ToActionResult() => Refusal switch
+    public IActionResult ToActionResult(bool forPerson = false) => Refusal switch
     {
         null => new OkObjectResult(_value),
         PreviewRefusal.WorkItemNotFound => new NotFoundResult(),
         PreviewRefusal.ConfigNotFound => new NotFoundObjectResult(new { error = Message }),
-        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(Message ?? "")),
+        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(forPerson ? RunTermination.InTab(Message ?? "") : Message ?? "")),
         _ => new BadRequestObjectResult(new { error = Message }),
     };
 }
@@ -66,7 +66,7 @@ public sealed class PreviewResult<T>
 /// A work item's worktree preview, addressed by work item id. Each call resolves the work item and its worktree,
 /// builds the start options, calls the preview, tells the board when the preview changed and turns the preview's
 /// <see cref="InvalidOperationException"/> into <see cref="PreviewRefusal.Refused"/>. The UI's
-/// <see cref="WorkItemsController"/> and the agent's <see cref="AgentController"/> (ADR-0011) are both route glue over it.
+/// <see cref="WorkItemsController"/> and the agent's <see cref="AgentPreviewController"/> (ADR-0011) are both route glue over it.
 /// </summary>
 public interface IWorkItemPreview
 {

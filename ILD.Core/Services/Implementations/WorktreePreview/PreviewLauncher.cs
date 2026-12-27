@@ -109,7 +109,7 @@ internal sealed class PreviewLauncher(
     }
 
     public async Task<ManagedPreviewProcess> LaunchServiceAsync(
-        PreviewServiceConfig service, PreviewRuntime runtime, NetworkMode mode, CancellationToken cancellationToken)
+        PreviewServiceConfig service, PreviewRuntime runtime, NetworkMode mode, PreviewHostnames hostnames, CancellationToken cancellationToken)
     {
         // The service holds the runtime's feed credentials only while it runs: its
         // exit, however it comes, lets go, so a preview with nothing running keeps
@@ -117,6 +117,7 @@ internal sealed class PreviewLauncher(
         var feeds = runtime.Feeds.Acquire();
         StreamWriter? writer = null;
         SemaphoreSlim? writeGate = null;
+        PreviewHostnames.Claim? hostname = null;
 
         try
         {
@@ -135,13 +136,20 @@ internal sealed class PreviewLauncher(
             // the gate the pumps contend for.
             await writer.WriteLineAsync($"> {resolved.Command}");
 
+            hostname = hostnames.TryAcquire(service, runtime);
             var process = await _host.StartCommandAsync(PreparedCommand(resolved), cancellationToken);
 
             // Subscribed before the check, so an exit that has already happened and
             // one still to come both let go (the lease ignores the second).
-            _ = process.WaitForExitAsync().ContinueWith(_ => feeds.Dispose(), TaskScheduler.Default);
-            if (process.HasExited)
+            void LetGo()
+            {
                 feeds.Dispose();
+                hostname?.Dispose();
+            }
+
+            _ = process.WaitForExitAsync().ContinueWith(_ => LetGo(), TaskScheduler.Default);
+            if (process.HasExited)
+                LetGo();
 
             // A service that dies on its own (a crash, the run pod ending) changes the
             // preview's state with nothing else to announce it.
@@ -150,17 +158,18 @@ internal sealed class PreviewLauncher(
             var stdoutTask = PumpStreamAsync(process.StandardOutput, writer, writeGate, cancellationToken);
             var stderrTask = PumpStreamAsync(process.StandardError, writer, writeGate, cancellationToken);
 
-            return new ManagedPreviewProcess(service, process, writer, writeGate, stdoutTask, stderrTask, logPath, feeds);
+            return new ManagedPreviewProcess(service, process, writer, writeGate, stdoutTask, stderrTask, logPath, feeds, hostname);
         }
         catch
         {
             // Only reachable while the spawn itself fails, so there is no process to
-            // stop — just the log handle and feed lease this method took, which nothing
-            // else will ever hold a reference to. StopProcessAsync owns them once the
+            // stop — just the log handle, feed lease and name this method took, which
+            // nothing else will ever hold a reference to. StopProcessAsync owns them once the
             // returned ManagedPreviewProcess exists.
             writer?.Dispose();
             writeGate?.Dispose();
             feeds.Dispose();
+            hostname?.Dispose();
             throw;
         }
     }
@@ -224,6 +233,7 @@ internal sealed class PreviewLauncher(
         // Its exit already let go of the feed credentials unless the event has yet to
         // be delivered; a stop does not wait for that.
         process.FeedLease.Dispose();
+        process.Hostname?.Dispose();
 
         try
         {

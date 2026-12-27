@@ -39,6 +39,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
     },
     Background: () => null,
     Controls: () => null,
+    MiniMap: () => null,
     Panel: ({ children }: any) => React.createElement("div", null, children),
   };
 });

@@ -30,6 +30,6 @@ public class AgentAttachmentStore : IAgentAttachmentStore
     public Task ForgetAsync(string workItemId, Guid attachmentId, CancellationToken ct = default)
         => _db.AgentAttachments.Where(a => a.AttachmentId == attachmentId && a.WorkItemId == workItemId).ExecuteDeleteAsync(ct);
 
-    public Task ForgetWorkItemAsync(string workItemId, CancellationToken ct = default)
-        => _db.AgentAttachments.Where(a => a.WorkItemId == workItemId).ExecuteDeleteAsync(ct);
+    public async Task ForgetWorkItemAsync(string workItemId, CancellationToken ct = default)
+        => await (await _db.AgentAttachments.OfThisServerAsync(_db, ct)).Where(a => a.WorkItemId == workItemId).ExecuteDeleteAsync(ct);
 }

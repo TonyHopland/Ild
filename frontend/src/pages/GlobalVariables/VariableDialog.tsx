@@ -1,6 +1,7 @@
-import { FormEvent, useLayoutEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { ApiError, GlobalVariable } from "../../types";
 import { globalVariableService } from "../../services/auth";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 interface VariableDialogProps {
   /** The variable to edit, or null for a new one. */
@@ -23,14 +24,7 @@ export default function VariableDialog({ variable, limit, onClose, reload }: Var
   const [error, setError] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => {
-      queueMicrotask(() => {
-        if (opener?.isConnected) opener.focus();
-      });
-    };
-  }, []);
+  useFocusTrap(true, dialogRef, { initialFocus: "none" });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,24 +47,6 @@ export default function VariableDialog({ variable, limit, onClose, reload }: Var
     if (!saving) onClose();
   };
 
-  const keepTabInside = (e: React.KeyboardEvent) => {
-    const focusable = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), input:not([disabled]), textarea:not([disabled])",
-      ) ?? [],
-    );
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
-
   const overLimit = value.length > limit;
   return (
     <div className="modal-overlay" onMouseDown={dismiss}>
@@ -82,10 +58,6 @@ export default function VariableDialog({ variable, limit, onClose, reload }: Var
         aria-modal="true"
         aria-labelledby="gvDialogTitle"
         onKeyDown={(e) => {
-          if (e.key === "Tab") {
-            keepTabInside(e);
-            return;
-          }
           if (e.key !== "Escape") return;
           e.stopPropagation();
           dismiss();

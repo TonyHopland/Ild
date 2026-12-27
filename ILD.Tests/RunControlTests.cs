@@ -36,10 +36,10 @@ public class RunControlTests
             var options = new Mock<IWorkItemServerOptionsResolver>();
             options.Setup(o => o.ResolveForWorkItemAsync(ItemId, It.IsAny<CancellationToken>())).ReturnsAsync(new WorkItemServerOptions());
             Control = new RunControl(WorkItems.Object, Runs.Object, Engine.Object, Events.Object, Holders.Object, Coordinator.Object,
-                settings.Object, options.Object, Scheduler.Object, NullLogger<RunControl>.Instance);
+                settings.Object, options.Object, Scheduler.Object, new BranchHolds(), NullLogger<RunControl>.Instance);
         }
 
-        public void StartAnswers(HandStartResult result)
+        public void StartAnswers(HandStart result)
             => Coordinator.Setup(c => c.StartIgnoringRepositoryLimitAsync(It.IsAny<WorkItemServerOptions>(), ItemId, 3, It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(result);
 
@@ -237,6 +237,7 @@ public class RunControlTests
     {
         var run = Run(status);
         var world = new World(run);
+        world.WorkItems.Setup(w => w.CleanupToBacklogAsync(Grant, ItemId)).ReturnsAsync(true);
 
         Assert.Equal(RunControlOutcome.Done, await world.Control.StopAsync(Grant, ItemId, run.Id));
 
@@ -257,15 +258,26 @@ public class RunControlTests
 
     [Theory]
     [InlineData(HandStartResult.NotReady, "Only a Ready item can be started.")]
-    [InlineData(HandStartResult.AtConcurrencyLimit, "ILD is already running as many work items as it is allowed to.")]
+    [InlineData(HandStartResult.AtConcurrencyLimit,
+        "No free slot: 3 of 3 are in use. Wait for one, or change \"Max concurrent running work items\" in Settings → General.")]
     [InlineData(HandStartResult.ShuttingDown, "ILD is shutting down.")]
     public async Task A_start_that_cannot_happen_is_refused_with_the_reason(HandStartResult result, string error)
     {
         var world = new World(latest: null);
-        world.StartAnswers(result);
+        world.StartAnswers(new HandStart(result, SlotsInUse: 3, SlotLimit: 3));
 
         AssertRefused(await world.Control.StartAsync(TestActors.Human, ItemId, TestContext.Current.CancellationToken), error);
         world.Scheduler.Verify(s => s.Pulse(), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_start_this_ILD_cannot_make_is_refused_with_what_the_item_lacks()
+    {
+        var world = new World(latest: null);
+        world.StartAnswers(new HandStart(HandStartResult.Blocked, new WorkItemStartBlock(WorkItemStartBlockKind.MissingAgent, "Reviewer")));
+
+        AssertRefused(await world.Control.StartAsync(TestActors.Human, ItemId, TestContext.Current.CancellationToken),
+            "This ILD has no AI agent named \"Reviewer\". Add or rename an agent, or edit the work item and choose another one.");
     }
 
     [Fact]

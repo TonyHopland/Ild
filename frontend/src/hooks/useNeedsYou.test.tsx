@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import * as signalRHook from "./useSignalR";
 import { needsYouEntries, useNeedsYou, useNeedsYouCount } from "./useNeedsYou";
+import { NEEDS_YOU_MAX_WAIT_MS, NEEDS_YOU_QUIET_MS } from "./needsYouStore";
 import { NeedsYouProviders } from "../test-support.needsYou";
 import Header from "../components/Header";
 import MobileTabBar from "../components/MobileNav";
@@ -13,6 +14,7 @@ import { WorkItemStatus, type WorkItem } from "../types";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -191,10 +193,15 @@ describe("the shared read", () => {
     await waitFor(() => expect(screen.getByTestId("count").textContent).toBe("1"));
     expect(readsOf(calls)).toBe(1);
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     for (let i = 0; i < 5; i++) await hub.emit("WorkItemStateChanged", { workItemId: `wi-${i}` });
     await hub.emit("RequestCreated", { requestId: "b" });
-    await waitFor(() => expect(readsOf(calls)).toBe(2));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await pass(NEEDS_YOU_QUIET_MS - 1);
+    expect(readsOf(calls)).toBe(1);
+    await pass(1);
+    expect(readsOf(calls)).toBe(2);
+    await pass(NEEDS_YOU_MAX_WAIT_MS);
 
     expect(readsOf(calls)).toBe(2);
   });

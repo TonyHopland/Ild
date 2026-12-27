@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 
 namespace ILD.Api.Services;
@@ -67,13 +69,17 @@ public sealed class GracefulRunDrainService : IHostedService
     private readonly IHostApplicationLifetime _lifetime;
     private readonly ILogger<GracefulRunDrainService> _log;
 
+    private readonly AgentTerminalHolds _holds;
+
     public GracefulRunDrainService(
         ILoopEngine engine,
         IShutdownState shutdown,
         ShutdownOptions options,
         IHostApplicationLifetime lifetime,
-        ILogger<GracefulRunDrainService> log)
+        ILogger<GracefulRunDrainService> log,
+        AgentTerminalHolds holds)
     {
+        _holds = holds;
         _engine = engine;
         _shutdown = shutdown;
         _options = options;
@@ -88,6 +94,8 @@ public sealed class GracefulRunDrainService : IHostedService
         // claiming — sees "we are stopping" at the same moment, rather than each
         // learning it whenever its own stop happens to be reached.
         _lifetime.ApplicationStopping.Register(_shutdown.SignalStopping);
+        // At once, while the server still serves their sockets: an open terminal would hold the shutdown up.
+        _lifetime.ApplicationStopping.Register(() => _ = _holds.EndAllAsync(AgentTerminalHolds.EndLimit));
         return Task.CompletedTask;
     }
 
@@ -97,6 +105,10 @@ public sealed class GracefulRunDrainService : IHostedService
         // StopAsync without the lifetime callback having fired. Signalling is
         // idempotent, so raising it twice costs nothing.
         _shutdown.SignalStopping();
+
+        // Beside the drain, so a slow terminal takes none of the time runs are parked in; waited for below.
+        var spent = Stopwatch.StartNew();
+        var terminals = _holds.EndAllAsync(AgentTerminalHolds.EndLimit);
 
         try
         {
@@ -110,5 +122,11 @@ public sealed class GracefulRunDrainService : IHostedService
             // Blocking process exit on it would be worse than either.
             _log.LogError(ex, "Shutdown drain failed");
         }
+
+        // So their sessions are saved and their tokens revoked before the process goes. Within the drain's budget: what
+        // the host allows beyond it is for the services that stop after this one.
+        var left = _options.DrainTimeout - spent.Elapsed;
+        await terminals.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 }

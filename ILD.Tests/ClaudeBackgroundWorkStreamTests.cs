@@ -199,7 +199,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, _, _) = await ReadAsync("registered-background-command");
 
-        var usage = AdapterUsageParser.ParseClaude(result.RawStdout, sessionCostBefore: 0m)!;
+        var usage = AdapterUsageParser.ParseClaude(result.RawStdout, sessionBefore: ClaudeSessionTotals.None)!;
 
         // Per result: 4 + 12127 + 45288 in and 115 out, then 4 + 383 + 28839 in and 7 out.
         Assert.Equal(4 + 12127 + 45288 + 4 + 383 + 28839, usage.InputTokens);
@@ -213,7 +213,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, _, _) = await ReadAsync("registered-background-command");
 
-        var usage = AdapterUsageParser.ParseClaude(result.RawStdout, sessionCostBefore: 0.001m)!;
+        var usage = AdapterUsageParser.ParseClaude(result.RawStdout, sessionBefore: new ClaudeSessionTotals(0.001m, null))!;
 
         Assert.Equal(0.0033050700000000002m - 0.001m, usage.CostUsd);
     }

@@ -23,7 +23,8 @@ class ResizeObserverStub {
   disconnect() {}
 }
 
-globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
+// A real browser (the Storybook tests) has its own, which layout checks need to see content grow.
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
 // Every test starts signed in with no preferences set: each setting at its
 // default, and nothing sent to the server. A test that needs a choice seeds it.

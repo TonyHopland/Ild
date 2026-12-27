@@ -28,7 +28,6 @@ function workItem(n: number): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 
@@ -48,7 +47,7 @@ describe("the work item dialog's pickers", () => {
     vi.spyOn(authServices.workItemService, "getAll").mockImplementation(paged(items));
     vi.spyOn(authServices.repositoryService, "getAll").mockImplementation(paged(repositories));
     vi.spyOn(authServices.loopTemplateService, "getAll").mockImplementation(paged(templates));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
 

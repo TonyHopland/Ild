@@ -103,7 +103,7 @@ internal sealed record LoopDocumentCheck(
 /// </para>
 ///
 /// This class is the single engine behind both <c>LoopTools</c> (MCP, which every
-/// adapter reaches) and <c>AgentController</c> — the surfaces ADR-0009 requires to
+/// adapter reaches) and <c>AgentCurrentLoopController</c> — the surfaces ADR-0009 requires to
 /// stay in lockstep.
 /// </summary>
 public static class LoopDocumentEditor

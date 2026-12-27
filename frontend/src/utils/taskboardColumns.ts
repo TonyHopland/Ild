@@ -1,5 +1,6 @@
 import { WorkItemStatus, type WorkItem } from "../types";
 import { WORK_ITEM_STATUS_ORDER, workItemStatusLabel } from "./labels";
+import { holderElsewhere } from "./claim";
 import { matchesTaskboardFilter, type TaskboardFilter } from "./taskboardFilter";
 
 /**
@@ -25,6 +26,19 @@ export const TASKBOARD_COLUMNS: readonly {
 /** The column that holds items in this status. */
 export function columnOf(status: WorkItemStatus): TaskboardColumnKey {
   return status === WorkItemStatus.Ready ? WorkItemStatus.WorkQueue : status;
+}
+
+/**
+ * How many of a column's items wait for a person on another ILD, which its count leaves out: as the
+ * server counted them, or else of the loaded cards. None in any other column.
+ */
+export function waitingElsewhereIn(
+  column: WorkItemStatus,
+  loaded: WorkItem[],
+  counted: number | undefined,
+): number {
+  if (column !== WorkItemStatus.HumanFeedback) return 0;
+  return counted ?? loaded.filter((item) => holderElsewhere(item)).length;
 }
 
 /** What the board holds for one column. */

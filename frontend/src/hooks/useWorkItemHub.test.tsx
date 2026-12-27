@@ -50,6 +50,7 @@ describe("the shared work-item hub", () => {
       "RequestCreated",
       "RequestDecided",
       "SchedulerStateChanged",
+      "WorkItemPrStatusChanged",
       "WorkItemStateChanged",
     ]);
     expect(Object.keys(unused.handlers)).toEqual([]);

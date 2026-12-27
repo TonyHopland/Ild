@@ -3,6 +3,7 @@ using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Core.Services.Implementations;
@@ -72,10 +73,11 @@ public sealed class ActorPolicy : IActorPolicy
             return true;
         if (permissions.Scope != ActorScope.Selected)
             return false;
+        var listed = await _db.ActorSelectedWorkItems.AsNoTracking().OfThisServerAsync(_db);
         if (caller.ChatSessionId is { } chat)
-            return await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ChatSessionId == chat && i.WorkItemId == item.Id);
+            return await listed.AnyAsync(i => i.ChatSessionId == chat && i.WorkItemId == item.Id);
         return caller.GrantId is { } grant
-            && await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ExternalAgentGrantId == grant && i.WorkItemId == item.Id);
+            && await listed.AnyAsync(i => i.ExternalAgentGrantId == grant && i.WorkItemId == item.Id);
     }
 
     public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId)

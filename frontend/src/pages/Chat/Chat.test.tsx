@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import type { AiProvider, ChatMessage, ChatSession, ChatSessionSummary, User } from "../../types";
+import type { ChatMessage, ChatSession, ChatSessionSummary, User } from "../../types";
 import {
   emitHubEvent,
   openChatFromList,
@@ -13,7 +13,7 @@ import {
   type ChatHubEvents,
 } from "../../test-support";
 
-const { chatService, aiProviderService, authService, getOpenLoopDocument } = vi.hoisted(() => ({
+const { chatService, aiAgentService, authService, getOpenLoopDocument } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -27,7 +27,7 @@ const { chatService, aiProviderService, authService, getOpenLoopDocument } = vi.
     rename: vi.fn(() => Promise.resolve()),
     setFavorite: vi.fn(() => Promise.resolve()),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
   workItemService: { listEditProposalsFor: vi.fn(() => Promise.resolve([])) },
   authService: {
     getUser: vi.fn(),
@@ -49,7 +49,7 @@ vi.mock("../../hooks/useSignalR", async () =>
 vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
-  aiProviderService,
+  aiAgentService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument }));
@@ -62,23 +62,14 @@ import { AuthContext } from "../../hooks/useAuth";
 import { setChatEnabled } from "../../hooks/useChatEnabled";
 import ChatPage from ".";
 import { NeedsYouProviders } from "../../test-support.needsYou";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 // The page does not explain that it sends no context: a reviewer asked for the line to go.
 const NO_CONTEXT = "No work item or loop open: the agent only sees this conversation";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
 
-const provider: AiProvider = {
-  id: "p1",
-  name: "Claude",
-  type: "claude-code",
-  baseUrl: "",
-  apiKey: "",
-  model: "",
-  isDefault: true,
-  parallelism: 1,
-  createdAt: "2026-01-01T00:00:00Z",
-};
+const provider = makeAgent({ isDefault: true });
 
 // What the server holds: the history GET /chat/history answers with (in the
 // server's own order, newest activity first), and each chat GET /chat/{id} answers
@@ -149,7 +140,12 @@ function patchServer(id: string, change: Partial<ChatSessionSummary> & { isBusy?
   server = server.map((c) => (c.id === id ? ({ ...c, ...change } as ChatSessionSummary) : c));
 }
 
+// jsdom has no scrolling: every test records where a view is asked to scroll.
+let scrollTo: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
+  scrollTo = vi.fn();
+  HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
   chatService.listHistory.mockImplementation(() => Promise.resolve(server.map((c) => ({ ...c }))));
   chatService.getById.mockImplementation((id: string) =>
     sessions[id]
@@ -171,7 +167,7 @@ beforeEach(() => {
   });
   chatService.sendMessage.mockResolvedValue("t-sent");
   chatService.interrupt.mockResolvedValue(undefined);
-  aiProviderService.getAll.mockResolvedValue([provider]);
+  aiAgentService.getAll.mockResolvedValue([provider]);
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   getOpenLoopDocument.mockReturnValue(null);
@@ -184,6 +180,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   signalRHub.reset();
   for (const k of Object.keys(sessions)) delete sessions[k];
   server = [];
@@ -355,7 +352,6 @@ describe("Chat tab in the main navigation", () => {
       expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
       expect(screen.queryByRole("dialog", { name: "AI chat" })).toBeNull();
     },
-    15000,
   );
 });
 
@@ -417,6 +413,8 @@ describe("Opening the Chat tab", () => {
     expect(await screen.findByText("s1 reply")).toBeTruthy();
     expect(screen.queryByText(NO_CONTEXT)).toBeNull();
     expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
+    // A wide screen shows the chat beside the list, never the list alone.
+    expect(document.querySelector(".chat-page")!.classList.contains("chat-page--list")).toBe(false);
     // Marked read up to its newest message, once.
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
     await settle(3);
@@ -435,7 +433,7 @@ describe("Opening the Chat tab", () => {
     expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByText(NO_CONTEXT)).toBeNull();
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     expect(currentPath()).toBe("/chat");
 
@@ -535,6 +533,63 @@ describe("Sending from the Chat tab", () => {
   });
 });
 
+describe("Following the transcript", () => {
+  /** The transcript scrolled to the bottom and then up by the reader, as in a browser. */
+  function readerScrollsUp(body: HTMLElement) {
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+    Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 1600 });
+    fireEvent.scroll(body);
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+  }
+
+  test("scrolled up it stays put while text streams in, and sending scrolls down", async () => {
+    seedTwoChats();
+    sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
+    renderShell("/chat/s2");
+    expect(await screen.findByText("s2 reply")).toBeTruthy();
+    // Let the page settle (the chat is marked read once shown) before the reader scrolls.
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s2", 1));
+    await settle(3);
+    const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+    readerScrollsUp(body);
+    expect(body.scrollTop).toBe(100);
+
+    scrollTo.mockClear();
+    emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+    expect(await screen.findByText("B partial")).toBeTruthy();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
+
+    const box = screen.getByRole("textbox", { name: "Chat message" });
+    fireEvent.change(box, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 2000 });
+    expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
+  });
+
+  test("after switching to another chat, scrolling up still keeps the position", async () => {
+    seedTwoChats();
+    sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
+    renderShell("/chat/s1");
+    expect(await screen.findByText("s1 reply")).toBeTruthy();
+    fireEvent.click(within(pageSidebar()).getByText("Second"));
+    expect(await screen.findByText("s2 reply")).toBeTruthy();
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s2", 1));
+    await settle(3);
+    const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+    readerScrollsUp(body);
+    expect(body.scrollTop).toBe(100);
+
+    scrollTo.mockClear();
+    emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+    expect(await screen.findByText("B partial")).toBeTruthy();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
+  });
+});
+
 describe("The page's chat list and conversation", () => {
   test("search, delete and stop work on the page as in the bubble", async () => {
     seedTwoChats();
@@ -590,7 +645,7 @@ describe("Several chats busy at once", () => {
 
     await waitFor(() =>
       expect(
-        within(rowOf(pageSidebar(), "First")).queryByRole("img", { name: "New messages" }),
+        within(rowOf(pageSidebar(), "First")).queryByRole("img", { name: "Unread reply" }),
       ).toBeTruthy(),
     );
     await waitFor(() => expect(description(chatLink())).toMatch(/\b1\b/));
@@ -605,7 +660,7 @@ describe("Several chats busy at once", () => {
     expect(screen.queryByText("A background text")).toBeNull();
     expect(screen.queryByText("A finished reply")).toBeNull();
     expect(
-      within(rowOf(pageSidebar(), "Second")).queryByRole("img", { name: "New messages" }),
+      within(rowOf(pageSidebar(), "Second")).queryByRole("img", { name: "Unread reply" }),
     ).toBeNull();
     expect(chatService.markRead.mock.calls).toEqual([["s2", 1]]);
   });
@@ -684,20 +739,16 @@ describe("The open chat and what is shown", () => {
     expect(screen.queryByText("s1 reply")).toBeNull();
     expect(chatService.markRead).not.toHaveBeenCalled();
 
-    // jsdom has no scrolling: record where the transcript is asked to scroll.
+    // Record where the transcript is asked to scroll.
     const scrolled: Element[] = [];
-    HTMLElement.prototype.scrollTo = function (this: HTMLElement) {
+    scrollTo.mockImplementation(function (this: HTMLElement) {
       scrolled.push(this);
-    } as typeof HTMLElement.prototype.scrollTo;
-    try {
-      releaseHistory();
-      const reply = await screen.findByText("s1 reply");
-      await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
-      // Shown at its newest message, not its oldest.
-      await waitFor(() => expect(scrolled.some((el) => el.contains(reply))).toBe(true));
-    } finally {
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
-    }
+    });
+    releaseHistory();
+    const reply = await screen.findByText("s1 reply");
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
+    // Shown at its newest message, not its oldest.
+    await waitFor(() => expect(scrolled.some((el) => el.contains(reply))).toBe(true));
   });
 
   test("a chat started with nothing in it yet is listed straight away", async () => {
@@ -710,7 +761,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
 
@@ -737,7 +788,7 @@ describe("The open chat and what is shown", () => {
 
     expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
   });
 
@@ -751,7 +802,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     expect(await screen.findByText("Hello there")).toBeTruthy();
@@ -788,7 +839,7 @@ describe("The open chat and what is shown", () => {
     );
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));
@@ -856,7 +907,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
 
@@ -876,7 +927,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage("Do not lose me");
 
@@ -900,7 +951,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage("Do not lose me");
     expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
@@ -985,7 +1036,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));
@@ -1039,7 +1090,7 @@ describe("the Chat tab on a phone", () => {
   const page = () => document.querySelector(".chat-page")!;
   const listShown = () => page().classList.contains("chat-page--list");
 
-  test("the tab opens on the chat list; picking a chat shows it, and Chats goes back", async () => {
+  test("the tab opens on the chat list; picking a chat shows it, Chats goes back, and New chat shows the start form", async () => {
     seedTwoChats();
     renderShell("/chat");
 
@@ -1055,6 +1106,10 @@ describe("the Chat tab on a phone", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Chats" }));
     expect(listShown()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(currentPath()).toBe("/chat"));
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
   });
 
   test("a link to one chat shows that chat, not the list", async () => {
@@ -1063,26 +1118,5 @@ describe("the Chat tab on a phone", () => {
 
     expect(await screen.findByText("s2 reply")).toBeTruthy();
     expect(listShown()).toBe(false);
-  });
-
-  test("New chat from the list shows the start form", async () => {
-    seedTwoChats();
-    renderShell("/chat");
-    await waitFor(() => expect(currentPath()).toBe("/chat/s1"));
-
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
-  });
-});
-
-describe("the Chat tab on a wide screen", () => {
-  test("the tab shows the chat beside the list, never the list alone", async () => {
-    seedTwoChats();
-    renderShell("/chat");
-
-    await waitFor(() => expect(currentPath()).toBe("/chat/s1"));
-    expect(await screen.findByText("s1 reply")).toBeTruthy();
-    expect(document.querySelector(".chat-page")!.classList.contains("chat-page--list")).toBe(false);
   });
 });

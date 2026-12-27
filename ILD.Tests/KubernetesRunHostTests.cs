@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests;
 
-public sealed class KubernetesRunHostTests : IAsyncLifetime
+public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository baseRepository) : IAsyncLifetime, IClassFixture<KubernetesRunHostTests.BaseRepository>
 {
     private const string Instance = "main";
 
@@ -56,10 +56,16 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         "ILD_NETWORK_PROXY_PORT" => "3128",
         "GIT_AUTHOR_NAME" => "Ada",
         _ => null,
-    }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
+    }) with { ReadyTimeout = TestLimits.Wait };
+
+    private static void AssertAdaIdentity(V1Container container)
+        => Assert.Equal(
+            ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"],
+            container.Env.Where(e => e.Name.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || e.Name.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal))
+                .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
     private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
-        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -70,14 +76,29 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     private string MakeBaseRepositoryIn(string name, params (string Path, string Content)[] files)
     {
         var path = Path.Combine(_scratch, name);
-        Directory.CreateDirectory(path);
-        Git(path, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(path, "a.txt"), "a");
+        ChatRepositoryClonerLifecycleTests.CopyDirectory(baseRepository.Folder, path);
+        if (files.Length == 0) return path;
         foreach (var (file, content) in files) File.WriteAllText(Path.Combine(path, file), content);
         Git(path, "add", "-A");
-        Git(path, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "-m", "first");
-        Git(path, "remote", "add", "origin", "https://user:secret@forge.example/acme/app.git");
+        Git(path, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "--amend", "--no-edit");
         return path;
+    }
+
+    /// <summary>The repository with one commit that every test's base repository is a copy of.</summary>
+    public sealed class BaseRepository : IDisposable
+    {
+        public string Folder { get; } = Directory.CreateTempSubdirectory("ild-k8s-base-").FullName;
+
+        public BaseRepository()
+        {
+            Git(Folder, "init", "-q", "-b", "main", "--template=");
+            File.WriteAllText(Path.Combine(Folder, "a.txt"), "a");
+            Git(Folder, "add", "-A");
+            Git(Folder, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-q", "-m", "first");
+            Git(Folder, "remote", "add", "origin", "https://user:secret@forge.example/acme/app.git");
+        }
+
+        public void Dispose() => Directory.Delete(Folder, recursive: true);
     }
 
     private static void Git(string cwd, params string[] args)
@@ -165,7 +186,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         var container = Assert.Single(pod.Spec.Containers);
         Assert.Equal("registry.example/ild-runner:1", container.Image);
         Assert.Equal(["/usr/bin/tini", "--", "sleep", "infinity"], container.Command);
-        Assert.Equal("Ada", container.Env.Single(e => e.Name == "GIT_AUTHOR_NAME").Value);
+        AssertAdaIdentity(container);
         Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
         Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
         Assert.Equal("100m", container.Resources.Requests["cpu"].ToString());
@@ -251,7 +272,8 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
         Assert.Equal(WorkingDirectory, again.WorkingDirectory);
         Assert.Empty(_api.Created);
-        Assert.Empty(_api.Execs);
+        // Only the question of whether its preparation finished.
+        Assert.Contains("$1/.git", Assert.Single(_api.Execs).Command.Single(c => c.Contains(".git")));
     }
 
     [Fact]
@@ -423,6 +445,19 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@24.11.0"]);
 
     [Fact]
+    public async Task A_run_made_with_no_agent_installed_still_mounts_the_agents_zone()
+    {
+        var host = NewHost(Options(toolsClaim: "ild-tools"), []);
+        var installs = AnswerInstallers(AgentNodeLine);
+
+        await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), TestContext.Current.CancellationToken);
+
+        Assert.Equal("agentnode=node@24", Assert.Single(installs).Command[^1]);
+        var mounts = _api.Get<V1Pod>("pods", Name(_run))!.Spec.Containers.Single().VolumeMounts;
+        Assert.Contains(mounts, m => m.MountPath == RunToolStore.Root && m.SubPath == "ild" && m.ReadOnlyProperty == true);
+    }
+
+    [Fact]
     public async Task An_installer_pod_reaches_only_ilds_proxy_through_a_policy_made_first_and_removed_with_it()
     {
         var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")]);
@@ -544,7 +579,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(("package.json", "{}")), "b", Repo), TestContext.Current.CancellationToken);
 
-        var spec = Installer(Assert.Single(installs).Pod).Spec;
+        var spec = Installer(Assert.Single(installs, i => i.Command.Contains("tool=node@24")).Pod).Spec;
         var init = Assert.Single(spec.InitContainers);
         Assert.Equal(["mkdir", "-p", "/claim/toolchains"], init.Command);
         Assert.All(spec.Containers.Single().VolumeMounts, m => Assert.NotNull(m.SubPath));
@@ -598,7 +633,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         };
 
         using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.Equal("partial", await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken));
@@ -1017,7 +1052,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_policies_go_only_after_that()
     {
         var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(300) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
         var env = await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
         _api.Get<V1Pod>("pods", Name(_run))!.Metadata.DeletionTimestamp = DateTime.UtcNow;
         var violations = GuardPolicies();
@@ -1034,7 +1069,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async Task The_leftover_sweep_deletes_a_runs_policies_only_after_its_pod_is_gone()
     {
         var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(300) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
         var dead = Guid.NewGuid();
         SeedRun(dead, Instance);
         _api.Seed("networkpolicies", RunNames.OpenPolicy(Name(dead)), Instance, dead);
@@ -1289,7 +1324,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         pty.ProcessExited += (_, _) => exited.TrySetResult();
         // The size goes over the socket ahead of the input, so it is there once the input has been answered.
         await pty.WriterStream.WriteAsync("x"u8.ToArray(), TestContext.Current.CancellationToken);
-        await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await exited.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var exec = _api.Execs.Last();
         Assert.True(exec.Tty);
@@ -1331,7 +1366,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.NotNull(_api.Get<V1NetworkPolicy>("networkpolicies", OpenPolicyName));
 
         end.SetResult();
-        await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await exited.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         using (await StartAsync(NetworkMode.Monitor)) { }
         Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", OpenPolicyName));
     }
@@ -1354,7 +1389,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
         pty.Dispose();
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!_api.Execs.Any(e => e.Command.Contains(ExecRunHost.EndTerminalScript) && e.Command[^1] == session) && DateTime.UtcNow < deadline)
             await Task.Delay(20, TestContext.Current.CancellationToken);
         end.SetResult();
@@ -1462,7 +1497,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Equal(RunPaths.ChatsRoot, container.VolumeMounts.Single(v => v.Name == "work").MountPath);
         Assert.Null(container.Resources.Limits);
         Assert.NotEmpty(container.Resources.Requests);
-        Assert.Contains(container.Env, e => e.Name == "GIT_AUTHOR_NAME" && e.Value == "Ada");
+        AssertAdaIdentity(container);
         Assert.DoesNotContain(container.VolumeMounts, v => v.Name == "tools");
     }
 
@@ -1895,7 +1930,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     {
         await EndRunPodAsync("Failed");
         _api.PodReadsBeforeReady = int.MaxValue;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(200) });
+        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepositoryIn("again"), "ild/wi-1-run", Repo), TestContext.Current.CancellationToken));
@@ -2104,6 +2139,44 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_checkpoint_that_cannot_be_restored_is_kept_and_the_next_try_restores_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var baseRepo = MakeBaseRepository();
+        var podClone = Path.Combine(_scratch, "pod");
+        Git(_scratch, "clone", "-q", baseRepo, podClone);
+        File.WriteAllText(Path.Combine(podClone, "new.txt"), "untracked");
+        var restoreExit = 1;
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            var exit = e.Command.Contains(ExecRunHost.RestoreScript) ? restoreExit : 0;
+            if (e.Command.Contains(ExecRunHost.CheckpointScript))
+            {
+                var made = RunLocal(ExecRunHost.CheckpointScript, null, podClone);
+                await e.WriteStdoutBytesAsync(made.Out);
+                exit = made.Code;
+            }
+            await e.ExitAsync(exit);
+        };
+        await _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "main", Repo), ct);
+        Assert.True(await _host.CheckpointAsync(_run, ct));
+        var kept = GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}");
+        await _api.Client().CoreV1.DeleteNamespacedPodAsync(Name(_run), FakeKubernetesApi.Namespace, cancellationToken: ct);
+        _api.ForgetCheckout(Name(_run));
+
+        await Assert.ThrowsAsync<RunEnvironmentUnpreparedException>(() => _host.RecoverAsync(_run, ct));
+        // The pod is left half prepared, marked as such beside its checkout, and a checkpoint of it would replace the kept one.
+        File.WriteAllText(Path.Combine(_scratch, RunPaths.PreparingMarker), "");
+        File.WriteAllText(Path.Combine(podClone, "new.txt"), "half made");
+        Assert.False(await _host.CheckpointAsync(_run, ct));
+
+        Assert.Equal(kept, GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}"));
+        restoreExit = 0;
+        Assert.Contains("restored from the last checkpoint", await _host.RecoverAsync(_run, ct));
+    }
+
+    [Fact]
     public async Task A_checkpoint_is_not_given_to_another_run_and_goes_when_the_sweep_takes_its_run()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -2172,7 +2245,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         using var held = await ILD.Core.Services.Implementations.BaseRepoClone.LockAsync(Repo, ct);
         var create = _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "ild/wi-1-run", Repo), ct);
 
-        await Assert.ThrowsAsync<RunPodLostException>(() => create.WaitAsync(TimeSpan.FromSeconds(20), ct));
+        await Assert.ThrowsAsync<RunPodLostException>(() => create.WaitAsync(TestLimits.Wait, ct));
     }
 
     [Fact]
@@ -2309,7 +2382,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(("package.json", "{}")), "b", Repo), ct);
 
         Assert.Empty(seen);
-        var resources = Installer(Assert.Single(_installerPods.Keys)).Spec.Containers.Single().Resources;
+        var resources = Installer(_installerPods.Keys.First()).Spec.Containers.Single().Resources;
         Assert.Equal("100m", resources.Requests["cpu"].ToString());
         Assert.Equal("256Mi", resources.Requests["memory"].ToString());
         Assert.Null(resources.Limits);
@@ -2348,7 +2421,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
             "ILD_RUN_CPU_LIMIT" => "0",
             "ILD_RUN_MEMORY_LIMIT" => "0",
             _ => null,
-        }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
+        }) with { ReadyTimeout = TestLimits.Wait };
         var host = NewHost(options);
 
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "b", Repo), TestContext.Current.CancellationToken);

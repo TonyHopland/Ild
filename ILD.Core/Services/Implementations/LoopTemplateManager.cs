@@ -13,10 +13,12 @@ namespace ILD.Core.Services.Implementations;
 public class LoopTemplateManager : ILoopTemplateManager
 {
     private readonly ILoopTemplateStore _store;
+    private readonly ILocalNameChanges? _nameChanges;
 
-    public LoopTemplateManager(ILoopTemplateStore store)
+    public LoopTemplateManager(ILoopTemplateStore store, ILocalNameChanges? nameChanges = null)
     {
         _store = store;
+        _nameChanges = nameChanges;
     }
 
     public async Task<Guid> CreateLoopTemplateAsync(string name, string description, LoopTemplateGraph graph, RecoveryPolicy recoveryPolicy = RecoveryPolicy.AutoResume)
@@ -43,6 +45,7 @@ public class LoopTemplateManager : ILoopTemplateManager
         if (edges.Count > 0)
             await _store.CreateEdgesAsync(edges);
         await _store.SaveChangesAsync();
+        await AnnounceAsync();
 
         return template.Id;
     }
@@ -63,7 +66,8 @@ public class LoopTemplateManager : ILoopTemplateManager
         var errors = LoopTemplateValidator.Validate(graph);
         if (errors.Count > 0)
             throw new InvalidOperationException("Invalid loop template graph: " + string.Join("; ", errors));
-        return await _store.AddVersionAsync(WriteOf(templateId, name, description, recoveryPolicy, graph), fromRequest, CancellationToken.None);
+        return await CarryNameAsync(templateId, name,
+            () => _store.AddVersionAsync(WriteOf(templateId, name, description, recoveryPolicy, graph), fromRequest, CancellationToken.None));
     }
 
     public async Task<LoopTemplateVersionSave> SaveRequestAsync(Request request)
@@ -79,8 +83,20 @@ public class LoopTemplateManager : ILoopTemplateManager
             save.Description,
             save.RecoveryPolicy,
             new LoopTemplateGraph(Guid.Empty, save.Nodes, save.Edges));
-        return await _store.SaveClaimedAsync(write, payload.BaseVersion, CancellationToken.None);
+        return await CarryNameAsync(payload.LoopTemplateId, save.Name,
+            () => _store.SaveClaimedAsync(write, payload.BaseVersion, CancellationToken.None));
     }
+
+    private async Task<LoopTemplateVersionSave> CarryNameAsync(Guid templateId, string name, Func<Task<LoopTemplateVersionSave>> save)
+    {
+        var before = _nameChanges is null ? null : (await _store.GetByIdAsync(templateId))?.Name;
+        var saved = await save();
+        if (saved.Outcome == LoopTemplateVersionSaveOutcome.Saved && before is not null)
+            await _nameChanges!.LoopRenamedAsync(before, name);
+        return saved;
+    }
+
+    private Task AnnounceAsync() => _nameChanges?.AnnounceAsync() ?? Task.CompletedTask;
 
     public ProposedLoopDocument CheckProposedDocument(string document)
     {
@@ -186,19 +202,23 @@ public class LoopTemplateManager : ILoopTemplateManager
     {
         var template = await _store.GetByIdAsync(templateId);
         if (template == null) return [];
-        return await _store.DeleteTemplateAsync(template);
+        var staled = await _store.DeleteTemplateAsync(template);
+        await AnnounceAsync();
+        return staled;
     }
 
     public async Task ArchiveLoopTemplateAsync(Guid templateId)
     {
         await _store.SetArchivedAsync(templateId, true);
         await _store.SaveChangesAsync();
+        await AnnounceAsync();
     }
 
     public async Task UnarchiveLoopTemplateAsync(Guid templateId)
     {
         await _store.SetArchivedAsync(templateId, false);
         await _store.SaveChangesAsync();
+        await AnnounceAsync();
     }
 
     /// <summary>The type a node is stored as: one that does not parse is saved as Cmd.</summary>
@@ -234,7 +254,7 @@ public class LoopTemplateManager : ILoopTemplateManager
     private static string DocumentOf(string name, string description, RecoveryPolicy recoveryPolicy, LoopTemplateGraph graph)
         => new LoopTemplateDocument(LoopDocumentUpgrader.V2, name, description, recoveryPolicy.ToString(), graph.Nodes, graph.Edges).Render();
 
-    /// <summary>A version of <paramref name="graph"/> ready to insert, but for its template and number.</summary>
+    /// <summary>A version of <paramref name="graph"/>, which has passed validation, ready to insert but for its template and number.</summary>
     private static (LoopTemplateVersion Version, List<LoopNode> Nodes, List<LoopNodeEdge> Edges) BuildVersion(LoopTemplateGraph graph)
     {
         var version = new LoopTemplateVersion { Id = Guid.NewGuid() };
@@ -258,20 +278,17 @@ public class LoopTemplateManager : ILoopTemplateManager
 
         var edges = graph.Edges.Select(e =>
         {
-            if (!idMap.TryGetValue(e.SourceNodeId, out var srcId)) return null;
-            if (!idMap.TryGetValue(e.TargetNodeId, out var tgtId)) return null;
-
             var edgeType = Enum.TryParse<EdgeType>(e.EdgeType, ignoreCase: true, out var parsed) ? parsed : EdgeType.OnSuccess;
 
             return new LoopNodeEdge
             {
                 Id = Guid.NewGuid(),
-                SourceNodeId = srcId,
-                TargetNodeId = tgtId,
+                SourceNodeId = idMap[e.SourceNodeId],
+                TargetNodeId = idMap[e.TargetNodeId],
                 EdgeType = edgeType,
                 Name = string.IsNullOrWhiteSpace(e.Name) ? null : e.Name,
             };
-        }).Where(e => e != null).Cast<LoopNodeEdge>().ToList();
+        }).ToList();
 
         return (version, nodes, edges);
     }

@@ -1,3 +1,5 @@
+using ILD.Data.Entities;
+
 namespace ILD.Core.Services.Implementations.Executors;
 
 /// <summary>
@@ -16,6 +18,17 @@ internal static class RunWorktreeNaming
 {
     public static string BranchFor(string workItemId, Guid runId)
         => $"ild/wi-{Sanitize(workItemId)}-run-{runId:N}";
+
+    /// <summary>
+    /// What a request about the run's claim says of its branch: the custom one, empty when it has a generated one, and
+    /// nothing once the run has given its branch up.
+    /// </summary>
+    public static string? ClaimedBranchOf(LoopRun run)
+        => string.IsNullOrEmpty(run.BranchName) ? null : CustomBranchOf(run) ?? string.Empty;
+
+    /// <summary>The run's branch when a person named it, or null when it has the generated name or no branch yet.</summary>
+    public static string? CustomBranchOf(LoopRun run)
+        => string.IsNullOrEmpty(run.BranchName) || run.BranchName == BranchFor(run.WorkItemId, run.Id) ? null : run.BranchName;
 
     private static string Sanitize(string id)
     {

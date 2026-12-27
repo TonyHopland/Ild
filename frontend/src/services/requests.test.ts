@@ -56,7 +56,6 @@ describe("a work item edit request", () => {
       proposed: {
         title: "Sharper",
         tags: ["a"],
-        useExistingBranch: true,
         linkedIssueUrl: "",
         addDependencies: [{ id: "wi-5", title: "Five" }],
         removeDependencies: [{ id: "wi-6", title: null }],
@@ -67,7 +66,6 @@ describe("a work item edit request", () => {
         tags: ["a"],
         branchNameOverride: null,
         baseBranchOverride: null,
-        useExistingBranch: false,
         linkedIssueUrl: "https://example.test/i/1",
         dependencies: ["wi-6"],
       },

@@ -62,5 +62,8 @@ public record AgentExecutionContext(
     IReadOnlyList<PromptVariableSize>? PromptVariables = null,
     // Called when the CLI says it is waiting to retry a temporary provider fault: which attempt is next and how many it makes (Claude Code's
     // `api_retry`). For the chat's live view only; never part of the result.
-    Func<int, int, Task>? OnProviderRetry = null
+    Func<int, int, Task>? OnProviderRetry = null,
+    // The CLI is opened in a terminal for a person, with its own UI: no prompt is sent and no output is parsed. SessionId is the
+    // session it runs on, and IncomingSessionId is set when that one is continued rather than started.
+    bool Interactive = false
 );

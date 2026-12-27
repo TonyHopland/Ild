@@ -5,6 +5,7 @@ using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,7 +34,7 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task<IReadOnlyList<ChatItemView>> ListAsync(Guid chatSessionId, CancellationToken ct = default)
     {
-        var ids = await _db.ChatFollowedWorkItems.AsNoTracking()
+        var ids = await (await _db.ChatFollowedWorkItems.AsNoTracking().OfThisServerAsync(_db, ct))
             .Where(f => f.ChatSessionId == chatSessionId)
             .OrderBy(f => f.FollowedAt).ThenBy(f => f.WorkItemId)
             .Select(f => f.WorkItemId)
@@ -55,7 +56,8 @@ public sealed class ChatFollowService : IChatFollowService
         if (!await MayControlAsync(chatSessionId, item))
             return new(ChatFollowOutcome.NotCovered, "This chat's scope does not cover that work item, so it cannot follow it.");
 
-        if (await _db.ChatFollowedWorkItems.AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, ct))
+        var follows = await _db.ChatFollowedWorkItems.OfThisServerAsync(_db, ct);
+        if (await follows.AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, ct))
             return new(ChatFollowOutcome.Followed);
 
         var follow = new ChatFollowedWorkItem
@@ -74,7 +76,7 @@ public sealed class ChatFollowService : IChatFollowService
         {
             // A second request made the same follow first: the chat follows the item either way.
             _db.Entry(follow).State = EntityState.Detached;
-            if (await _db.ChatFollowedWorkItems.AsNoTracking().AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, CancellationToken.None))
+            if (await follows.AsNoTracking().AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, CancellationToken.None))
                 return new(ChatFollowOutcome.Followed);
             throw;
         }
@@ -83,7 +85,7 @@ public sealed class ChatFollowService : IChatFollowService
         var current = await _workItems.GetWorkItemAsync(workItemId);
         if (current is null || current.Status == RemoteWorkItemStatus.Done)
         {
-            await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId).ExecuteDeleteAsync(CancellationToken.None);
+            await follows.Where(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId).ExecuteDeleteAsync(CancellationToken.None);
             return current is null
                 ? new(ChatFollowOutcome.ItemNotFound, $"Work item not found: {workItemId}")
                 : new(ChatFollowOutcome.ItemDone, "The work item is done: nothing more will happen to it.");
@@ -95,7 +97,7 @@ public sealed class ChatFollowService : IChatFollowService
     public async Task<bool> UnfollowAsync(Guid chatSessionId, string workItemId, CancellationToken ct = default)
     {
         workItemId = workItemId.Trim();
-        var removed = await _db.ChatFollowedWorkItems
+        var removed = await (await _db.ChatFollowedWorkItems.OfThisServerAsync(_db, ct))
             .Where(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId)
             .ExecuteDeleteAsync(ct) > 0;
         if (!removed) return false;
@@ -108,7 +110,8 @@ public sealed class ChatFollowService : IChatFollowService
     {
         var scope = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == chatSessionId).Select(c => (ActorScope?)c.Permissions.Scope).FirstOrDefaultAsync(ct);
-        var followed = await _db.ChatFollowedWorkItems.AsNoTracking()
+        var follows = await _db.ChatFollowedWorkItems.OfThisServerAsync(_db, ct);
+        var followed = await follows.AsNoTracking()
             .Where(f => f.ChatSessionId == chatSessionId).Select(f => f.WorkItemId).ToListAsync(ct);
         // Scope own covers no follow, so nothing is read: a failed read cannot keep a follow the scope no longer allows.
         var coversNothing = scope is null or ActorScope.Own;
@@ -129,7 +132,7 @@ public sealed class ChatFollowService : IChatFollowService
         if (coversNothing) uncovered.AddRange(followed);
         if (uncovered.Count == 0) return 0;
 
-        await _db.ChatFollowedWorkItems
+        await follows
             .Where(f => f.ChatSessionId == chatSessionId && uncovered.Contains(f.WorkItemId))
             .ExecuteDeleteAsync(ct);
         await DropPendingAsync(chatSessionId, uncovered, ct);
@@ -145,27 +148,33 @@ public sealed class ChatFollowService : IChatFollowService
             return;
         }
 
+        // A run of another server than the one in use still says what became of it: that is about its server's item.
+        var inUse = await _db.WorkItemServerIdAsync(ct);
+        var server = change.RunId is null ? inUse : await _db.ServerOfRunAsync(change.RunId, ct);
+        var ofItemListed = _db.ActorSelectedWorkItems.OfServer(server).Where(i => i.WorkItemId == change.WorkItemId);
+        var ofItemFollowed = _db.ChatFollowedWorkItems.OfServer(server).Where(f => f.WorkItemId == change.WorkItemId);
+
         // A deleted item leaves every selected list, a grant's as well as a chat's, so no list names what is gone.
         if (change.Kind == WorkItemChangeKind.Deleted)
-            await _db.ActorSelectedWorkItems.Where(i => i.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
+            await ofItemListed.ExecuteDeleteAsync(ct);
 
         // The item is done: the follows end with the final wake-up, whoever made the change.
-        var endsFollows = change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var done = change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var endsFollows = done || change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted;
         var wakes = WakesAChat(change);
         if (!wakes && !endsFollows) return;
-        var followers = await _db.ChatFollowedWorkItems.AsNoTracking()
-            .Where(f => f.WorkItemId == change.WorkItemId).Select(f => f.ChatSessionId).ToListAsync(ct);
-        if (followers.Count == 0) return;
+        var followers = await ofItemFollowed.AsNoTracking().Select(f => f.ChatSessionId).ToListAsync(ct);
+        if (followers.Count == 0 && !done) return;
 
-        var ended = new List<Guid>();
+        var changed = new List<Guid>();
         var wakeUps = new List<ChatWakeUp>();
-        if (wakes)
+        if (wakes && followers.Count > 0)
         {
             // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's scope is
             // read again at every call it makes.
             WorkItemView? item = null;
             // A deleted item is not read: every follower is told and the follow ends below.
-            var itemKnown = change.Kind != WorkItemChangeKind.Deleted;
+            var itemKnown = change.Kind != WorkItemChangeKind.Deleted && server == inUse;
             if (itemKnown)
             {
                 try
@@ -185,9 +194,9 @@ public sealed class ChatFollowService : IChatFollowService
                 if (itemKnown && (item is null || !await MayControlAsync(chat, item)))
                 {
                     // The scope no longer covers the item (or the item is gone): the follow ends instead of waking the chat.
-                    await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chat && f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
+                    await ofItemFollowed.Where(f => f.ChatSessionId == chat).ExecuteDeleteAsync(ct);
                     await DropPendingAsync(chat, [change.WorkItemId], ct);
-                    ended.Add(chat);
+                    changed.Add(chat);
                     continue;
                 }
                 // A chat is not told of what it did itself: that would cost it a turn to hear it.
@@ -198,6 +207,7 @@ public sealed class ChatFollowService : IChatFollowService
                     ChatSessionId = chat,
                     WorkItemId = change.WorkItemId,
                     RunId = change.RunId,
+                    ServerId = server,
                     Kind = change.Kind.ToString(),
                     Payload = payload,
                     CreatedAt = now,
@@ -208,17 +218,44 @@ public sealed class ChatFollowService : IChatFollowService
 
         if (endsFollows)
         {
-            await _db.ChatFollowedWorkItems.Where(f => f.WorkItemId == change.WorkItemId && followers.Contains(f.ChatSessionId)).ExecuteDeleteAsync(ct);
-            ended.AddRange(followers);
+            await ofItemFollowed.Where(f => followers.Contains(f.ChatSessionId)).ExecuteDeleteAsync(ct);
+            changed.AddRange(followers);
         }
-        foreach (var chat in ended.Distinct())
+        // Only now: a chat with scope selected may control the item, and so hear of its end, only while the item is listed.
+        if (done)
+        {
+            changed.AddRange(await ofItemListed.Where(i => i.ChatSessionId != null).Select(i => i.ChatSessionId!.Value).ToListAsync(ct));
+            await ofItemListed.ExecuteDeleteAsync(ct);
+        }
+        foreach (var chat in changed.Distinct())
             await NotifyAsync(chat);
+    }
+
+    public async Task DropDoneSelectedAsync(CancellationToken ct = default)
+    {
+        var listed = await (await _db.ActorSelectedWorkItems.AsNoTracking().OfThisServerAsync(_db, ct)).Select(i => i.WorkItemId).Distinct().ToListAsync(ct);
+        foreach (var id in listed)
+        {
+            WorkItemView? item;
+            try
+            {
+                item = await _workItems.GetWorkItemAsync(id);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                _log.LogWarning(ex, "Could not check whether selected work item {WorkItemId} is done", id);
+                continue;
+            }
+            if (item?.Status == RemoteWorkItemStatus.Done)
+                await RecordAsync(new WorkItemChange(id, null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), ct);
+        }
     }
 
     /// <summary>The chat that asked is told how its request came out, whether or not it follows the item.</summary>
     private async Task QueueRequestDecidedAsync(WorkItemChange change, CancellationToken ct)
     {
         if (change.RequestChatSessionId is not { } chat || !await _db.ChatSessions.AnyAsync(c => c.Id == chat, ct)) return;
+        var server = await _db.Requests.AsNoTracking().Where(r => r.Id == change.RequestId).Select(r => r.ServerId).FirstOrDefaultAsync(ct);
         await SaveWakeUpsAsync(
         [
             new ChatWakeUp
@@ -226,6 +263,7 @@ public sealed class ChatFollowService : IChatFollowService
                 Id = Guid.NewGuid(),
                 ChatSessionId = chat,
                 WorkItemId = change.WorkItemId,
+                ServerId = server,
                 Kind = change.Kind.ToString(),
                 Payload = JsonSerializer.Serialize(change),
                 CreatedAt = DateTime.UtcNow,
@@ -275,8 +313,8 @@ public sealed class ChatFollowService : IChatFollowService
             && await _policy.InScopeAsync(caller, permissions, item);
     }
 
-    private Task DropPendingAsync(Guid chatSessionId, IReadOnlyCollection<string> workItemIds, CancellationToken ct)
-        => _db.ChatWakeUps
+    private async Task DropPendingAsync(Guid chatSessionId, IReadOnlyCollection<string> workItemIds, CancellationToken ct)
+        => await (await _db.ChatWakeUps.OfThisServerAsync(_db, ct))
             .Where(w => w.ChatSessionId == chatSessionId && w.DeliveredTurnId == null && workItemIds.Contains(w.WorkItemId))
             .ExecuteDeleteAsync(ct);
 

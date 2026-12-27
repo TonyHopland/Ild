@@ -22,7 +22,6 @@ public static class WorkItemHistoryFields
     public const string AiProviderOverrideId = "aiProviderOverrideId";
     public const string BranchNameOverride = "branchNameOverride";
     public const string BaseBranchOverride = "baseBranchOverride";
-    public const string UseExistingBranch = "useExistingBranch";
     public const string LinkedIssueUrl = "linkedIssueUrl";
     public const string Ild = "ild";
 
@@ -52,7 +51,6 @@ public static class WorkItemHistoryFields
         (AiProviderOverrideId, nameof(WorkItem.AiProviderOverrideId)),
         (BranchNameOverride, nameof(WorkItem.BranchNameOverride)),
         (BaseBranchOverride, nameof(WorkItem.BaseBranchOverride)),
-        (UseExistingBranch, nameof(WorkItem.UseExistingBranch)),
         (LinkedIssueUrl, nameof(WorkItem.LinkedIssueUrl)),
         (Ild, nameof(WorkItem.IldJson)),
     };

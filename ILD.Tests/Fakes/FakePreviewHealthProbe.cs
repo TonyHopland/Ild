@@ -28,7 +28,7 @@ internal sealed class FakePreviewHealthProbe : IPreviewHealthProbe
     /// <summary>Makes <paramref name="service"/> fail its wait with <paramref name="message"/>.</summary>
     public void Fail(string service, string message) => _failures[service] = message;
 
-    public Task ReachedAsync(string service) => _reached.GetOrAdd(service, _ => NewSignal()).Task.WaitAsync(TimeSpan.FromSeconds(30));
+    public Task ReachedAsync(string service) => _reached.GetOrAdd(service, _ => NewSignal()).Task.WaitAsync(TestLimits.Wait);
 
     public async Task WaitForHealthAsync(
         string serviceName, string healthUrl, string worktreePath, int timeoutSeconds, ManagedPreviewProcess? watched, CancellationToken cancellationToken)

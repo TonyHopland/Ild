@@ -7,7 +7,7 @@ namespace ILD.Data.Entities;
 /// asked (<see cref="Kind"/> and <see cref="Payload"/>), the work item it concerns, who asked and what became
 /// of it. Whoever asked is only referenced, never owned.
 /// </summary>
-public class Request
+public class Request : IWorkItemRecord
 {
     public const int MaxWorkItemRequests = 20;
     public const int MaxReasonLength = 2000;
@@ -100,6 +100,12 @@ public class Request
 
     /// <summary>The sequence of the reply, in the requesting chat, that the request follows; places its card in the chat.</summary>
     public int? ChatReplySequence { get; set; }
+
+    public Guid? ServerId { get; set; }
+
+    bool IWorkItemRecord.IsAboutAnItem => WorkItemId is not null || Kind == RequestKinds.CreateWorkItem;
+
+    Guid? IWorkItemRecord.MadeForRun => RequesterKind == RequesterKinds.Run ? RequesterId : null;
 
     /// <summary>The text cut to <paramref name="max"/> characters, ending in an ellipsis when it was cut, so it fits the column it is written to.</summary>
     public static string? Fit(string? text, int max)

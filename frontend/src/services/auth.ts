@@ -5,6 +5,7 @@ import type { NeedsYouParked } from "../utils/needsYou";
 import {
   User,
   WorkItem,
+  WorkItemDependent,
   WorkItemStatus,
   WorkItemPermissions,
   WorkItemHistoryEntry,
@@ -13,11 +14,13 @@ import {
   RunHostInfo,
   LoopTemplate,
   NodeOutput,
+  AgentTerminalOptions,
   ContainerStats,
   LoopRun,
   TurnVariableChange,
   Repository,
   RepositoryInput,
+  RepositoryQuestion,
   PackageFeed,
   GlobalVariable,
   AiRequest,
@@ -26,7 +29,13 @@ import {
   RemoteProvider,
   RemoteProviderTypeOption,
   ConnectionTestResult,
+  CliReview,
+  AiAgent,
+  AiAgentInput,
+  AiAgentPreview,
+  AiAgentSettingName,
   AiProvider,
+  NewAiProvider,
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
@@ -273,7 +282,10 @@ export const workItemService = {
     return api.get<WorkItemPage>(`/workitems/page?${params}`);
   },
 
-  /** How many items each status holds under the board filter, keyed by status. */
+  /**
+   * How many items each status holds under the board filter, keyed by status, with `cannotStart`, the queued
+   * ones this ILD cannot start, and `waitingElsewhere`, the ones another ILD holds that wait for a person.
+   */
   getCounts: async (filter: WorkItemListFilter): Promise<Record<string, number>> => {
     return api.get<Record<string, number>>(`/workitems/counts?${listFilterParams(filter)}`);
   },
@@ -281,6 +293,11 @@ export const workItemService = {
   /** Every tag carried by any work item. */
   getTags: async (): Promise<string[]> => {
     return api.get<string[]>("/workitems/tags");
+  },
+
+  /** The tags to offer on the work item form: every item's, most recently used first, without loop names. */
+  getTagSuggestions: async (): Promise<string[]> => {
+    return api.get<string[]>("/workitems/tags?suggest=true");
   },
 
   /**
@@ -319,7 +336,7 @@ export const workItemService = {
     return { ...(await request) };
   },
 
-  create: async (data: Partial<WorkItem>): Promise<WorkItem> => {
+  create: async (data: Partial<WorkItem> & { startInBacklog?: boolean }): Promise<WorkItem> => {
     return api.post<WorkItem>("/workitems", data);
   },
 
@@ -340,25 +357,36 @@ export const workItemService = {
 
   /**
    * Advice on a custom branch name while it is being typed: `error` is a name
-   * that cannot be saved, `warning` a name that is already taken. The warning is
-   * advisory only — the world moves between here and the run, so the binding
-   * check happens when the run starts.
+   * that cannot be saved, `warning` a name something holds, and `state` whether a
+   * run would continue or create it. Advisory only — the world moves between here
+   * and the run, so the binding check happens when the run starts.
    */
   checkBranchName: async (
     name: string,
-    opts?: { repositoryId?: string; workItemId?: string; useExistingBranch?: boolean },
+    opts?: { repositoryId?: string; workItemId?: string; baseBranchOverride?: string },
   ): Promise<BranchNameCheck> => {
     const params = new URLSearchParams({ name });
     if (opts?.repositoryId) params.set("repositoryId", opts.repositoryId);
     if (opts?.workItemId) params.set("workItemId", opts.workItemId);
-    if (opts?.useExistingBranch) params.set("useExistingBranch", "true");
+    if (opts?.baseBranchOverride) params.set("baseBranchOverride", opts.baseBranchOverride);
     return api.get<BranchNameCheck>(`/workitems/branch-name-check?${params}`);
   },
 
-  /** Whether a pasted issue URL is on the provider of the repository's remote; `error` says why not. */
-  checkIssueUrl: async (url: string, repositoryId: string): Promise<{ error: string | null }> => {
-    const params = new URLSearchParams({ url, repositoryId });
-    return api.get<{ error: string | null }>(`/workitems/issue-url-check?${params}`);
+  /**
+   * Whether an issue URL can be saved (`error` says why not) and whether a provider covers it. With `linked`, the address
+   * the item already has, only the coverage is looked up.
+   */
+  checkIssueUrl: async (
+    url: string,
+    repositoryId: string | null | undefined,
+    linked = false,
+  ): Promise<{ error: string | null; covered: boolean }> => {
+    const params = new URLSearchParams({ url });
+    if (repositoryId) params.set("repositoryId", repositoryId);
+    if (linked) params.set("linked", "true");
+    return api.get<{ error: string | null; covered: boolean }>(
+      `/workitems/issue-url-check?${params}`,
+    );
   },
 
   getRuns: async (id: string, opts?: { skip?: number; take?: number }): Promise<LoopRun[]> => {
@@ -384,15 +412,26 @@ export const workItemService = {
   },
 
   // Every answer names the run it answers, the one the dialog is showing: the
-  // server refuses an answer for any run but the one waiting on it.
-  humanFeedbackInput: async (id: string, runId: string, input: string): Promise<void> => {
-    return api.post<void>(`/workitems/${id}/human-feedback/input`, { runId, input });
+  // server refuses an answer for any run but the one waiting on it. With the run
+  // node the person is looking at, it also refuses one for an earlier question.
+  humanFeedbackInput: async (
+    id: string,
+    runId: string,
+    input: string,
+    runNodeId?: string,
+  ): Promise<void> => {
+    return api.post<void>(`/workitems/${id}/human-feedback/input`, { runId, runNodeId, input });
   },
 
-  humanFeedbackReject: async (id: string, runId: string, input?: string): Promise<void> => {
+  humanFeedbackReject: async (
+    id: string,
+    runId: string,
+    input?: string,
+    runNodeId?: string,
+  ): Promise<void> => {
     return api.post<void>(
       `/workitems/${id}/human-feedback/reject`,
-      input ? { runId, input } : { runId },
+      input ? { runId, runNodeId, input } : { runId, runNodeId },
     );
   },
 
@@ -401,8 +440,14 @@ export const workItemService = {
     runId: string,
     name: string,
     input: string,
+    runNodeId?: string,
   ): Promise<void> => {
-    return api.post<void>(`/workitems/${id}/human-feedback/edge`, { runId, name, input });
+    return api.post<void>(`/workitems/${id}/human-feedback/edge`, {
+      runId,
+      runNodeId,
+      name,
+      input,
+    });
   },
 
   mergePr: async (id: string, deleteBranch: boolean): Promise<MergePrResult> => {
@@ -437,6 +482,22 @@ export const workItemService = {
     return api.post<WorkItem>(`/workitems/${id}/start`, {});
   },
 
+  getRepositoryQuestion: async (id: string): Promise<RepositoryQuestion> => {
+    return api.get<RepositoryQuestion>(`/workitems/${id}/repository-question`);
+  },
+
+  /** Answers it for every item the question counted; `replacedAddress` is the one it named. */
+  confirmRepository: async (
+    id: string,
+    repositoryId: string,
+    replacedAddress: string | null,
+  ): Promise<{ written: number }> => {
+    return api.post<{ written: number }>(`/workitems/${id}/repository-question`, {
+      repositoryId,
+      replacedAddress,
+    });
+  },
+
   /** Moves an item to a status and reads it back as the server now holds it. */
   moveTo: async (id: string, targetStatus: string): Promise<WorkItem> => {
     await workItemService.transition(id, targetStatus);
@@ -460,6 +521,10 @@ export const workItemService = {
     opts?: { skip?: number; take?: number },
   ): Promise<WorkItem[]> => {
     return api.get<WorkItem[]>(`/workitems/${id}/dependencies${pageQuery(opts)}`);
+  },
+
+  getDependents: async (id: string): Promise<WorkItemDependent[]> => {
+    return api.get<WorkItemDependent[]>(`/workitems/${id}/dependents`);
   },
 
   addDependency: async (id: string, dependencyId: string): Promise<void> => {
@@ -625,8 +690,8 @@ export const loopTemplateService = {
     return api.get<LoopTemplate>(`/looptemplates/${id}`);
   },
 
-  create: async (data: Partial<LoopTemplate>): Promise<LoopTemplate> => {
-    return api.post<LoopTemplate>("/looptemplates", data);
+  create: async (data: Partial<LoopTemplate>): Promise<{ id: string }> => {
+    return api.post<{ id: string }>("/looptemplates", data);
   },
 
   /**
@@ -731,6 +796,11 @@ export const loopRunService = {
    */
   openInEditor: async (id: string): Promise<{ containerName: string; folder: string }> => {
     return api.post<{ containerName: string; folder: string }>(`/loopruns/${id}/editor`, {});
+  },
+
+  /** The agents that can be opened in a terminal of the run, or the reason no terminal opens on it. */
+  getAgentTerminalOptions: async (id: string): Promise<AgentTerminalOptions> => {
+    return api.get<AgentTerminalOptions>(`/loopruns/${id}/agent-terminal/options`);
   },
 
   /** What the run's container uses of its CPU, memory, network and disk right now. */
@@ -993,10 +1063,6 @@ export const remoteProviderService = {
 };
 
 export const aiProviderService = {
-  /**
-   * Every provider. Tag holders and the default provider can be anywhere in
-   * the list, so callers resolving a tag need all of it, not the first page.
-   */
   getAll: async (): Promise<AiProvider[]> =>
     readEveryPage((opts) => api.get<AiProvider[]>(`/aiproviders${pageQuery(opts)}`)),
 
@@ -1004,7 +1070,7 @@ export const aiProviderService = {
     return api.get<AiProvider>(`/aiproviders/${id}`);
   },
 
-  create: async (data: Partial<AiProvider>): Promise<AiProvider> => {
+  create: async (data: NewAiProvider): Promise<AiProvider> => {
     return api.post<AiProvider>("/aiproviders", data);
   },
 
@@ -1012,8 +1078,91 @@ export const aiProviderService = {
     return api.put<AiProvider>(`/aiproviders/${id}`, data);
   },
 
-  setDefault: async (id: string): Promise<AiProvider> => {
-    return api.post<AiProvider>(`/aiproviders/${id}/set-default`, {});
+  delete: async (id: string): Promise<void> => {
+    return api.delete<void>(`/aiproviders/${id}`);
+  },
+
+  /** The entries of unsaved settings no launch would be given. */
+  notUsed: async (data: {
+    id?: string;
+    name: string;
+    type: string;
+    baseUrl: string;
+    settings: string;
+  }): Promise<{ notUsed: string[] }> => {
+    return api.post<{ notUsed: string[] }>("/aiproviders/not-used", data);
+  },
+};
+
+export const aiAgentService = {
+  /**
+   * Every agent. Tag holders and the default agent can be anywhere in the
+   * list, so callers resolving a tag need all of it, not the first page.
+   */
+  getAll: async (): Promise<AiAgent[]> =>
+    readEveryPage((opts) => api.get<AiAgent[]>(`/aiagents${pageQuery(opts)}`)),
+
+  create: async (data: AiAgentInput): Promise<AiAgent> => {
+    return api.post<AiAgent>("/aiagents", data);
+  },
+
+  update: async (id: string, data: AiAgentInput): Promise<AiAgent> => {
+    return api.put<AiAgent>(`/aiagents/${id}`, data);
+  },
+
+  setDefault: async (id: string): Promise<AiAgent> => {
+    return api.post<AiAgent>(`/aiagents/${id}/set-default`, {});
+  },
+
+  preview: async (
+    data: Pick<AiAgentInput, "aiProviderId" | AiAgentSettingName>,
+  ): Promise<AiAgentPreview> => {
+    return api.post<AiAgentPreview>("/aiagents/preview", data);
+  },
+
+  /** What will be different for the agent under another provider, as the server works it out. */
+  previewMove: async (id: string, targetProviderId: string): Promise<{ changes: string[] }> => {
+    return api.post<{ changes: string[] }>(`/aiagents/${id}/move/preview`, { targetProviderId });
+  },
+
+  /** Refused with 409 when the changes are no longer the ones the preview listed. */
+  move: async (id: string, targetProviderId: string, changes: string[]): Promise<AiAgent> => {
+    return api.post<AiAgent>(`/aiagents/${id}/move`, { targetProviderId, changes });
+  },
+
+  /** What refers to the agent, for the question whether to delete it. */
+  getUsage: async (id: string): Promise<{ uses: string[]; notes: string[] }> => {
+    return api.get<{ uses: string[]; notes: string[] }>(`/aiagents/${id}/usage`);
+  },
+
+  delete: async (id: string): Promise<void> => {
+    return api.delete<void>(`/aiagents/${id}`);
+  },
+};
+
+/** What a CLI is configured for: a provider, or an agent as overrides of its provider. */
+export interface CliConfigureTarget {
+  kind: "provider" | "agent";
+  id: string;
+}
+
+export const cliConfigurePath = ({ kind, id }: CliConfigureTarget): string =>
+  `/${kind === "agent" ? "aiagents" : "aiproviders"}/${id}/configure`;
+
+export const cliConfigureService = {
+  /** `pending` while the CLI is open or its files are still being read. */
+  getReview: async (
+    target: CliConfigureTarget,
+  ): Promise<{ pending: boolean; review: CliReview | null }> =>
+    api.get<{ pending: boolean; review: CliReview | null }>(`${cliConfigurePath(target)}/review`),
+
+  /** Refused with 409 when a setting it would change was changed in ILD meanwhile. */
+  save: async (target: CliConfigureTarget, reviewId: string): Promise<void> => {
+    await api.post(`${cliConfigurePath(target)}/review/${reviewId}/save`, {});
+  },
+
+  discard: async (target: CliConfigureTarget, reviewId: string): Promise<void> => {
+    await api.delete<void>(`${cliConfigurePath(target)}/review/${reviewId}`);
   },
 };
 
@@ -1052,6 +1201,11 @@ export const chatService = {
       selectedWorkItemIds,
       overrideWorkItemPermissions,
     });
+  },
+
+  /** Give a chat whose agent was deleted another of the same provider type. */
+  setAgent: async (id: string, aiAgentId: string): Promise<void> => {
+    await api.put<void>(`/chat/${id}/agent`, { aiAgentId });
   },
 
   /**
@@ -1248,7 +1402,10 @@ export const SchedulerSettingKeys = {
   ThrottleMaxRetries: "throttle.maxRetries",
 } as const;
 
-/** Smart chat session titles, and the provider tag they run on (resolved like an AI node's). */
+/** Read with all settings and never written: why this ILD takes no new work from its WorkItem Server. */
+export const SCHEDULER_PROBLEM = "scheduler.problem";
+
+/** Smart chat session titles, and the agent tag they run on (resolved like an AI node's). */
 export const ChatTitleSettingKeys = {
   SmartTitles: "chat.smartTitles",
   TitleProviderTag: "chat.titleProviderTag",
@@ -1284,6 +1441,30 @@ export const preferencesService = {
   put: async (key: string, value: string): Promise<void> => {
     await api.put(`/preferences/${encodeURIComponent(key)}`, { value });
   },
+};
+
+/** What the first-run "Set up ILD" checklist reads: which of the setup steps the instance has done. */
+export interface SetupStatus {
+  /** A code host (remote provider) is connected, whether or not it has a repository yet. */
+  hasCodeHost: boolean;
+  hasRepository: boolean;
+  hasAiProvider: boolean;
+  hasLoopTemplate: boolean;
+  hasWorkItem: boolean;
+  /** A repository, an AI provider and a loop all exist, so a work item can run. */
+  canRun: boolean;
+  showChecklist: boolean;
+}
+
+export const setupService = {
+  get: async (): Promise<SetupStatus> => api.get<SetupStatus>("/setup"),
+  /** Hides the checklist for good, on every browser. */
+  dismiss: async (): Promise<void> => {
+    await api.post<void>("/setup/dismiss", {});
+  },
+  /** Creates each bundled example loop (Develop, Prototype, Q&A) that is not there yet. */
+  importExampleLoops: async (): Promise<string[]> =>
+    (await api.post<{ imported: string[] }>("/setup/example-loops", {})).imported,
 };
 
 export const settingsService = {

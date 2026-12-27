@@ -10,19 +10,17 @@ import { setCurrentChatSessionId } from "../../services/chatSessionStore";
 // and stub the services the editor calls on mount (mirrors ChatBubble.test.tsx).
 // The chat session id comes from the real chatSessionStore (driven below), not a
 // service call, so it is exercised end to end.
-const { handlers, loopTemplateService, aiProviderService, agentAdapterService } = vi.hoisted(
-  () => ({
-    handlers: {} as Record<string, (msg: { payload: unknown }) => void>,
-    loopTemplateService: {
-      getAll: vi.fn(),
-      validate: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-    },
-    aiProviderService: { getAll: vi.fn() },
-    agentAdapterService: { getConfigSchema: vi.fn() },
-  }),
-);
+const { handlers, loopTemplateService, aiAgentService, agentAdapterService } = vi.hoisted(() => ({
+  handlers: {} as Record<string, (msg: { payload: unknown }) => void>,
+  loopTemplateService: {
+    getAll: vi.fn(),
+    validate: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+  },
+  aiAgentService: { getAll: vi.fn() },
+  agentAdapterService: { getConfigSchema: vi.fn() },
+}));
 
 vi.mock("../../hooks/useSignalR", () => ({
   useSignalR: () => ({
@@ -39,7 +37,7 @@ vi.mock("../../hooks/useSignalR", () => ({
 
 vi.mock("../../services/auth", () => ({
   loopTemplateService,
-  aiProviderService,
+  aiAgentService,
   agentAdapterService,
 }));
 
@@ -133,7 +131,7 @@ afterEach(() => {
 describe("Loop Editor — loop editor context (ADR-0011)", () => {
   test("exposes the open loop as a live ild-loop-template/v2 document for the chat", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
 
     renderEditorWithOpenTemplate();
     await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
@@ -147,7 +145,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("applies a pushed loop document live to the canvas for the matching session", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     // A session exists before the editor mounts (seeded from the shared store).
     setCurrentChatSessionId("s1");
 
@@ -165,7 +163,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("applies edits for a session created after the editor mounted", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     // No session yet when the editor mounts — the user opens the chat and starts
     // one only afterwards. The one-shot-resolve bug would leave this stuck on null.
     setCurrentChatSessionId(null);
@@ -188,7 +186,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("ignores a push addressed to a different chat session", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     setCurrentChatSessionId("s1");
 
     renderEditorWithOpenTemplate();
@@ -203,7 +201,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("rejects a malformed document with a banner and leaves the loop untouched", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     setCurrentChatSessionId("s1");
 
     renderEditorWithOpenTemplate();
@@ -220,7 +218,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("save-review diff includes an AI edit (baseline is the persisted loop, not the AI doc)", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     setCurrentChatSessionId("s1");
 
     renderEditorWithOpenTemplate();
@@ -244,7 +242,7 @@ describe("Loop Editor — loop editor context (ADR-0011)", () => {
 
   test("save persists the reviewed snapshot, not a canvas an AI push mutated mid-review", async () => {
     loopTemplateService.getAll.mockResolvedValue([sampleTemplate]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     loopTemplateService.validate.mockResolvedValue({ valid: true, errors: [] });
     loopTemplateService.update.mockResolvedValue({ id: sampleTemplate.id });
     setCurrentChatSessionId("s1");

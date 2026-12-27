@@ -77,16 +77,14 @@ public class ClaudeCodeAdapterTests
     {
         var worktreeDir = CreateWorktree();
         var scriptPath = WriteArgvEcho(worktreeDir);
-        var config = JsonSerializer.Serialize(new
-        {
-            binaryPath = scriptPath,
-            customMcpServersJson = """{ "docs": { "command": ["docs-mcp"] } }""",
-        });
+        var config = JsonSerializer.Serialize(new { binaryPath = scriptPath });
 
         try
         {
+            var context = BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config);
+            context.Provider.Settings = """{ "mcpServers": { "docs": { "command": "docs-mcp" } } } """;
             var result = await new ClaudeCodeAdapter().ExecuteAsync(
-                BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, config: config) with
+                context with
                 {
                     ToolAllowlist = ["read", "ild"],
                     AdditionalAllowedDirectories = ["/data/worktrees/wi-99"],
@@ -352,7 +350,7 @@ public class ClaudeCodeAdapterTests
     [InlineData("resumed", null, CostSessionId, "3.56", 0, "3.56")]
     [InlineData("resumed", CostSessionId, "sess-other", "3.56", 0, "3.56")]
     [InlineData("resumed", CostSessionId, CostSessionId, "3.00", 0, null)]
-    [InlineData("resumed", CostSessionId, CostSessionId, "3.56", 1, null)]
+    [InlineData("resumed", CostSessionId, CostSessionId, "3.56", 1, "0.06")]
     public async Task ExecuteAsync_records_what_the_invocation_cost_against_the_sessions_restored_total(
         string transcript, string? requestedSessionId, string streamSessionId, string streamTotal, int exitCode, string? expectedCost)
     {
@@ -393,14 +391,7 @@ public class ClaudeCodeAdapterTests
             var result = await adapter.ExecuteAsync(
                 BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, sessionId: requestedSessionId));
 
-            if (exitCode != 0)
-            {
-                Assert.False(result.Success);
-                Assert.Null(result.Usage);
-                return;
-            }
-
-            Assert.True(result.Success, result.Error);
+            Assert.True(result.Success == (exitCode == 0), result.Error);
             Assert.NotNull(result.Usage);
             Assert.Equal(155, result.Usage!.InputTokens);
             Assert.Equal(40, result.Usage.OutputTokens);
@@ -452,7 +443,7 @@ public class ClaudeCodeAdapterTests
         var worktreeDir = CreateWorktree();
         var scriptPath = Path.Combine(worktreeDir, "fake-claude.sh");
         File.WriteAllText(scriptPath,
-            $"#!/bin/sh\ncat '{FixtureStream("unregistered-leftover-process")}'\nsleep 30 >/dev/null 2>&1 </dev/null &\n");
+            $"#!/bin/sh\ncat '{FixtureStream("unregistered-leftover-process")}'\nsleep 120 >/dev/null 2>&1 </dev/null &\n");
         MakeExecutable(scriptPath);
         try
         {
@@ -461,7 +452,7 @@ public class ClaudeCodeAdapterTests
 
             Assert.True(result.Success, result.Error);
             Assert.Equal("STARTED", result.Output);
-            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(20));
+            Assert.True(DateTime.UtcNow - started < TestLimits.Wait);
         }
         finally
         {

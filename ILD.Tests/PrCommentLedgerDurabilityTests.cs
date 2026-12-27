@@ -1,3 +1,5 @@
+using ILD.Tests.Fakes;
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
@@ -185,10 +187,11 @@ public class PrCommentLedgerDurabilityTests
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Snapshot());
         remote.Setup(r => r.GetPullRequestReviewLedgerAsync(RepoUrl, "7")).ReturnsAsync(fetched);
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(new LoopRunStore(db.Fresh()), seeded.Run);
 
         var service = new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds());
         await service.PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
@@ -212,10 +215,11 @@ public class PrCommentLedgerDurabilityTests
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Snapshot());
         remote.Setup(r => r.GetPullRequestReviewLedgerAsync(RepoUrl, "7")).ReturnsAsync(alreadySeen);
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(new LoopRunStore(db.Fresh()), seeded.Run);
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance).PollOnceAsync(TestContext.Current.CancellationToken);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         var reread = await RereadAsync(db, seeded.Run.Id);

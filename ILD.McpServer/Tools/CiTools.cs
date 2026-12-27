@@ -10,7 +10,7 @@ namespace ILD.McpServer.Tools;
 /// credentials being anywhere near it — the server does the authenticated fetch.
 ///
 /// Drift warning: this shape must stay in lockstep with the agent-API endpoint
-/// (<c>AgentController</c>) it calls.
+/// (<c>AgentPrReviewController</c>) it calls.
 /// </summary>
 [McpServerToolType]
 public sealed class CiTools

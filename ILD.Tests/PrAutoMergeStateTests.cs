@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -6,6 +7,7 @@ using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
+using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -125,9 +127,9 @@ public class PrAutoMergeStateTests
     }
 
     private static PrStatusPollService Poller(TestDb db, IRemoteProvider remote, IWorkItemManager workItems,
-        IEventLogService? events = null, ILoopEngine? engine = null, ProviderAutoMergeCancels? cancels = null)
+        IEventLogService? events = null, ILoopEngine? engine = null, ProviderAutoMergeCancels? cancels = null, IWorkItemClaims? claims = null)
         => new(new LoopRunStore(db.Fresh()), remote, engine ?? Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems, events ?? Mock.Of<IEventLogService>(), cancels: cancels);
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems, events ?? Mock.Of<IEventLogService>(), cancels: cancels, claims: claims);
 
     private static void VerifyAsked(Mock<IEventLogService> events, Times times)
         => events.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
@@ -146,6 +148,8 @@ public class PrAutoMergeStateTests
             .ReturnsAsync(mergedMeanwhile ? Green() with { State = "closed", Merged = true } : Green());
         var events = new Mock<IEventLogService>();
         var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id, It.IsAny<NodeSignal>(), It.IsAny<bool>()))
+            .Returns(() => MoveOnAsync(db, seeded.Run.Id));
 
         await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
         await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
@@ -194,6 +198,33 @@ public class PrAutoMergeStateTests
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData(PrAutoMerge.Native, true)]
+    [InlineData(PrAutoMerge.Native, false)]
+    public async Task Without_the_claim_ILD_neither_merges_nor_cancels_the_providers_auto_merge_and_does_so_once_it_has_it(PrAutoMerge? state, bool refused)
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, state);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(RemotePrStatus.Open);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(true);
+        remote.Setup(r => r.MergePullRequestAsync(RepoUrl, "7", "head-1")).ReturnsAsync(true);
+        var claims = new FakeClaims { Answer = FakeClaims.Not(refused) };
+
+        await Poller(db, remote.Object, MergeAllowed().Object, claims: claims).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.Equal(state, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+
+        claims.Answer = FakeClaims.Held;
+        await Poller(db, remote.Object, MergeAllowed().Object, claims: claims).PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(PrAutoMerge.IldMerged, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+    }
+
+    [Theory]
     [InlineData(PrAutoMerge.Native)]
     [InlineData(PrAutoMerge.IldPendingUnconfirmed)]
     [InlineData(PrAutoMerge.Disarming)]
@@ -231,9 +262,13 @@ public class PrAutoMergeStateTests
         remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(status);
         var events = new Mock<IEventLogService>();
 
-        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        var workItems = MergeAllowed();
+
+        await Poller(db, remote.Object, workItems.Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(PrAutoMerge.Disarmed, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        workItems.Verify(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, null, It.IsAny<DateTime?>()),
+            status == RemotePrStatus.Merged ? Times.Once() : Times.Never());
         remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         VerifyAsked(events, Times.Never());
     }
@@ -412,7 +447,7 @@ public class PrAutoMergeStateTests
         var workItems = MergeAllowed();
         return new Pass(remote, engine, notifier, board, () => new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>(), board.Object)
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>(), board.Object)
             .PollOnceAsync(TestContext.Current.CancellationToken));
     }
 
@@ -504,9 +539,13 @@ public class PrAutoMergeStateTests
                 await MoveOnAsync(db, seeded.Run.Id);
                 return 1L;
             });
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()))
+            .Returns(() => new LoopRunStore(db.Fresh()).SetPrMergedAsync(seeded.Run.Id));
         var service = new PrSyncService(
-            new LoopRunStore(db.Fresh()), events.Object, Mock.Of<IWorkItemManager>(), Mock.Of<ILoopEngine>(),
-            Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            new LoopRunStore(db.Fresh()), events.Object, workItems.Object, Mock.Of<ILoopEngine>(),
+            Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, "looks good", "merged"));
 
@@ -532,7 +571,7 @@ public class PrAutoMergeStateTests
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>())
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>())
             .PollOnceAsync(TestContext.Current.CancellationToken);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
@@ -555,7 +594,7 @@ public class PrAutoMergeStateTests
         // Each pass on its own store and service, as each heartbeat scope — and a restart — gets.
         PrStatusPollService Service() => new(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>());
 
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -594,7 +633,7 @@ public class PrAutoMergeStateTests
 
         PrStatusPollService Service() => new(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
-            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds(), workItems.Object, Mock.Of<IEventLogService>());
 
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);

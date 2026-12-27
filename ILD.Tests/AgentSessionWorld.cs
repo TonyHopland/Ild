@@ -112,7 +112,7 @@ internal sealed class AgentSessionWorld : IDisposable
         {
             Id = Guid.NewGuid(),
             UserId = userId,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session",

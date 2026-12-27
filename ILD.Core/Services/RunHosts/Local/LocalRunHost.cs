@@ -149,10 +149,10 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         foreach (var (name, value) in AgentIsolation.BuildServerEnvironment)
             defaults.TryAdd(name, value);
 
-        var home = defaults.TryGetValue("HOME", out var own) && !string.IsNullOrWhiteSpace(own)
+        var home = command.Home ?? (defaults.TryGetValue("HOME", out var own) && !string.IsNullOrWhiteSpace(own)
             ? own
             // Never a fixed path in world-writable /tmp: npm would read a planted ~/.npmrc.
-            : AgentIsolation.CreatePrivateDirectory("home");
+            : AgentIsolation.CreatePrivateDirectory("home"));
         var local = Path.Combine(home, ".local");
         var bin = Path.Combine(local, "bin");
         // Made up front: a tool that walks PATH (Claude Code, for one) warns about an entry that is not there.
@@ -165,7 +165,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
         var hostOwned = new Dictionary<string, string?> { ["HOME"] = home, ["NPM_CONFIG_PREFIX"] = local };
         var proxy = command.AsAgent
-            ? AgentIsolation.LaunchProxy(credentials, command.NetworkMode, new LaunchScope(command.OwnerIsChat ? LaunchKind.Chat : LaunchKind.Run, command.OwnerId == Guid.Empty ? null : command.OwnerId, command.ProviderId))
+            ? AgentIsolation.LaunchProxy(credentials, command.NetworkMode, new LaunchScope(command.SignIn ? LaunchKind.SignIn : command.OwnerIsChat ? LaunchKind.Chat : LaunchKind.Run, command.OwnerId == Guid.Empty ? null : command.OwnerId, command.ProviderId))
             : command.EgressProxy;
         if (!string.IsNullOrWhiteSpace(proxy))
             foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))
@@ -209,6 +209,156 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => PtyProvider.SpawnAsync(options, ct);
+
+    public async Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+    {
+        var psi = Launch(command, _credentials);
+        // The PTY library sets these over ILD's own environment, and takes an empty value as unsetting one.
+        var environment = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToDictionary(name => name, _ => "", StringComparer.Ordinal);
+        foreach (var (name, value) in psi.Environment)
+            environment[name] = value ?? "";
+        environment["TERM"] = "xterm-256color";
+        var mark = Guid.NewGuid().ToString("N");
+        environment[AgentTerminalMark.Variable] = mark;
+        RequireExecutable(psi);
+
+        var pty = await PtyProvider.SpawnAsync(
+            new PtyOptions
+            {
+                Name = $"ild-agent-{command.OwnerId:N}",
+                Cols = cols,
+                Rows = rows,
+                Cwd = psi.WorkingDirectory,
+                App = psi.FileName,
+                CommandLine = psi.ArgumentList.ToArray(),
+                Environment = environment,
+            },
+            ct);
+        var cli = pty.Pid;
+        return new AgentTerminal(pty, () => Task.Run(() => EndLocal(pty, cli, mark, Directory.Exists("/proc"))));
+    }
+
+    // The PTY does not say that a command is missing: its child only exits, with a code of no particular meaning.
+    private static void RequireExecutable(ProcessStartInfo psi)
+    {
+        var file = psi.FileName;
+        var folders = file.Contains('/') || file.Contains(Path.DirectorySeparatorChar)
+            ? [psi.WorkingDirectory]
+            : (psi.Environment.TryGetValue("PATH", out var path) ? path ?? "" : "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        // Windows finds a command by one of these endings.
+        string[] endings = OperatingSystem.IsWindows()
+            ? ["", .. (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';')]
+            : [""];
+        var found = folders.SelectMany(folder => endings.Select(ending => Path.Combine(folder, file + ending))).Any(candidate =>
+            File.Exists(candidate) && (OperatingSystem.IsWindows()
+                || (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0));
+        if (!found)
+            throw new IOException($"The command '{file}' was not found.");
+    }
+
+    // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
+    // the mark either way, a child in a session of its own included. Without /proc, as on macOS, there is no mark to read and
+    // only the CLI's own tree is ended, if the CLI does not exit by itself. Throws when something could not be ended.
+    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc, Action<int>? killTree = null)
+    {
+        killTree ??= KillProcessTree;
+        try { pty.Kill(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
+
+        // The CLI has this long to exit cleanly: it writes the last of its session as it does.
+        // Kept across passes: what cannot be ended may be a process whose mark ILD cannot read, as one of another user is,
+        // so a later pass that finds nothing says nothing about it.
+        var failures = new Dictionary<int, string>();
+        if (!hasProc)
+        {
+            if (!HasExited(pty))
+                TryKill(cli, killTree, failures);
+        }
+        else
+        {
+            var waited = Stopwatch.StartNew();
+            while (IsRunning(cli) && waited.Elapsed < KillGrace)
+                Thread.Sleep(20);
+
+            // Again until none is found, as one may start another while being looked for.
+            for (var pass = 0; ; pass++)
+            {
+                var left = Marked(mark);
+                if (left.Count == 0) break;
+                if (pass == 3)
+                {
+                    foreach (var id in left)
+                        failures.TryAdd(id, "still running");
+                    break;
+                }
+                foreach (var id in left)
+                    TryKill(id, killTree, failures);
+            }
+        }
+
+        if (failures.Count > 0)
+            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"))}");
+    }
+
+    private static bool HasExited(IPtyConnection pty)
+    {
+        try { return pty.WaitForExit((int)KillGrace.TotalMilliseconds); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
+    }
+
+    private static void KillProcessTree(int id)
+    {
+        using var process = Process.GetProcessById(id);
+        process.Kill(entireProcessTree: true);
+    }
+
+    // One that cannot be ended, as a child running as another user cannot, does not keep the others from being ended.
+    private static void TryKill(int id, Action<int> killTree, Dictionary<int, string> failures)
+    {
+        try
+        {
+            killTree(id);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // Already gone.
+        }
+        catch (Exception ex) when (ex is AggregateException or System.ComponentModel.Win32Exception)
+        {
+            failures[id] = ex.Message;
+        }
+    }
+
+    // A zombie has ended and only waits to be collected.
+    private static bool IsRunning(int id)
+    {
+        try { return !File.ReadAllText($"/proc/{id}/stat").Contains(") Z ", StringComparison.Ordinal); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static List<int> Marked(string mark)
+    {
+        var found = new List<int>();
+        if (!Directory.Exists("/proc")) return found;
+        var entry = $"\0{AgentTerminalMark.Variable}={mark}\0";
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), out var id)) continue;
+            try
+            {
+                if (("\0" + File.ReadAllText(Path.Combine(directory, "environ"))).Contains(entry, StringComparison.Ordinal))
+                    found.Add(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Gone, or another user's.
+            }
+        }
+        return found;
+    }
 
     public AgentIsolation.AgentCommand RouteTerminalCommand(string fileName, IReadOnlyList<string> arguments, Guid? providerId, ILD.Data.Enums.NetworkMode mode)
         => AgentIsolation.TerminalCommand(fileName, arguments, _credentials, providerId, mode);
@@ -307,14 +457,23 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
         => AgentWritableFiles.GetFileLengthAsync(path, ct);
 
-    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
-        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume);
+    public Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
+        => AgentWritableFiles.GetFileModifiedAsync(path, ct);
+
+    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+        => AgentWritableFiles.ReadFileRangeAsync(path, offset, count, consume, ct);
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default)
+        => AgentWritableFiles.WriteFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
         => AgentWritableFiles.WriteFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, string content, CancellationToken ct = default)
         => AgentWritableFiles.WriteFileAsync(path, content, ct);
+
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default)
+        => AgentWritableFiles.WritePrivateFileAsync(path, content, ct);
 
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default)
         => AgentWritableFiles.WriteReadOnlyFileAsync(path, content, ct);
@@ -461,6 +620,11 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     internal const string CheckShimKind = "check-shim";
     internal const string LegacyPiExtensionsKind = "legacy-pi-extensions";
     internal const string PreviewDataCopyKind = "preview-data-copy";
+    internal const string AgentSettingsKind = "agent-settings";
+    internal const string ConfigureHomeKind = "configure-home";
+
+    /// <summary>The folder of the scratch root that holds the throwaway homes of <b>Configure in CLI</b>, one per session.</summary>
+    public const string ConfigureHomesFolder = "ild-configure";
 
     public Task<IReadOnlyList<RunLeftover>> ListLeftoversAsync(IReadOnlySet<Guid> liveIds, CancellationToken ct = default)
         => Task.FromResult(ListLeftovers(
@@ -468,8 +632,8 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
     /// <summary>
     /// The secret-bearing files a killed process left: MCP configs, package feed npm configs and pi
-    /// extensions written before <paramref name="startedUtc"/> (the extensions only for runs and chats not in
-    /// <paramref name="liveIds"/>), the copies of kept preview data of runs not in it made before then, and the scratch root's legacy extensions, as one leftover. A listing that
+    /// extensions and the settings files in agents' homes written before <paramref name="startedUtc"/> (the extensions only for runs and chats not in
+    /// <paramref name="liveIds"/>), the copies of kept preview data of runs not in it made before then, the throwaway homes of Configure in CLI written before then, and the scratch root's legacy extensions, as one leftover. A listing that
     /// fails is logged and the rest are listed; <c>ListedAll</c> is then false.
     /// </summary>
     internal static (IReadOnlyList<RunLeftover> Leftovers, bool ListedAll) ListLeftovers(
@@ -495,8 +659,49 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         List(PiExtensionKind, () => PiAdapter.StaleExtensions(agentReadRoot, liveIds, startedUtc));
         List(CheckShimKind, () => CheckShimFiles.StaleDirectories(agentReadRoot, startedUtc));
         List(PreviewDataCopyKind, () => OrphanedPreviewDataCopies(scratchRoot, liveIds, startedUtc));
+        List(AgentSettingsKind, () => StaleAgentSettings(scratchRoot, startedUtc));
+        List(ConfigureHomeKind, () => StaleConfigureHomes(scratchRoot, startedUtc));
         leftovers.Add(new RunLeftover(LegacyPiExtensionsKind, scratchRoot));
         return (leftovers, listedAll);
+    }
+
+    private static IEnumerable<string> StaleConfigureHomes(string scratchRoot, DateTime writtenBeforeUtc)
+    {
+        var root = new DirectoryInfo(Path.Combine(scratchRoot, ConfigureHomesFolder));
+        if (!root.Exists) return [];
+        return root.EnumerateDirectories()
+            .Where(home => home.LinkTarget is null && home.LastWriteTimeUtc < writtenBeforeUtc)
+            .Select(home => home.FullName);
+    }
+
+    // The settings a launch writes into an agent's home, which hold the servers' secrets. The homes stay: they hold sessions.
+    private static IEnumerable<string> StaleAgentSettings(string scratchRoot, DateTime writtenBeforeUtc)
+    {
+        foreach (var (segment, files) in new[]
+        {
+            CodexAdapter.SettingsFilesInHome, CopilotAdapter.SettingsFilesInHome, AgyAdapter.SettingsFilesInHome, PiAdapter.SettingsFilesInHome,
+        })
+        {
+            var homes = new DirectoryInfo(Path.Combine(scratchRoot, segment));
+            if (!homes.Exists) continue;
+            foreach (var home in homes.EnumerateDirectories().Where(h => h.LinkTarget is null))
+                foreach (var file in files)
+                    if (WithoutLinks(home.FullName, file) is { } found && found.LastWriteTimeUtc < writtenBeforeUtc)
+                        yield return found.FullName;
+        }
+    }
+
+    // A link the agent planted on the way could name a file of the user's, which is never deleted.
+    private static FileInfo? WithoutLinks(string root, string relativePath)
+    {
+        var path = root;
+        foreach (var part in relativePath.Split('/'))
+        {
+            path = Path.Combine(path, part);
+            if (new FileInfo(path).LinkTarget is not null) return null;
+        }
+        var file = new FileInfo(path);
+        return file.Exists ? file : null;
     }
 
     public async Task<bool> DeleteLeftoverAsync(RunLeftover leftover, CancellationToken ct = default)
@@ -511,6 +716,9 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             case CheckShimKind:
                 Directory.Delete(leftover.Location, recursive: true);
                 return true;
+            case AgentSettingsKind:
+            case ConfigureHomeKind:
+                return await AgentWritableFiles.DeleteAsync([leftover.Location], ct);
             case PreviewDataCopyKind:
                 // Never put back: a run that was not ended by ILD may have left it half-written.
                 return await AgentWritableFiles.DeleteAsync([leftover.Location], ct);

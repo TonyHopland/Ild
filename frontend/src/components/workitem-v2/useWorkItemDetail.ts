@@ -7,7 +7,8 @@ import {
   LoopRun,
   LoopNode,
   LoopNodeEdge,
-  AiProvider,
+  AiAgent,
+  WorkItemDependent,
 } from "../../types";
 import type { TypedSignalRMessage } from "../../types/signalr";
 import {
@@ -15,13 +16,14 @@ import {
   repositoryService,
   loopTemplateService,
   loopRunService,
-  aiProviderService,
+  aiAgentService,
 } from "../../services/auth";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useWorktreePreview } from "./useWorktreePreview";
 import { useBranchSync } from "./useBranchSync";
 import { usePullRequestMerge } from "./usePullRequestMerge";
 import { useRunAnswer } from "./useRunAnswer";
+import type { AnswerDrafts } from "./answerDrafts";
 import { useRunLiveView } from "./useRunLiveView";
 import { useAttachmentLimits, useAttachmentStaging } from "./useAttachmentStaging";
 import { sameData } from "../../utils/sameData";
@@ -29,11 +31,13 @@ import { useRunActionLock } from "./useRunActionLock";
 import {
   outputColorOf,
   defaultOutputOf,
+  destinationOf,
   outputConfirmationOf,
   outputVisibilityOf,
   readFixedOutputs,
   type FixedOutputs,
 } from "../../utils/nodeOutputs";
+import { errorMessage } from "../../utils/errorMessage";
 
 /**
  * Which outputs of the node a work item is parked on are offered to the person
@@ -50,9 +54,13 @@ export type FeedbackOutputs =
       needsConfirm: (name: string) => boolean;
       colorOf: (name: string) => string | null;
       defaultOutput: string | null;
+      /** A line saying where the run goes when the output of that name is taken. */
+      destinationOf: (name: string) => string;
     };
 
 const FEEDBACK_OUTPUTS_LOADING: FeedbackOutputs = { status: "loading" };
+
+const NO_RUNS: LoopRun[] = [];
 
 export type { Reply } from "./useRunAnswer";
 
@@ -65,6 +73,7 @@ export interface VersionGraph {
 /** The nodes of one template version, and the fixed outputs their types hold. */
 interface VersionOutputs {
   nodes: LoopNode[];
+  edges: LoopNodeEdge[];
   fixed: FixedOutputs;
 }
 
@@ -75,8 +84,22 @@ interface VersionOutputs {
  * (the creation form), where it loads only the repositories and templates the form
  * offers and leaves the item-specific state empty.
  */
-export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkItem) => void) {
-  const [runs, setRuns] = useState<LoopRun[]>([]);
+export function useWorkItemDetail(
+  workItem: WorkItem | null,
+  onSave: (wi: WorkItem) => void,
+  /** Keeps half-typed answers beyond this view's life. */
+  drafts?: AnswerDrafts,
+  /** Brings the view up to date after an answer, where `onSave` does not. */
+  refreshAfterAnswer?: () => Promise<boolean>,
+) {
+  // What the latest read of the runs found, kept with the id it was read for.
+  const [readRuns, setReadRuns] = useState<{
+    of: string;
+    items: LoopRun[];
+    /** Why that read failed; the items are then those of an earlier one. */
+    error: string | null;
+  } | null>(null);
+  const runReads = useRef(0);
   const [currentRun, setCurrentRun] = useState<LoopRun | null>(null);
   // Kept with the work item object it was read for: the item's actions are only
   // ever filtered with the node read for that same state of the item.
@@ -90,12 +113,19 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   const runLock = useRunActionLock();
   const versionOutputs = useRef(new Map<string, Promise<VersionOutputs>>());
   const [dependencies, setDependencies] = useState<WorkItem[]>([]);
+  // Kept with the id it was read for, so another item never shows it.
+  const [readDependents, setReadDependents] = useState<{
+    of: string;
+    items: WorkItemDependent[];
+  } | null>(null);
   const [allWorkItems, setAllWorkItems] = useState<WorkItem[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   // Whether the list has been read, so a repository missing from it is known missing.
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [templates, setTemplates] = useState<LoopTemplate[]>([]);
-  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
+  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
 
   // Everything the dialog does that writes — creating or saving an edit and the
   // uploads inside it, and answering the run — runs through whileBusy, so
@@ -130,25 +160,51 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     void reloadRepositories();
     loopTemplateService
       .getEvery()
-      .then(setTemplates)
-      .catch(() => {});
-    aiProviderService
+      .then((found) => {
+        setTemplates(found);
+        setTemplatesLoaded(true);
+      })
+      .catch(() => setTemplatesFailed(true));
+    aiAgentService
       .getAll()
-      .then(setAiProviders)
+      .then(setAiAgents)
       .catch(() => {});
   }, [reloadRepositories]);
 
   const refreshRuns = useCallback(() => {
-    if (!workItem) return;
-    workItemService
-      .getRuns(workItem.id)
-      .then((r) => setRuns(Array.isArray(r) ? r : []))
-      .catch(() => {});
+    const id = workItem?.id;
+    if (!id) return;
+    const mine = ++runReads.current;
+    const show = (next: NonNullable<typeof readRuns>) =>
+      setReadRuns((prev) => (sameData(prev, next) ? prev : next));
+    workItemService.getRuns(id).then(
+      (r) => {
+        if (mine === runReads.current)
+          show({ of: id, items: Array.isArray(r) ? r : [], error: null });
+      },
+      (error: unknown) => {
+        if (mine !== runReads.current) return;
+        const reason = errorMessage(error, "Could not load the runs.");
+        setReadRuns((prev) => ({
+          of: id,
+          items: prev?.of === id ? prev.items : [],
+          error: reason,
+        }));
+      },
+    );
   }, [workItem?.id]);
+  const shownRuns = readRuns && readRuns.of === workItem?.id ? readRuns : null;
+  const runs = shownRuns?.items ?? NO_RUNS;
+  /** What to say instead of "no runs" while that is not known. */
+  const runsUnknown = shownRuns ? shownRuns.error : "Loading runs...";
+
+  // A run may have started since the last read: read again whenever the item changes.
+  useEffect(() => {
+    refreshRuns();
+  }, [workItem, refreshRuns]);
 
   useEffect(() => {
     if (!workItem) return;
-    refreshRuns();
     workItemService
       .getDependencies(workItem.id)
       .then((d) => setDependencies(Array.isArray(d) ? d : []))
@@ -157,7 +213,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       .getEvery()
       .then((w) => setAllWorkItems(Array.isArray(w) ? w : []))
       .catch(() => {});
-  }, [workItem?.id, refreshRuns]);
+  }, [workItem?.id]);
 
   const readVersionGraph = useCallback(
     (loopTemplateId: string, templateVersion: number): Promise<VersionGraph> => {
@@ -211,7 +267,11 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       const read = Promise.all([
         readVersionGraph(run.loopTemplateId, run.templateVersion),
         loopTemplateService.getNodeOutputs(),
-      ]).then(([graph, fixed]) => ({ nodes: graph.nodes, fixed: readFixedOutputs(fixed) }));
+      ]).then(([graph, fixed]) => ({
+        nodes: graph.nodes,
+        edges: graph.edges,
+        fixed: readFixedOutputs(fixed),
+      }));
       reads.set(version, read);
       read.catch(() => {
         if (reads.get(version) === read) reads.delete(version);
@@ -220,7 +280,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     };
     const readParkedOutputs = async (run: LoopRun): Promise<FeedbackOutputs> => {
       if (!run.currentNodeId) return { status: "error" };
-      const { nodes, fixed } = await readVersionOutputs(run);
+      const { nodes, edges, fixed } = await readVersionOutputs(run);
       const node = nodes.find((candidate) => candidate.id === run.currentNodeId);
       return node
         ? {
@@ -229,6 +289,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
             needsConfirm: outputConfirmationOf(node.config),
             colorOf: outputColorOf(node.config),
             defaultOutput: defaultOutputOf(node.config),
+            destinationOf: destinationOf({ nodes, edges }, node.id),
           }
         : { status: "error" };
     };
@@ -274,7 +335,12 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       .catch(() => false);
   }, [workItem?.id, onSave]);
 
-  const answer = useRunAnswer(workItem, whileBusy, refetchWorkItem);
+  const { keepNote, ...answer } = useRunAnswer(
+    workItem,
+    whileBusy,
+    refreshAfterAnswer ?? refetchWorkItem,
+    drafts,
+  );
   const preview = useWorktreePreview(workItem);
   const branch = useBranchSync(workItem);
   const merge = usePullRequestMerge(workItem, onSave);
@@ -297,55 +363,69 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     };
   }, [workItem?.id, wiConnectionState, wiOn, wiOff, refetchWorkItem]);
 
+  // Read apart from the item, which is re-read far more often than these change.
+  useEffect(() => {
+    const id = workItem?.id;
+    if (!id) return;
+    let newest = 0;
+    const read = () => {
+      const mine = ++newest;
+      workItemService
+        .getDependents(id)
+        .then((items) => {
+          if (mine === newest && Array.isArray(items)) setReadDependents({ of: id, items });
+        })
+        .catch(() => {});
+    };
+    read();
+
+    const onDependentsChanged = (message: TypedSignalRMessage<"DependentsChanged">) => {
+      if (message.payload.workItemId === id) read();
+    };
+    const onWorkItemDeleted = (message: TypedSignalRMessage<"WorkItemDeleted">) => {
+      if (message.payload.affectedIds.includes(id)) read();
+    };
+    // Connecting reads again: a hint sent while disconnected is lost.
+    if (wiConnectionState === "connected") {
+      wiOn("DependentsChanged", onDependentsChanged);
+      wiOn("WorkItemDeleted", onWorkItemDeleted);
+    }
+    return () => {
+      newest++;
+      wiOff("DependentsChanged", onDependentsChanged);
+      wiOff("WorkItemDeleted", onWorkItemDeleted);
+    };
+  }, [workItem?.id, wiConnectionState, wiOn, wiOff]);
+  const dependents =
+    readDependents && readDependents.of === workItem?.id ? readDependents.items : [];
+
   const live = useRunLiveView(workItem, refetchWorkItem, refreshCurrentRun);
 
-  // The PR/feedback/cleanup actions all share the same shape: invoke a service
-  // call, refetch the work item, and hand it to onSave (logging on failure).
+  // The PR/halt/cleanup actions share this shape: act, then bring the item up to
+  // date. A failed action is for the control that asked to show; the re-read
+  // afterwards never fails the call.
   const runAction = useCallback(
-    async (action: (id: string) => Promise<unknown>, errorLabel: string) => {
+    async (action: (id: string) => Promise<unknown>) => {
       if (!workItem) return;
-      try {
-        await action(workItem.id);
-        const updated = await workItemService.getById(workItem.id);
-        onSave(updated);
-      } catch (error) {
-        console.error(`Failed to ${errorLabel}:`, error);
-      }
+      await action(workItem.id);
+      await refetchWorkItem();
     },
-    [workItem?.id, onSave],
+    [workItem?.id, refetchWorkItem],
   );
 
   // Halt/steer act on the run they name, not the work item itself, but reuse
   // runAction's refetch-and-save so the dialog reflects the new state.
   const handleHalt = (runId: string | null) => {
     if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.halt(runId), "halt run");
+    return runAction(() => loopRunService.halt(runId));
   };
 
-  const handleResumeSteer = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.resumeSteer(runId, note), "resume run");
-  };
+  const handleCleanupDone = () => runAction((id) => workItemService.cleanupToDone(id));
 
-  const handleRetryFailed = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.retryFailedNode(runId, note), "retry node");
-  };
+  const handleCleanupBacklog = () => runAction((id) => workItemService.cleanupToBacklog(id));
 
-  const handleResumeFailed = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.resumeFailedNode(runId, note), "resume node");
-  };
-
-  const handleCleanupDone = () =>
-    runAction((id) => workItemService.cleanupToDone(id), "cleanup to done");
-
-  const handleCleanupBacklog = () =>
-    runAction((id) => workItemService.cleanupToBacklog(id), "cleanup to backlog");
-
-  // Reclaims a finished run's worktree and branch. Unlike the actions above it
-  // lets the failure through: reclaiming can legitimately be refused (409), and
-  // the panel that offered the action is where that has to be read.
+  // Reclaims a finished run's worktree and branch. It can legitimately be refused
+  // (409), and the panel that offered the action is where that has to be read.
   const handleReclaimRun = useCallback(
     async (runId: string) => {
       await loopRunService.cleanup(runId);
@@ -385,12 +465,27 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     [settleRunAction],
   );
 
-  const handleLinkPr = async (prUrl: string) =>
-    runAction((id) => workItemService.linkPr(id, prUrl), "link PR");
+  // A refused retry or resume is for the control that asked to show.
+  const handleRetryFailed = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.retryFailedNode(runId, note)).catch(keepNote(note));
+  };
 
-  // Unlike linking a PR, a refusal (say, an issue on another provider) is for
-  // the form that asked to show, so the failure goes to the caller. The refetch
-  // after a saved link never fails the call.
+  const handleResumeFailed = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.resumeFailedNode(runId, note)).catch(keepNote(note));
+  };
+
+  const handleResumeSteer = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.resumeSteer(runId, note)).catch(keepNote(note));
+  };
+
+  const handleLinkPr = async (prUrl: string) =>
+    runAction((id) => workItemService.linkPr(id, prUrl));
+
+  // A refusal (say, an issue on another provider) is for the form that asked to
+  // show. The refetch after a saved link never fails the call.
   const handleLinkIssue = async (issueUrl: string) => {
     if (!workItem) return;
     await workItemService.linkIssue(workItem.id, issueUrl);
@@ -399,23 +494,17 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
 
   const handleAddDependency = async (depId: string) => {
     if (!workItem || !depId) return;
-    try {
-      await workItemService.addDependency(workItem.id, depId);
-      const deps = await workItemService.getDependencies(workItem.id);
-      setDependencies(deps);
-    } catch (error) {
-      console.error("Failed to add dependency:", error);
-    }
+    await workItemService.addDependency(workItem.id, depId);
+    await workItemService
+      .getDependencies(workItem.id)
+      .then(setDependencies)
+      .catch(() => {});
   };
 
   const handleRemoveDependency = async (depId: string) => {
     if (!workItem) return;
-    try {
-      await workItemService.removeDependency(workItem.id, depId);
-      setDependencies((prev) => prev.filter((d) => d.id !== depId));
-    } catch (error) {
-      console.error("Failed to remove dependency:", error);
-    }
+    await workItemService.removeDependency(workItem.id, depId);
+    setDependencies((prev) => prev.filter((d) => d.id !== depId));
   };
 
   // While the same item is read again, the outputs read for it stay on offer (a
@@ -439,17 +528,21 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
 
   return {
     runs,
+    runsUnknown,
     currentRun,
     feedbackOutputs,
     refreshRuns,
     refreshCurrentRun,
     dependencies,
+    dependents,
     allWorkItems,
     repositories,
     repositoriesLoaded,
     reloadRepositories,
     templates,
-    aiProviders,
+    templatesLoaded,
+    templatesFailed,
+    aiAgents,
     ...answer,
     ...live,
     ...preview,

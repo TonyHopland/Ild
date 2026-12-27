@@ -8,13 +8,20 @@ interface VariableRowProps {
   onEdit: () => void;
   /** Reads the list again; called after every delete attempt, since a refused one may mean the row is stale. */
   reload: () => Promise<void>;
+  /** A "Used by" link was followed in this window. */
+  onFollowUsedBy?: () => void;
 }
 
 /**
  * One global variable. The delete confirmation, its in-flight flag and its
  * error are this row's own, so a delete running on one row never touches another.
  */
-export default function VariableRow({ variable: v, onEdit, reload }: VariableRowProps) {
+export default function VariableRow({
+  variable: v,
+  onEdit,
+  reload,
+  onFollowUsedBy,
+}: VariableRowProps) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +70,14 @@ export default function VariableRow({ variable: v, onEdit, reload }: VariableRow
               {v.usedBy.map((t, i) => (
                 <span key={t.id}>
                   {i > 0 && ", "}
-                  <Link to={`/loop-editor/${t.id}`}>{t.name}</Link>
+                  <Link
+                    to={`/loop-editor/${t.id}`}
+                    onClick={(e) => {
+                      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) onFollowUsedBy?.();
+                    }}
+                  >
+                    {t.name}
+                  </Link>
                 </span>
               ))}
             </>

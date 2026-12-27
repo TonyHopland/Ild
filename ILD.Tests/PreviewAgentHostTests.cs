@@ -39,17 +39,17 @@ public sealed class PreviewAgentHostTests
     [Fact]
     public void An_agent_outside_the_run_gets_the_agents_hostname_for_a_proxied_preview()
     {
-        Assert.Equal("http://wi-12.preview.ild/", AgentController.AgentPreviewUrl("http://wi-12.ild.localhost:8080", Base, Egress));
-        Assert.Equal("http://wi-12-api.preview.ild/", AgentController.AgentPreviewUrl("http://wi-12-api.ild.localhost:8080", Base, Egress));
+        Assert.Equal("http://wi-12.preview.ild/", AgentPreviewController.AgentPreviewUrl("http://wi-12.ild.localhost:8080", Base, Egress));
+        Assert.Equal("http://wi-12-api.preview.ild/", AgentPreviewController.AgentPreviewUrl("http://wi-12-api.ild.localhost:8080", Base, Egress));
     }
 
     [Fact]
     public void An_authored_or_direct_url_or_one_with_no_egress_proxy_is_given_as_it_is()
     {
-        Assert.Equal("https://staging.example.test/app", AgentController.AgentPreviewUrl("https://staging.example.test/app", Base, Egress));
-        Assert.Equal("http://10.0.0.5:3000", AgentController.AgentPreviewUrl("http://10.0.0.5:3000", Base, Egress));
-        Assert.Equal("http://wi-12.ild.localhost:8080", AgentController.AgentPreviewUrl("http://wi-12.ild.localhost:8080", Base, EgressProxyOptions.Disabled));
-        Assert.Null(AgentController.AgentPreviewUrl(null, Base, Egress));
+        Assert.Equal("https://staging.example.test/app", AgentPreviewController.AgentPreviewUrl("https://staging.example.test/app", Base, Egress));
+        Assert.Equal("http://10.0.0.5:3000", AgentPreviewController.AgentPreviewUrl("http://10.0.0.5:3000", Base, Egress));
+        Assert.Equal("http://wi-12.ild.localhost:8080", AgentPreviewController.AgentPreviewUrl("http://wi-12.ild.localhost:8080", Base, EgressProxyOptions.Disabled));
+        Assert.Null(AgentPreviewController.AgentPreviewUrl(null, Base, Egress));
     }
 
     [Theory]

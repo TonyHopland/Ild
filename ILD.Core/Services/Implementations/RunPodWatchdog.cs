@@ -11,7 +11,7 @@ namespace ILD.Core.Services.Implementations;
 /// Notices a run that is <c>Running</c> while its pod or container no longer exists, and parks it as Node Failed with the pod-lost reason, so
 /// the board shows what happened and a retry makes the pod again (ADR-0040). Without it such a run sits as Running until a command happens to
 /// exec into the gone pod, which a command already waiting on a dead connection never does.
-/// A pod is taken for gone only when two checks in a row, a minute apart, find it missing: a pod being made again is not.
+/// A pod is taken for gone only when two checks in a row, a minute apart, find it missing and the host is not making it again.
 /// </summary>
 public sealed class RunPodWatchdog(IServiceScopeFactory scopes, IRunHost host, ILoopEngine engine, ILogger<RunPodWatchdog>? logger = null) : BackgroundService
 {
@@ -46,7 +46,9 @@ public sealed class RunPodWatchdog(IServiceScopeFactory scopes, IRunHost host, I
             // No worktree path: the environment is not made yet. A path on ILD's own disk has no pod to lose.
             if (run.IsPaused || string.IsNullOrEmpty(run.WorktreePath) || host.PredatesContainers(run.WorktreePath)) continue;
             checkedNow.Add(run.Id);
-            if (await host.GetTerminationAsync(run.Id, ct: ct) is not { Kind: RunTerminationKind.PodLost } lost)
+            var ended = await host.GetTerminationAsync(run.Id, ct: ct);
+            // Asked after the pod: one that started being made while it was read is seen.
+            if (ended is not { Kind: RunTerminationKind.PodLost } lost || host.IsBeingMade(run.Id))
             {
                 _missingOnce.Remove(run.Id);
                 continue;

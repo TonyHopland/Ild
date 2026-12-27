@@ -9,7 +9,7 @@ public sealed class ChatScheduleRequest
     public string? Name { get; set; }
     public string? Prompt { get; set; }
 
-    /// <summary>The provider tag; empty means the default provider.</summary>
+    /// <summary>The agent tag; empty means the default agent.</summary>
     public string? AiTag { get; set; }
 
     public string? CronExpression { get; set; }

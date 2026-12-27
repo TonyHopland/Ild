@@ -23,7 +23,7 @@ public sealed class RemoteHeadMovedException(string expected, string? current)
 public sealed class RemoteMergeQueueRequiredException(string reason)
     : Exception($"the repository requires the merge queue: {reason}")
 {
-    public const string ForPerson = "This repository requires the provider's merge queue, which ILD does not use; please merge it yourself.";
+    public const string ForPerson = "This repository requires the provider's merge queue, which ILD does not use.";
 }
 
 /// <summary>The forge refused a merge and said why, in its own words. Nothing was merged.</summary>

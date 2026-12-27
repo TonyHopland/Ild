@@ -44,9 +44,13 @@ public interface IRunLifecycle : IRunHostIdentity
     /// <summary>
     /// Make the run's pod or container again when it no longer exists, on its volume if that survived and from its checkpoint if not. Returns what of
     /// the run's work came back and what did not; null when the environment is there, or the host keeps nothing to make it from (commands in the run
-    /// then fail with <see cref="RunPodLostException"/>). Called before a node runs, never from inside a command: it holds the repository's lock.
+    /// then fail with <see cref="RunPodLostException"/>). An environment whose preparation did not finish is prepared again, and one that cannot
+    /// be throws <see cref="RunEnvironmentUnpreparedException"/>. Called before a node runs, never from inside a command: it holds the repository's lock.
     /// </summary>
     Task<string?> RecoverAsync(Guid runId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>Whether the run's pod or container is being made or revived now, so that its being missing does not mean it is lost.</summary>
+    bool IsBeingMade(Guid runId) => false;
 
     /// <summary>
     /// Tell the host the run's branch is now <paramref name="newName"/>, after git renamed it in the run's worktree: what the host
@@ -75,6 +79,13 @@ public interface IRunHolders
 /// <summary>Running commands in a run or chat and finding out what they left running.</summary>
 public interface IRunCommands
 {
+    /// <summary>
+    /// Makes <paramref name="agent"/> launchable in the run or chat whose directory <paramref name="workingDirectory"/> is, before a step that
+    /// needs it: waits, with a limit, for an install of it under way, calling <paramref name="onWaiting"/> first, and adds it to a run
+    /// made without it. Throws <see cref="AgentUnavailableException"/> when it cannot be had. A host that looks the CLI up at each launch has nothing to do.
+    /// </summary>
+    Task PrepareAgentAsync(string workingDirectory, ManagedAgent agent, Func<Task>? onWaiting, CancellationToken ct = default) => Task.CompletedTask;
+
     /// <summary>Start a command in the run and hand back its streams. The command ends with <see cref="IRunProcess.WaitForExitAsync"/> or <see cref="IRunProcess.TryKill"/>.</summary>
     Task<IRunProcess> StartCommandAsync(RunCommand command, CancellationToken ct = default);
 
@@ -113,7 +124,17 @@ public interface IRunTerminals
     /// command of the run launched under <paramref name="mode"/> does; on ILD's own machine the caller routes the command itself.
     /// </summary>
     Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, NetworkMode mode, CancellationToken ct = default);
+
+    /// <summary>
+    /// Open <paramref name="command"/>, a command of a run, in a terminal of that run: with the files, environment and network
+    /// <see cref="IRunCommands.StartCommandAsync"/> would give it. In a run's container or pod <see cref="IRunCommands.KillAllAsync"/>
+    /// ends it too; on ILD's own machine only <see cref="AgentTerminal.EndAsync"/> does, as it goes with ILD's process.
+    /// </summary>
+    Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default);
 }
+
+/// <summary>A command running in a terminal. <see cref="EndAsync"/> ends its processes and waits for them to be gone.</summary>
+public sealed record AgentTerminal(IPtyConnection Pty, Func<Task> EndAsync);
 
 /// <summary>Moving a repository in and out of a run as a git bundle, and whether a directory is a clone the host trusts.</summary>
 public interface IRunBundles
@@ -150,7 +171,13 @@ public interface IRunFiles
     Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default);
 
     /// <summary>Stream <paramref name="count"/> bytes of the file from <paramref name="offset"/> to <paramref name="consume"/>, for a file too big to read whole.</summary>
-    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume);
+    Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="WriteFileAsync(string, Stream, CancellationToken)"/> for a file that must never be left part-written, such as a
+    /// session: it takes the old one's place only once all of <paramref name="content"/> has arrived.
+    /// </summary>
+    Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default);
 
     /// <summary>Write <paramref name="content"/> to the file, replacing it, owned by whoever runs the agent.</summary>
     Task WriteFileAsync(string path, Stream content, CancellationToken ct = default);
@@ -158,10 +185,22 @@ public interface IRunFiles
     /// <inheritdoc cref="WriteFileAsync(string, Stream, CancellationToken)"/>
     Task WriteFileAsync(string path, string content, CancellationToken ct = default);
 
+    /// <summary>
+    /// As <see cref="WriteFileAsync(string, string, CancellationToken)"/> for a file that holds secrets, in a home made for a
+    /// launch: nobody but its owner can read it or list the folder it is in.
+    /// </summary>
+    Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default);
+
     /// <summary>As <see cref="WriteFileAsync(string, string, CancellationToken)"/>, but the agent can read the file and not change it.</summary>
     Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default);
 
     Task CreateDirectoryAsync(string path, CancellationToken ct = default);
+
+    /// <summary>
+    /// When the regular file at <paramref name="path"/> was last written, in nanoseconds since 1970, or null when there is none:
+    /// for a file that can change without growing, such as a database.
+    /// </summary>
+    Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default);
 
     /// <summary>Whether a regular file, not a link, is at <paramref name="path"/>.</summary>
     Task<bool> FileExistsAsync(string path, CancellationToken ct = default);
@@ -325,7 +364,16 @@ public interface ISignInTerminalHost
     /// Starts <paramref name="command"/> in a terminal in a container that no chat or run shares, with <paramref name="agent"/>
     /// (installed first if the toolchain store lacks it) on its PATH. The container is removed when the result is disposed.
     /// </summary>
-    Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct);
+    /// <param name="setup">
+    /// For a CLI opened to change its settings: what it starts from. It then also reaches ILD, for the model gateway.
+    /// </param>
+    Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null);
+
+    /// <summary>The CLI's home, which is also its working directory.</summary>
+    string SignInHomeDirectory { get; }
+
+    /// <summary>ILD's own address as the CLI reaches it.</summary>
+    string SignInIldUrl { get; }
 }
 
 /// <summary>The host that runs on ILD's own machine, where a terminal is started by the caller with the command line an agent launch would have.</summary>

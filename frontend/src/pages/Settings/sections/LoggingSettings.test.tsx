@@ -85,7 +85,7 @@ describe("Logging settings level", () => {
       "Warning",
       "Error",
     ]);
-    expect(screen.getByText(/following/i)).toBeTruthy();
+    expect(screen.getByText(/follows/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 
@@ -99,7 +99,7 @@ describe("Logging settings level", () => {
     render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
 
     await waitFor(() => expect(levelButton(pressed).getAttribute("aria-pressed")).toBe("true"));
-    expect(screen.getByText(/following/i)).toBeTruthy();
+    expect(screen.getByText(/follows/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 
@@ -113,7 +113,7 @@ describe("Logging settings level", () => {
 
     render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
 
-    expect(await screen.findByText(/overriding/i)).toBeTruthy();
+    expect(await screen.findByText(/overrides/i)).toBeTruthy();
     expect(screen.getAllByText("Verbose").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
@@ -127,7 +127,7 @@ describe("Logging settings level", () => {
     // Waiting for the override text proves the read landed, so pressing nothing
     // is a decision about this level rather than a control still loading — and
     // the page can still say what a restart returns to.
-    expect(await screen.findByText(/overriding/i)).toBeTruthy();
+    expect(await screen.findByText(/overrides/i)).toBeTruthy();
     expect(pressedStates()).toEqual(["false", "false", "false", "false"]);
   });
 
@@ -148,7 +148,7 @@ describe("Logging settings level", () => {
     render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
 
     await waitFor(() => expect(levelButton("Debug").getAttribute("aria-pressed")).toBe("true"));
-    expect(screen.getByText(/overriding/i)).toBeTruthy();
+    expect(screen.getByText(/overrides/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });
 

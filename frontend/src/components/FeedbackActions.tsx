@@ -1,23 +1,26 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { isShortcutEvent } from "../utils/keyboard";
 import Icon from "./Icon";
 import {
-  PR_MERGE,
   answerStyleOf,
   answerToneOf,
   confirmToneOf,
   outputLabel,
   primaryAnswerOf,
   visibleAnswersOf,
-  type Tone,
 } from "./feedbackAnswers";
+import { PR_MERGE } from "../utils/nodeOutputs";
 
 /** The confirmation behind a Merge button: whether to delete the branch, then the merge itself. */
 export function MergeConfirm({
   onMerge,
   onCancel,
+  busy = false,
 }: {
   onMerge: (deleteBranch: boolean) => void;
   onCancel: () => void;
+  /** Nothing can be merged just now; the button stays focusable so it keeps focus. */
+  busy?: boolean;
 }) {
   const [deleteBranch, setDeleteBranch] = useState(true);
   return (
@@ -34,7 +37,10 @@ export function MergeConfirm({
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          onClick={() => onMerge(deleteBranch)}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) onMerge(deleteBranch);
+          }}
         >
           Confirm Merge
         </button>
@@ -46,18 +52,6 @@ export function MergeConfirm({
   );
 }
 
-/**
- * An answer waiting on the person to confirm it: the button they pressed and
- * its colour, what it sends, and the `needsConfirm` it was asked under.
- */
-interface PendingAnswer {
-  label: string;
-  tone: Tone;
-  style: CSSProperties | undefined;
-  send: () => void;
-  askedUnder: (name: string) => boolean;
-}
-
 interface FeedbackActionsProps {
   actions: string | null | undefined;
   onApprove: () => void;
@@ -65,18 +59,23 @@ interface FeedbackActionsProps {
   onEdge: (name: string) => void;
   /**
    * When provided, a Merge button is shown that performs the real remote merge
-   * (and optional branch delete) before the loop continues along OnSuccess.
+   * (and optional branch delete) before the loop continues along on_merged, or
+   * OnSuccess when that is not wired.
    * Only wired in for PR-awaiting-merge feedback.
    */
   onMerge?: (deleteBranch: boolean) => void;
-  /** An answer is in flight; pressing again would submit it a second time. */
+  /**
+   * An answer is in flight, or the answers are held while what they answer is read again: nothing can
+   * be sent.
+   */
   busy?: boolean;
+  /** Names what is being answered. A confirmation still open when it changes is dropped unsent. */
+  question?: string;
   /** Whether the parked node offers the output of that name to the person answering. */
   isVisible?: (name: string) => boolean;
   /**
    * Whether the parked node asks the person answering to confirm before taking
-   * the output of that name. A new function means a new state of the parked
-   * node: a confirmation still open from before it is dropped unsent.
+   * the output of that name.
    */
   needsConfirm?: (name: string) => boolean;
   /** The "#rrggbb" colour of the button for the output of that name, or null for its tone. */
@@ -87,6 +86,7 @@ interface FeedbackActionsProps {
     onChange: (value: string) => void;
     placeholder: string;
     rows: number;
+    readOnly?: boolean;
   };
   /**
    * The answers are not known yet. Until they are, the row of buttons keeps the
@@ -97,6 +97,10 @@ interface FeedbackActionsProps {
   defaultOutput?: string | null;
   /** Whether Enter in the feedback box takes the default output, as its button would. */
   submitDefaultOnEnter?: boolean;
+  /** A line saying where the run goes when the output of that name is taken, shown under its button. */
+  destinationOf?: (name: string) => string;
+  /** Number each button 1, 2, 3… in order and press it with that key, except while typing. */
+  shortcuts?: boolean;
 }
 
 // Tokens in the comma-separated actions string that map to the fixed
@@ -125,6 +129,7 @@ export default function FeedbackActions({
   onEdge,
   onMerge,
   busy = false,
+  question,
   isVisible = () => true,
   needsConfirm,
   colorOf,
@@ -132,13 +137,19 @@ export default function FeedbackActions({
   defaultOutput = null,
   answersPending = false,
   submitDefaultOnEnter = false,
+  destinationOf,
+  shortcuts = false,
 }: FeedbackActionsProps) {
+  const idPrefix = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const [asked, setAsked] = useState<PendingAnswer | null>(null);
-  // The answer was for the node as it was then; confirming it now could send it to another one.
-  const pending = asked?.askedUnder === needsConfirm ? asked : null;
-  const [confirmingMerge, setConfirmingMerge] = useState(false);
+  // What is waiting on a confirmation, and for which question: confirming it under another one could
+  // send it there.
+  const [asked, setAsked] = useState<{ name: string; question: string | undefined } | null>(null);
+  const [mergeAsked, setMergeAsked] = useState<{ question: string | undefined } | null>(null);
+  const pending = asked && asked.question === question ? asked.name : null;
+  const confirmingMerge = mergeAsked !== null && mergeAsked.question === question;
+  const setConfirmingMerge = (open: boolean) => setMergeAsked(open ? { question } : null);
 
   const actionList = visibleAnswersOf(actions, isVisible);
 
@@ -158,16 +169,8 @@ export default function FeedbackActions({
     name === "OnSuccess" ? onApprove : name === "OnFailure" ? onReject : () => onEdge(name);
 
   const answerFor = (name: string) => () => {
-    const send = sendOf(name);
-    if (needsConfirm?.(name))
-      setAsked({
-        label: outputLabel(name),
-        tone: confirmToneOf(name),
-        style: styleOf(name),
-        send,
-        askedUnder: needsConfirm,
-      });
-    else send();
+    if (needsConfirm?.(name)) setAsked({ name, question });
+    else sendOf(name)();
   };
 
   const onInputKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -184,6 +187,13 @@ export default function FeedbackActions({
   const closeConfirmation = () => {
     setAsked(null);
     inputRef.current?.focus();
+  };
+
+  // Read at the press, so what is sent is what this render sends, not what was on offer when asked.
+  const confirmPending = () => {
+    if (busy || pending === null) return;
+    closeConfirmation();
+    sendOf(pending)();
   };
 
   // The confirmation takes focus, so Enter confirms (a held-down Enter does not),
@@ -212,6 +222,53 @@ export default function FeedbackActions({
     ...(actionList.includes("OnFailure") && shownDefault !== "OnFailure" ? ["OnFailure"] : []),
   ];
 
+  const answersRef = useRef<HTMLDivElement>(null);
+  const pressRef = useRef<(index: number) => void>(() => {});
+  pressRef.current = (index) => {
+    const name = order[index];
+    if (name === undefined || busy || pending !== null || confirmingMerge) return;
+    if (name === PR_MERGE) setConfirmingMerge(true);
+    else answerFor(name)();
+  };
+  useEffect(() => {
+    if (!shortcuts) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!isShortcutEvent(e, answersRef.current) || !/^[1-9]$/.test(e.key)) return;
+      e.preventDefault();
+      pressRef.current(Number(e.key) - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shortcuts]);
+
+  const hintOf = (name: string) => {
+    const index = order.indexOf(name);
+    return shortcuts && index >= 0 && index < 9 ? (
+      <kbd className="feedback-shortcut-mark" aria-hidden="true">
+        {index + 1}
+      </kbd>
+    ) : null;
+  };
+  const textOf = (name: string, label: string) => {
+    const destination = destinationOf?.(name);
+    return destination ? (
+      <span className="feedback-answer-text">
+        <span>{label}</span>
+        <span id={`${idPrefix}${order.indexOf(name)}`} className="feedback-answer-destination">
+          {destination}
+        </span>
+      </span>
+    ) : (
+      label
+    );
+  };
+
+  // The name stays the label; where the run goes is its description.
+  const describedBy = (name: string, label: string) =>
+    destinationOf
+      ? { "aria-label": label, "aria-describedby": `${idPrefix}${order.indexOf(name)}` }
+      : undefined;
+
   const button = (name: string) => {
     if (name === PR_MERGE)
       return (
@@ -220,8 +277,12 @@ export default function FeedbackActions({
           type="button"
           className={`btn btn-sm ${toneOf(PR_MERGE)}`}
           onClick={() => setConfirmingMerge(true)}
+          disabled={busy}
+          aria-keyshortcuts={shortcuts ? String(order.indexOf(PR_MERGE) + 1) : undefined}
+          {...describedBy(PR_MERGE, "Merge")}
         >
-          Merge
+          {hintOf(PR_MERGE)}
+          {textOf(PR_MERGE, "Merge")}
         </button>
       );
     const style = styleOf(name);
@@ -234,9 +295,11 @@ export default function FeedbackActions({
         onClick={answerFor(name)}
         disabled={busy}
         aria-keyshortcuts={enterTarget === name ? "Enter" : undefined}
+        {...describedBy(name, outputLabel(name))}
       >
+        {hintOf(name)}
         {style && <span className="output-color-dot" aria-hidden="true" />}
-        {outputLabel(name)}
+        {textOf(name, outputLabel(name))}
         {name === enterTarget && (
           <kbd className="feedback-enter-mark" aria-hidden="true">
             ⏎
@@ -257,35 +320,36 @@ export default function FeedbackActions({
           onKeyDown={onInputKeyDown}
           placeholder={input.placeholder}
           rows={input.rows}
+          readOnly={input.readOnly}
         />
       )}
-      {pending ? (
-        <div className="feedback-confirm" role="dialog" aria-label={`Confirm ${pending.label}`}>
+      {pending !== null ? (
+        <div
+          className="feedback-confirm"
+          role="dialog"
+          aria-label={`Confirm ${outputLabel(pending)}`}
+        >
           <p className="feedback-confirm-text">
             <Icon name="alert" />
-            <strong>{pending.label}?</strong> The run moves on as soon as you confirm.
+            <strong>{outputLabel(pending)}?</strong> The run moves on as soon as you confirm.
           </p>
           <div className="feedback-actions">
             <button
               ref={confirmRef}
               type="button"
-              className={`btn ${pending.tone}${pending.style ? " has-output-color" : ""}`}
-              style={pending.style}
+              className={`btn ${confirmToneOf(pending)}${styleOf(pending) ? " has-output-color" : ""}`}
+              style={styleOf(pending)}
+              aria-disabled={busy || undefined}
               // Enter confirms once; a held-down Enter does not.
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
                 e.preventDefault();
-                if (e.repeat) return;
-                closeConfirmation();
-                pending.send();
+                if (!e.repeat) confirmPending();
               }}
-              onClick={() => {
-                closeConfirmation();
-                pending.send();
-              }}
+              onClick={confirmPending}
             >
-              {pending.style && <span className="output-color-dot" aria-hidden="true" />}
-              {pending.label}
+              {styleOf(pending) && <span className="output-color-dot" aria-hidden="true" />}
+              {outputLabel(pending)}
             </button>
             <button type="button" className="btn btn-secondary" onClick={closeConfirmation}>
               Cancel
@@ -293,7 +357,7 @@ export default function FeedbackActions({
           </div>
         </div>
       ) : (
-        <div className="feedback-actions">
+        <div ref={answersRef} className="feedback-actions">
           {order.map(button)}
           {answersPending && order.length === 0 && (
             <span
@@ -306,6 +370,7 @@ export default function FeedbackActions({
           )}
           {onMerge && confirmingMerge && (
             <MergeConfirm
+              busy={busy}
               onMerge={(deleteBranch) => {
                 setConfirmingMerge(false);
                 onMerge(deleteBranch);

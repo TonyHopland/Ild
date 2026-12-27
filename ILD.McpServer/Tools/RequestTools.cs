@@ -7,7 +7,7 @@ namespace ILD.McpServer.Tools;
 /// The MCP tools that read the caller's own requests (ADR-0048). A call that comes to a request answers that it is waiting for a person,
 /// with the request's id; these say what became of it. A caller reads only its own, and only a person decides one.
 ///
-/// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentController</c>, <c>requests</c>) they call.
+/// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentRequestsController</c>, <c>requests</c>) they call.
 /// </summary>
 [McpServerToolType]
 public sealed class RequestTools

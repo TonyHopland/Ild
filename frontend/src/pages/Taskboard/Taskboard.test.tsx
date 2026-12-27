@@ -85,7 +85,6 @@ function makeItem(overrides: Partial<WorkItem> = {}): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -407,11 +406,9 @@ describe("Taskboard SignalR", () => {
     });
   });
 
-  test("normalizes numeric status from a WorkItemStateChanged event", async () => {
+  test("moves the card on a WorkItemStateChanged event alone", async () => {
     mockTaskboardServer([makeItem({ status: WorkItemStatus.HumanFeedback })]);
-    // SignalR delivers the enum as its numeric value, and the follow-up refetch
-    // is irrelevant to what the event itself writes into state — fail it so the
-    // assertion observes only the normalized event payload.
+    // The follow-up refetch would move the card too: fail it, so only the event can.
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue(new Error("offline"));
 
     renderTaskboard();
@@ -420,14 +417,10 @@ describe("Taskboard SignalR", () => {
       expect(screen.getByText("Test Item")).toBeTruthy();
     });
 
-    // 6 is the wire value for Done (RemoteWorkItemStatus.Done), mirroring an
-    // approve moving the item out of HumanFeedback. A raw number would crash
-    // status rendering and never match a column; the card should land in the
-    // Done column instead.
     await signalRHub.emit("WorkItemStateChanged", {
       workItemId: "wi-1",
-      oldStatus: 4,
-      newStatus: 6,
+      oldStatus: "HumanFeedback",
+      newStatus: "Done",
     });
 
     await waitFor(() => {
@@ -495,10 +488,8 @@ describe("Taskboard reconnect", () => {
     expect(server.getAll).not.toHaveBeenCalled();
   });
 
-  test("does not re-fetch on the very first connect", async () => {
-    // A board that mounts while already connected must load exactly once: the
-    // mount effect's load, with no extra fetch from the connect transition.
-    signalRHub.setState("disconnected");
+  test("a board opened while the hub is still connecting is read once, after it connects", async () => {
+    signalRHub.setState("connecting");
 
     const server = mockTaskboardServer([makeItem()]);
     vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
@@ -508,21 +499,14 @@ describe("Taskboard reconnect", () => {
 
     const { rerender } = render(taskboardTree(), { wrapper: WorkItemHubProvider });
 
-    await waitFor(() => {
-      expect(screen.getByText("Test Item")).toBeTruthy();
-    });
-
-    // The socket finishes its initial handshake.
+    expect(server.getPage).not.toHaveBeenCalled();
     signalRHub.setState("connected");
     await act(async () => {
       rerender(taskboardTree());
     });
 
-    // Still a single first page per column — the first arrival at "connected"
-    // is not a recovery.
-    await waitFor(() => {
-      expect(statusSets(server.getPage.mock.calls.map(([q]) => q))).toEqual(COLUMN_STATUSES);
-    });
+    await waitFor(() => expect(screen.getByText("Test Item")).toBeTruthy());
+    expect(statusSets(server.getPage.mock.calls.map(([q]) => q))).toEqual(COLUMN_STATUSES);
   });
 });
 
@@ -706,7 +690,7 @@ describe("Taskboard work item URL", () => {
     renderTaskboard("/taskboard/wi-1");
 
     const link = await within(await screen.findByRole("dialog")).findByRole("link", {
-      name: "Dep item",
+      name: "#wi-2 - Dep item",
     });
     fireEvent.click(link);
 
@@ -777,8 +761,8 @@ describe("Taskboard filter", () => {
 
     const loopChip = await screen.findByRole("button", { name: "bug fix" });
     const plainChip = await screen.findByRole("button", { name: "frontend" });
-    expect(loopChip.className).toContain("taskboard-filter-tag--loop");
-    expect(plainChip.className).not.toContain("taskboard-filter-tag--loop");
+    expect(loopChip.className).toContain("work-item-filter-tag--loop");
+    expect(plainChip.className).not.toContain("work-item-filter-tag--loop");
   });
 
   test("tag chips narrow the board and clearing restores every item", async () => {
@@ -990,7 +974,7 @@ describe("Taskboard server-paged columns", () => {
 describe("Taskboard live changes keep server order", () => {
   test("creating a work item puts its card at the top of Backlog at once and counts it", async () => {
     const server = mockBoard(Array.from({ length: 25 }, (_, n) => boardItem(`b${n}`, n)));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
     vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
@@ -1018,7 +1002,7 @@ describe("Taskboard live changes keep server order", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
       await Promise.resolve();
     });
 

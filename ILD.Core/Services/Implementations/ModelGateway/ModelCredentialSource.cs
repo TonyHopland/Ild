@@ -1,3 +1,4 @@
+using ILD.Data.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -100,7 +101,8 @@ public sealed class ModelCredentialSource : IModelCredentialSource
     public static string? UpstreamKey(AiProvider provider)
     {
         var key = !string.IsNullOrWhiteSpace(provider.ApiKey) ? provider.ApiKey : AiProviderConfig.Parse(provider.Config).ApiKey;
-        return string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        // One that cannot be decrypted is never sent anywhere.
+        return string.IsNullOrWhiteSpace(key) || SecretProtector.IsSealed(key) ? null : key.Trim();
     }
 
     private string? ClaudeStoredAccessToken()

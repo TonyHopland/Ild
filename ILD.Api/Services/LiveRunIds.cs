@@ -19,10 +19,14 @@ internal static class LiveRunIds
     public static async Task<IReadOnlySet<Guid>> RepositoriesAsync(AppDbContext dbContext, CancellationToken ct)
         => (await dbContext.Repositories.Select(r => r.Id).ToListAsync(ct)).ToHashSet();
 
-    /// <summary>The runs that have not ended: running, waiting, or failed on a node and open to a retry. A run host that keeps a run's environment keeps these.</summary>
+    /// <summary>
+    /// The runs that have not ended (running, waiting, or failed on a node and open to a retry), and those whose work is kept
+    /// after they lost their item. A run host that keeps a run's environment keeps these.
+    /// </summary>
     public static async Task<IReadOnlySet<Guid>> NotEndedAsync(AppDbContext dbContext, CancellationToken ct)
         => (await dbContext.LoopRuns
-                .Where(r => r.Status != LoopRunStatus.Completed && r.Status != LoopRunStatus.Cancelled)
+                .Where(r => (r.Status != LoopRunStatus.Completed && r.Status != LoopRunStatus.Cancelled)
+                    || (r.WorkKept && r.WorktreePath != null))
                 .Select(r => r.Id)
                 .ToListAsync(ct))
             .ToHashSet();

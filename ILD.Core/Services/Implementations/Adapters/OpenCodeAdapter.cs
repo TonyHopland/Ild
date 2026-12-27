@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
@@ -35,20 +36,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     public override string Name => "OpenCode";
     public override string[] SupportedProviderTypes => ["opencode"];
-    private static readonly ConfigFieldDescriptor OpencodeConfigJsonField = new(
-        Name: "opencodeConfigJson",
-        Type: ConfigFieldType.Textarea,
-        Label: "Custom OpenCode config (JSON)",
-        Required: false,
-        DefaultValue: null,
-        Description: "Optional. A JSON object in opencode.json format, merged into the config ILD generates for each run, "
-            + "e.g. {\"provider\": {\"<id>\": {\"models\": {\"<model>\": {\"options\": {\"reasoningEffort\": \"high\"}}}}}, \"instructions\": [\"AGENTS.md\"]}. "
-            + "ILD owns model, small_model, permission (also inside agent.* and mode.*, along with tools there), provider.<id>.npm, provider.<id>.options.baseURL and apiKey, and mcp.ild; your values for these are ignored. "
-            + "For MCP servers of the same name, the Custom MCP servers field wins over this one. "
-            + "Invalid JSON, or JSON that is not an object, is ignored and never fails a run. "
-            + "Don't put secrets here.");
-
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, OpencodeConfigJsonField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Required;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -60,11 +48,54 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         => ModelCredentialSource.UpstreamKey(provider) is not null && Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
 
     protected override string CliName => "opencode";
-    protected override string StartHelp => "install or update OpenCode from the AI Provider page, or make sure the opencode binary is on PATH.";
+    protected override string StartHelp => "install or update OpenCode from Settings → AI Providers, or make sure the opencode binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
+
+    // opencode keeps its sessions itself, so one a halted step did not get to save is asked for.
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    {
+        if (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)) return true;
+        if (!sessionId.StartsWith("ses_", StringComparison.Ordinal)) return false;
+        var ctx = new AgentExecutionContext(
+            provider, string.Empty,
+            new LoopRunContext(runId, string.Empty, string.Empty, string.Empty, worktreePath, string.Empty, [], null), 0, ct);
+        try
+        {
+            return (await ListSessionsAsync(ResolveBinaryPath(ctx), ctx)).ContainsKey(sessionId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not look for the opencode session {SessionId}: {Reason}", sessionId, ex.Message);
+            return false;
+        }
+    }
+
+    // opencode lists only the newest 100 unless told otherwise.
+    private const string EverySession = "1000000";
+
+    /// <summary>
+    /// The sessions opencode has of the worktree, each with when it was last updated. It lists those of the whole repository,
+    /// which every run of it shares on ILD's own machine.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, long?>> ListSessionsAsync(string binaryPath, AgentExecutionContext ctx)
+    {
+        var worktreePath = ctx.RunContext.WorktreePath;
+        var result = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "list", Standalone, "--format", "json", "--max-count", EverySession]);
+        var sessions = new Dictionary<string, long?>(StringComparer.Ordinal);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"opencode could not list its sessions: {BuildCommandFailure(result)}");
+        if (string.IsNullOrWhiteSpace(result.Stdout)) return sessions;
+
+        var worktree = await WorktreeNamesAsync(worktreePath, ctx.Cancel);
+        using var doc = JsonDocument.Parse(result.Stdout);
+        foreach (var session in doc.RootElement.EnumerateArray())
+            if (GetString(session, "id") is { } id && GetString(session, "directory") is { } directory && worktree.Contains(directory, StringComparer.Ordinal))
+                sessions[id] = session.TryGetProperty("updated", out var updated) && updated.TryGetInt64(out var at) ? at : null;
+        return sessions;
+    }
 
     private async Task DeleteSessionAsync(AgentExecutionContext ctx, string sessionId)
     {
@@ -97,6 +128,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         private (string Model, string ConfigJson)? _config;
         private IReadOnlyList<string> _extraArgs = [];
         private string _stdout = string.Empty;
+        private readonly List<string> _lines = [];
         private JsonEvents _events = new(string.Empty, null, null, false);
 
         // A call without tools leaves a session nobody resumes, which is deleted afterwards. Its id
@@ -118,7 +150,45 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         public override async Task<bool> RestoreSessionAsync(string sessionId)
         {
             var restored = await adapter.RestoreManagedSessionAsync(BinaryPath, worktreePath, ctx, sessionId);
-            return restored.SessionIdToUse is not null;
+            if (restored.SessionIdToUse is null) return false;
+            // opencode starts a new session under an id it does not know, so a terminal is only opened on one it can export.
+            if (!ctx.Interactive) return true;
+            var export = await adapter.RunOpencodeCommandAsync(BinaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId]);
+            if (export.ExitCode != 0) return false;
+            if (AdapterUsageParser.ParseOpenCodeExportTotal(export.Stdout) is { } total)
+                _atOpen = (sessionId, total);
+            return true;
+        }
+
+        // Listing runs opencode, so a failure must not keep the terminal from opening and saying what is wrong itself.
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            try { return await adapter.ListSessionsAsync(BinaryPath, ctx with { Cancel = ct }); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                adapter._logger.LogWarning(ex, "Could not list the opencode sessions: {Reason}", ex.Message);
+                return new Dictionary<string, long?>();
+            }
+        }
+
+        // What the session the terminal is opened on had used then, and what each has used since.
+        private (string SessionId, TokenUsage Total)? _atOpen;
+        private readonly Dictionary<string, TokenUsage> _used = new(StringComparer.Ordinal);
+
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => Task.FromResult<Func<TokenUsage?>?>(() => _used.GetValueOrDefault(sessionId));
+
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+        {
+            var (error, _) = await adapter.PersistManagedSessionAsync(BinaryPath, worktreePath, ctx with { Cancel = ct }, sessionId, json =>
+            {
+                var atOpen = _atOpen is { } held && held.SessionId == sessionId ? held.Total : null;
+                if (AdapterUsageParser.ParseOpenCodeExport(json, Terminal.OpenedAt, atOpen) is { } used)
+                    _used[sessionId] = used;
+            });
+            if (error is not null)
+                adapter._logger.LogWarning("Could not save an agent terminal's session: {Error}", error);
+            return error is null;
         }
 
         // The session is exported, which is also where the answer is read back from when the stream carried none.
@@ -137,10 +207,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             var (model, configJson) = _config ??= BuildOpenCodeConfig(
                 ctx.Provider, adapter.RunFacingEnvironmentFor(ctx), ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId,
-                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value, adapter._logger);
+                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value);
             return new(
                 BuildRunProcessStartInfo(
-                    BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
+                    BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs, interactive: ctx.Interactive),
                 BuildRunEnvironment(configJson));
         }
 
@@ -161,7 +231,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                     FireSessionId(ctx.OnSessionId, sid);
                 };
 
-            _stdout = await ReadAndStreamLinesAsync(stdout, ctx.ProgressCallback, reportSessionId, _drain?.Token ?? ctx.Cancel);
+            _stdout = await ReadAndStreamLinesAsync(stdout, ctx.ProgressCallback, reportSessionId, _drain?.Token ?? ctx.Cancel, _lines);
         }
 
         public override Task<string> ReadStderrAsync(StreamReader stderr, CancellationToken ct)
@@ -183,6 +253,9 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParseOpenCode(_stdout));
+
+        public override Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+            => Task.FromResult(AdapterUsageParser.ParseOpenCode(string.Join("\n", _lines)));
 
         public override async ValueTask DisposeAsync()
         {
@@ -250,7 +323,9 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return ManagedSessionRestoreResult.Use(sessionId);
     }
 
-    private async Task<(string? Error, string? SessionJson)> PersistManagedSessionAsync(string binaryPath, string worktreePath, AgentExecutionContext ctx, string sessionId)
+    /// <param name="exported">Given the session's export before it is stored.</param>
+    private async Task<(string? Error, string? SessionJson)> PersistManagedSessionAsync(
+        string binaryPath, string worktreePath, AgentExecutionContext ctx, string sessionId, Action<string>? exported = null)
     {
         if (ScopeFactory is null)
             return (null, null);
@@ -264,6 +339,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         var sessionJson = exportResult.Stdout.Trim();
         if (!IsValidJson(sessionJson))
             return ($"[opencode-error] failed to export managed session '{sessionId}': invalid JSON returned ({sessionJson.Length} chars)", null);
+        exported?.Invoke(sessionJson);
 
         await using (var scope = ScopeFactory.CreateAsyncScope())
         using (var content = new MemoryStream(Encoding.UTF8.GetBytes(sessionJson)))
@@ -287,36 +363,16 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
         // Session export/import must run as the same agent user as the run
         // itself, or it would look for the session under the wrong home.
-        using var process = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
-            ?? throw new InvalidOperationException("Process.Start returned null");
-
-        var stdoutTask = ReadAllFromStreamAsync(process.StandardOutput, ctx.Cancel);
-        var stderrTask = ReadAllFromStreamAsync(process.StandardError, ctx.Cancel);
-
-        await process.WaitForExitAsync(ctx.Cancel);
-
-        return new OpencodeCommandResult(
-            process.ExitCode,
-            await stdoutTask,
-            await stderrTask);
+        // A terminal says why it cannot open, rather than that there is no session.
+        var (exitCode, stdout, stderr) = await RunCliCommandAsync(
+            psi, ctx, agentFiles, ctx.Interactive ? ex => NotStarted(binaryPath, ex.Message) : null);
+        if (ctx.Interactive && exitCode == 127)
+            throw NotStarted(binaryPath, stderr.Trim());
+        return new OpencodeCommandResult(exitCode, stdout, stderr);
     }
 
-    private static async Task<string> ReadAllFromStreamAsync(StreamReader reader, CancellationToken cancellationToken)
-    {
-        var buffer = new char[8192];
-        var builder = new StringBuilder();
-
-        while (true)
-        {
-            var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-            if (read == 0)
-                break;
-
-            builder.Append(buffer, 0, read);
-        }
-
-        return builder.ToString();
-    }
+    private AgentTerminalRefusedException NotStarted(string binaryPath, string details)
+        => new($"Cannot start '{binaryPath}': {StartHelp} Details: {details}");
 
     private static string BuildCommandFailure(OpencodeCommandResult result)
     {
@@ -354,8 +410,17 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     /// <summary>Keeps opencode off its shared background server, which would ignore the per-run config in <c>OPENCODE_CONFIG_CONTENT</c>; passed to <c>run</c> and every <c>session</c> command.</summary>
     private const string Standalone = "--standalone";
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
-    internal static readonly string[] ReservedCliFlags = ["--standalone", "--format", "--session", "-s"];
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
+    internal static readonly string[] ReservedCliFlags = ["--standalone", "--auto", "--format", "--session", "-s"];
+
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-c"] = "--continue",
+        ["-f"] = "--file",
+        ["-h"] = "--help",
+        ["-v"] = "--version",
+        ["-w"] = "--worktree",
+    };
 
     /// <summary>
     /// OpenCode connects with a Base URL and API key, offers every workspace tool,
@@ -369,7 +434,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, ModelHasShortFlag = true },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms, ModelHasShortFlag = true },
     };
 
     /// <summary>What opencode is launched with: its config, in the variable it reads it from.</summary>
@@ -382,17 +447,29 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         string opencodeModel,
         string opencodeConfigJson,
         string? sessionId,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false)
     {
         var psi = BuildProcessStartInfo(binaryPath, worktreePath);
-        psi.RedirectStandardInput = true;
-        psi.StandardInputEncoding = new UTF8Encoding(false);
-        psi.ArgumentList.Add("run");
-        psi.ArgumentList.Add(Standalone);
-        psi.ArgumentList.Add("--model");
-        psi.ArgumentList.Add(opencodeModel);
-        psi.ArgumentList.Add("--format");
-        psi.ArgumentList.Add("json");
+        if (interactive)
+        {
+            // The terminal UI takes its model from the config, and approves what the config does not deny.
+            psi.RedirectStandardOutput = false;
+            psi.RedirectStandardError = false;
+            psi.ArgumentList.Add(Standalone);
+            psi.ArgumentList.Add("--auto");
+        }
+        else
+        {
+            psi.RedirectStandardInput = true;
+            psi.StandardInputEncoding = new UTF8Encoding(false);
+            psi.ArgumentList.Add("run");
+            psi.ArgumentList.Add(Standalone);
+            psi.ArgumentList.Add("--model");
+            psi.ArgumentList.Add(opencodeModel);
+            psi.ArgumentList.Add("--format");
+            psi.ArgumentList.Add("json");
+        }
         if (!string.IsNullOrEmpty(sessionId))
         {
             psi.ArgumentList.Add("--session");
@@ -597,7 +674,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return sb.Length > 0 ? sb.ToString().Trim() : null;
     }
 
-    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null, ILogger? logger = null)
+    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null)
     {
         var providerId = SanitizeProviderId(provider.Name);
         var modelId = provider.Model;
@@ -643,8 +720,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         };
 
         // Inject MCP server entries so agents can reach tools they otherwise
-        // couldn't: the ILD work-item API, plus any provider-scoped custom MCP
-        // servers. The opencode child process inherits its *own* config via
+        // couldn't: the ILD work-item API, beside the servers of the settings. The opencode child process inherits its *own* config via
         // OPENCODE_CONFIG_CONTENT, which means the user's
         // ~/.config/opencode/opencode.json (and any mcp entries it contains) is
         // ignored — we have to add every entry here ourselves.
@@ -654,12 +730,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         var ildMcp = selected.Ild ? BuildIldMcpEntry(runContext, chatSessionId, environment) : null;
         if (ildMcp != null)
             mcp["ild"] = ildMcp;
-
-        // Provider-scoped custom MCP servers apply to every repo this provider
-        // runs in. The parser reserves the "ild" name, so these can never clobber
-        // the entry above.
-        foreach (var server in selected.Custom)
-            mcp[server.Name] = BuildCustomMcpEntry(server);
 
         if (mcp.Count > 0)
             config["mcp"] = mcp;
@@ -672,66 +742,31 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         config["model"] = modelRef;
         config["small_model"] = modelRef;
 
-        var merged = MergeCustomConfig(
-            AiProviderConfig.Parse(provider.Config).OpencodeConfigJson,
-            JsonSerializer.SerializeToNode(config)!.AsObject(),
-            logger);
+        var user = LaunchSettings(provider);
+        // A small model left in the settings is one of this provider's server, and stands.
+        if (CliSettingsJson.Text(user["small_model"]) is { } small)
+        {
+            config.Remove("small_model");
+            if (small != modelRef)
+                ((Dictionary<string, object?>)((Dictionary<string, object?>)((Dictionary<string, object?>)config["provider"]!)[providerId]!)["models"]!)
+                    [small[(providerId.Length + 1)..]] = new Dictionary<string, object?> { ["name"] = small[(providerId.Length + 1)..] };
+        }
+        if (noTools) user.Remove("mcp");
+
+        // The provider's settings go underneath what ILD generates, so ILD's values win.
+        var merged = DeepMerge(user, JsonSerializer.SerializeToNode(config)!.AsObject());
         return (modelRef, merged.ToJsonString());
     }
 
-    /// <summary>
-    /// Deep-merge the provider's custom opencode config underneath ILD's generated config: ILD's values win,
-    /// user keys ILD does not set survive at any depth. Invalid or non-object JSON is ignored, never fatal.
-    /// <c>permission</c> is ILD-only, also <c>permission</c> and <c>tools</c> inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global rules); <c>mcp.ild</c> stays reserved; an MCP entry ILD sets replaces the user's
-    /// entry of that name wholesale.
-    /// </summary>
-    private static JsonObject MergeCustomConfig(string? customJson, JsonObject ild, ILogger? logger)
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
     {
-        if (customJson is null) return ild;
-        JsonObject? user;
-        try
-        {
-            user = JsonNode.Parse(customJson) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            user = null;
-        }
-        if (user is null)
-        {
-            logger?.LogWarning("The custom opencode config of the provider is not a valid JSON object, so it is ignored");
-            return ild;
-        }
-
-        RemoveKey(user, "permission");
-        // opencode applies an agent's own permissions after the global ones, so these
-        // would re-enable tools ILD denies.
-        foreach (var section in new[] { "agent", "mode" })
-            foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
-                if (entry is JsonObject agents)
-                    foreach (var (_, agent) in agents.ToList())
-                        if (agent is JsonObject agentObj)
-                        {
-                            RemoveKey(agentObj, "permission");
-                            RemoveKey(agentObj, "tools");
-                        }
-        if (user["mcp"] is JsonObject userMcp)
-        {
-            RemoveKey(userMcp, "ild");
-            if (ild["mcp"] is JsonObject ildMcp)
-                foreach (var name in ildMcp.Select(kv => kv.Key).ToList())
-                    RemoveKey(userMcp, name);
-        }
-        return DeepMerge(user, ild);
+        // A server of its own: a cached one would not read this home's config.
+        terminal.Start.ArgumentList.Insert(0, Standalone);
+        foreach (var name in new[] { "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT" })
+            terminal.Environment[name] = null;
     }
 
-    private static void RemoveKey(JsonObject obj, string key)
-    {
-        foreach (var k in obj.Select(kv => kv.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
-            obj.Remove(k);
-    }
-
-    private static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
+    internal static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
     {
         foreach (var (key, value) in over.ToList())
         {
@@ -793,34 +828,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             ["type"] = "local",
             ["command"] = new[] { command }.Concat(arguments).ToArray(),
             ["environment"] = IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
+            // Milliseconds; matches the server's own HTTP timeout (IldClient.RequestTimeoutSeconds), above the longest check wait of 300 s.
+            ["timeout"] = 330_000,
         };
     }
 
-    /// <summary>
-    /// Format a normalized <see cref="CustomMcpServer"/> as an opencode
-    /// <c>mcp.&lt;name&gt;</c> entry:
-    /// <c>{ "type": "local", "command": [argv…], "environment": {…} }</c>.
-    /// opencode's <c>command</c> is the full argv array, so the server's command
-    /// tokens and args are concatenated. <c>environment</c> is omitted when empty.
-    /// </summary>
-    public static Dictionary<string, object?> BuildCustomMcpEntry(CustomMcpServer server)
-    {
-        var command = new List<string>(server.Command);
-        command.AddRange(server.Args);
-
-        var entry = new Dictionary<string, object?>
-        {
-            ["type"] = "local",
-            ["command"] = command.ToArray(),
-        };
-
-        if (server.Env.Count > 0)
-            entry["environment"] = server.Env.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-
-        return entry;
-    }
-
-    private static string SanitizeProviderId(string name)
+    internal static string SanitizeProviderId(string name)
     {
         var sb = new StringBuilder();
         foreach (var c in name.ToLowerInvariant())
@@ -837,9 +850,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         System.IO.StreamReader reader,
         Func<string, Task>? progressCallback,
         Action<string>? onSessionId,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<string>? lines = null)
     {
-        var lines = new List<string>();
+        lines ??= [];
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
             lines.Add(line);

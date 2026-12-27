@@ -4,9 +4,13 @@ Before Pi 1.0, Pi had no MCP client, so ILD shipped one: a generated `ild.ts` ex
 
 The file still carries the ILD API token, so it is written, owned and removed exactly as before (ADR-0014): orchestrator-owned, agent-readable, not agent-writable, deleted by run reclaim, chat delete and the startup sweep. The `ild-pi-ext` handling in the image, the entrypoint, `RunReclaimer` and `AgentIsolation` therefore stays.
 
+## Custom servers
+
+The extension once registered the provider's own MCP servers too. They are now in the `mcp.json` of the launch's agent directory, as the settings JSON writes them (ADR-0054). ILD gives each `exposure: "direct"` unless it says otherwise, and `--tools` names each as `mcp__<name>__*` (`-` written as `_`), since it hides what it does not name. The file is removed when the launch ends.
+
 ## Env values are escaped
 
-Pi resolves every registered MCP env value as config: `$NAME` and `${NAME}` expand, and a value starting with `!` is run as a shell command. The bridge passed values literally, so the extension writes each one escaped — every `$` becomes `$$`, and a value that then starts with `!` gets a `$` in front — which Pi reads back as the original text. This escaping is part of the contract with Pi: dropping it would let a token containing `$` change, or one starting with `!` run as a command. Command and args are not resolved (only a leading `~/` expands), so they are written as they are.
+Pi resolves every registered MCP env value as config: `$NAME` and `${NAME}` expand, and a value starting with `!` is run as a shell command. ILD writes the `ild` server's env values escaped — every `$` becomes `$$`, and a value that then starts with `!` gets a `$` in front — which Pi reads back as the original text. This escaping is part of the contract with Pi: dropping it would let a token containing `$` change, or one starting with `!` run as a command. Command and args are not resolved (only a leading `~/` expands), so they are written as they are. The values of the settings' own servers are Pi's own format and are written as they are.
 
 ## Accepted trade-offs
 

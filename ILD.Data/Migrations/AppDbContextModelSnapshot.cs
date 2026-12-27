@@ -37,6 +37,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("ExternalAgentGrantId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -44,11 +47,21 @@ namespace ILD.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChatSessionId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId" }, "IX_ActorSelectedWorkItems_Chat")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
 
-                    b.HasIndex("ExternalAgentGrantId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId", "ServerId" }, "IX_ActorSelectedWorkItems_Chat_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "ExternalAgentGrantId", "WorkItemId" }, "IX_ActorSelectedWorkItems_Grant")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "ExternalAgentGrantId", "WorkItemId", "ServerId" }, "IX_ActorSelectedWorkItems_Grant_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("ActorSelectedWorkItems");
                 });
@@ -155,6 +168,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid>("LoopRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -165,6 +181,65 @@ namespace ILD.Data.Migrations
                     b.HasIndex("WorkItemId");
 
                     b.ToTable("AgentAttachments");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AgentTerminalUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgentName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long>("CacheReadTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("CacheWriteTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Day");
+
+                    b.HasIndex("LoopRunId");
+
+                    b.HasIndex("TerminalId", "SessionId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("AgentTerminalUsages");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.AgentToken", b =>
@@ -203,6 +278,102 @@ namespace ILD.Data.Migrations
                     b.ToTable("AgentTokens");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AiProviderId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("ExtraArgs")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LegacyMcpServersJson")
+                        .HasColumnType("text")
+                        .HasColumnName("CustomMcpServersJson");
+
+                    b.Property<string>("LegacyModel")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("Model");
+
+                    b.Property<string>("LegacyOpencodeConfigJson")
+                        .HasColumnType("text")
+                        .HasColumnName("OpencodeConfigJson");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<int?>("Parallelism")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Settings")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Unconverted")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiProviderId");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasFilter("\"IsDefault\"");
+
+                    b.ToTable("AiAgents");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AiAgentTag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AiAgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiAgentId");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("AiAgentTags");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AiProvider", b =>
                 {
                     b.Property<Guid>("Id")
@@ -226,13 +397,11 @@ namespace ILD.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<bool>("IsDefault")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Model")
+                    b.Property<string>("LegacyModel")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("Model");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -242,10 +411,16 @@ namespace ILD.Data.Migrations
                     b.Property<int>("Parallelism")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Settings")
+                        .HasColumnType("text");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Unconverted")
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -255,40 +430,6 @@ namespace ILD.Data.Migrations
                     b.HasIndex("Name");
 
                     b.ToTable("AiProviders");
-                });
-
-            modelBuilder.Entity("ILD.Data.Entities.AiProviderTag", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AiProviderId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AiProviderId");
-
-                    b.HasIndex("NormalizedName")
-                        .IsUnique();
-
-                    b.ToTable("AiProviderTags");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.AppSetting", b =>
@@ -374,6 +515,9 @@ namespace ILD.Data.Migrations
                     b.Property<DateTime>("FollowedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -383,8 +527,13 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex("WorkItemId");
 
-                    b.HasIndex("ChatSessionId", "WorkItemId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId" }, "IX_ChatFollowedWorkItems_Chat")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "ChatSessionId", "WorkItemId", "ServerId" }, "IX_ChatFollowedWorkItems_Chat_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("ChatFollowedWorkItems");
                 });
@@ -555,7 +704,7 @@ namespace ILD.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("AiProviderId")
+                    b.Property<Guid>("AiAgentId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
@@ -735,6 +884,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("RunId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("WorkItemId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -776,11 +928,20 @@ namespace ILD.Data.Migrations
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("FailedTests")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("LoopRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("PassedTests")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ReportError")
                         .HasColumnType("text");
+
+                    b.Property<int?>("SkippedTests")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone");
@@ -793,10 +954,16 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("SupersededById")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("TestsTrimmed")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("TreeHash")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("TreeKeptChanging")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -1086,6 +1253,9 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
+                    b.Property<long?>("ClaimNumber")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1131,6 +1301,9 @@ namespace ILD.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsPrMerged")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ItemToMove")
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("LoopTemplateVersionId")
@@ -1193,6 +1366,13 @@ namespace ILD.Data.Migrations
                     b.Property<bool>("Retain")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServerWait")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1218,6 +1398,9 @@ namespace ILD.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("WorkKept")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("WorktreePath")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
@@ -1234,7 +1417,11 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex(new[] { "WorkItemId" }, "IX_LoopRuns_WorkItemId_Active")
                         .IsUnique()
-                        .HasFilter("\"Status\" IN (0, 4)");
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "WorkItemId", "ServerId" }, "IX_LoopRuns_WorkItemId_Server_Active")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NOT NULL");
 
                     b.ToTable("LoopRuns");
                 });
@@ -1633,6 +1820,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("RunId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone");
 
@@ -1806,6 +1996,13 @@ namespace ILD.Data.Migrations
                     b.Property<int>("DefaultIntakeStatus")
                         .HasColumnType("integer");
 
+                    b.Property<string>("IssueProject")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<Guid?>("IssueProviderId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("KeepPreviewData")
                         .HasColumnType("boolean");
 
@@ -1832,6 +2029,8 @@ namespace ILD.Data.Migrations
                         .HasColumnType("character varying(1024)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IssueProviderId");
 
                     b.HasIndex("Name");
 
@@ -1921,6 +2120,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("RunNodeId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Snapshot")
                         .HasColumnType("text");
 
@@ -1951,7 +2153,11 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex(new[] { "RequesterKind", "RequesterId", "TargetKey" }, "IX_Requests_Requester_Target_Pending")
                         .IsUnique()
-                        .HasFilter("\"State\" = 'pending'");
+                        .HasFilter("\"State\" = 'pending' AND \"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "RequesterKind", "RequesterId", "TargetKey", "ServerId" }, "IX_Requests_Requester_Target_Pending_Server")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'pending' AND \"ServerId\" IS NOT NULL");
 
                     b.ToTable("Requests");
                 });
@@ -2068,17 +2274,33 @@ namespace ILD.Data.Migrations
 
             modelBuilder.Entity("ILD.Data.Entities.WorkItemStatusReason", b =>
                 {
-                    b.Property<string>("WorkItemId")
-                        .HasColumnType("text");
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.HasKey("WorkItemId");
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "WorkItemId" }, "IX_WorkItemStatusReasons_WorkItem")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NULL");
+
+                    b.HasIndex(new[] { "WorkItemId", "ServerId" }, "IX_WorkItemStatusReasons_WorkItem_Server")
+                        .IsUnique()
+                        .HasFilter("\"ServerId\" IS NOT NULL");
 
                     b.ToTable("WorkItemStatusReasons");
                 });
@@ -2122,15 +2344,37 @@ namespace ILD.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.AiProviderTag", b =>
+            modelBuilder.Entity("ILD.Data.Entities.AgentTerminalUsage", b =>
                 {
-                    b.HasOne("ILD.Data.Entities.AiProvider", "AiProvider")
-                        .WithMany("Tags")
-                        .HasForeignKey("AiProviderId")
+                    b.HasOne("ILD.Data.Entities.LoopRun", "LoopRun")
+                        .WithMany("TerminalUsage")
+                        .HasForeignKey("LoopRunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("LoopRun");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.AiProvider", "AiProvider")
+                        .WithMany()
+                        .HasForeignKey("AiProviderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("AiProvider");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AiAgentTag", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.AiAgent", "AiAgent")
+                        .WithMany("Tags")
+                        .HasForeignKey("AiAgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AiAgent");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.ChatFollowedWorkItem", b =>
@@ -2492,6 +2736,11 @@ namespace ILD.Data.Migrations
 
             modelBuilder.Entity("ILD.Data.Entities.Repository", b =>
                 {
+                    b.HasOne("ILD.Data.Entities.RemoteProvider", null)
+                        .WithMany()
+                        .HasForeignKey("IssueProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ILD.Data.Entities.RemoteProvider", "RemoteProvider")
                         .WithMany("Repositories")
                         .HasForeignKey("RemoteProviderId")
@@ -2585,7 +2834,7 @@ namespace ILD.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.AiProvider", b =>
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
                 {
                     b.Navigation("Tags");
                 });
@@ -2614,6 +2863,8 @@ namespace ILD.Data.Migrations
                     b.Navigation("EventLogs");
 
                     b.Navigation("RunNodes");
+
+                    b.Navigation("TerminalUsage");
 
                     b.Navigation("Variables");
                 });

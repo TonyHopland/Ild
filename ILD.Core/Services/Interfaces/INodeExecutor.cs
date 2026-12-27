@@ -43,6 +43,9 @@ public enum FailureKind
 /// </summary>
 public sealed record NodeExecutionResult(bool Success, string? Output = null, string? Error = null, string? ResolvedPrompt = null, string? SessionId = null, string? IncomingSessionId = null, ILD.Data.DTOs.TokenUsage? Usage = null, FailureKind Failure = FailureKind.Unknown, RunTermination? Termination = null)
 {
+    /// <summary>Nothing was launched because of how the provider is set up: resuming fails again until that is fixed.</summary>
+    public bool Refused { get; init; }
+
     public static NodeExecutionResult Ok(string? output = null, string? resolvedPrompt = null, string? sessionId = null, string? incomingSessionId = null, ILD.Data.DTOs.TokenUsage? usage = null) => new(true, output, null, resolvedPrompt, sessionId, incomingSessionId, usage);
     public static NodeExecutionResult Fail(string error, string? output = null, FailureKind failure = FailureKind.Unknown) => new(false, output, error, Failure: failure);
 }
@@ -54,12 +57,6 @@ public sealed record NodeExecutionResult(bool Success, string? Output = null, st
 /// </summary>
 public abstract record NodeOutcome
 {
-    /// <summary>
-    /// True for the outcomes that end a node's work: nothing the node itself does comes after them.
-    /// A new outcome of that kind must be listed here, or work done before it is treated as unfinished.
-    /// </summary>
-    public bool EndsNodeWork => this is Success or Fail or Interrupted or WaitingAction or Terminal;
-
     /// <summary>
     /// Node is about to commit to executing. The engine creates a
     /// <c>LoopRunNode</c> row with <paramref name="EffectiveInput"/> as the
@@ -76,7 +73,7 @@ public abstract record NodeOutcome
     public sealed record Success(EdgeType Edge, string? Output = null, string? EdgeName = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>Node failed; engine follows the fallback (<see cref="EdgeType.OnFailure"/>) edge.</summary>
-    public sealed record Fail(EdgeType Edge, string Reason, string? Output = null, RunTermination? Termination = null) : NodeOutcome;
+    public sealed record Fail(EdgeType Edge, string Reason, string? Output = null, RunTermination? Termination = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>
     /// The AI provider interrupted the node instead of the work failing (see
@@ -92,7 +89,7 @@ public abstract record NodeOutcome
     /// as a UTC instant when it could be — nothing before it is worth
     /// attempting — and null when the provider gave no time this can trust.
     /// </summary>
-    public sealed record Interrupted(string Reason, string? Output = null, DateTime? ResetAt = null) : NodeOutcome;
+    public sealed record Interrupted(string Reason, string? Output = null, DateTime? ResetAt = null, ILD.Data.DTOs.TokenUsage? Usage = null) : NodeOutcome;
 
     /// <summary>
     /// A step of the node failed in a way that looks temporary and the node is

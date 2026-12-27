@@ -10,7 +10,6 @@ namespace ILD.Tests;
 /// so the agent never reads the mirror store (ADR-0014). The store is owner-only and
 /// <see cref="AuditingRunner"/> fails any agent call that names it.
 /// </summary>
-[Collection(GitBundleScratchCollection.Name)]
 [SupportedOSPlatform("linux")]
 public class RepositoryManagerBundleFlowTests : IDisposable
 {

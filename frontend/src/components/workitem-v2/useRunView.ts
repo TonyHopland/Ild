@@ -16,6 +16,8 @@ export interface RunView {
   conversationRead: boolean;
   /** The newest request to run checks the hub has announced, 0 before any: a cue to read the checks again. */
   checksRequested: number;
+  /** How often the run hub was joined again after the first time; what it announced meanwhile is lost. */
+  reconnections: number;
 }
 
 function merge(
@@ -59,6 +61,7 @@ export function useRunView(
   const [error, setError] = useState<string | null>(null);
   const [conversationRead, setConversationRead] = useState(!runId);
   const [checksRequested, setChecksRequested] = useState(0);
+  const [joins, setJoins] = useState(0);
   const mounted = useRef(true);
   // The newest event a conversation read has covered; reads go on from it.
   const cursor = useRef(0);
@@ -180,6 +183,7 @@ export function useRunView(
       .catch(() => {})
       .then(() => {
         if (!attached) return;
+        setJoins((n) => n + 1);
         readConversation();
         readRun();
       });
@@ -192,5 +196,12 @@ export function useRunView(
     };
   }, [runId, connectionState, on, off, invoke, readConversation, readRun]);
 
-  return { run: ownRead ? run : shared, messages, error, conversationRead, checksRequested };
+  return {
+    run: ownRead ? run : shared,
+    messages,
+    error,
+    conversationRead,
+    checksRequested,
+    reconnections: Math.max(0, joins - 1),
+  };
 }

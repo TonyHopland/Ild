@@ -460,6 +460,19 @@ describe("useSignalR after the hub has closed", () => {
     unmount();
   });
 
+  test("leaving a group after the connection dropped does nothing, while a failing join is still reported", async () => {
+    const { result, unmount } = await mountConnected("/hubs/loop-run");
+    await closeHub();
+    invokeMock.mockClear();
+
+    await expect(result.current.invoke("UnsubscribeFromRun", "run-1")).resolves.toBeUndefined();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    invokeMock.mockRejectedValueOnce(new Error("not connected"));
+    await expect(result.current.invoke("SubscribeToRun", "run-1")).rejects.toThrow("not connected");
+    unmount();
+  });
+
   test("nothing starts the hub once the hook has unmounted", async () => {
     const { unmount } = await mountConnected();
     await closeHub();

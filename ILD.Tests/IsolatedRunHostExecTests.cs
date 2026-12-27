@@ -177,7 +177,7 @@ public sealed class IsolatedRunHostExecTests : IDisposable
         };
 
         using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), Ct);
-        await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await process.WaitForExitAsync(Ct).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.Equal("partial", await process.StandardOutput.ReadToEndAsync(Ct));
@@ -227,6 +227,7 @@ public sealed class IsolatedRunHostExecTests : IDisposable
         var host = NewHost(forwards: _ => Task.FromResult<IReadOnlyList<RunForward>>([new(15432, "postgres", 5432)]));
 
         await RunAsync(host, RunCommand.Prepared(Command(WorkingDirectory, "make-it"), _run));
+        host.OnExec = e => e.ExitAsync(3);
         await host.GetFileLengthAsync($"{WorkingDirectory}/file", Ct);
 
         var own = host.Execs.Where(e => e.Command.Contains(ExecRunHost.ForwardsScript) || e.Command.Contains(ExecRunHost.HostsScript) || e.Joined.Contains("stat -c %s")).ToList();

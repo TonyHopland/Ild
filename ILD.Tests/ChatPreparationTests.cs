@@ -42,9 +42,14 @@ public sealed class ChatPreparationTests : IDisposable
         var adapter = new CountingAdapter(() => Interlocked.Increment(ref _agentRuns));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();
-        return new ChatService(_db.Context, _db.Providers, registry, _notifier.Object, new ChatOptions { ScratchRoot = _scratchRoot },
-            _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
-            claudeProjects: TestClaudeProjectFolders.Instance, runHost: _host, preparations: _preparations);
+        return new ChatServiceBuilder(_db)
+        {
+            Registry = registry,
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            RunHost = _host,
+            Preparations = _preparations,
+        }.Build();
     }
 
     private async Task<AiProvider> SeedProviderAsync()
@@ -54,7 +59,7 @@ public sealed class ChatPreparationTests : IDisposable
             Id = Guid.NewGuid(), Name = "p1", Type = "claude-code", BaseUrl = "http://localhost", Model = "m",
             Parallelism = 1, CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return provider;
     }
@@ -121,7 +126,7 @@ public sealed class ChatPreparationTests : IDisposable
 
         var failed = await MessagesAsync(view.Id);
         Assert.Equal("first", failed[0].Content);
-        Assert.StartsWith("[chat-error] The chat's container could not be prepared: no room", failed[1].Content);
+        Assert.StartsWith("The chat's container could not be prepared: no room", failed[1].Content);
         Assert.Equal(0, _agentRuns);
 
         _host.ChatFolderFailure = null;

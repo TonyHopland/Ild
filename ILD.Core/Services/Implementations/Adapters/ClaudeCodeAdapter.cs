@@ -1,8 +1,10 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -45,9 +47,17 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     public override string Name => "ClaudeCode";
     public override string[] SupportedProviderTypes => ["claude-code"];
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
+
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+        => IsSessionFileName(sessionId)
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
+                || (SessionFilePath(worktreePath, sessionId) is { } path && await RunHost.FileExistsAsync(path, ct)));
+
+    private static bool IsSessionFileName(string sessionId)
+        => sessionId.Length > 0 && sessionId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     public override CredentialPath? CredentialPathFor(AiProvider provider) => CredentialPath.Gateway;
 
@@ -73,9 +83,29 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
     }
 
+    // Claude Code asks before it uses a key from its environment, and remembers an approved one by its last 20 characters.
+    private static string? KeyToApprove(IDictionary<string, string?> environment)
+        => environment.TryGetValue("ANTHROPIC_API_KEY", out var key) && key is { Length: > 0 } ? key[^Math.Min(20, key.Length)..] : null;
+
+    private static void ApproveKey(JsonObject state, string key)
+        => ArrayAt(ObjectAt(state, "customApiKeyResponses"), "approved").Add((JsonNode)key);
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        // Each of these moves part of what Claude Code keeps out of the home.
+        foreach (var name in new[] { "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR" })
+            terminal.Environment[name] = null;
+        if (terminal.Gateway is not { } lease) return;
+        ApplyGateway(terminal.Environment, lease, terminal.Provider);
+        if (KeyToApprove(terminal.Environment) is not { } key) return;
+        var state = JsonNode.Parse(terminal.Files[".claude.json"])!.AsObject();
+        ApproveKey(state, key);
+        terminal.Files[".claude.json"] = state.ToJsonString();
+    }
+
     protected override string CliName => "claude-code";
     protected override string StartHelp
-        => "install or update Claude Code from the AI Provider page (or make sure the claude CLI is on PATH), and make sure the provider has its long-lived token (open the provider terminal).";
+        => "install or update Claude Code from Settings → AI Providers (or make sure the claude CLI is on PATH).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
@@ -84,8 +114,14 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     private sealed class Turn(ClaudeCodeAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private string? _mcpConfigPath;
-        private decimal _sessionCostBefore;
+        private string? _settingsPath;
+        private ClaudeSessionTotals? _sessionBefore = ClaudeSessionTotals.None;
         private StreamResult? _stdout;
+        private string? _approvedKey;
+        // Kept apart from _stdout, which a killed CLI leaves unset.
+        private string? _streamSessionId;
+        // How long the session file was before the launch; null when that could not be read.
+        private long? _lengthBefore = 0;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.ClaudeCode, adapter.EnvironmentVariables));
@@ -100,6 +136,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             // with whatever the user has installed in their config — there is
             // no replace-only mode required here.
             _mcpConfigPath = Files.Add(TryWriteIldMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
+            _settingsPath = Files.Add(TryWriteSettings(ctx.Provider, ctx.RunContext, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
             return Task.CompletedTask;
         }
 
@@ -110,14 +147,19 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override async Task<bool> RestoreSessionAsync(string sessionId)
         {
             await adapter.TryRestoreSessionJsonlAsync(ctx, sessionId, worktreePath);
-            return true;
+            // A step goes on without it: the CLI reports the session as gone and the node starts over.
+            return !ctx.Interactive
+                || adapter.SessionFilePath(worktreePath, sessionId) is { } path && await adapter.RunHost.FileExistsAsync(path, ctx.Cancel);
         }
 
         // Read after the fork and restore, as it is what `--resume` restores from.
         public override async Task<string?> ReadSessionAsync(string? sessionId)
         {
             if (!string.IsNullOrWhiteSpace(sessionId))
-                _sessionCostBefore = await adapter.ReadSessionCostBeforeAsync(sessionId, worktreePath, ctx.Cancel);
+            {
+                _sessionBefore = await adapter.ReadSessionBeforeAsync(sessionId, worktreePath, ctx.Cancel);
+                _lengthBefore = await adapter.ReadSessionLengthAsync(sessionId, worktreePath, ctx.Cancel);
+            }
             return sessionId;
         }
 
@@ -131,31 +173,90 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             return null;
         }
 
-        public override Task<AgentLaunch> LaunchAsync()
+        public override async Task<AgentLaunch> LaunchAsync()
         {
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger),
+                ctx.Interactive, newSessionId: ctx.Interactive && ResumeSessionId is null ? ctx.SessionId : null, settingsPath: _settingsPath);
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
-            return Task.FromResult(new AgentLaunch(psi, environment));
+            if (ctx.Interactive)
+            {
+                _approvedKey = KeyToApprove(environment);
+                await adapter.SkipFirstRunPromptsAsync(worktreePath, _approvedKey, ctx.Cancel);
+            }
+            return new AgentLaunch(psi, environment);
+        }
+
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+            => await adapter.SessionFileLengthsAsync(worktreePath, ct);
+
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => adapter.TryPersistSessionJsonlAsync(ctx with { Cancel = ct }, sessionId, worktreePath);
+
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        {
+            if (adapter.SessionFilePath(worktreePath, sessionId) is not { } path) return Task.FromResult<Func<TokenUsage?>?>(null);
+            var from = opened ?? 0;
+            return adapter.ReadTerminalUsageAsync(_usage, sessionId, path, from, async () =>
+                new AdapterUsageParser.ClaudeTally(Terminal, sessionId, await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(
+                    adapter.SessionLinesFromEnd(path, ct, 0, from), sessionId)), ct);
+        }
+
+        // The placeholder is new for every launch, so its approval goes with the terminal rather than piling up.
+        public override async ValueTask DisposeAsync()
+        {
+            if (_approvedKey is { } key)
+                await adapter.ForgetApprovedKeyAsync(worktreePath, key);
         }
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
+            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, sid =>
+            {
+                _streamSessionId = sid;
+                ctx.OnSessionId?.Invoke(sid);
+            }, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
 
         public override StreamResult ParseStream() => _stdout!;
 
-        // The earlier total only counts when Claude answered on the session it was asked to resume.
+        // The earlier totals only count when Claude answered on the session it was asked to resume.
         public override Task<TokenUsage?> UsageAsync()
             => Task.FromResult(AdapterUsageParser.ParseClaude(
-                _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionCostBefore : 0m));
+                _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionBefore : ClaudeSessionTotals.None));
+
+        // Only what the session file gained is read, so it must be the file that was measured before the launch.
+        public override async Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+        {
+            var sessionId = _streamSessionId ?? ResumeSessionId;
+            if (sessionId is null || (ResumeSessionId is not null && sessionId != ResumeSessionId)
+                || _sessionBefore is null || _lengthBefore is not { } from
+                || adapter.SessionFilePath(worktreePath, sessionId) is not { } path
+                || await adapter.RunHost.GetFileLengthAsync(path, ct) is not { } length || length < from)
+                return null;
+            return await AdapterUsageParser.ParseClaudeStoppedAsync(adapter.SessionLinesFromEnd(path, ct, from, length), sessionId, _sessionBefore);
+        }
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
         ["--print", "-p", "--output-format", "--verbose", "--tools", "--strict-mcp-config", "--no-session-persistence",
-         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r"];
+         "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r", "--session-id", "--settings"];
+
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["--allowedTools"] = "--allowed-tools",
+        ["--bg"] = "--background",
+        ["--disallowedTools"] = "--disallowed-tools",
+        ["-c"] = "--continue",
+        ["-d"] = "--debug",
+        ["-h"] = "--help",
+        ["-n"] = "--name",
+        ["-v"] = "--version",
+        ["-w"] = "--worktree",
+    };
 
     /// <summary>
     /// Claude Code signs in through its own <c>/login</c> and offers every workspace
@@ -169,7 +270,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(
@@ -180,23 +281,29 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         IReadOnlyList<string>? additionalAllowedDirectories = null,
         string? model = null,
         bool noTools = false,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false,
+        string? newSessionId = null,
+        string? settingsPath = null)
     {
         var psi = new ProcessStartInfo(binaryPath)
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
+            RedirectStandardOutput = !interactive,
+            RedirectStandardError = !interactive,
+            RedirectStandardInput = !interactive,
+            StandardInputEncoding = interactive ? null : new UTF8Encoding(false),
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
         };
 
-        psi.ArgumentList.Add("--print");
-        psi.ArgumentList.Add("--output-format");
-        psi.ArgumentList.Add("stream-json");
-        psi.ArgumentList.Add("--verbose");
+        if (!interactive)
+        {
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("--output-format");
+            psi.ArgumentList.Add("stream-json");
+            psi.ArgumentList.Add("--verbose");
+        }
 
         if (noTools)
         {
@@ -237,6 +344,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(model);
         }
 
+        if (!string.IsNullOrWhiteSpace(settingsPath))
+        {
+            psi.ArgumentList.Add("--settings");
+            psi.ArgumentList.Add(settingsPath);
+        }
+
         if (!string.IsNullOrWhiteSpace(mcpConfigPath))
         {
             psi.ArgumentList.Add("--mcp-config");
@@ -247,6 +360,11 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             psi.ArgumentList.Add("--resume");
             psi.ArgumentList.Add(sessionId);
+        }
+        else if (!string.IsNullOrWhiteSpace(newSessionId))
+        {
+            psi.ArgumentList.Add("--session-id");
+            psi.ArgumentList.Add(newSessionId);
         }
 
         foreach (var arg in extraArgs ?? [])
@@ -303,14 +421,32 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         if (selected.Ild && BuildIldMcpEntry(runContext, chatSessionId, environment) is { } ild)
             servers["ild"] = ild;
 
-        foreach (var server in selected.Custom)
-            servers[server.Name] = CustomMcpServers.BuildCustomMcpEntry(server);
+        foreach (var (name, entry) in selected.Custom)
+            servers[name] = entry?.DeepClone();
 
         return servers.Count == 0
             ? null
             : IldMcpServer.TryWriteConfigFile(
                 "ild-claude-mcp", runContext.LoopRunId, new Dictionary<string, object?> { ["mcpServers"] = servers },
                 logger ?? NullLogger.Instance, environment);
+    }
+
+    /// <summary>
+    /// Write the settings file <c>claude --settings</c> reads, the MCP servers aside, which travel as
+    /// <see cref="TryWriteIldMcpConfig"/> does. Null when there is nothing to set.
+    /// </summary>
+    public static string? TryWriteSettings(
+        AiProvider provider, LoopRunContext runContext, ILogger? logger = null, IProcessEnvironment? environment = null, bool noTools = false)
+    {
+        var settings = CliSettingsJson.WithoutServers(provider.Type, LaunchSettings(provider));
+        settings.Remove("disabledMcpServers");
+        // A call without tools must not run a command either.
+        if (noTools) settings["disableAllHooks"] = true;
+        if (settings.Count == 0) return null;
+        // Without the file claude would run without the user's deny rules and hooks, so the launch fails instead.
+        return IldMcpServer.TryWriteConfigFile("ild-claude-settings", runContext.LoopRunId, settings, logger ?? NullLogger.Instance, environment)
+            ?? throw new AgentTurnFailedException(NodeExecutionResult.Fail(
+                $"Could not write the settings of {provider.Name} for Claude Code, so it was not started. The ILD log says why."));
     }
 
     internal static async Task<StreamResult> ReadStreamJsonAsync(
@@ -555,6 +691,59 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
+    /// <summary>
+    /// Records, in the run's home or on ILD's own machine in ILD's (ADR-0055), what Claude Code's interactive UI would otherwise ask on a first start: onboarding, trust of the
+    /// folder, the permission bypass and, for an API key (here the gateway's placeholder), whether to use it. Other keys are kept.
+    /// </summary>
+    private async Task SkipFirstRunPromptsAsync(string worktreePath, string? approvedKey, CancellationToken ct)
+    {
+        var (home, own) = CliHomeFor(worktreePath);
+        if (home is null) return;
+
+        await MergeCliSettingsAsync(home, ".claude.json", own, root =>
+        {
+            root["hasCompletedOnboarding"] = true;
+            ObjectAt(ObjectAt(root, "projects"), worktreePath)["hasTrustDialogAccepted"] = true;
+            if (approvedKey is null) return;
+            ApproveKey(root, approvedKey);
+        }, ct);
+
+        await MergeCliSettingsAsync(
+            home, Path.Combine(".claude", "settings.json"), own, root => root["skipDangerousModePermissionPrompt"] = true, ct);
+    }
+
+    /// <summary>Takes back a placeholder's approval from ILD's own home; a run's home goes with its run. Never throws.</summary>
+    private async Task ForgetApprovedKeyAsync(string worktreePath, string approvedKey)
+    {
+        var (home, own) = CliHomeFor(worktreePath);
+        if (home is null || !own) return;
+        try
+        {
+            await MergeCliSettingsAsync(home, ".claude.json", own, root =>
+            {
+                if (root["customApiKeyResponses"]?["approved"] is not JsonArray approved) return;
+                foreach (var entry in approved.Where(e => e?.ToString() == approvedKey).ToList())
+                    approved.Remove(entry);
+            }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not remove a placeholder's approval from the Claude Code settings: {Reason}", ex.Message);
+        }
+    }
+
+    /// <summary>The session files of the worktree's project, not those of subagents below them, with their lengths.</summary>
+    private async Task<Dictionary<string, long?>> SessionFileLengthsAsync(string worktreePath, CancellationToken ct)
+    {
+        var lengths = new Dictionary<string, long?>(StringComparer.Ordinal);
+        if (SessionFilePath(worktreePath, "any") is not { } sample) return lengths;
+        var directory = Path.GetDirectoryName(sample)!;
+        foreach (var (path, _) in await RunHost.ListFilesAsync(directory, "*.jsonl", ct))
+            if (Path.GetDirectoryName(path) == directory)
+                lengths[Path.GetFileNameWithoutExtension(path)] = await RunHost.GetFileLengthAsync(path, ct);
+        return lengths;
+    }
+
     private async Task TryRestoreSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
     {
         if (ScopeFactory is null) return;
@@ -569,35 +758,52 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             await RestoreSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or AgentTerminalRefusedException))
         {
             _logger.LogWarning(ex, "Could not restore Claude session {SessionId}, so it resumes without its saved history: {Reason}", sessionId, ex.Message);
         }
     }
 
-    /// <summary>The cost the session's transcript says it reached, or zero when there is none or it cannot be read (logged).</summary>
-    private async Task<decimal> ReadSessionCostBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
+    /// <summary>The totals the session's transcript says it reached, none when it has none; null when they cannot be read (logged).</summary>
+    private async Task<ClaudeSessionTotals?> ReadSessionBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
     {
         var path = SessionFilePath(worktreePath, sessionId);
-        if (path is null) return 0m;
+        if (path is null) return null;
 
         try
         {
-            return await ParseSessionFileAsync(path, transcript => AdapterUsageParser.ParseClaudeSessionCostBefore(transcript, sessionId), ct);
+            return await AdapterUsageParser.ParseClaudeSessionTotalsBeforeAsync(SessionLinesFromEnd(path, ct), sessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not read the cost of Claude session {SessionId}, so its total is recorded as it is: {Reason}", sessionId, ex.Message);
-            return 0m;
+            _logger.LogWarning(ex, "Could not read the cost of Claude session {SessionId}, so this turn's cost is recorded as unknown: {Reason}", sessionId, ex.Message);
+            return null;
         }
     }
 
-    private async Task TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
+    /// <summary>The length of the session's transcript, zero when it has none; null when it cannot be read (logged).</summary>
+    private async Task<long?> ReadSessionLengthAsync(string sessionId, string worktreePath, CancellationToken ct)
     {
         var path = SessionFilePath(worktreePath, sessionId);
-        if (path is null) return;
+        if (path is null) return null;
 
-        await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
+        try
+        {
+            return await RunHost.GetFileLengthAsync(path, ct) ?? 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not measure Claude session {SessionId}, so this turn's usage is not recorded if it does not finish: {Reason}", sessionId, ex.Message);
+            return null;
+        }
+    }
+
+    private async Task<bool> TryPersistSessionJsonlAsync(AgentExecutionContext ctx, string sessionId, string worktreePath)
+    {
+        var path = SessionFilePath(worktreePath, sessionId);
+        if (path is null) return true;
+
+        return await PersistSessionFileAsync(ctx, sessionId, path, SessionSnapshotFormats.ClaudeJsonl, _logger);
     }
 
     private string? SessionFilePath(string worktreePath, string sessionId)

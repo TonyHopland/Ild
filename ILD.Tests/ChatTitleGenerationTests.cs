@@ -1,4 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
+using ILD.Tests.Fakes;
 using System.Collections.Concurrent;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
@@ -27,8 +27,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class ChatTitleGenerationTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     private readonly TestDb _db = new();
     private readonly RecordingNotifier _notifier = new();
     private readonly RecordingLoggerProvider _logs = new();
@@ -40,7 +38,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
         _ => Task.FromResult(NodeExecutionResult.Ok("Login page fix"));
     private readonly List<AgentExecutionContext> _modelCalls = new();
     private bool _noAdapter;
-    private IEgressPolicy? _egressPolicy;
+    private IEgressPolicy _egressPolicy = EgressPolicies.Reporting(NetworkMode.Monitor);
 
     public ChatTitleGenerationTests()
     {
@@ -131,7 +129,8 @@ public sealed class ChatTitleGenerationTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new ScriptedRegistry(this));
         services.AddSingleton<IChatNotifier>(_notifier);
         services.AddSingleton(_workItems.Object);
-        if (_egressPolicy is not null) services.AddSingleton(_egressPolicy);
+        services.AddSingleton(_egressPolicy);
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
         services.AddScoped<ChatTitleGenerator>();
         return services.BuildServiceProvider();
     }
@@ -158,11 +157,10 @@ public sealed class ChatTitleGenerationTests : IDisposable
             Type = type,
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await _db.Providers.CreateAiProviderAsync(provider, tags);
+        await _db.Providers.CreateWithAgentAsync(provider, tags, isDefault);
         return provider;
     }
 
@@ -184,7 +182,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
             UserId = "alice",
             Name = name,
             TitleSource = titleSource,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild,read,write",
             ScratchPath = scratch,
@@ -214,7 +212,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
     }
 
     private async Task RunAsync(ChatTitleScheduler scheduler, Guid id, string? openWorkItemId = null)
-        => await scheduler.Schedule(id, openWorkItemId, replySequence: 1).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        => await scheduler.Schedule(id, openWorkItemId, replySequence: 1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
     private void AssertUntouched(Guid id, string name = "Can you look at why the login page breaks?")
     {
@@ -225,9 +223,15 @@ public sealed class ChatTitleGenerationTests : IDisposable
     }
 
     private ChatService NewChatService(AppDbContext ctx)
-        => new(ctx, new ProviderStore(ctx), new ScriptedRegistry(this), _notifier,
-            new ChatOptions { ScratchRoot = _scratchRoot }, new LoopRunStore(ctx), new ChatLoopScratchpad(),
-            new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        => new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Providers = new ProviderStore(ctx),
+            Registry = new ScriptedRegistry(this),
+            Notifier = _notifier,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            LoopRuns = new LoopRunStore(ctx),
+        }.Build();
 
     [Theory]
     [InlineData(NetworkMode.Off)]
@@ -244,20 +248,6 @@ public sealed class ChatTitleGenerationTests : IDisposable
         await RunAsync(scheduler, id);
 
         Assert.Equal(mode, Assert.Single(_modelCalls).NetworkMode);
-    }
-
-    [Fact]
-    public async Task The_title_call_without_a_policy_launches_proxied_as_Monitor()
-    {
-        await SeedProviderAsync("Main", isDefault: true);
-        await SmartTitlesAsync(on: true);
-        var id = await SeedChatAsync();
-        using var services = BuildServices();
-        using var scheduler = NewScheduler(services);
-
-        await RunAsync(scheduler, id);
-
-        Assert.Equal(NetworkMode.Monitor, Assert.Single(_modelCalls).NetworkMode);
     }
 
     [Fact]
@@ -291,6 +281,25 @@ public sealed class ChatTitleGenerationTests : IDisposable
         Assert.Equal("Login page fix", session.Name);
         Assert.Equal(ChatTitleSource.Auto, session.TitleSource);
         Assert.Equal(new[] { ("alice", id) }, _notifier.TitleChanged);
+    }
+
+    [Fact]
+    public async Task The_title_runs_on_the_tagged_agents_settings_and_its_usage_is_recorded_under_the_agents_name()
+    {
+        var provider = await SeedProviderAsync("Main", isDefault: true);
+        await _db.Providers.CreateSiblingAsync(provider, "Haiku", "haiku", "Fast");
+        await SmartTitlesAsync(on: true, tag: "Fast");
+        var id = await SeedChatAsync();
+        _titleModel = _ => Task.FromResult(NodeExecutionResult.Ok("Login page fix", usage: new TokenUsage(1, 1, null)));
+        using var services = BuildServices();
+        using var scheduler = NewScheduler(services);
+
+        await RunAsync(scheduler, id);
+
+        var launched = Assert.Single(_modelCalls).Provider;
+        Assert.Equal((provider.Id, "Main", "haiku"), (launched.Id, launched.Name, launched.Model));
+        using var ctx = _db.Fresh();
+        Assert.Equal("Haiku", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
     }
 
     [Theory]

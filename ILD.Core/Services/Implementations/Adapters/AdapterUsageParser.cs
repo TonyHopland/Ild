@@ -4,6 +4,19 @@ using ILD.Data.DTOs;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
+/// <summary>One model's token counts in a Claude <c>modelUsage</c>.</summary>
+public readonly record struct ClaudeModelTokens(long Input, long Output, long CacheRead, long CacheWrite);
+
+/// <summary>
+/// What a Claude session had reached before a launch: its cost, and its tokens per model id, null when
+/// they are not known.
+/// </summary>
+public sealed record ClaudeSessionTotals(decimal CostUsd, IReadOnlyDictionary<string, ClaudeModelTokens>? Models)
+{
+    /// <summary>A session with nothing earlier to subtract.</summary>
+    public static ClaudeSessionTotals None { get; } = new(0m, null);
+}
+
 /// <summary>
 /// Extracts token/cost accounting from the JSON event streams the CLI agent
 /// adapters already read. Each supported CLI reports usage in its own shape:
@@ -22,7 +35,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 ///   <c>result</c> carries the conversation's running total, which a resumed launch would count twice), read by <see cref="ParseAgy"/>.</item>
 /// </list>
 /// </summary>
-public static class AdapterUsageParser
+public static partial class AdapterUsageParser
 {
     /// <summary>
     /// The usage of one <c>claude --output-format stream-json</c> launch, read from its <c>result</c>
@@ -34,21 +47,29 @@ public static class AdapterUsageParser
     /// leaves out. It is summed over its model ids, which are also the model. This was confirmed on
     /// the real streams in <c>Fixtures/claude-streams</c> (see its README): the last <c>modelUsage</c>
     /// equals the sum of the per-turn <c>usage</c> objects, plus the sub-agent's tokens in
-    /// <c>background-subagent</c>. No capture of a resumed launch exists, so <see cref="SpansEarlierLaunches"/>
-    /// guards against <c>modelUsage</c> carrying the session's earlier launches.
-    /// Without a usable <c>modelUsage</c>, the tokens are the sum of the <c>usage</c> objects.
+    /// <c>background-subagent</c>.
+    /// </para>
+    /// <para>
+    /// On a continued session <c>modelUsage</c> can count the earlier launches too. It does when its cost
+    /// is at least as close to the session's total as to the launch's, and the launch's tokens are then
+    /// what each model gained over <see cref="ClaudeSessionTotals.Models"/>; the model is those that
+    /// gained. Without the earlier models, a <c>modelUsage</c> that <see cref="SpansEarlierLaunches"/>
+    /// is not used. Without a usable <c>modelUsage</c>, or when a model's count is lower than before,
+    /// the tokens are the sum of the <c>usage</c> objects.
     /// </para>
     /// <para>
     /// <c>total_cost_usd</c> is a running total, so the last <c>result</c> holds the whole launch's.
     /// It is also the session's running total: on <c>--resume</c> Claude restores the cost it
-    /// recorded in the transcript (see <see cref="ParseClaudeSessionCostBefore"/>) and counts on
-    /// from it, so what the run cost is that total minus <paramref name="sessionCostBefore"/>.
+    /// recorded in the transcript (see <see cref="ParseClaudeSessionTotalsBeforeAsync"/>) and counts on
+    /// from it, so what the run cost is that total minus the earlier one.
     /// When the total is below the earlier one Claude did not count on from it, so the tokens are
-    /// kept and the cost is unknown.
+    /// kept and the cost is unknown. A null <paramref name="sessionBefore"/> means it could not be
+    /// read: the cost is unknown, and the tokens are the sum of the <c>usage</c> objects, since nothing
+    /// then shows whether <c>modelUsage</c> counts the earlier launches.
     /// </para>
     /// Returns <c>null</c> when no result reported usage or a cost.
     /// </summary>
-    public static TokenUsage? ParseClaude(string? rawStdout, decimal sessionCostBefore)
+    public static TokenUsage? ParseClaude(string? rawStdout, ClaudeSessionTotals? sessionBefore)
     {
         long input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
         int turns = 0;
@@ -73,22 +94,135 @@ public static class AdapterUsageParser
         });
 
         if (turns == 0) return null;
-        var launchCost = total >= sessionCostBefore ? total - sessionCostBefore : null;
+        var launchCost = total >= sessionBefore?.CostUsd ? total - sessionBefore.CostUsd : null;
 
-        // modelUsage counts the whole launch and the sub-agents the main agent ran, which `usage` leaves
-        // out. It is used unless its cost shows it carries the session's earlier launches too.
+        // modelUsage counts the sub-agents the main agent ran, which `usage` leaves out.
         string? model = null;
-        if (models is { } m && m.Input + m.Output + m.CacheRead + m.CacheWrite > 0 && !SpansEarlierLaunches(m.CostUsd, launchCost, sessionCostBefore))
+        if (sessionBefore is not null && models is { } reported
+            && LaunchModelUsage(reported, sessionBefore, total, launchCost) is { } launch
+            && launch.Values.Any(t => t != default))
         {
-            input = m.Input + m.CacheRead + m.CacheWrite;
-            output = m.Output;
-            cacheRead = m.CacheRead;
-            cacheWrite = m.CacheWrite;
-            model = m.Model;
+            cacheRead = launch.Values.Sum(t => t.CacheRead);
+            cacheWrite = launch.Values.Sum(t => t.CacheWrite);
+            input = launch.Values.Sum(t => t.Input) + cacheRead + cacheWrite;
+            output = launch.Values.Sum(t => t.Output);
+            model = ModelIds.Join(launch.Keys);
         }
 
         if (input == 0 && output == 0 && total is null) return null;
         return new TokenUsage(input, output, launchCost, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite, Turns: turns, Model: model);
+    }
+
+    /// <summary>
+    /// The usage of a Claude launch that did not finish, from the lines its transcript gained. With a <c>cost-state</c>
+    /// line of <paramref name="sessionId"/> among them, what its totals gained over <paramref name="sessionBefore"/>,
+    /// as <see cref="ParseClaude"/> does with a result's. Otherwise, or when the tokens of this launch cannot be told
+    /// apart, the sum of the assistant messages' <c>usage</c>, each message id once, at its last line; sub-agents are not
+    /// in it. The cost is unknown only without such a <c>cost-state</c> line, or when its total is below the earlier one.
+    /// Returns <c>null</c> when neither says anything.
+    /// </summary>
+    /// <param name="addedFromEnd">The lines added since the launch, last first.</param>
+    public static async Task<TokenUsage?> ParseClaudeStoppedAsync(
+        IAsyncEnumerable<string> addedFromEnd, string sessionId, ClaudeSessionTotals sessionBefore)
+    {
+        var messages = new Dictionary<string, ClaudeMessage>();
+        decimal? total = null;
+        ModelTotals? models = null;
+        await foreach (var line in addedFromEnd)
+        {
+            using var doc = ParseJsonObject(line);
+            if (doc?.RootElement is not { } root) continue;
+
+            if (total is null && ReadClaudeCostState(root, sessionId) is { } state)
+                (total, models) = state;
+            else if (ReadClaudeMessage(root) is var (id, message))
+                messages.TryAdd(id, message);
+        }
+
+        return ClaudeUsageOf(messages.Values, [], models, total, sessionBefore);
+    }
+
+    private readonly record struct ClaudeMessage(ClaudeModelTokens Tokens, string? Model);
+
+    private static (decimal Total, ModelTotals? Models)? ReadClaudeCostState(JsonElement root, string sessionId)
+        => StringProperty(root, "type") == "cost-state"
+           && StringProperty(root, "sessionId") == sessionId
+           && root.TryGetProperty("totalCostUSD", out var cost)
+           && TryGetDecimal(cost, out var total)
+            ? (total, ObjectProperty(root, "modelUsage") is { } modelUsage ? ReadModelTotals(modelUsage) : null)
+            : null;
+
+    private static (string Id, ClaudeMessage Message)? ReadClaudeMessage(JsonElement root)
+        => StringProperty(root, "type") == "assistant"
+           && ObjectProperty(root, "message") is { } message
+           && StringProperty(message, "id") is { } id
+           && ObjectProperty(message, "usage") is { } usage
+            ? (id, new ClaudeMessage(new ClaudeModelTokens(
+                SumLongs(usage, "input_tokens"),
+                SumLongs(usage, "output_tokens"),
+                SumLongs(usage, "cache_read_input_tokens"),
+                SumLongs(usage, "cache_creation_input_tokens")), StringProperty(message, "model")))
+            : null;
+
+    /// <summary>
+    /// What a stretch of a session used: what the totals of its <c>cost-state</c> line gained over
+    /// <paramref name="before"/> plus the messages after that line, or the sum of the messages where that cannot be told.
+    /// </summary>
+    private static TokenUsage? ClaudeUsageOf(
+        IReadOnlyCollection<ClaudeMessage> messages, IReadOnlyCollection<ClaudeMessage> afterCostState,
+        ModelTotals? models, decimal? total, ClaudeSessionTotals before)
+    {
+        var launchCost = total >= before.CostUsd ? total - before.CostUsd : null;
+        var tokens = messages.Select(m => m.Tokens).ToList();
+        var modelIds = ModelsOf(messages);
+        if (models is { } reported
+            && LaunchModelUsage(reported, before, total, launchCost) is { } launch
+            && launch.Values.Any(t => t != default))
+        {
+            tokens = launch.Values.Concat(afterCostState.Select(m => m.Tokens)).ToList();
+            modelIds = launch.Keys.Union(ModelsOf(afterCostState)).ToList();
+        }
+
+        var cacheRead = tokens.Sum(t => t.CacheRead);
+        var cacheWrite = tokens.Sum(t => t.CacheWrite);
+        var input = tokens.Sum(t => t.Input) + cacheRead + cacheWrite;
+        var output = tokens.Sum(t => t.Output);
+        if (input == 0 && output == 0 && launchCost is null) return null;
+        return new TokenUsage(input, output, launchCost, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite,
+            Model: modelIds.Count == 0 ? null : ModelIds.Join(modelIds));
+
+        static List<string> ModelsOf(IEnumerable<ClaudeMessage> messages)
+            => messages.Select(m => m.Model).OfType<string>().Where(m => m != "<synthetic>").Distinct().ToList();
+    }
+
+    /// <summary>This launch's part of <paramref name="reported"/>, per model id; null when it cannot be told apart.</summary>
+    private static IReadOnlyDictionary<string, ClaudeModelTokens>? LaunchModelUsage(
+        ModelTotals reported, ClaudeSessionTotals before, decimal? total, decimal? launchCost)
+    {
+        if (before.Models is { } earlier && total is { } sessionCost && launchCost is { } spent)
+            return Math.Abs(reported.CostUsd - sessionCost) <= Math.Abs(reported.CostUsd - spent)
+                ? GainedSince(reported.Models, earlier)
+                : reported.Models;
+
+        return SpansEarlierLaunches(reported.CostUsd, launchCost, before.CostUsd) ? null : reported.Models;
+    }
+
+    /// <summary>What each model gained over <paramref name="earlier"/>; null when a count is lower than it was.</summary>
+    private static Dictionary<string, ClaudeModelTokens>? GainedSince(
+        IReadOnlyDictionary<string, ClaudeModelTokens> session, IReadOnlyDictionary<string, ClaudeModelTokens> earlier)
+    {
+        if (earlier.Keys.Any(id => !session.ContainsKey(id))) return null;
+
+        var gained = new Dictionary<string, ClaudeModelTokens>();
+        foreach (var (id, now) in session)
+        {
+            var before = earlier.GetValueOrDefault(id);
+            var delta = new ClaudeModelTokens(now.Input - before.Input, now.Output - before.Output,
+                now.CacheRead - before.CacheRead, now.CacheWrite - before.CacheWrite);
+            if (delta.Input < 0 || delta.Output < 0 || delta.CacheRead < 0 || delta.CacheWrite < 0) return null;
+            if (delta != default) gained.Add(id, delta);
+        }
+        return gained;
     }
 
     /// <summary>Rounding slack, in USD and as a fraction of the launch's cost, between <c>modelUsage</c>'s cost and the launch's.</summary>
@@ -104,48 +238,77 @@ public static class AdapterUsageParser
            && sessionCostBefore > 0
            && modelCostUsd - spent > Math.Max(ModelCostToleranceUsd, spent * ModelCostToleranceFraction);
 
-    private readonly record struct ModelTotals(long Input, long Output, long CacheRead, long CacheWrite, decimal CostUsd, string? Model);
+    private readonly record struct ModelTotals(IReadOnlyDictionary<string, ClaudeModelTokens> Models, decimal CostUsd);
 
-    /// <summary>The <c>modelUsage</c> of a Claude <c>result</c>, summed over its model ids; null when it names none.</summary>
+    /// <summary>The <c>modelUsage</c> of a Claude <c>result</c>; null when it names no model.</summary>
     private static ModelTotals? ReadModelTotals(JsonElement modelUsage)
     {
-        long input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
+        var models = new Dictionary<string, ClaudeModelTokens>();
         var cost = 0m;
-        var names = new List<string>();
         foreach (var entry in modelUsage.EnumerateObject())
         {
             if (entry.Value.ValueKind != JsonValueKind.Object) continue;
-            names.Add(entry.Name);
-            input += SumLongs(entry.Value, "inputTokens");
-            output += SumLongs(entry.Value, "outputTokens");
-            cacheRead += SumLongs(entry.Value, "cacheReadInputTokens");
-            cacheWrite += SumLongs(entry.Value, "cacheCreationInputTokens");
+            models[entry.Name] = new ClaudeModelTokens(
+                SumLongs(entry.Value, "inputTokens"),
+                SumLongs(entry.Value, "outputTokens"),
+                SumLongs(entry.Value, "cacheReadInputTokens"),
+                SumLongs(entry.Value, "cacheCreationInputTokens"));
             if (entry.Value.TryGetProperty("costUSD", out var c) && TryGetDecimal(c, out var modelCost))
                 cost += modelCost;
         }
-        return names.Count == 0 ? null : new ModelTotals(input, output, cacheRead, cacheWrite, cost, ModelIds.Join(names));
+        return models.Count == 0 ? null : new ModelTotals(models, cost);
     }
 
     /// <summary>
-    /// The cost a Claude session had reached, read from its transcript before a run
-    /// resumes it: the <c>totalCostUSD</c> of the last valid <c>cost-state</c> line
-    /// of <paramref name="sessionId"/>, which Claude appends after every run and
-    /// restores on <c>--resume</c>. Zero when there is none, as Claude then restores
+    /// The totals a Claude session had reached, read from its transcript before a run
+    /// resumes it: the <c>totalCostUSD</c> and <c>modelUsage</c> of the last <c>cost-state</c> line
+    /// of <paramref name="sessionId"/> with a valid cost, which Claude appends after every run and
+    /// restores on <c>--resume</c>. <see cref="ClaudeSessionTotals.None"/> when there is none, as Claude then restores
     /// nothing; so should Claude change this ledger, its totals are recorded as they are.
     /// </summary>
-    public static decimal ParseClaudeSessionCostBefore(TextReader transcriptJsonl, string sessionId)
+    /// <param name="linesFromEnd">The transcript's lines, last first; read no further than the answer.</param>
+    public static async Task<ClaudeSessionTotals> ParseClaudeSessionTotalsBeforeAsync(IAsyncEnumerable<string> linesFromEnd, string sessionId)
     {
-        var before = 0m;
-        ForEachJsonObject(transcriptJsonl, root =>
+        await foreach (var line in linesFromEnd)
         {
-            if (StringProperty(root, "type") == "cost-state"
+            using var doc = ParseJsonObject(line, lineMustContain: "cost-state");
+            if (doc?.RootElement is { } root
+                && StringProperty(root, "type") == "cost-state"
                 && StringProperty(root, "sessionId") == sessionId
                 && root.TryGetProperty("totalCostUSD", out var total)
                 && TryGetDecimal(total, out var cost)
                 && cost >= 0)
-                before = cost;
-        }, lineMustContain: "cost-state");
-        return before;
+                return new ClaudeSessionTotals(cost, ReadEarlierModels(root));
+        }
+        return ClaudeSessionTotals.None;
+    }
+
+    /// <summary>
+    /// The <c>modelUsage</c> of a <c>cost-state</c> line; null unless it names a model and every count is
+    /// there, since a count read as zero would be counted again as this launch's.
+    /// </summary>
+    private static Dictionary<string, ClaudeModelTokens>? ReadEarlierModels(JsonElement costState)
+    {
+        if (ObjectProperty(costState, "modelUsage") is not { } modelUsage) return null;
+
+        var models = new Dictionary<string, ClaudeModelTokens>();
+        foreach (var entry in modelUsage.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Object
+                || Count(entry.Value, "inputTokens") is not { } input
+                || Count(entry.Value, "outputTokens") is not { } output
+                || Count(entry.Value, "cacheReadInputTokens") is not { } cacheRead
+                || Count(entry.Value, "cacheCreationInputTokens") is not { } cacheWrite)
+                return null;
+            models[entry.Name] = new ClaudeModelTokens(input, output, cacheRead, cacheWrite);
+        }
+        return models.Count == 0 ? null : models;
+
+        static long? Count(JsonElement entry, string name)
+            => entry.TryGetProperty(name, out var value)
+               && value.ValueKind == JsonValueKind.Number
+               && value.TryGetInt64(out var n)
+               && n >= 0 ? n : null;
     }
 
     /// <summary>
@@ -243,7 +406,7 @@ public static class AdapterUsageParser
     /// carries the session's running total rather than the turn's own figures (a
     /// resumed session counts on from where it stopped), so the run used the last
     /// total minus <paramref name="sessionTotalBefore"/>, the total the session
-    /// had when the run started (see <see cref="ParseCodexTotalBeforeLastTurn"/>). Its
+    /// had when the run started (see <see cref="ParseCodexTotalBeforeLastTurnAsync"/>). Its
     /// <c>cached_input_tokens</c> and <c>reasoning_output_tokens</c> are parts of
     /// <c>input_tokens</c> and <c>output_tokens</c>, so they are not added again.
     /// Codex reports no cost. Returns <c>null</c> when no turn reported its usage,
@@ -277,57 +440,92 @@ public static class AdapterUsageParser
     /// opens every turn (zero when the turn was the session's first). Null when
     /// there is no rollout or no turn in it.
     /// </summary>
-    public static TokenUsage? ParseCodexTotalBeforeLastTurn(TextReader rolloutJsonl)
+    /// <param name="linesFromEnd">The rollout's lines, last first; read no further than the answer.</param>
+    public static async Task<TokenUsage?> ParseCodexTotalBeforeLastTurnAsync(IAsyncEnumerable<string> linesFromEnd)
     {
-        var total = new TokenUsage(0, 0, null);
-        TokenUsage? beforeLastTurn = null;
-        ForEachJsonObject(rolloutJsonl, root =>
+        var inEarlierTurns = false;
+        await foreach (var line in linesFromEnd)
         {
-            if (StringProperty(root, "type") != "event_msg"
-                || ObjectProperty(root, "payload") is not { } payload)
-                return;
+            using var doc = ParseJsonObject(line);
+            if (doc?.RootElement is not { } root || CodexEvent(root) is not { } payload)
+                continue;
 
-            switch (StringProperty(payload, "type"))
-            {
-                case "task_started":
-                    beforeLastTurn = total;
-                    break;
-                case "token_count" when ObjectProperty(payload, "info") is { } info
-                                        && ObjectProperty(info, "total_token_usage") is { } usage:
-                    total = new TokenUsage(SumLongs(usage, "input_tokens"), SumLongs(usage, "output_tokens"), null);
-                    break;
-            }
-        });
-        return beforeLastTurn;
+            if (StringProperty(payload, "type") == "task_started")
+                inEarlierTurns = true;
+            else if (inEarlierTurns && CodexTokenCountTotal(payload) is { } total)
+                return total;
+        }
+        return inEarlierTurns ? new TokenUsage(0, 0, null) : null;
     }
 
     /// <summary>
-    /// Calls <paramref name="onObject"/> with each line of <paramref name="jsonl"/> that
-    /// parses as a JSON object, skipping blank and unparsable lines and, when
-    /// <paramref name="lineMustContain"/> is given, lines without that text.
+    /// The usage of a codex run that did not finish, from its rollout: the last <c>token_count</c> total among the lines the
+    /// run added minus the last one before them (zero when there is none, as in a new thread). Null when the run added none,
+    /// or when the total did not count on from the earlier one.
     /// </summary>
-    private static void ForEachJsonObject(string? jsonl, Action<JsonElement> onObject, string? lineMustContain = null)
-        => ForEachJsonObject(new StringReader(jsonl ?? ""), onObject, lineMustContain);
-
-    /// <summary>As above, reading the lines one at a time so a long transcript is never held whole.</summary>
-    private static void ForEachJsonObject(TextReader jsonl, Action<JsonElement> onObject, string? lineMustContain = null)
+    /// <param name="addedFromEnd">The lines added since the launch, last first.</param>
+    /// <param name="earlierFromEnd">The lines before them, last first.</param>
+    public static async Task<TokenUsage?> ParseCodexStoppedAsync(IAsyncEnumerable<string> addedFromEnd, IAsyncEnumerable<string> earlierFromEnd)
     {
-        while (jsonl.ReadLine() is { } rawLine)
+        if (await LastCodexTotalAsync(addedFromEnd) is not { } total) return null;
+        var before = await LastCodexTotalAsync(earlierFromEnd) ?? new TokenUsage(0, 0, null);
+        var used = new TokenUsage(total.InputTokens - before.InputTokens, total.OutputTokens - before.OutputTokens, null);
+        return used.InputTokens >= 0 && used.OutputTokens >= 0 && used.HasData ? used : null;
+    }
+
+    public static async Task<TokenUsage?> LastCodexTotalAsync(IAsyncEnumerable<string> linesFromEnd)
+    {
+        await foreach (var line in linesFromEnd)
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0) continue;
-            if (lineMustContain is not null && !line.Contains(lineMustContain, StringComparison.Ordinal)) continue;
-
-            JsonDocument doc;
-            try { doc = JsonDocument.Parse(line); }
-            catch (JsonException) { continue; }
-
-            using (doc)
-            {
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    onObject(doc.RootElement);
-            }
+            using var doc = ParseJsonObject(line, lineMustContain: "token_count");
+            if (doc?.RootElement is { } root && CodexEvent(root) is { } payload && CodexTokenCountTotal(payload) is { } total)
+                return total;
         }
+        return null;
+    }
+
+    private static JsonElement? CodexEvent(JsonElement root)
+        => StringProperty(root, "type") == "event_msg" ? ObjectProperty(root, "payload") : null;
+
+    private static TokenUsage? CodexTokenCountTotal(JsonElement payload)
+        => StringProperty(payload, "type") == "token_count"
+           && ObjectProperty(payload, "info") is { } info
+           && ObjectProperty(info, "total_token_usage") is { } usage
+            ? new TokenUsage(SumLongs(usage, "input_tokens"), SumLongs(usage, "output_tokens"), null)
+            : null;
+
+    /// <summary>
+    /// Calls <paramref name="onObject"/> with each line of <paramref name="jsonl"/> that
+    /// parses as a JSON object, skipping blank and unparsable lines.
+    /// </summary>
+    private static void ForEachJsonObject(string? jsonl, Action<JsonElement> onObject)
+    {
+        var reader = new StringReader(jsonl ?? "");
+        while (reader.ReadLine() is { } line)
+        {
+            using var doc = ParseJsonObject(line);
+            if (doc is not null)
+                onObject(doc.RootElement);
+        }
+    }
+
+    /// <summary>
+    /// The line as a JSON object; null for a blank or unparsable line and, when
+    /// <paramref name="lineMustContain"/> is given, for one without that text.
+    /// </summary>
+    private static JsonDocument? ParseJsonObject(string rawLine, string? lineMustContain = null)
+    {
+        var line = rawLine.Trim();
+        if (line.Length == 0) return null;
+        if (lineMustContain is not null && !line.Contains(lineMustContain, StringComparison.Ordinal)) return null;
+
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(line); }
+        catch (JsonException) { return null; }
+
+        if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc;
+        doc.Dispose();
+        return null;
     }
 
     private static string? StringProperty(JsonElement element, string name)

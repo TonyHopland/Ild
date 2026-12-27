@@ -164,7 +164,6 @@ export const CreateWorkItem: Story = {
         dependencies: ["wi-4"],
         branchNameOverride: "feature/report",
         baseBranchOverride: "main",
-        useExistingBranch: false,
         rationale: "The team asked for it.",
       },
     }),
@@ -204,6 +203,17 @@ export const FromAGrant: Story = {
         linkable: false,
       },
       payload: { issueUrl: "https://tracker.test/o/r/issues/7", body: "It works now." },
+    }),
+  },
+};
+
+export const FromARunOnAnotherServer: Story = {
+  args: {
+    request: makeRequest({
+      kind: "globalVariable",
+      workItemId: null,
+      requester: { ...edit.requester, kind: "run", workItemId: null, onAnotherServer: true },
+      payload: { name: "DeployTarget", value: "staging.example.com", rationale: "It moved." },
     }),
   },
 };

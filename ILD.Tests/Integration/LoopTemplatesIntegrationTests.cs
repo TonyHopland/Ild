@@ -93,7 +93,7 @@ public class LoopTemplatesIntegrationTests(SharedApiFactory factory) : IClassFix
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.GetProperty("error").GetString();
-        Assert.Contains("keep", error);
+        Assert.Contains("'Keep'", error);
         Assert.Contains("assignment 1", error);
         Assert.Contains("bad-name", error);
     }

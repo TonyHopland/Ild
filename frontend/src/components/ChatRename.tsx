@@ -1,10 +1,5 @@
 import { useRef, useState } from "react";
 
-/** Marks the chat button, or a past chat, as holding a reply the user has not read. */
-export function UnreadDot() {
-  return <span className="chat-unread-dot" role="img" aria-label="New messages" />;
-}
-
 /** Renames a chat; false when another rename of it is still on its way. */
 export type RenameChat = (chatSessionId: string, name: string) => Promise<boolean>;
 

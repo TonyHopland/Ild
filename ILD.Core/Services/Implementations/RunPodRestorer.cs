@@ -54,7 +54,17 @@ public sealed class RunPodRestorer(ILoopRunStore runs, IRunHost host, IEventLogS
         if (host.Kind != RunHostKind.Kubernetes || host.PredatesContainers(run.WorktreePath))
             return new(RunPodRestoreOutcome.CannotRestore, "Only a run in a Kubernetes pod can be made again; this run's host keeps nothing to restore it from.");
 
-        if (await host.RecoverAsync(run.Id, ct) is { } recovered)
+        string? recovered;
+        try
+        {
+            recovered = await host.RecoverAsync(run.Id, ct);
+        }
+        catch (RunEnvironmentUnpreparedException ex)
+        {
+            logger.LogWarning(ex, "Run {RunId}: its lost environment could not be made again", run.Id);
+            return new(RunPodRestoreOutcome.CannotRestore, ex.Message);
+        }
+        if (recovered is not null)
         {
             await LostRunEnvironment.RecordAsync(events, logger, LogLevel.Information, run.Id, recovered);
             return new(RunPodRestoreOutcome.Restored, recovered);

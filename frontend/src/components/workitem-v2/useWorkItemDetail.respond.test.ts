@@ -8,7 +8,7 @@ import {
   repositoryService,
   loopTemplateService,
   workItemService,
-  aiProviderService,
+  aiAgentService,
   settingsService,
 } from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -39,7 +39,6 @@ function makeParkedWorkItem(): WorkItem {
     currentLoopRunId: "run-1",
     latestLoopRunId: "run-1",
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 
@@ -52,7 +51,7 @@ function stubServices() {
   } as unknown as ReturnType<typeof signalRHook.useSignalR>);
   vi.spyOn(repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(workItemService, "getAll").mockResolvedValue([]);
@@ -89,7 +88,7 @@ describe("answering a parked run", () => {
     });
 
     expect(answer).toHaveBeenCalledTimes(1);
-    expect(answer.mock.calls[0]).toEqual(["wi-1", "run-1", "Looks good"]);
+    expect(answer.mock.calls[0]).toEqual(["wi-1", "run-1", "Looks good", undefined]);
     expect(upload).not.toHaveBeenCalled();
   });
 

@@ -16,6 +16,7 @@ export const PreferenceKeys = {
   ChatEnabled: "chat.enabled",
   SubmitDefaultOnEnter: "feedback.submit-default-on-enter",
   ChatFabPosition: "chat.fab-position",
+  ChatFabPositionPhone: "chat.fab-position.phone",
   ChatPanelSize: "chat.panel-size",
   ChatPanelPosition: "chat.panel-position",
   ChatSidebarOpen: "chat.sidebar-open",

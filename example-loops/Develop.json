@@ -10,8 +10,8 @@
       "label": "Triage Brief",
       "config": {
         "__pos": {
-          "x": 1560,
-          "y": 650
+          "x": 926,
+          "y": 286
         },
         "outputs": [
           {
@@ -21,7 +21,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the PLANNER of this work item again, now deciding whether a question needs the human. The developer or the reviewer stopped and asked for the human with this:\n\n{{Node.Input}}\n\nHuman input is expensive: a question parks the run until a person answers, which can take hours. Answer it yourself when you can. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to decide\n- Answer it yourself when the work item, the plan, the human's earlier answers in this session or the code settle it. Read the code if you need to.\n- Also answer it yourself when it is a choice that can be changed later: take the option you would recommend, which is the asker's own recommendation unless you see a reason against it.\n- Pass it to the human when it needs something only they can give: access, credentials, something from outside this run (for example a log or a result the agents cannot read), or a decision about goal, scope or user-visible behaviour that is hard to change later (for example a data or schema migration, a public API or file format, a destructive action, a change to what the work item is for).\n- Pass it to the human if it is a question you have already answered in this session and the asker is asking again: your answer did not settle it.\n- Do not settle a question by widening the work item's scope or by dropping one of its done criteria without saying so.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Triage: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nIf you answer it: write to the developer, who acts on your reply as a decision and has not seen this conversation. Give the question in a line or two, then your decision and why. Put TRIAGE_ANSWERED alone on the last line.\n\nIf the human is needed: write to a person who has not seen this conversation. Give the question, the options, your recommendation and what you could not settle yourself. Put NEEDS_HUMAN alone on the last line."
+        "prompt": "You are the PLANNER of this work item again, now deciding whether a question needs the human. The developer or the reviewer stopped and asked for the human with this:\n\n{{Node.Input}}\n\nHuman input is expensive: a question parks the run until a person answers, which can take hours. Answer it yourself when you can. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to decide\n- Answer it yourself when the work item, the plan, the human's earlier answers in this session or the code settle it. Read the code if you need to.\n- Also answer it yourself when it is a choice that can be changed later: take the option you would recommend, which is the asker's own recommendation unless you see a reason against it.\n- Pass it to the human when it needs something only they can give: access, credentials, something from outside this run (for example a log or a result the agents cannot read), or a decision about goal, scope or user-visible behaviour that is hard to change later (for example a data or schema migration, a public API or file format, a destructive action, a change to what the work item is for).\n- Pass it to the human if it is a question you have already answered in this session and the asker is asking again: your answer did not settle it.\n- Do not settle a question by widening the work item's scope or by dropping one of its done criteria without saying so.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Triage: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nIf you answer it: write to the developer, who acts on your reply as a decision and has not seen this conversation. Give the question in a line or two, then your decision and why. Put TRIAGE_ANSWERED alone on the last line.\n\nIf the human is needed: write to a person who has not seen this conversation. Give the question, the options, your recommendation and what you could not settle yourself. Put NEEDS_HUMAN alone on the last line.",
+        "__group": {
+          "id": "triage",
+          "name": "Triage",
+          "collapsed": true
+        }
       }
     },
     {
@@ -30,8 +35,8 @@
       "label": "Summarize Brief",
       "config": {
         "__pos": {
-          "x": 1430,
-          "y": 1000
+          "x": 1706,
+          "y": -407
         },
         "outputs": [
           {
@@ -41,7 +46,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Check results at this tree\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on its base branch: `baseBranchOverride` of the work item (get_workitem) if set, otherwise the repository's default branch. Use git log and git diff against the merge-base with `origin/<base branch>`, which is already in the worktree; a local branch of that name can be stale. Keep the prose brief and use the repository's own domain language (its GLOSSARY.md if there is one).\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBuild this from the check results above and the tests the developer and reviewer reported; do not rerun the suites yourself. A check marked \"not run at current tree\" is not evidence. Show that it works, before and after. Prefer what running it shows: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Summarize: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Save\nWhen the description is final, save it whole with set_loop_variable, name `pr_description`, as markdown. That value, not your reply, becomes the PR description, so it has no preamble or closing remarks. Then reply with one line saying it is saved."
+        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Check results at this tree\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on its base branch: `baseBranchOverride` of the work item (get_workitem) if set, otherwise the repository's default branch. Use git log and git diff against the merge-base with `origin/<base branch>`, which is already in the worktree; a local branch of that name can be stale. Keep the prose brief and use the repository's own domain language (its GLOSSARY.md if there is one).\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBuild this from the check results above and the tests the developer and reviewer reported; do not rerun the suites yourself. A check marked \"not run at current tree\" is not evidence. Show that it works, before and after. Prefer what running it shows: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Summarize: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Save\nWhen the description is final, save it whole with set_loop_variable, name `pr_description`, as markdown. That value, not your reply, becomes the PR description, so it has no preamble or closing remarks. Then reply with one line saying it is saved.",
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -50,8 +60,8 @@
       "label": "Plan Questions",
       "config": {
         "__pos": {
-          "x": 845,
-          "y": 0
+          "x": 404,
+          "y": 201
         },
         "inputLabel": "Your answer to the planner",
         "prompt": "{{Node.Input}}",
@@ -67,7 +77,12 @@
             "default": true,
             "color": "#40006b"
           }
-        ]
+        ],
+        "__group": {
+          "id": "plan",
+          "name": "Plan",
+          "collapsed": true
+        }
       }
     },
     {
@@ -76,8 +91,8 @@
       "label": "Send Back Brief",
       "config": {
         "__pos": {
-          "x": 2600,
-          "y": 650
+          "x": 1620,
+          "y": -16
         },
         "outputs": [
           {
@@ -87,7 +102,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "The human sent the change back:\n\n{{Node.Input}}\n\nThis is a decision and overrides the plan. Make the changes they ask for (if a pull request exists, read any comments they left on it with get_pr_review), add or update tests and run them, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "The human sent the change back:\n\n{{Node.Input}}\n\nThis is a decision and overrides the plan. Make the changes they ask for (if a pull request exists, read any comments they left on it with get_pr_review), add or update tests and run them, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN.",
+        "__group": {
+          "id": "pr-feedback",
+          "name": "PR feedback",
+          "collapsed": true
+        }
       }
     },
     {
@@ -96,8 +116,8 @@
       "label": "Review Brief",
       "config": {
         "__pos": {
-          "x": 0,
-          "y": 1000
+          "x": 622,
+          "y": 200
         },
         "outputs": [
           {
@@ -107,7 +127,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## Your previous attempt (empty unless it failed)\n{{Var.reviewRetry}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\n## How to review\nThe change is the commits on this branch that are not on its base branch: `baseBranchOverride` of the work item (get_workitem) if set, otherwise the repository's default branch. Use git log and git diff against the merge-base with `origin/<base branch>`, which is already in the worktree; a local branch of that name can be stale. To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested. Run any build or linter the repository's contributor docs or its CI define that the checks above do not cover, and say for each the command and whether it passed; a failing check is a blocking finding, and a check you could not run is said plainly, never implied.\n\nIf you can start sub-agents, use them: a fresh reader has not seen the earlier rounds and does not share your view of the change. Give each a narrow scope (for example: correctness and security of the new code paths; dead code, duplication and comments or docs that are now false; tests that do not assert what they name and stated behaviour with no test), hand it the work item and the diff, not your conclusion, and confirm what it reports in the code before you list it.\n\nCheck that:\n- The work item is done, and every changed file traces to it or the plan. An unrelated change (other fixes, drive-by edits, commits of another work item) is blocking. A fix for a CI failure this pull request hit is not unrelated: judge whether it fixes the cause or only hides the failure, and say what a real fix needs.\n- The code is correct, including error paths and edge cases.\n- It is tested, and each test asserts what its name says.\n- It adds no technical debt: no duplication, and no constant, field, parameter, default or wrapper type that nothing uses or that duplicates something existing.\n- No exception is swallowed so that a failure looks like an empty result (bare catch, catch-and-return-null), and no catch is broader than the one failure it names.\n- Every added or edited comment, doc comment and test name still matches the code beside it, and sits next to what it documents.\n\nThese are blocking, never nits; a departure from the repository's conventions is a finding too. In a later round, check your earlier findings were addressed and raise no new style nits. If the human sent the change back, an earlier review missed what they found: confirm each of their points in the code, then read the whole change again as if for the first time (with sub-agents if you can), not only the latest commit. In that round anything real is a finding.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Review: what happened, what it cost, what would prevent it\". Never a secret.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
+        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## Your previous attempt (empty unless it failed)\n{{Var.reviewRetry}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\n## How to review\nThe change is the commits on this branch that are not on its base branch: `baseBranchOverride` of the work item (get_workitem) if set, otherwise the repository's default branch. Use git log and git diff against the merge-base with `origin/<base branch>`, which is already in the worktree; a local branch of that name can be stale. To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested. Run any build or linter the repository's contributor docs or its CI define that the checks above do not cover, and say for each the command and whether it passed; a failing check is a blocking finding, and a check you could not run is said plainly, never implied.\n\nIf you can start sub-agents, use them: a fresh reader has not seen the earlier rounds and does not share your view of the change. Give each a narrow scope (for example: correctness and security of the new code paths; dead code, duplication and comments or docs that are now false; tests that do not assert what they name and stated behaviour with no test), hand it the work item and the diff, not your conclusion, and confirm what it reports in the code before you list it.\n\nCheck that:\n- The work item is done, and every changed file traces to it or the plan. An unrelated change (other fixes, drive-by edits, commits of another work item) is blocking. A fix for a CI failure this pull request hit is not unrelated: judge whether it fixes the cause or only hides the failure, and say what a real fix needs.\n- The code is correct, including error paths and edge cases.\n- It is tested, and each test asserts what its name says.\n- It adds no technical debt: no duplication, and no constant, field, parameter, default or wrapper type that nothing uses or that duplicates something existing.\n- No exception is swallowed so that a failure looks like an empty result (bare catch, catch-and-return-null), and no catch is broader than the one failure it names.\n- Every added or edited comment, doc comment and test name still matches the code beside it, and sits next to what it documents.\n\nThese are blocking, never nits; a departure from the repository's conventions is a finding too. In a later round, check your earlier findings were addressed and raise no new style nits. If the human sent the change back, an earlier review missed what they found: confirm each of their points in the code, then read the whole change again as if for the first time (with sub-agents if you can), not only the latest commit. In that round anything real is a finding.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Review: what happened, what it cost, what would prevent it\". Never a secret.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation.",
+        "__group": {
+          "id": "review",
+          "name": "Review",
+          "collapsed": true
+        }
       }
     },
     {
@@ -116,18 +141,14 @@
       "label": "Triage",
       "config": {
         "__pos": {
-          "x": 1365,
-          "y": 450
+          "x": 1186,
+          "y": 286
         },
         "prompt": "{{Node.Input}}",
         "aiProviderTag": "Planner",
         "useSession": true,
         "sessionPlaceholder": "planner",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*TRIAGE_ANSWERED([^\\w]|$)",
@@ -151,7 +172,12 @@
           {
             "name": "needs_human"
           }
-        ]
+        ],
+        "__group": {
+          "id": "triage",
+          "name": "Triage",
+          "collapsed": true
+        }
       }
     },
     {
@@ -160,8 +186,8 @@
       "label": "Dev Summary Brief",
       "config": {
         "__pos": {
-          "x": 2275,
-          "y": 0
+          "x": 1098,
+          "y": -189
         },
         "outputs": [
           {
@@ -171,7 +197,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You replied READY_FOR_REVIEW, but the loop variable `devSummary` is empty, so the reviewer has no summary. Change no files and commit nothing.\n\nSave a short summary of what you changed and how you tested it with set_loop_variable, name `devSummary`, as markdown.\n\nThen reply with READY_FOR_REVIEW alone on the last line."
+        "prompt": "You replied READY_FOR_REVIEW, but the loop variable `devSummary` is empty, so the reviewer has no summary. Change no files and commit nothing.\n\nSave a short summary of what you changed and how you tested it with set_loop_variable, name `devSummary`, as markdown.\n\nThen reply with READY_FOR_REVIEW alone on the last line.",
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -180,8 +211,8 @@
       "label": "Plan Brief",
       "config": {
         "__pos": {
-          "x": 455,
-          "y": 150
+          "x": -116,
+          "y": 201
         },
         "outputs": [
           {
@@ -191,7 +222,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n- Check that every done criterion can be met inside this loop. Agents can commit code and queue text replies on the PR, but cannot attach files or images to it. If a criterion cannot be met, ask about it now.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Plan: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format."
+        "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n- Check that every done criterion can be met inside this loop. Agents can commit code and queue text replies on the PR, but cannot attach files or images to it. If a criterion cannot be met, ask about it now.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Plan: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format.",
+        "__group": {
+          "id": "plan",
+          "name": "Plan",
+          "collapsed": true
+        }
       }
     },
     {
@@ -200,8 +236,8 @@
       "label": "Start",
       "config": {
         "__pos": {
-          "x": 195,
-          "y": 150
+          "x": 40,
+          "y": 271.5
         },
         "outputs": [
           {
@@ -219,8 +255,8 @@
       "label": "Done",
       "config": {
         "__pos": {
-          "x": 3380,
-          "y": 1000
+          "x": 2068,
+          "y": 119.5
         },
         "outputs": []
       }
@@ -231,8 +267,8 @@
       "label": "Review Proposal",
       "config": {
         "__pos": {
-          "x": 3315,
-          "y": 1150
+          "x": 2054,
+          "y": -16
         },
         "inputLabel": "What to change in the proposal (only used when you ask for changes)",
         "prompt": "The retro agent has proposed these loop template changes. Save or reject the proposal on its own page, or ask for changes here and the agent will revise it.\n\n{{Node.Input}}",
@@ -252,7 +288,12 @@
             "default": true,
             "color": "#16a34a"
           }
-        ]
+        ],
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -261,8 +302,8 @@
       "label": "Retro Go-ahead",
       "config": {
         "__pos": {
-          "x": 2990,
-          "y": 600
+          "x": 2314,
+          "y": -16
         },
         "outputs": [
           {
@@ -272,7 +313,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "The human wants you to propose the changes. Their note, which may be empty:\n\n{{Node.Input}}\n\nIf the note names some of your proposals, or asks for changes to them, follow it; if it is empty, propose all of them. Then act on it as your instructions say."
+        "prompt": "The human wants you to propose the changes. Their note, which may be empty:\n\n{{Node.Input}}\n\nIf the note names some of your proposals, or asks for changes to them, follow it; if it is empty, propose all of them. Then act on it as your instructions say.",
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -281,8 +327,8 @@
       "label": "Retro Revise",
       "config": {
         "__pos": {
-          "x": 2925,
-          "y": 850
+          "x": 2314,
+          "y": 114
         },
         "outputs": [
           {
@@ -292,7 +338,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "The human reviewed your proposal and wants changes:\n\n{{Node.Input}}\n\nThis is a decision. Revise the proposal as they ask and act on it as your instructions say."
+        "prompt": "The human reviewed your proposal and wants changes:\n\n{{Node.Input}}\n\nThis is a decision. Revise the proposal as they ask and act on it as your instructions say.",
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -301,8 +352,8 @@
       "label": "Dev Summary Saved?",
       "config": {
         "__pos": {
-          "x": 2275,
-          "y": 150
+          "x": 1098,
+          "y": -59
         },
         "cases": [
           {
@@ -323,7 +374,12 @@
           {
             "name": "missing"
           }
-        ]
+        ],
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -332,8 +388,8 @@
       "label": "Save Dev Summary",
       "config": {
         "__pos": {
-          "x": 2535,
-          "y": 150
+          "x": 1098,
+          "y": 71
         },
         "outputs": [
           {
@@ -348,7 +404,12 @@
             "name": "reviewRetry",
             "value": ""
           }
-        ]
+        ],
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -357,8 +418,8 @@
       "label": "Triage Answer",
       "config": {
         "__pos": {
-          "x": 1560,
-          "y": 450
+          "x": 1446,
+          "y": 286
         },
         "outputs": [
           {
@@ -368,7 +429,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You asked for the human. The planner could settle it, so the run did not wait for a person:\n\n{{Node.Input}}\n\nTreat this as a decision and carry on from where you stopped. Say in your summary that the planner decided it, so the reviewer and the human can see it. If acting on it turns out to need something only the human can give, reply NEEDS_HUMAN and say what, and why the planner's answer does not cover it.\n\nEnd with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "You asked for the human. The planner could settle it, so the run did not wait for a person:\n\n{{Node.Input}}\n\nTreat this as a decision and carry on from where you stopped. Say in your summary that the planner decided it, so the reviewer and the human can see it. If acting on it turns out to need something only the human can give, reply NEEDS_HUMAN and say what, and why the planner's answer does not cover it.\n\nEnd with READY_FOR_REVIEW or NEEDS_HUMAN.",
+        "__group": {
+          "id": "triage",
+          "name": "Triage",
+          "collapsed": true
+        }
       }
     },
     {
@@ -377,8 +443,8 @@
       "label": "Write PR Description",
       "config": {
         "__pos": {
-          "x": 1885,
-          "y": 1150
+          "x": 1706,
+          "y": -277
         },
         "inputLabel": "The pull request description (not used when you choose try_again)",
         "prompt": "The PR description was not saved, even after a second try. Write it here and choose Answer: your answer becomes the pull request description. Or choose try_again to let the agent write it again.",
@@ -398,7 +464,12 @@
             "name": "try_again",
             "color": "#b45309"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -407,8 +478,8 @@
       "label": "Ask Human",
       "config": {
         "__pos": {
-          "x": 520,
-          "y": 300
+          "x": 1510,
+          "y": 339.5
         },
         "inputLabel": "Your answer (sent to the developer)",
         "prompt": "{{Node.Input}}",
@@ -433,8 +504,8 @@
       "label": "Summary Retried?",
       "config": {
         "__pos": {
-          "x": 2080,
-          "y": 850
+          "x": 1706,
+          "y": -147
         },
         "cases": [
           {
@@ -455,7 +526,12 @@
           {
             "name": "first"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -464,8 +540,8 @@
       "label": "Save PR Description",
       "config": {
         "__pos": {
-          "x": 2210,
-          "y": 1150
+          "x": 1706,
+          "y": -17
         },
         "outputs": [
           {
@@ -480,7 +556,12 @@
             "name": "pr_description",
             "value": "{{Node.Input}}"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -489,18 +570,14 @@
       "label": "Review",
       "config": {
         "__pos": {
-          "x": 390,
-          "y": 1000
+          "x": 882,
+          "y": 200
         },
         "prompt": "{{Node.Input}}",
         "aiProviderTag": "Reviewer",
         "useSession": true,
         "sessionPlaceholder": "reviewer",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*APPROVED([^\\w]|$)",
@@ -531,7 +608,12 @@
           {
             "name": "needs_human"
           }
-        ]
+        ],
+        "__group": {
+          "id": "review",
+          "name": "Review",
+          "collapsed": true
+        }
       }
     },
     {
@@ -540,8 +622,8 @@
       "label": "Summary Saved?",
       "config": {
         "__pos": {
-          "x": 1950,
-          "y": 1000
+          "x": 1706,
+          "y": 113
         },
         "cases": [
           {
@@ -562,7 +644,12 @@
           {
             "name": "missing"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -573,15 +660,11 @@
         "useSession": true,
         "sessionPlaceholder": "retro",
         "__pos": {
-          "x": 3120,
-          "y": 1000
+          "x": 2314,
+          "y": 244
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*RETRO_ASK([^\\w]|$)",
@@ -606,7 +689,12 @@
             "name": "proposed"
           }
         ],
-        "aiProviderTag": "Reviewer"
+        "aiProviderTag": "Reviewer",
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -615,8 +703,8 @@
       "label": "Save Plan",
       "config": {
         "__pos": {
-          "x": 1170,
-          "y": 150
+          "x": 404,
+          "y": 331
         },
         "outputs": [
           {
@@ -631,7 +719,12 @@
             "name": "plan",
             "value": "{{Node.Input}}"
           }
-        ]
+        ],
+        "__group": {
+          "id": "plan",
+          "name": "Plan",
+          "collapsed": true
+        }
       }
     },
     {
@@ -640,8 +733,8 @@
       "label": "Mark Summary Retry",
       "config": {
         "__pos": {
-          "x": 1300,
-          "y": 850
+          "x": 1706,
+          "y": 243
         },
         "outputs": [
           {
@@ -656,7 +749,12 @@
             "name": "summaryRetried",
             "value": "yes"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -665,8 +763,8 @@
       "label": "Clear Summary",
       "config": {
         "__pos": {
-          "x": 1040,
-          "y": 1000
+          "x": 1706,
+          "y": 373
         },
         "outputs": [
           {
@@ -685,7 +783,12 @@
             "name": "summaryRetried",
             "value": ""
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -694,8 +797,8 @@
       "label": "PR Exists?",
       "config": {
         "__pos": {
-          "x": 780,
-          "y": 1000
+          "x": 666,
+          "y": -407
         },
         "cases": [
           {
@@ -714,7 +817,12 @@
           {
             "name": "no_pr"
           }
-        ]
+        ],
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -723,8 +831,8 @@
       "label": "Retro Decision",
       "config": {
         "__pos": {
-          "x": 3380,
-          "y": 750
+          "x": 2054,
+          "y": 114
         },
         "inputLabel": "Optional: which proposals to make, or anything to change in them",
         "prompt": "{{Node.Input}}",
@@ -743,7 +851,12 @@
             "name": "finish",
             "default": true
           }
-        ]
+        ],
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -752,8 +865,8 @@
       "label": "Develop Brief",
       "config": {
         "__pos": {
-          "x": 1625,
-          "y": 150
+          "x": 58,
+          "y": -189
         },
         "outputs": [
           {
@@ -763,7 +876,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the DEVELOPER for this work item.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## How to work\n- Follow the repository's conventions. Keep to the plan's scope: no drive-by refactors, TODOs, stubs or debug output.\n- Before writing new code, search for existing code that does something similar and reuse or extend it instead of copying it. If your change alters the behaviour of an existing path (including by refactoring), cover that with a test and add the repository's changelog or docs entry if it keeps one. Remove anything you added that nothing uses.\n- Add or update tests for the change and run them, along with the build/lint the repository's CI uses.\n- If the change is visual (layout, styling, rendering), start the preview, check the result in the running app and measure it (sizes, layout shift, remounts) before replying READY_FOR_REVIEW. Unit tests alone do not prove a visual fix. State what you measured in your summary, or why you could not.\n- Commit your work in coherent commits with clear messages. Do not push and do not open a pull request; the loop does that.\n- Never end a turn with \"waiting for X\" while a command of yours still runs: nothing wakes you afterwards. Run it in the foreground with a timeout, or start it in the background and follow it with Monitor until it ends. ILD notices an ended turn with child processes still running and wakes you when they finish, but that is a safety net, not a plan.\n- If a tool or environment step fails (a preview or service won't start, a command errors), investigate the cause from its logs and retry before reporting it. If a tool the build, lint or tests need is missing, install it (the repository's toolchain or package manager). Never ask the human to run a command for you. If you still can't run a check, say so in your summary and reply READY_FOR_REVIEW: the PR's CI runs it, and a CI failure comes back to you.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Develop: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nBefore you reply READY_FOR_REVIEW, save a short summary of what you changed and how you tested it with set_loop_variable, name `devSummary`, as markdown. The reviewer reads that value, not your reply, and it is emptied before each of your turns, so save it again every time you reply READY_FOR_REVIEW, also after a later message in this session. Then end with exactly one of these alone on the last line:\nREADY_FOR_REVIEW - everything is committed and the tests pass.\nNEEDS_HUMAN - only for a decision, access or credentials that only the human can give. Above the verdict, write the question, the options and your recommendation.\n\n## Later messages in this session\n- Reviewer findings: fix them (or explain why not), commit, and reply again.\n- A message from the human: it is a decision and overrides the plan.\n- Pull-request activity: read it with get_pr_review (and get_ci_log for CI failures). Fix what is right and answer each comment with reply_to_pr_review_comment / resolve_pr_review_thread / close_pr_review_item. These only queue; the PR step sends them. Do not use gh or git push. For a merge conflict, commit, call pull_branch to refresh the remote branches (git fetch and git pull have no credentials here), then merge `origin/<base branch>` in (`baseBranchOverride` of the work item in get_workitem if set, otherwise the repository's default branch) and resolve it. A CI failure is never dismissed as a flake, even if the test passes locally: find out why it fails in CI and fix it, because a flaky test is technical debt. Never reply READY_FOR_REVIEW after a CI failure without a new commit. If the cause is not obvious, keep investigating: read the whole CI log, compare the CI environment with yours, stress or loop the test, add temporary logging. Do not offer a CI re-run as an option.\nAlways end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "You are the DEVELOPER for this work item.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## How to work\n- Follow the repository's conventions. Keep to the plan's scope: no drive-by refactors, TODOs, stubs or debug output.\n- Before writing new code, search for existing code that does something similar and reuse or extend it instead of copying it. If your change alters the behaviour of an existing path (including by refactoring), cover that with a test and add the repository's changelog or docs entry if it keeps one. Remove anything you added that nothing uses.\n- Add or update tests for the change and run them, along with the build/lint the repository's CI uses.\n- If the change is visual (layout, styling, rendering), start the preview, check the result in the running app and measure it (sizes, layout shift, remounts) before replying READY_FOR_REVIEW. Unit tests alone do not prove a visual fix. State what you measured in your summary, or why you could not.\n- Commit your work in coherent commits with clear messages. Do not push and do not open a pull request; the loop does that.\n- Never end a turn with \"waiting for X\" while a command of yours still runs: nothing wakes you afterwards. Run it in the foreground with a timeout, or start it in the background and follow it with Monitor until it ends. ILD notices an ended turn with child processes still running and wakes you when they finish, but that is a safety net, not a plan.\n- If a tool or environment step fails (a preview or service won't start, a command errors), investigate the cause from its logs and retry before reporting it. If a tool the build, lint or tests need is missing, install it (the repository's toolchain or package manager). Never ask the human to run a command for you. If you still can't run a check, say so in your summary and reply READY_FOR_REVIEW: the PR's CI runs it, and a CI failure comes back to you.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Develop: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nBefore you reply READY_FOR_REVIEW, save a short summary of what you changed and how you tested it with set_loop_variable, name `devSummary`, as markdown. The reviewer reads that value, not your reply, and it is emptied before each of your turns, so save it again every time you reply READY_FOR_REVIEW, also after a later message in this session. Then end with exactly one of these alone on the last line:\nREADY_FOR_REVIEW - everything is committed and the tests pass.\nNEEDS_HUMAN - only for a decision, access or credentials that only the human can give. Above the verdict, write the question, the options and your recommendation.\n\n## Later messages in this session\n- Reviewer findings: fix them (or explain why not), commit, and reply again.\n- A message from the human: it is a decision and overrides the plan.\n- Pull-request activity: read it with get_pr_review (and get_ci_log for CI failures). Fix what is right and answer each comment with reply_to_pr_review_comment / resolve_pr_review_thread / close_pr_review_item. These only queue; the PR step sends them. Do not use gh or git push. For a merge conflict, commit, call pull_branch to refresh the remote branches (git fetch and git pull have no credentials here), then merge `origin/<base branch>` in (`baseBranchOverride` of the work item in get_workitem if set, otherwise the repository's default branch) and resolve it. A CI failure is never dismissed as a flake, even if the test passes locally: find out why it fails in CI and fix it, because a flaky test is technical debt. Never reply READY_FOR_REVIEW after a CI failure without a new commit. If the cause is not obvious, keep investigating: read the whole CI log, compare the CI environment with yours, stress or loop the test, add temporary logging. Do not offer a CI re-run as an option.\nAlways end with READY_FOR_REVIEW or NEEDS_HUMAN.",
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -772,19 +890,14 @@
       "label": "Develop",
       "config": {
         "__pos": {
-          "x": 2015,
-          "y": 150
+          "x": 1098,
+          "y": 201
         },
         "prompt": "{{Node.Input}}",
         "aiProviderTag": "Developer",
         "useSession": true,
         "sessionPlaceholder": "developer",
-        "toolAllowlist": [
-          "read",
-          "write",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "write", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*READY_FOR_REVIEW([^\\w]|$)",
@@ -808,7 +921,12 @@
           {
             "name": "needs_human"
           }
-        ]
+        ],
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -817,8 +935,8 @@
       "label": "Check Failure Brief",
       "config": {
         "__pos": {
-          "x": 2730,
-          "y": 450
+          "x": 1098,
+          "y": 331
         },
         "outputs": [
           {
@@ -828,7 +946,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "ILD ran the repository's checks on your change and they did not all pass:\n\n{{Node.Input}}\n\nFix what failed (read the logs with get_check_log and search_check_log), add or update tests, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "ILD ran the repository's checks on your change and they did not all pass:\n\n{{Node.Input}}\n\nFix what failed (read the logs with get_check_log and search_check_log), add or update tests, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN.",
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -837,8 +960,8 @@
       "label": "Pull Request",
       "config": {
         "__pos": {
-          "x": 2405,
-          "y": 1000
+          "x": 1620,
+          "y": 114
         },
         "prDescriptionTemplate": "{{Var.pr_description}}",
         "outputs": [
@@ -885,7 +1008,12 @@
             "name": "send_back",
             "color": "#b45309"
           }
-        ]
+        ],
+        "__group": {
+          "id": "pr-feedback",
+          "name": "PR feedback",
+          "collapsed": true
+        }
       }
     },
     {
@@ -894,8 +1022,8 @@
       "label": "Retro Brief",
       "config": {
         "__pos": {
-          "x": 2730,
-          "y": 1000
+          "x": 1274,
+          "y": -16
         },
         "outputs": [
           {
@@ -905,7 +1033,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the RETRO agent. The run for \"{{WorkItem.Title}}\" has ended:\n\n{{Node.Input}}\n\n## Problems the steps reported\nThe steps add one line each to the loop variable `problems` when something got in their way. Nothing between the markers means no step reported a problem.\n--- problems ---\n{{Var.problems}}\n--- end of problems ---\n\nYour job is to find out two things: whether this loop template itself (its prompts, match rules or wiring) should change so that future runs, in any repository, go better, and whether the problems above show something worth fixing in the environment the agents run in, the repository's tests or docs, or ILD itself. You are not judging the code or this work item. Change no files and do not touch the pull request.\n\n## Keep it cheap\n- Start from the run record. `git branch --show-current` gives ild/wi-<id>-run-...; call list_loop_runs for that work item (the newest unfinished run is this one), then get_loop_run for its node visits, verdicts, failures, cost and human answers.\n- Open a node's full conversation, or the PR review (get_pr_review), only where the record shows rework or a failure. Do not read the code or the diff.\n- Stop as soon as you know the answer. Most runs go fine and need nothing. When the problems above are empty, say so in your reply and look only for template changes.\n\n## What counts as a gain\nLook for: a human sending the change back after the reviewer approved it (always open what they sent and ask which step should have caught it; this counts as rework even when the run then went smoothly); review rounds or PR feedback that an earlier step should have caught; human questions an agent could have answered itself, or should have asked earlier; nodes that failed or were retried because of the loop (a verdict no match rule caught, an unclear instruction); nodes that cost far more than they gave.\nA finding counts only if all of these hold:\n- the run record shows it (name the node and what happened);\n- a small, specific fix exists: for the template a sentence in a prompt, a match rule or an edge, for a problem in the environment, tests, docs or ILD a work item that describes it;\n- a template change helps runs in every repository. The template is shared, and fixing one repository's quirk in it can break runs elsewhere, so a problem specific to one repository becomes a work item for that repository (its docs, AGENTS.md, tests or config), never a template change;\n- it would likely save at least a review round, a human question, a failed node, or a clearly large share of the run's cost.\nOne-off hiccups do not count: a provider timeout, a work item that was simply unclear.\n\nLess is more: agents follow short instructions better than long ones. Prefer deleting or tightening the sentence that caused the problem over adding a new one, and for each template change say what it removes or replaces. A change that only adds text needs a clear gain.\n\n## Judging the problems\nMerge duplicates first: lines that describe the same thing are one problem. For each one ask: would it happen again in another run (a missing tool, a slow or flaky test that is still there, an unclear doc or an ILD tool that keeps failing would; a one-off would not), and is it worth fixing (what it cost each run against what the fix costs)? A problem that would happen again and is worth fixing counts as a finding, whatever part of the system it lives in. A one-off, or one not worth fixing, is dropped without a word to the person.\n\n## Reply\nIf nothing counts: two or three lines on what went well and what cost the most, then RETRO_DONE alone on the last line. Do not ask the human; disturbing them costs more than it gains.\n\nIf something counts: at most three proposals, each with what happened (the evidence), the suggested fix and the expected gain. The fix is either the exact template change (node and text) or a work item (title, the repository, what to do and why). End with RETRO_ASK alone on the last line. Do not propose anything yet: the human decides first.\n\n## If the human says go ahead\nA later message in this session says which proposals to make. For a template change, read the template with get_loop_template and call change_loop_template against its latest version with only those changes, preferring editNodeField edits. For a work item, call create_workitem (repositoryId from list_repositories) with the title and a description a developer can act on; if the answer says it waits for a person's approval, or that it is refused, say so and do not try again. Reply with the request id of each template change and each edit exactly as proposed (node, the old text and the new text, or the field and its new value) so the human can review it without opening the proposal, and with the id and title of each work item. End with RETRO_PROPOSED alone on the last line when you proposed a template change, and with RETRO_DONE when you only created work items.\n\nThe human may ask for changes to the proposal. Revise it as they say and propose again, naming the earlier request id the new one replaces, and end with RETRO_PROPOSED again. If they ask you to drop everything, propose nothing and end with RETRO_DONE."
+        "prompt": "You are the RETRO agent. The run for \"{{WorkItem.Title}}\" has ended:\n\n{{Node.Input}}\n\n## Problems the steps reported\nThe steps add one line each to the loop variable `problems` when something got in their way. Nothing between the markers means no step reported a problem.\n--- problems ---\n{{Var.problems}}\n--- end of problems ---\n\nYour job is to find out two things: whether this loop template itself (its prompts, match rules or wiring) should change so that future runs, in any repository, go better, and whether the problems above show something worth fixing in the environment the agents run in, the repository's tests or docs, or ILD itself. You are not judging the code or this work item. Change no files and do not touch the pull request.\n\n## Keep it cheap\n- Start from the run record. `git branch --show-current` gives ild/wi-<id>-run-...; call list_loop_runs for that work item (the newest unfinished run is this one), then get_loop_run for its node visits, verdicts, failures, cost and human answers.\n- Open a node's full conversation, or the PR review (get_pr_review), only where the record shows rework or a failure. Do not read the code or the diff.\n- Stop as soon as you know the answer. Most runs go fine and need nothing. When the problems above are empty, say so in your reply and look only for template changes.\n\n## What counts as a gain\nLook for: a human sending the change back after the reviewer approved it (always open what they sent and ask which step should have caught it; this counts as rework even when the run then went smoothly); review rounds or PR feedback that an earlier step should have caught; human questions an agent could have answered itself, or should have asked earlier; nodes that failed or were retried because of the loop (a verdict no match rule caught, an unclear instruction); nodes that cost far more than they gave.\nA finding counts only if all of these hold:\n- the run record shows it (name the node and what happened);\n- a small, specific fix exists: for the template a sentence in a prompt, a match rule or an edge, for a problem in the environment, tests, docs or ILD a work item that describes it;\n- a template change helps runs in every repository. The template is shared, and fixing one repository's quirk in it can break runs elsewhere, so a problem specific to one repository becomes a work item for that repository (its docs, AGENTS.md, tests or config), never a template change;\n- it would likely save at least a review round, a human question, a failed node, or a clearly large share of the run's cost.\nOne-off hiccups do not count: a provider timeout, a work item that was simply unclear.\n\nLess is more: agents follow short instructions better than long ones. Prefer deleting or tightening the sentence that caused the problem over adding a new one, and for each template change say what it removes or replaces. A change that only adds text needs a clear gain.\n\n## Judging the problems\nMerge duplicates first: lines that describe the same thing are one problem. For each one ask: would it happen again in another run (a missing tool, a slow or flaky test that is still there, an unclear doc or an ILD tool that keeps failing would; a one-off would not), and is it worth fixing (what it cost each run against what the fix costs)? A problem that would happen again and is worth fixing counts as a finding, whatever part of the system it lives in. A one-off, or one not worth fixing, is dropped without a word to the person.\n\n## Reply\nIf nothing counts: two or three lines on what went well and what cost the most, then RETRO_DONE alone on the last line. Do not ask the human; disturbing them costs more than it gains.\n\nIf something counts: at most three proposals, each with what happened (the evidence), the suggested fix and the expected gain. The fix is either the exact template change (node and text) or a work item (title, the repository, what to do and why). End with RETRO_ASK alone on the last line. Do not propose anything yet: the human decides first.\n\n## If the human says go ahead\nA later message in this session says which proposals to make. For a template change, read the template with get_loop_template and call change_loop_template against its latest version with only those changes, preferring editNodeField edits. For a work item, call create_workitem (repositoryId from list_repositories) with the title and a description a developer can act on; if the answer says it waits for a person's approval, or that it is refused, say so and do not try again. Reply with the request id of each template change and each edit exactly as proposed (node, the old text and the new text, or the field and its new value) so the human can review it without opening the proposal, and with the id and title of each work item. End with RETRO_PROPOSED alone on the last line when you proposed a template change, and with RETRO_DONE when you only created work items.\n\nThe human may ask for changes to the proposal. Revise it as they say and propose again, naming the earlier request id the new one replaces, and end with RETRO_PROPOSED again. If they ask you to drop everything, propose nothing and end with RETRO_DONE.",
+        "__group": {
+          "id": "retro",
+          "name": "Retro",
+          "collapsed": true
+        }
       }
     },
     {
@@ -914,8 +1047,8 @@
       "label": "PR Feedback",
       "config": {
         "__pos": {
-          "x": 2405,
-          "y": 850
+          "x": 1360,
+          "y": -16
         },
         "outputs": [
           {
@@ -925,7 +1058,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "New pull request activity:\n\n{{Node.Input}}\n\nIf there is no pull request yet, the text above is a person's reason for not opening it: make the changes it asks for and the run will ask again. Otherwise handle the activity as your instructions describe (get_pr_review for review items, get_ci_log for CI failures). Commit your fixes, queue a reply for each comment, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "New pull request activity:\n\n{{Node.Input}}\n\nIf there is no pull request yet, the text above is a person's reason for not opening it: make the changes it asks for and the run will ask again. Otherwise handle the activity as your instructions describe (get_pr_review for review items, get_ci_log for CI failures). Commit your fixes, queue a reply for each comment, and end with READY_FOR_REVIEW or NEEDS_HUMAN.",
+        "__group": {
+          "id": "pr-feedback",
+          "name": "PR feedback",
+          "collapsed": true
+        }
       }
     },
     {
@@ -934,8 +1072,8 @@
       "label": "Review Retry Note",
       "config": {
         "__pos": {
-          "x": 390,
-          "y": 1150
+          "x": 1142,
+          "y": 200
         },
         "outputs": [
           {
@@ -950,7 +1088,12 @@
             "name": "reviewRetry",
             "value": "Your previous attempt at this review ended before you replied: the agent process failed. This is what was reported, with whatever you had written up to then:\n\n{{Node.Input}}\n\nReview from the commits on the branch. If this session holds an earlier round, your findings from it still apply. If the report shows why the attempt failed, do not repeat that."
           }
-        ]
+        ],
+        "__group": {
+          "id": "review",
+          "name": "Review",
+          "collapsed": true
+        }
       }
     },
     {
@@ -959,8 +1102,8 @@
       "label": "Save Send Back",
       "config": {
         "__pos": {
-          "x": 2730,
-          "y": 1200
+          "x": 1360,
+          "y": 114
         },
         "outputs": [
           {
@@ -975,7 +1118,12 @@
             "name": "human_feedback",
             "value": "{{Node.Input}}"
           }
-        ]
+        ],
+        "__group": {
+          "id": "pr-feedback",
+          "name": "PR feedback",
+          "collapsed": true
+        }
       }
     },
     {
@@ -984,8 +1132,8 @@
       "label": "Check",
       "config": {
         "__pos": {
-          "x": 2795,
-          "y": 150
+          "x": 1098,
+          "y": 461
         },
         "outputs": [
           {
@@ -995,7 +1143,12 @@
             "name": "OnFailure"
           }
         ],
-        "checks": []
+        "checks": [],
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -1004,8 +1157,8 @@
       "label": "Clear Dev Summary",
       "config": {
         "__pos": {
-          "x": 1755,
-          "y": 350
+          "x": 1098,
+          "y": 591
         },
         "outputs": [
           {
@@ -1020,7 +1173,12 @@
             "name": "devSummary",
             "value": ""
           }
-        ]
+        ],
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -1029,15 +1187,11 @@
       "label": "Summarize",
       "config": {
         "__pos": {
-          "x": 1690,
-          "y": 1000
+          "x": 1706,
+          "y": 503
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [],
         "outputs": [
           {
@@ -1047,7 +1201,12 @@
             "name": "OnFailure"
           }
         ],
-        "aiProviderTag": "Reviewer"
+        "aiProviderTag": "Reviewer",
+        "__group": {
+          "id": "summarize",
+          "name": "Summarize",
+          "collapsed": true
+        }
       }
     },
     {
@@ -1056,8 +1215,8 @@
       "label": "Develop Retry Brief",
       "config": {
         "__pos": {
-          "x": 2015,
-          "y": 450
+          "x": 1098,
+          "y": 721
         },
         "outputs": [
           {
@@ -1067,7 +1226,12 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "Your previous attempt at this step ended before you replied: the agent process failed. This is what was reported, with whatever you had written up to then:\n\n{{Node.Input}}\n\nYou are the DEVELOPER for this work item. Whatever you had already edited or committed in the worktree is still there.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to continue\n- Start with git status and git log against the merge-base with `origin/<base branch>` (`baseBranchOverride` of the work item in get_workitem if set, otherwise the repository's default branch) to see what is already done, then finish what is left. Do not start over and do not redo work that is committed.\n- If this session holds earlier messages (reviewer findings, a decision from the human, pull-request activity), they still apply: pick up the one you were working on. Read pull-request activity again with get_pr_review if you were handling it.\n- If the report above shows why the attempt failed, do not repeat that.\n- The rules are the same as before: follow the repository's conventions and the plan's scope, add or update tests for the change and run them along with the build/lint the repository's CI uses, and commit in coherent commits. Do not push and do not open a pull request.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Develop: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nSave `devSummary` with set_loop_variable (markdown), then end with READY_FOR_REVIEW, or with NEEDS_HUMAN and the question, options and your recommendation above it, alone on the last line."
+        "prompt": "Your previous attempt at this step ended before you replied: the agent process failed. This is what was reported, with whatever you had written up to then:\n\n{{Node.Input}}\n\nYou are the DEVELOPER for this work item. Whatever you had already edited or committed in the worktree is still there.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to continue\n- Start with git status and git log against the merge-base with `origin/<base branch>` (`baseBranchOverride` of the work item in get_workitem if set, otherwise the repository's default branch) to see what is already done, then finish what is left. Do not start over and do not redo work that is committed.\n- If this session holds earlier messages (reviewer findings, a decision from the human, pull-request activity), they still apply: pick up the one you were working on. Read pull-request activity again with get_pr_review if you were handling it.\n- If the report above shows why the attempt failed, do not repeat that.\n- The rules are the same as before: follow the repository's conventions and the plan's scope, add or update tests for the change and run them along with the build/lint the repository's CI uses, and commit in coherent commits. Do not push and do not open a pull request.\n\n## Problems for the retro\nIf the harness got in your way (a missing tool, a flaky or slow check, a failing ILD tool, unclear instructions), append one line to the loop variable `problems` with append_loop_variable: \"Develop: what happened, what it cost, what would prevent it\". Never a secret.\n\n## Reply\nSave `devSummary` with set_loop_variable (markdown), then end with READY_FOR_REVIEW, or with NEEDS_HUMAN and the question, options and your recommendation above it, alone on the last line.",
+        "__group": {
+          "id": "develop",
+          "name": "Develop",
+          "collapsed": true
+        }
       }
     },
     {
@@ -1076,18 +1240,14 @@
       "label": "Plan",
       "config": {
         "__pos": {
-          "x": 715,
-          "y": 150
+          "x": 664,
+          "y": 201
         },
         "prompt": "{{Node.Input}}",
         "aiProviderTag": "Planner",
         "useSession": true,
         "sessionPlaceholder": "planner",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*PLAN_READY([^\\w]|$)",
@@ -1111,7 +1271,12 @@
           {
             "name": "needs_human"
           }
-        ]
+        ],
+        "__group": {
+          "id": "plan",
+          "name": "Plan",
+          "collapsed": true
+        }
       }
     },
     {
@@ -1120,8 +1285,8 @@
       "label": "PR Failed",
       "config": {
         "__pos": {
-          "x": 2405,
-          "y": 1350
+          "x": 1360,
+          "y": 244
         },
         "inputLabel": "The pull request description (not used when you choose try_again)",
         "prompt": "The pull request step failed:\n\n{{Node.Input}}\n\nIf the description is too long for the provider, write a shorter one and choose Answer: your answer becomes the pull request description and the step runs again. Otherwise choose try_again to run the step again as it is.",
@@ -1141,7 +1306,12 @@
             "name": "try_again",
             "color": "#b45309"
           }
-        ]
+        ],
+        "__group": {
+          "id": "pr-feedback",
+          "name": "PR feedback",
+          "collapsed": true
+        }
       }
     }
   ],

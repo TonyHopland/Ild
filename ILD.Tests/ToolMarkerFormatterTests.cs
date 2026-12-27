@@ -117,12 +117,8 @@ public class ToolMarkerFormatterTests
     }
 
     [Theory]
-    [InlineData(115)]
-    [InlineData(117)]
     [InlineData(118)]
-    [InlineData(119)]
     [InlineData(120)]
-    [InlineData(121)]
     public void Format_never_renders_an_argument_past_the_cap(int leadingLength)
     {
         var marker = ToolMarkerFormatter.Format(

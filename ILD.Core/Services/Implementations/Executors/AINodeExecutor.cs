@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -39,13 +40,13 @@ public sealed class AINodeExecutor : INodeExecutor
         string WithPermissions(string prompt) => $"{PermissionsPrompt.ForRun(wi.Permissions)}\n\n{prompt}";
 
         // The resolution is shared with RemoteWorkItemCoordinator's resume gate,
-        // which must peek capacity on the same provider this executor claims a
+        // which must peek capacity on the same agent this executor claims a
         // slot against.
-        var (provider, providerError) = await AiNodeProviderResolver.ResolveAsync(
-            providerStore, cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
-        if (provider is null)
+        var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
+            providerStore, cfg.AiProviderTag, wi.AgentOverride);
+        if (agent is null)
         {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, providerError!);
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, agentError!);
             yield break;
         }
 
@@ -54,6 +55,15 @@ public sealed class AINodeExecutor : INodeExecutor
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, "No agent adapter registry");
             yield break;
         }
+        using var launch = await AiAgentLaunch.BeginAsync(
+            providerStore, sp.GetRequiredService<IAiUsageLeases>(), agent, ctx.CancellationToken);
+        if (launch is null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"AI agent '{agent.Name}' was deleted");
+            yield break;
+        }
+        agent = launch.Agent;
+        var provider = AiAgentSettings.Merge(agent, registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         IAgentAdapter? adapter = null;
         string? adapterError = null;
         try { adapter = registry.ResolveForProvider(provider)(); }
@@ -102,12 +112,14 @@ public sealed class AINodeExecutor : INodeExecutor
             }
         }
 
-        var providerId = provider.Id;
-        if (concurrency is not null && !concurrency.TryEnter(providerId, provider.Parallelism))
+        var slot = AiSlot.For(agent);
+        if (concurrency is not null && !concurrency.TryEnter(slot))
         {
-            yield return new NodeOutcome.WaitingIld($"AI provider '{provider.Name}' at capacity");
+            yield return new NodeOutcome.WaitingIld($"AI agent '{agent.Name}' at capacity");
             yield break;
         }
+        // Released as soon as the launch ends; the using covers every way out before that.
+        using var held = new HeldSlot(concurrency, slot);
 
         // The session-id capture and note-clear writes run in their own DI
         // scopes: the first fires on the adapter's stream task (concurrent with
@@ -255,21 +267,22 @@ public sealed class AINodeExecutor : INodeExecutor
         }
         finally
         {
+            held.Dispose();
+            launch.Dispose();
+            feeds.Dispose();
             if (agentToken is not null)
                 await sp.GetRequiredService<IAgentTokenService>().RevokeAsync(agentToken.TokenId, CancellationToken.None);
-            feeds.Dispose();
-            concurrency?.Exit(providerId);
         }
 
         if (fellBackReason is not null)
             yield return new NodeOutcome.ResumeFellBack(fellBackReason);
 
+        // Stamp the agent onto the usage so the node row records which
+        // one ran it — even when the CLI reported no tokens. Adapters
+        // leave AiProvider null; the executor owns that identity.
+        var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = agent.Name };
         if (result.Success)
         {
-            // Stamp the provider onto the usage so the node row records which
-            // provider ran it — even when the CLI reported no tokens. Adapters
-            // leave AiProvider null; the executor owns the provider identity.
-            var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = provider.Name };
             // Parenthesised deliberately: `??` binds looser than `&&`, so the
             // unbracketed form collapsed to `cfg.UseSession` alone and could
             // bind a null placeholder or a null session id.
@@ -327,14 +340,21 @@ public sealed class AINodeExecutor : INodeExecutor
                     ? parsed
                     : (DateTime?)null;
                 yield return new NodeOutcome.Interrupted(
-                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error, result.Output), result.Output, resetAt);
+                    InterruptedReason(ctx.Run.CurrentAiSessionId, result), AdapterFailureText.WithoutCliTag(result.Output), resetAt, usage);
                 yield break;
             }
             var error = AiFailureClassifier.IsResumeMarkerMissing(result.Error)
                 ? "The agent session could not be resumed with that answer. Send a text answer or restart the node."
-                : result.Error ?? "AI adapter failed";
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination);
+                : AdapterFailureText.WithoutCliTag(result.Error) ?? "The AI agent failed.";
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, AdapterFailureText.WithoutCliTag(result.Output), result.Termination, usage);
         }
+    }
+
+    private sealed class HeldSlot(IAiProviderConcurrencyTracker? tracker, AiSlot slot) : IDisposable
+    {
+        private IAiProviderConcurrencyTracker? _tracker = tracker;
+
+        public void Dispose() => Interlocked.Exchange(ref _tracker, null)?.Exit(slot);
     }
 
     private static async Task<IReadOnlyList<PromptVariableSize>?> PromptVariableSizesAsync(IServiceProvider sp, Guid runId, string? template)
@@ -348,25 +368,29 @@ public sealed class AINodeExecutor : INodeExecutor
 
     /// <summary>
     /// What the parked run tells the human, which is really one thing: what
-    /// pressing Resume will do. With a captured session it continues the same
+    /// pressing Resume will do, after what to fix when nothing was launched. With a captured session it continues the same
     /// agent conversation; without one (throttled before the session started, or
     /// the capture write was lost) it re-runs the node from scratch. A throttle
     /// parks either way — the value the park buys is control over <em>when</em>
     /// the next attempt fires, and that survives losing the session.
     /// </summary>
-    private static string InterruptedReason(string? sessionId, string? adapterError, string? output = null)
+    private static string InterruptedReason(string? sessionId, NodeExecutionResult result)
     {
+        var adapterError = AdapterFailureText.WithoutCliTag(result.Error)?.Trim();
         // A login that is missing is not a throttle: say what to do, and that Resume works once it is done.
         if (ProviderSignIn.IsNotSignedIn(adapterError))
-            return $"{adapterError!.Trim()} Then press Resume to run this node again.";
-        if (ProviderSignIn.IsNotSignedIn(output))
-            return "The provider was signed out while this node ran — sign in under AI Providers (its terminal or its API key), then press Resume to run this node again.";
-        var message = string.IsNullOrWhiteSpace(sessionId)
-            ? "Provider throttled before the session started — Resume will restart this node from the beginning."
-            : "Provider throttled this AI node — Resume will continue the same agent session where it left off.";
+            return $"{adapterError} Then press Resume to run this node again.";
+        if (ProviderSignIn.IsNotSignedIn(result.Output))
+            return "The provider was signed out while this node ran — sign in under Settings → AI Providers (its Sign in button or its API key), then press Resume to run this node again.";
+        if (result.Refused)
+            return $"{adapterError} Fix that, then press Resume to run this node again.";
+        var resume = string.IsNullOrWhiteSpace(sessionId)
+            ? "Resume runs this node again from the beginning."
+            : "Resume continues the same agent session where it left off.";
+        var message = $"The AI provider interrupted this node. {resume}";
         return string.IsNullOrWhiteSpace(adapterError)
             ? message
-            : $"{message} (adapter: {adapterError.Trim()})";
+            : $"{message} The provider said: {adapterError}";
     }
 
     /// <summary>

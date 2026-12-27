@@ -26,7 +26,7 @@ public class AgentAdaptersControllerTests
     }
 
     [Fact]
-    public void The_registered_adapters_offer_codex_with_an_optional_model_and_the_mcp_and_extra_argument_fields()
+    public void The_registered_adapters_offer_codex_with_an_optional_model_and_the_extra_argument_field()
     {
         using var provider = RegisteredAdapters();
         var controller = new AgentAdaptersController(provider.GetRequiredService<IAgentAdapterRegistry>());
@@ -34,7 +34,7 @@ public class AgentAdaptersControllerTests
         var listed = (AgentAdapterDescriptor[])Assert.IsType<OkObjectResult>(controller.GetSupportedProviderTypes()).Value!;
         Assert.Equal(AdapterModelSupport.Optional, Assert.Single(listed, a => a.Type == "codex").ModelSupport);
         var schema = (ConfigFieldDescriptor[])Assert.IsType<OkObjectResult>(controller.GetConfigSchema("Codex")).Value!;
-        Assert.Equal(["customMcpServersJson", "extraArgs"], schema.Select(f => f.Name).Order());
+        Assert.Equal(["extraArgs"], schema.Select(f => f.Name));
     }
 
     private static ServiceProvider RegisteredAdapters()
@@ -64,6 +64,8 @@ public class AgentAdaptersControllerTests
         Assert.Equal("Copilot", listed["copilot"].DisplayName);
         Assert.Equal("Codex", listed["codex"].DisplayName);
         Assert.Equal("Antigravity", listed["agy"].DisplayName);
+
+        Assert.Equal(["opencode"], listed.Values.Where(a => !a.CanSignIn).Select(a => a.Type));
 
         // The BYO-endpoint types sign in with a Base URL and API key, not through a CLI.
         Assert.Null(listed["opencode"].CliAuth);

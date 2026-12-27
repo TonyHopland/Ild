@@ -23,7 +23,7 @@ namespace ILD.McpServer.Tools;
 /// </para>
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentCurrentLoopController</c>) they call.
 /// </summary>
 [McpServerToolType]
 [RunOrChatScoped]

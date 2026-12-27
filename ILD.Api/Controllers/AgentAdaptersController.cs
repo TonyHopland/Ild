@@ -18,9 +18,8 @@ public class AgentAdaptersController : ControllerBase
 
     /// <summary>
     /// Every registered provider type with what its adapter declares about a
-    /// model selector and how its CLI signs in, so the AI Providers form can offer
-    /// the Model field — and mark it required or optional — and the login note for
-    /// a type no provider has been created for yet.
+    /// model selector and how its CLI signs in, so the AI Providers form can say that
+    /// a type needs a model, and show its login note, before a provider of it exists.
     /// </summary>
     [HttpGet]
     public IActionResult GetSupportedProviderTypes()
@@ -29,7 +28,9 @@ public class AgentAdaptersController : ControllerBase
             .Select(type =>
             {
                 var traits = _registry.GetTraits(type);
-                return new AgentAdapterDescriptor(type, _registry.GetModelSupport(type), traits.DisplayName, traits.CliAuth);
+                // What a provider with no key and no URL would use says whether ILD keeps a login of the CLI's own.
+                var canSignIn = _registry.GetCredentialPath(new AiProvider { Type = type }) is not null;
+                return new AgentAdapterDescriptor(type, _registry.GetModelSupport(type), traits.DisplayName, traits.CliAuth, canSignIn);
             })
             .ToArray();
         return Ok(adapters);

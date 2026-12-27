@@ -1,5 +1,4 @@
 using ILD.Tests.Fakes;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -24,14 +23,10 @@ public sealed class WorkItemReorderTests : IDisposable
 
     public WorkItemReorderTests()
     {
-        _mgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object,
-            _db.Providers,
-            new Mock<IEventLogService>().Object,
-            _db.LoopRuns,
-            _db.ServerClient,
-            _db.ServerOptions, TestActors.Instance,
-            notifier: _notifier.Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        _mgr = new WorkItemManagerBuilder(_db)
+        {
+            Notifier = _notifier.Object,
+        }.Build();
     }
 
     public void Dispose() => _db.Dispose();

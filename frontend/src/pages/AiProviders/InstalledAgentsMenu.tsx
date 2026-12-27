@@ -68,7 +68,7 @@ export default function InstalledAgentsMenu() {
       );
     } catch (error) {
       console.error("Failed to load coding agents:", error);
-      if (seq === readSeq.current) setLoadError("Could not load the installed agents.");
+      if (seq === readSeq.current) setLoadError("Could not load the installed agent CLIs.");
     }
   }, []);
 
@@ -187,7 +187,7 @@ export default function InstalledAgentsMenu() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        Installed agents
+        Installed agent CLIs
         <Icon
           name="chevronDown"
           size={14}
@@ -197,7 +197,7 @@ export default function InstalledAgentsMenu() {
       {open && (
         <>
           <div className="ap-popover-backdrop" onClick={() => setOpen(false)} />
-          <div className="ap-popover" role="dialog" aria-label="Installed agents">
+          <div className="ap-popover" role="dialog" aria-label="Installed agent CLIs">
             <p className="ap-popover-note">
               Pi, OpenCode, Claude Code, GitHub Copilot, Codex and Antigravity live on the
               persistent <code>/data</code> volume. All but Antigravity update themselves once a
@@ -214,7 +214,7 @@ export default function InstalledAgentsMenu() {
         title={`Roll back ${confirming?.displayName ?? ""}?`}
         message={
           confirming
-            ? `Switch ${confirming.displayName} back to ${confirming.previousVersion} now. This takes effect immediately, even while the agent is in use; runs already going keep the version they started with. Automatic updates will then skip ${confirming.installedVersion} and anything older, until a newer version is out or you update by hand.`
+            ? `Switches to ${confirming.previousVersion} now, even while in use; runs already going keep their version. Automatic updates then skip ${confirming.installedVersion} and older until you update by hand or a newer version is out.`
             : ""
         }
         confirmText="Roll back"

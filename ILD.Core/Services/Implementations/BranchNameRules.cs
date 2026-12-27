@@ -88,33 +88,53 @@ public static class BranchNameRules
 
     /// <summary>
     /// Why a work item's custom branch name or base branch cannot be used, or null when each is absent or legal.
-    /// The branch name is checked first. Asking to use an existing branch needs a branch name to
-    /// name it: the one given, or, when none is given, <paramref name="storedBranchName"/>.
+    /// The branch name is checked first.
     /// </summary>
-    public static string? ValidateOverrides(
-        string? branchNameOverride, string? baseBranchOverride, bool? useExistingBranch = null, string? storedBranchName = null)
+    public static string? ValidateOverrides(string? branchNameOverride, string? baseBranchOverride)
     {
         if (Normalize(branchNameOverride) is { } branchName && Validate(branchName) is { } branchError)
             return branchError;
         if (Normalize(baseBranchOverride) is { } baseBranch && Validate(baseBranch, BaseBranchSubject) is { } baseError)
             return baseError;
-        if (useExistingBranch == true && Normalize(branchNameOverride ?? storedBranchName) is null)
-            return "useExistingBranch needs a branchNameOverride naming the branch to continue.";
         return null;
     }
 
+    /// <summary>The default branch runs go by: the repository's stored one, or <c>main</c> when it has none.</summary>
+    public static string EffectiveDefaultBranch(string? stored) => Normalize(stored) ?? "main";
+
     /// <summary>
-    /// <see cref="ValidateOverrides"/> for an edit of an existing item, where a branch name that is not sent is the
-    /// one the item already has: that name is only looked up when the flag needs it.
+    /// Why a custom branch name may not be the branch of a run: a run pushes to it, so it is neither the base branch
+    /// nor the repository's default branch.
+    /// </summary>
+    public static string? RefuseReservedBranch(string? branchNameOverride, string? baseBranchOverride, string? defaultBranch)
+    {
+        if (Normalize(branchNameOverride) is not { } name)
+            return null;
+        var reserved = name == Normalize(baseBranchOverride) ? "base branch"
+            : name == EffectiveDefaultBranch(defaultBranch) ? "repository's default branch"
+            : null;
+        return reserved is null
+            ? null
+            : $"Branch name cannot be `{name}`, the {reserved}: a run would push straight to it.";
+    }
+
+    /// <summary>
+    /// <see cref="ValidateOverrides"/> and <see cref="RefuseReservedBranch"/> for an edit of an existing item, where a
+    /// field that is not sent is the one the item already has.
     /// </summary>
     public static async Task<string?> ValidateEditAsync(
-        Interfaces.IWorkItemManager workItems, string workItemId,
-        string? branchNameOverride, string? baseBranchOverride, bool? useExistingBranch)
+        Interfaces.IWorkItemManager workItems, Func<Guid, Task<string?>> defaultBranchOf, string workItemId,
+        string? branchNameOverride, string? baseBranchOverride, Guid? repositoryId = null)
     {
-        var storedBranchName = useExistingBranch == true && branchNameOverride is null
-            ? (await workItems.GetWorkItemAsync(workItemId))?.BranchNameOverride
-            : null;
-        return ValidateOverrides(branchNameOverride, baseBranchOverride, useExistingBranch, storedBranchName);
+        if (ValidateOverrides(branchNameOverride, baseBranchOverride) is { } error)
+            return error;
+        if (branchNameOverride is null && baseBranchOverride is null && repositoryId is null)
+            return null;
+        if (await workItems.GetWorkItemAsync(workItemId) is not { } item)
+            return null;
+        var defaultBranch = (repositoryId ?? item.RepositoryId) is { } id ? await defaultBranchOf(id) : null;
+        return RefuseReservedBranch(
+            branchNameOverride ?? item.BranchNameOverride, baseBranchOverride ?? item.BaseBranchOverride, defaultBranch);
     }
 
     /// <summary>The subject mid-sentence, e.g. "a branch name".</summary>

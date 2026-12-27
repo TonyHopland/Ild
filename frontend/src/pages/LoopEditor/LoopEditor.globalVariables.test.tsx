@@ -7,7 +7,7 @@ import { EdgeType, NodeType, RecoveryPolicy } from "../../types";
 // The prompt editors offer the global variables that exist when the editor opens.
 // They are a convenience: when they cannot be loaded, the editor still works.
 
-const { loopTemplateService, aiProviderService, globalVariableService } = vi.hoisted(() => ({
+const { loopTemplateService, aiAgentService, globalVariableService } = vi.hoisted(() => ({
   loopTemplateService: {
     getAll: vi.fn(),
     validate: vi.fn(),
@@ -15,7 +15,7 @@ const { loopTemplateService, aiProviderService, globalVariableService } = vi.hoi
     update: vi.fn(),
     getNodeOutputs: vi.fn(),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
   globalVariableService: { getAll: vi.fn() },
 }));
 
@@ -30,7 +30,7 @@ vi.mock("../../hooks/useSignalR", () => ({
 
 vi.mock("../../services/auth", () => ({
   loopTemplateService,
-  aiProviderService,
+  aiAgentService,
   globalVariableService,
 }));
 
@@ -75,7 +75,7 @@ async function typeInAiPrompt(text: string) {
   loopTemplateService.getAll.mockResolvedValue([template]);
   loopTemplateService.validate.mockResolvedValue({ valid: true, errors: [] });
   loopTemplateService.getNodeOutputs.mockResolvedValue({});
-  aiProviderService.getAll.mockResolvedValue([]);
+  aiAgentService.getAll.mockResolvedValue([]);
 
   render(
     <MemoryRouter initialEntries={["/loop-editor/tpl-1"]}>

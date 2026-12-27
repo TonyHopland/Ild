@@ -72,7 +72,7 @@ public class WorktreePreviewServiceNetworkModeTests : IDisposable
                   {
                     "name": "web",
                     "port": "web",
-                    "suggestedPort": {{FindFreePort()}},
+                    "suggestedPort": {{PreviewPorts.FindFreePort()}},
                     "command": "{{Record}}web.out; PORT=${PORT} {{server}}",
                     "healthUrl": "http://127.0.0.1:${PORT}/"
                   }
@@ -162,14 +162,5 @@ public class WorktreePreviewServiceNetworkModeTests : IDisposable
 
         AssertProxy(true, Written("install.out"));
         AssertProxy(true, Written("web.out"));
-    }
-
-    private static int FindFreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

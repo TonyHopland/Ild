@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ILD.Data.Entities;
 
+/// <summary>The login and the default settings of the <see cref="AiAgent"/>s under it.</summary>
 public class AiProvider : IHasUpdatedAt
 {
     [Key]
@@ -23,21 +24,33 @@ public class AiProvider : IHasUpdatedAt
     [MaxLength(1024)]
     public string? ApiKey { get; set; }
 
-    [Required]
-    [MaxLength(256)]
+    /// <summary>The CLI's own settings as one JSON, under its own names: the defaults of this provider's agents.</summary>
+    public string? Settings { get; set; }
+
+    /// <summary>A setting from before <see cref="Settings"/> that could not be converted into them, kept until it is saved over.</summary>
+    public string? Unconverted { get; set; }
+
+    /// <summary>The model the settings name. Filled for a launch, never stored.</summary>
+    [NotMapped]
     public string Model { get; set; } = string.Empty;
 
-    public bool IsDefault { get; set; }
+    /// <summary>On the copy made for an agent's launch: why nothing is started for it. Never stored.</summary>
+    [NotMapped]
+    public string? LaunchRefused { get; set; }
+
+    /// <summary>The model from before <see cref="Settings"/>, until the conversion reads it.</summary>
+    [Required]
+    [MaxLength(256)]
+    [Column("Model")]
+    public string LegacyModel { get; set; } = string.Empty;
 
     /// <summary>
-    /// Max concurrent AI node executions allowed against this provider.
+    /// Max concurrent AI node executions across all this provider's agents.
     /// 0 means unlimited.
     /// </summary>
     public int Parallelism { get; set; }
 
     public string? Config { get; set; }
-
-    public List<AiProviderTag> Tags { get; set; } = new();
 
     public DateTime CreatedAt { get; set; }
 

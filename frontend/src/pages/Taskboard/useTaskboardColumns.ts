@@ -51,6 +51,14 @@ function sameMembership(a: ColumnState, b: ColumnState): boolean {
   );
 }
 
+/** The server's counts of the items a column marks, whatever is loaded of it. */
+export interface ColumnCounts {
+  /** Queued items this ILD cannot start. */
+  cannotStart?: number;
+  /** Items waiting for a person that another ILD holds. */
+  waitingElsewhere?: number;
+}
+
 interface ColumnFetch {
   skip: number;
   take: number;
@@ -83,8 +91,15 @@ interface ColumnFetch {
  * or a page, whichever is less: one that does after a live change, a counts
  * refresh or a read that left cards out has its first page read again.
  */
-export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: string) => void) {
+export function useTaskboardColumns(
+  filter: TaskboardFilter,
+  onError: (message: string) => void,
+  /** Holds back the first read. */
+  enabled = true,
+) {
   const [columns, setColumns] = useState<TaskboardColumns>(emptyColumns);
+  // What the server counts beyond each status, once read; absent from one that does not.
+  const [counted, setCounted] = useState<ColumnCounts>({});
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const boardRef = useRef(columns);
   const filterRef = useRef(filter);
@@ -181,6 +196,12 @@ export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: 
         .getCounts(listFilter(filterRef.current))
         .then((totals) => {
           if (generation !== generationRef.current) return;
+          const { cannotStart, waitingElsewhere } = totals;
+          setCounted((had) =>
+            had.cannotStart === cannotStart && had.waitingElsewhere === waitingElsewhere
+              ? had
+              : { cannotStart, waitingElsewhere },
+          );
           const board = boardRef.current;
           const next = { ...board };
           for (const key of COLUMNS) {
@@ -296,8 +317,9 @@ export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: 
           refill: false,
         });
       }
+      requestCountsRefresh();
     },
-    [show, fetchColumn],
+    [show, fetchColumn, requestCountsRefresh],
   );
 
   const loadMore = useCallback(
@@ -339,8 +361,8 @@ export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: 
   }
   useEffect(() => {
     filterRef.current = applied;
-    reloadAll({ windowed: false });
-  }, [applied, reloadAll]);
+    if (enabled) reloadAll({ windowed: false });
+  }, [applied, enabled, reloadAll]);
 
   // Nothing started by this board lands after it is gone.
   useEffect(
@@ -352,6 +374,7 @@ export function useTaskboardColumns(filter: TaskboardFilter, onError: (message: 
 
   return {
     columns,
+    counted,
     isInitialLoading,
     reloadAll,
     loadMore,

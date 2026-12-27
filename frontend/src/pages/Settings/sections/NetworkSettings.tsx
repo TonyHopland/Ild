@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useSharedWorkItemHub } from "../../../hooks/useWorkItemHub";
+import { useLatest } from "../../../hooks/useLatest";
 import {
   aiProviderService,
   networkService,
@@ -30,22 +31,22 @@ const MODES: { value: NetworkMode; label: string; help: string }[] = [
   {
     value: "off",
     label: "Off",
-    help: "Neither list is in effect. Agents connect directly, to any host, any port and any protocol (SSH, UDP and raw TCP too), with no proxy, and nothing is logged except what goes through a forward.",
+    help: "Agents bypass the proxy, so no rule is in effect.",
   },
   {
     value: "monitor",
     label: "Monitor",
-    help: "Every destination is logged and nothing is blocked. Neither list is in effect.",
+    help: "Every destination is logged and no rule is in effect. Protected destinations, ILD's loopback and other runs' networks are still refused.",
   },
   {
     value: "whitelist",
     label: "Whitelist",
-    help: "Only hosts on the allow list are reachable; everything else is refused.",
+    help: "Only hosts on the Whitelist are reachable; everything else is refused.",
   },
   {
     value: "blacklist",
     label: "Blacklist",
-    help: "Hosts on the block list are refused; everything else is reachable.",
+    help: "Hosts on the Blacklist are refused; everything else is reachable.",
   },
 ];
 
@@ -176,6 +177,29 @@ function useGuardedList<T extends { id: string }>(
 }
 
 /**
+ * A single value read from the server: only the latest read is applied. `drop`
+ * discards the reads in flight, for a change made here that they predate.
+ */
+function useLatestRead<T>(read: () => Promise<T>, apply: (value: T) => void) {
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const mine = ++seq.current;
+    try {
+      const value = await read();
+      if (mine === seq.current) apply(value);
+    } catch {
+      // The value shown stays.
+    }
+  }, [read, apply]);
+  const drop = useCallback(() => {
+    seq.current++;
+  }, []);
+  return { refresh, drop };
+}
+
+const readMode = () => settingsService.get(NetworkSettingKeys.Mode);
+
+/**
  * The Network page: the mode, one table of rules for both lists, the forwards
  * that carry traffic no proxy can read, and the live destination log the rules
  * are usually written from. Everything updates in place from the hub, so a click
@@ -188,6 +212,13 @@ export default function NetworkSettings() {
   const runId = searchParams.get("runId") ?? "";
   const chatId = searchParams.get("chatId") ?? "";
   const [workItemDraft, setWorkItemDraft] = useState(workItemId);
+  const typedWorkItemIdsRef = useRef<string[]>([]);
+  // A link from elsewhere arrives with a filter; it is the log that was asked for.
+  const [linkedToLog] = useState(() => Boolean(runId || chatId || workItemId));
+  const [topRead, setTopRead] = useState(false);
+  const [logRead, setLogRead] = useState(false);
+  const logCardRef = useRef<HTMLElement>(null);
+  const scrolledToLogRef = useRef(false);
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [mode, setMode] = useState<NetworkMode | null>(null);
   const [confirmingOff, setConfirmingOff] = useState(false);
@@ -214,6 +245,8 @@ export default function NetworkSettings() {
   const refreshRequestRef = useRef(0);
   const logGenerationRef = useRef(0);
   const [providers, setProviders] = useState<AiProvider[]>([]);
+  // Only a list that was read says a provider it does not hold has been deleted.
+  const [providersRead, setProvidersRead] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [forwardError, setForwardError] = useState<string | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
@@ -243,30 +276,36 @@ export default function NetworkSettings() {
     setForwardError,
     "Failed to load the forwards.",
   );
-  const refreshProtected = useCallback(async () => {
+  const protectedList = useGuardedList(
+    networkService.getProtected,
+    setProtectedDestinations,
+    setProtectedError,
+    "Failed to load the protected destinations.",
+  );
+  const refreshProtected = protectedList.refresh;
+
+  const toggleProtected = async (id: string, enabled: boolean) => {
     try {
-      setProtectedDestinations(await networkService.getProtected());
+      protectedList.replace(await networkService.setProtected(id, enabled));
       setProtectedError(null);
     } catch (err) {
-      setProtectedError(describeError(err, "Failed to load the protected destinations."));
+      // Read first: a read that lands clears the error.
+      await refreshProtected();
+      setProtectedError(describeError(err, "Failed to change the protection."));
     }
-  }, []);
-
-  const toggleProtected = useCallback(
-    async (id: string, enabled: boolean) => {
-      try {
-        const updated = await networkService.setProtected(id, enabled);
-        setProtectedDestinations((prev) => prev.map((d) => (d.id === id ? updated : d)));
-        setProtectedError(null);
-      } catch (err) {
-        setProtectedError(describeError(err, "Failed to change the protection."));
-        await refreshProtected();
-      }
-    },
-    [refreshProtected],
-  );
+  };
   const refreshEntries = entryList.refresh;
   const refreshForwards = forwardList.refresh;
+
+  const { refresh: refreshStatus } = useLatestRead(networkService.getStatus, setStatus);
+  const applyMode = useCallback((s: { value: string }) => setMode(parseMode(s.value)), []);
+  const { refresh: refreshMode, drop: dropModeReads } = useLatestRead(readMode, applyMode);
+  // The forwards go with the policy: their listener set and the verdict on each
+  // destination both move with the lists and the mode.
+  const refreshPolicy = useCallback(
+    () => Promise.all([refreshEntries(), refreshForwards(), refreshProtected(), refreshMode()]),
+    [refreshEntries, refreshForwards, refreshProtected, refreshMode],
+  );
 
   const refreshLog = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -286,8 +325,10 @@ export default function NetworkSettings() {
       setLogError(null);
       setLog(page.entries.map(normalizeLogEntry));
       setHasOlder(page.hasMore);
+      setLogRead(true);
     } catch (err) {
       if (request === refreshRequestRef.current) {
+        setLogRead(true);
         setLoadingOlder(false);
         setLogError(describeError(err, "Failed to load the network log."));
       }
@@ -342,57 +383,71 @@ export default function NetworkSettings() {
       { replace: true },
     );
 
-  useEffect(() => setWorkItemDraft(workItemId), [workItemId]);
+  const typeWorkItemFilter = (text: string) => {
+    setWorkItemDraft(text);
+    const next = text.trim();
+    if (
+      next === (typedWorkItemIdsRef.current[typedWorkItemIdsRef.current.length - 1] ?? workItemId)
+    )
+      return;
+    typedWorkItemIdsRef.current.push(next);
+    setLogFilterParam("workItemId", next);
+  };
+
+  // The URL can lag behind typing, so only a change made from elsewhere replaces the text.
+  useEffect(() => {
+    const typed = typedWorkItemIdsRef.current.indexOf(workItemId);
+    if (typed >= 0) {
+      const caughtUp =
+        typedWorkItemIdsRef.current[typedWorkItemIdsRef.current.length - 1] === workItemId;
+      typedWorkItemIdsRef.current.splice(0, caughtUp ? Infinity : typed + 1);
+      return;
+    }
+    typedWorkItemIdsRef.current = [];
+    setWorkItemDraft(workItemId);
+  }, [workItemId]);
 
   useEffect(() => {
-    void networkService
-      .getStatus()
-      .then(setStatus)
-      .catch(() => {});
-    void settingsService
-      .get(NetworkSettingKeys.Mode)
-      .then((s) => {
-        setMode(parseMode(s.value));
-      })
-      .catch(() => {});
-    void aiProviderService
-      .getAll()
-      .then(setProviders)
-      .catch(() => {});
-    void refreshEntries();
-    void refreshForwards();
-    void refreshProtected();
-  }, [refreshEntries, refreshForwards, refreshProtected]);
+    void Promise.all([
+      refreshStatus(),
+      refreshPolicy(),
+      aiProviderService
+        .getAll()
+        .then((all) => {
+          setProviders(all);
+          setProvidersRead(true);
+        })
+        .catch(() => {}),
+    ]).then(() => setTopRead(true));
+  }, [refreshStatus, refreshPolicy]);
+
+  // Waits for what is above the log, which would otherwise push it back out of view.
+  useEffect(() => {
+    if (!linkedToLog || !topRead || !logRead || scrolledToLogRef.current) return;
+    scrolledToLogRef.current = true;
+    logCardRef.current?.scrollIntoView?.({ block: "start" });
+  }, [linkedToLog, topRead, logRead]);
 
   useEffect(() => {
     void refreshLog();
   }, [refreshLog]);
 
-  const hasConnectedRef = useRef(false);
-  // Rows announced while the connection was down are lost for good, so each reconnect reads the log again.
-  useEffect(() => {
-    if (connectionState !== "connected") return;
-    if (!hasConnectedRef.current) {
-      hasConnectedRef.current = true;
-      return;
-    }
+  // What was announced while the connection was down is lost for good, so every
+  // connection reads the page again, unless the mount's own reads ran under it.
+  const rereadRef = useLatest(() => {
     void refreshLog();
-  }, [connectionState, refreshLog]);
+    void refreshPolicy();
+    void refreshStatus();
+  });
+  const readUnderRef = useRef(connectionState);
+  useEffect(() => {
+    if (readUnderRef.current === connectionState) return;
+    readUnderRef.current = connectionState;
+    if (connectionState === "connected") rereadRef.current();
+  }, [connectionState, rereadRef]);
 
   useEffect(() => {
-    // The forwards ride on the same event: their listener set and the verdict on
-    // each destination both move with the lists and the mode.
-    const onPolicyChanged = () => {
-      void refreshEntries();
-      void refreshForwards();
-      void refreshProtected();
-      void settingsService
-        .get(NetworkSettingKeys.Mode)
-        .then((s) => {
-          setMode(parseMode(s.value));
-        })
-        .catch(() => {});
-    };
+    const onPolicyChanged = () => void refreshPolicy();
     const onLogAppended = (message: { payload: NetworkLogEntry }) => {
       const entry = normalizeLogEntry(message.payload);
       if (runId && entry.runId !== runId) return;
@@ -416,17 +471,7 @@ export default function NetworkSettings() {
       off("NetworkLogAppended", onLogAppended);
       off("NetworkLogCleared", onLogCleared);
     };
-  }, [
-    on,
-    off,
-    refreshEntries,
-    refreshForwards,
-    refreshProtected,
-    refreshLog,
-    runId,
-    chatId,
-    workItemId,
-  ]);
+  }, [on, off, refreshPolicy, refreshLog, runId, chatId, workItemId]);
 
   const showProtected = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -435,6 +480,7 @@ export default function NetworkSettings() {
 
   const changeMode = async (next: NetworkMode) => {
     const previous = mode;
+    dropModeReads();
     setMode(next);
     setModeError(null);
     try {
@@ -442,6 +488,8 @@ export default function NetworkSettings() {
     } catch (err) {
       setMode(previous);
       setModeError(describeError(err, "Failed to change the mode."));
+      // The value put back may be outdated, and a read in flight was dropped.
+      void refreshMode();
       return;
     }
     if (next === "whitelist" && previous !== "whitelist") void warnAboutUnallowed();
@@ -647,14 +695,14 @@ export default function NetworkSettings() {
       )}
       {mode === "off" && (
         <div className="net-banner">
-          <strong>Network mode is Off.</strong> Agents launched in it connect directly and can reach
-          any host, with no proxy, and only their connections through a forward are logged.
+          <strong>Network mode is Off.</strong> Agents connect directly, to any host and over any
+          protocol (SSH and UDP too), and only forwards are logged.
           {contained && (
             <>
               {" "}
-              In a run's container or pod that is a route out of the run itself, so every process of
-              that run can use it while it is attached, and the Protected destinations do not apply:
-              agents can reach ILD's database, the WorkItem Server and the Kubernetes API directly.
+              In a run's container or pod every process of that run can use this route, and
+              Protected destinations don't apply: agents can reach ILD's database, the WorkItem
+              Server and the Kubernetes API.
             </>
           )}
         </div>
@@ -663,9 +711,8 @@ export default function NetworkSettings() {
         <div className="net-banner" role="status">
           <strong>Direct route:</strong>{" "}
           {routes.map((r) => (r.chat ? "all chats" : `run ${r.ownerId.slice(0, 8)}`)).join(", ")}. A
-          run keeps its direct route until the next agent launch after Off, and then only once no
-          process launched in Off is still running in it. Chats share one container, so one chat
-          launched in Off opens it for all of them.
+          run keeps it until an agent is launched after Off and nothing launched in Off is still
+          running. Chats share one container, so one chat opens it for all of them.
         </div>
       )}
       {listError && <div className="settings-error">{listError}</div>}
@@ -678,9 +725,8 @@ export default function NetworkSettings() {
           label="Mode"
           help={
             <>
-              {activeMode?.help} Switching to or from Off applies to the next agent launch; running
-              agents keep the network they started with. A change between Monitor, Whitelist and
-              Blacklist, or to a list, applies to the next connection; nothing needs a restart.
+              {activeMode?.help} A change to or from Off applies from the next agent launch; running
+              agents keep their network. Other changes apply to the next connection.
               {filtering && (
                 <>
                   {" "}
@@ -730,7 +776,7 @@ export default function NetworkSettings() {
       <ConfirmModal
         isOpen={confirmingOff}
         title="Turn the network proxy off?"
-        message="Agents launched from now on are not filtered: they connect directly and can reach any host, including your LAN and cloud metadata. Protected destinations do not apply to a direct connection, so they can also reach ILD's database, the WorkItem Server and the Kubernetes API. In a container or pod the route belongs to the whole run, not just the agent. Agents already running keep the network they started with."
+        message="Agents launched from now on connect directly to any host, including your LAN, cloud metadata, ILD's database, the WorkItem Server and the Kubernetes API. In a container or pod the whole run gets that route. Running agents keep their network."
         confirmText="Turn off"
         onCancel={() => setConfirmingOff(false)}
         onConfirm={() => {
@@ -750,20 +796,9 @@ export default function NetworkSettings() {
           <h3 className="settings-card-title">Rules</h3>
         </div>
         <p className="settings-card-note">
-          ILD ships no allow list. Run in Monitor, review the traffic log, then allow the hosts you
-          want. The Installers scope covers what a toolchain installer downloads while it installs a
-          run's tools, which no provider's rules apply to.
+          ILD ships with an empty Whitelist: run in Monitor, then allow hosts from the traffic log.
+          Installers rules cover toolchain downloads, which provider rules don&apos;t.
         </p>
-        {mode === "monitor" && (
-          <p className="settings-card-note">
-            Monitor blocks nothing, so no rule is in effect. Every destination is logged.
-          </p>
-        )}
-        {mode === "off" && (
-          <p className="settings-card-note">
-            Agents bypass the proxy, so no rule is in effect and only forwards are logged.
-          </p>
-        )}
         <div className="net-toolbar">
           <input
             type="search"
@@ -805,13 +840,8 @@ export default function NetworkSettings() {
           <h3 className="settings-card-title">Forwards</h3>
         </div>
         <p className="settings-card-note">
-          A named destination the orchestrator relays on loopback, for clients that cannot be
-          pointed at a proxy — databases, caches, mail. Point the client at{" "}
-          <code>127.0.0.1:&lt;local port&gt;</code>. In a run&apos;s container the
-          destination&apos;s own name and port also answer, so a TLS client can verify the host
-          name; in a Kubernetes pod, under <code>dotnet run</code> and for an IP address only the
-          loopback form exists. The rules above still decide whether the connection is made, and the
-          log below still records it under the destination&apos;s host name.
+          For clients that can&apos;t use a proxy, such as databases and mail: point them at{" "}
+          <code>127.0.0.1:&lt;local port&gt;</code>. The rules and the traffic log apply as usual.
         </p>
         {forwardError && <div className="settings-error">{forwardError}</div>}
         <ForwardTable
@@ -824,7 +854,7 @@ export default function NetworkSettings() {
         <AddForwardRow onAdd={addForward} />
       </section>
 
-      <section className="settings-card">
+      <section className="settings-card" ref={logCardRef}>
         <div className="settings-card-header">
           <h3 className="settings-card-title">Traffic log</h3>
           <div className="net-header-actions">
@@ -865,11 +895,7 @@ export default function NetworkSettings() {
             type="search"
             className="settings-input"
             value={workItemDraft}
-            onChange={(e) => setWorkItemDraft(e.target.value)}
-            onBlur={() => setLogFilterParam("workItemId", workItemDraft.trim())}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") setLogFilterParam("workItemId", workItemDraft.trim());
-            }}
+            onChange={(e) => typeWorkItemFilter(e.target.value)}
             placeholder="Work item id"
             aria-label="Filter the traffic log by work item"
           />
@@ -910,7 +936,7 @@ export default function NetworkSettings() {
               : "No destinations recorded yet."}
           </p>
         ) : (
-          <table className="net-table" aria-label="Traffic log">
+          <table className="net-table net-log" aria-label="Traffic log">
             <thead>
               <tr>
                 <th>When</th>
@@ -950,7 +976,8 @@ export default function NetworkSettings() {
                       {group.entry.installer
                         ? `Installer: ${group.entry.installer}`
                         : group.entry.aiProviderId
-                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ?? "—")
+                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ??
+                            (providersRead ? "Deleted provider" : "—"))
                           : "—"}
                       {group.entry.via === "gateway" && (
                         <span className="net-sub"> · via model gateway</span>
@@ -1060,12 +1087,14 @@ export default function NetworkSettings() {
           padding: 0 0.4rem 0.35rem;
         }
         .net-table td { padding: 0.45rem 0.4rem; border-top: 1px solid #2d2d44; color: #c0c0d0; vertical-align: top; }
+        .net-log td { vertical-align: baseline; }
         .net-row-idle { opacity: 0.55; }
         .net-idle-note { font-size: 0.7rem; color: #707090; margin-left: 0.4rem; }
         .net-host { font-family: monospace; color: #e0e0e0; }
         .net-port { color: #707090; }
         .net-sub { display: block; font-size: 0.72rem; color: #707090; }
-        td.net-sub, .net-sub .net-host { display: inline; font-size: 0.72rem; }
+        td.net-sub { display: table-cell; }
+        .net-sub .net-host { font-size: 0.72rem; }
         .net-count {
           margin-left: 0.4rem;
           padding: 0.05rem 0.35rem;

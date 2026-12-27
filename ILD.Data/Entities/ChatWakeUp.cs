@@ -7,7 +7,7 @@ namespace ILD.Data.Entities;
 /// database so a restart loses none. Rows pending for a chat (<see cref="DeliveredTurnId"/> null) are delivered
 /// together, oldest first, as one turn once the chat is idle; delivering stamps them with that turn's id.
 /// </summary>
-public class ChatWakeUp
+public class ChatWakeUp : IWorkItemRecord
 {
     [Key]
     public Guid Id { get; set; }
@@ -36,4 +36,10 @@ public class ChatWakeUp
 
     /// <summary>When the wake-up was delivered, kept as a record only: whether a delivery stands is decided by <see cref="DeliveredTurnId"/>.</summary>
     public DateTime? DeliveredAt { get; set; }
+
+    public Guid? ServerId { get; set; }
+
+    bool IWorkItemRecord.IsAboutAnItem => WorkItemId.Length > 0;
+
+    Guid? IWorkItemRecord.MadeForRun => RunId;
 }

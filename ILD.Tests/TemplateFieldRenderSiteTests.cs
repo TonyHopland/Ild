@@ -76,15 +76,14 @@ public class TemplateFieldRenderSiteTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var services = BaseServices(Wi());
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(Mock.Of<ILoopRunStore>());
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
 

@@ -4,6 +4,7 @@ import {
   nodeOffersResume,
   nodeTakesRetry,
   resumeDisabledReason,
+  retryableRunNodeId,
   runOffersRetry,
   runReopensOnRetry,
   runTakesRetryNow,
@@ -87,5 +88,35 @@ describe("when an attempt offers Resume", () => {
     });
     expect(reason).toBe("no session recorded");
     expect(resumeDisabledReason({})).toBe("Resume is not available for this attempt");
+  });
+});
+
+describe("the attempt that offers a retry", () => {
+  const at = (id: string, nodeId: string, status: LoopRunNodeStatus) =>
+    ({ id, nodeId, status }) as never;
+
+  test("is the node the run is parked on, at its last visit", () => {
+    const nodes = [
+      at("r1", "plan", LoopRunNodeStatus.Succeeded),
+      at("r2", "build", LoopRunNodeStatus.Succeeded),
+      at("r3", "plan", LoopRunNodeStatus.Succeeded),
+      at("r4", "build", LoopRunNodeStatus.Failed),
+    ];
+    expect(retryableRunNodeId({ currentNodeId: "build", nodes })).toBe("r4");
+    expect(retryableRunNodeId({ currentNodeId: "plan", nodes })).toBe("r3");
+  });
+
+  test("is the latest failed or interrupted attempt when the run is not on a node", () => {
+    const nodes = [
+      at("r1", "plan", LoopRunNodeStatus.Failed),
+      at("r2", "plan", LoopRunNodeStatus.Interrupted),
+      at("r3", "build", LoopRunNodeStatus.Succeeded),
+    ];
+    expect(retryableRunNodeId({ currentNodeId: null, nodes })).toBe("r2");
+  });
+
+  test("is none when every attempt completed and the run is on none", () => {
+    const nodes = [at("r1", "plan", LoopRunNodeStatus.Succeeded)];
+    expect(retryableRunNodeId({ currentNodeId: null, nodes })).toBeUndefined();
   });
 });

@@ -60,7 +60,8 @@ public sealed class AgentAdapterRegistryLoggingTests : IDisposable
             BaseUrl = string.Empty,
             Model = string.Empty,
             // A binary that does not exist: the run fails after the config write, which is all this needs.
-            Config = $$"""{ "binaryPath": "{{Path.Combine(_worktree, "missing-cli")}}", "customMcpServersJson": "{ \"docs\": { \"command\": \"npx\" } }" }""",
+            Config = $$"""{ "binaryPath": "{{Path.Combine(_worktree, "missing-cli")}}" }""",
+            Settings = """{ "mcpServers": { "docs": { "command": "npx" } } }""",
         };
         var adapter = serviceProvider.GetRequiredService<IAgentAdapterRegistry>().ResolveForProvider(provider)();
 

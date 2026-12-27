@@ -1,7 +1,9 @@
 import { useId } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import { NAV_ITEMS, APP_NAME, ROUTES } from "../utils/constants";
+import Icon from "./Icon";
+import MenuButton, { type MenuItem } from "./MenuButton";
 import { useChatInbox } from "./ChatInbox";
 import { useNeedsYouCount } from "../hooks/useNeedsYou";
 import SchedulerChip from "./SchedulerChip";
@@ -12,6 +14,16 @@ export default function Header() {
   const unreadBadgeId = useId();
   const needsYou = useNeedsYouCount();
   const needsYouBadgeId = useId();
+  const navigate = useNavigate();
+  const username = user?.username || "User";
+  const userItems: MenuItem[] = [
+    {
+      id: "settings",
+      label: "User settings",
+      onSelect: () => navigate(ROUTES.USER_SETTINGS),
+    },
+    { id: "logout", label: "Log out", separated: true, onSelect: () => void logout() },
+  ];
 
   return (
     <header className="header">
@@ -55,10 +67,11 @@ export default function Header() {
         </nav>
         <div className="header-user">
           <SchedulerChip />
-          <span className="user-name">{user?.username}</span>
-          <button className="btn btn-logout" onClick={logout}>
-            Logout
-          </button>
+          <div className="header-user-menu">
+            <MenuButton label="User" items={userItems} placement="down" small>
+              <Icon name="user" /> <span className="header-username">{username}</span>
+            </MenuButton>
+          </div>
         </div>
       </div>
       <style>{`
@@ -85,7 +98,7 @@ export default function Header() {
 
         /* Brand and user block keep their size; the nav is the only part that
            gives way, so a narrow viewport scrolls the nav instead of squashing
-           the username and Logout button. */
+           the user button. */
         .header-brand,
         .header-user {
           flex-shrink: 0;
@@ -176,20 +189,18 @@ export default function Header() {
           gap: 1rem;
         }
 
-        .user-name {
-          font-size: 0.875rem;
-          color: #a0a0b0;
+        .header-user-menu .btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.4rem;
         }
 
-        .btn-logout {
-          background-color: transparent;
-          color: #a0a0b0;
-          border: 1px solid #3a3a5c;
-        }
-
-        .btn-logout:hover {
-          background-color: #2d2d44;
-          color: #e0e0e0;
+        /* This block never shrinks, so a long name is cut short. */
+        .header-username {
+          max-width: 10rem;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         /* Phone: the tab bar and its More menu carry the navigation, the user
@@ -201,8 +212,7 @@ export default function Header() {
           }
 
           .header-nav,
-          .user-name,
-          .btn-logout {
+          .header-user-menu {
             display: none;
           }
         }

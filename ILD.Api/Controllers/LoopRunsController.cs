@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ILD.Api.Contracts;
+using ILD.Api.Filters;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
@@ -132,7 +133,7 @@ public class LoopRunsController : ControllerBase
             missingGlobals[r.Id] = await MissingGlobalVariablesAsync(r, reads);
         var result = runs.Select(r =>
         {
-            var totals = RunCostTotals.From(r.RunNodes);
+            var totals = RunCostTotals.From(r.RunNodes, r.TerminalUsage);
             return new
             {
                 id = r.Id,
@@ -181,13 +182,12 @@ public class LoopRunsController : ControllerBase
         var variables = await _loopRunStore.GetVariablesAsync(guid);
         var missingGlobals = await MissingGlobalVariablesAsync(run, new ParkReads(_templates, _globals));
         var historyKeptUntil = await HistoryKeptUntilAsync(run);
-        var currentSessionIds = sessionBindings
-            .Select(b => $"{b.AdapterName}\n{b.SessionId}")
-            .ToHashSet(StringComparer.Ordinal);
+        var currentSessionIds = sessionBindings.Select(b => b.SessionId).ToHashSet(StringComparer.Ordinal);
         var queuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue);
         var requestStates = await RequestStatesAsync(queuedWrites);
 
-        var totals = RunCostTotals.From(runNodes);
+        var terminalUsage = await _loopRunStore.GetAgentTerminalUsageAsync(guid);
+        var totals = RunCostTotals.From(runNodes, terminalUsage);
 
         var polledSnapshot = PrSnapshotJson.TryParse(run.PrSnapshot);
         return Ok(new
@@ -213,6 +213,8 @@ public class LoopRunsController : ControllerBase
             branchRenameNote = run.BranchRenameNote,
             branchRenameDropped = BranchRenameNotes.IsDropped(run.BranchRenameNote),
             hasLocalGitState = HasLocalGitState(run),
+            workKept = run.WorkKept,
+            serverWait = run.ServerWait,
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
             // on a MaxAiTraversals park so the person is told how far it got.
@@ -254,6 +256,8 @@ public class LoopRunsController : ControllerBase
             totalInputTokens = totals.TotalInputTokens,
             totalOutputTokens = totals.TotalOutputTokens,
             totalCostUsd = totals.TotalCostUsd,
+            // The part of the totals above that Open agent spent, per agent.
+            agentTerminalUsage = AgentTerminalUsageTotals.PerAgent(terminalUsage),
             availableSessions = sessionSnapshots.Select(s => new
             {
                 adapterName = s.AdapterName,
@@ -265,13 +269,8 @@ public class LoopRunsController : ControllerBase
                 format = s.Unconverted ? null : s.Format,
                 byteLength = s.Unconverted ? (long?)null : s.ByteLength,
                 eventCount = s.Unconverted ? (int?)null : s.EventCount,
-                isCurrent = currentSessionIds.Contains($"{s.AdapterName}\n{s.SessionId}"),
-                placeholders = sessionBindings
-                    .Where(b => b.AdapterName == s.AdapterName && b.SessionId == s.SessionId)
-                    .Select(b => b.PlaceholderId)
-                    .Distinct()
-                    .OrderBy(v => v)
-                    .ToList(),
+                isCurrent = currentSessionIds.Contains(s.SessionId),
+                name = AiSessionNames.Of(s.SessionId, sessionBindings, runNodes),
             }).ToList(),
             availableVariables = variables.Select(v => new
             {
@@ -384,7 +383,7 @@ public class LoopRunsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } name)
             return Unauthorized();
 
-        var result = await rename.RequestAsync(guid, request.BranchName, HttpContext.RequestAborted);
+        var result = await rename.RequestAsync(guid, request.BranchName, WorkItemActor.Human(name), HttpContext.RequestAborted);
         switch (result.Outcome)
         {
             case BranchRenameOutcome.NotFound:
@@ -395,24 +394,12 @@ public class LoopRunsController : ControllerBase
                 return Conflict(new { error = result.Message });
         }
 
-        var run = await _loopRunStore.GetByIdAsync(guid);
-        if (run is not null)
-            await SetWorkItemBranchAsync(run.WorkItemId, string.IsNullOrWhiteSpace(request.BranchName) ? string.Empty : result.BranchName, WorkItemActor.Human(name));
         var view = new { branchName = result.BranchName, pending = result.Outcome == BranchRenameOutcome.Pending, note = result.Message };
         return result.Outcome == BranchRenameOutcome.Pending ? Accepted(view) : Ok(view);
     }
 
-    /// <summary>Keeps the work item in step with the run, so the next run uses the same name. Blank clears it back to the generated one.</summary>
-    private async Task SetWorkItemBranchAsync(string workItemId, string? branchName, WorkItemActor actor)
-    {
-        if (await _workItemManager.GetWorkItemAsync(workItemId) is not { } item
-            || string.Equals(item.BranchNameOverride ?? string.Empty, branchName ?? string.Empty, StringComparison.Ordinal))
-            return;
-        // Only the branch name is written, so an edit to another field made meanwhile is not overwritten with what was read here.
-        await _workItemManager.SetBranchNameOverrideAsync(actor, workItemId, branchName ?? string.Empty);
-    }
-
     [HttpPost("{id}/pause")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Pause(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -442,6 +429,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/cancel")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Cancel(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -452,6 +440,7 @@ public class LoopRunsController : ControllerBase
     }
 
     [HttpPost("{id}/halt")]
+    [NeedsNoClaim("stopping work on this ILD disturbs no other one")]
     public async Task<IActionResult> Halt(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -512,7 +501,8 @@ public class LoopRunsController : ControllerBase
         => ActOnParkedRunAsync(id, (guid, user) => _loopEngine.ResumeAfterFailureAsync(guid, request?.Note, user));
 
     [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken = default)
+    [NeedsNoClaim("an ended run is only a record on this ILD", OnlyForAnEndedRun = true)]
+    public async Task<IActionResult> Delete(string id, [FromServices] AgentTerminalHolds terminals, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
@@ -520,9 +510,12 @@ public class LoopRunsController : ControllerBase
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
-            return BadRequest(new { error = "Cannot delete a running loop. Cancel it first." });
-        if (User.Identity?.Name is not { Length: > 0 })
+            return BadRequest(new { error = "This run is still running. Cancel it before deleting it." });
+        if (User.Identity?.Name is not { Length: > 0 } user)
             return Unauthorized();
+
+        // Held until the row is gone: nothing may advance a parked run whose files are being removed.
+        using var removing = await terminals.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
 
         // The row may only go once the git state it names is verifiably gone —
         // a deleted row would leave the leftovers orphaned with nothing
@@ -533,8 +526,24 @@ public class LoopRunsController : ControllerBase
         // Its pending edit requests go with it, or nothing would ever decide them.
         await _workItemManager.WithdrawPendingRequestsOfRunAsync(guid, cancellationToken);
 
-        var deleted = await _workItemManager.DeleteRunAsync(guid);
-        return deleted ? NoContent() : NotFound();
+        var waited = run.Status == LoopRunStatus.WaitingHuman;
+        if (!await _workItemManager.DeleteRunAsync(guid)) return NotFound();
+        if (waited) await GiveUpItemAsync(run.WorkItemId, WorkItemActor.Human(user));
+        return NoContent();
+    }
+
+    /// <summary>The item of a deleted parked run still waits for a person, but no longer on this ILD.</summary>
+    private async Task GiveUpItemAsync(string workItemId, WorkItemActor actor)
+    {
+        try
+        {
+            if (await _workItemManager.GetWorkItemAsync(workItemId) is { Status: RemoteWorkItemStatus.HumanFeedback })
+                await _workItemManager.TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback);
+        }
+        catch (HttpRequestException)
+        {
+            // Without a heartbeat the claim ends by itself.
+        }
     }
 
     /// <summary>
@@ -546,7 +555,8 @@ public class LoopRunsController : ControllerBase
     /// reclaiming one.
     /// </summary>
     [HttpPost("{id}/cleanup")]
-    public async Task<IActionResult> Cleanup(string id)
+    [NeedsNoClaim("only the leftovers of an ended run on this ILD are removed")]
+    public async Task<IActionResult> Cleanup(string id, [FromServices] AgentTerminalHolds terminals)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
@@ -555,7 +565,7 @@ public class LoopRunsController : ControllerBase
         if (run == null) return NotFound();
 
         // Stricter than Delete, which only refuses a Running run (see RunCleanup).
-        return await RunCleanup.CleanUpAsync(run, _runReclaimer, _loopRunStore, _sessionSnapshotStore, _claudeProjects) switch
+        return await RunCleanup.CleanUpAsync(run, _runReclaimer, _loopRunStore, _sessionSnapshotStore, _claudeProjects, terminals) switch
         {
             RunCleanupOutcome.NotFinished => BadRequest(new { error = "Cannot clean up a run that has not finished. Let it finish, or cancel it first." }),
             RunCleanupOutcome.ReclaimFailed => Conflict(new { error = "Could not remove the run's worktree/branch. Retry, or check server logs." }),
@@ -619,6 +629,7 @@ public class LoopRunsController : ControllerBase
     /// until the mark is cleared. The next sweep after that removes its leftovers.
     /// </summary>
     [HttpPut("{id}/retain")]
+    [NeedsNoClaim("how long this ILD keeps a run is its own business")]
     public async Task<IActionResult> SetRetain(string id, [FromBody] RetainRequest request)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -749,6 +760,69 @@ public class LoopRunsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Why no terminal opens on the run's worktree, or null when one does. A live worktree is open to any run that has stopped
+    /// executing — parked for review (WaitingHuman), failed (e.g. a node hitting a session/usage limit), or cancelled — so a
+    /// human can read the diff or recover work. Only a still-Running run is off-limits: its executor is actively writing the
+    /// worktree, so a concurrent terminal would race it.
+    /// </summary>
+    private async Task<string?> TerminalRefusalAsync(LoopRun run)
+    {
+        if (run.Status == LoopRunStatus.Running)
+            return "The terminal opens once the run is waiting for you or has failed.";
+        if (PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath))
+            return PredatesContainersException.Text;
+        if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await HttpContext.RequestServices.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, HttpContext.RequestAborted))
+            return "The run has no worktree any more: it was cleaned up.";
+        return null;
+    }
+
+    // A refusal is said over an accepted socket: refused before the upgrade, it reaches the browser as a failed connection with no reason at all.
+    private async Task<IActionResult> RefuseTerminalAsync(string refusal)
+    {
+        using var refused = await HttpContext.WebSockets.AcceptWebSocketAsync();
+        await PtyWebSocketBridge.RefuseAsync(refused, refusal, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
+    /// <summary>The agents <b>Open agent</b> offers on the run, the sessions of the run each can continue, and which to preselect.</summary>
+    [HttpGet("{id}/agent-terminal/options")]
+    public async Task<IActionResult> AgentTerminalOptions(string id, [FromServices] AgentTerminalService agentTerminals)
+    {
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        var run = await _loopRunStore.GetByIdAsync(guid);
+        if (run is null) return NotFound();
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return Ok(new AgentTerminalOptions([], null, refusal));
+        return Ok(await agentTerminals.GetOptionsAsync(run, HttpContext.RequestAborted));
+    }
+
+    /// <summary>An agent's own CLI in a terminal of the run (ADR-0055): a new session, or <paramref name="sessionId"/> continued.</summary>
+    [HttpGet("{id}/agent-terminal")]
+    public async Task<IActionResult> OpenAgentTerminal(
+        string id, [FromServices] AgentTerminalService agentTerminals, [FromQuery] Guid agentId,
+        [FromQuery] string? sessionId = null, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+            return BadRequest(new { error = "Expected WebSocket upgrade request." });
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        var run = await _loopRunStore.GetByIdAsync(guid);
+        if (run is null) return NotFound();
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return await RefuseTerminalAsync(refusal);
+
+        // A lost connection that no close frame announces must still end the terminal, which holds the run.
+        using var socket = await HttpContext.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(30),
+            KeepAliveTimeout = TimeSpan.FromSeconds(30),
+        });
+        await agentTerminals.RunAsync(socket, run.Id, agentId, string.IsNullOrEmpty(sessionId) ? null : sessionId, cols, rows, HttpContext.RequestAborted);
+        return new EmptyResult();
+    }
+
     [HttpGet("{id}/terminal")]
     public async Task<IActionResult> OpenWorktreeTerminal(string id, [FromQuery] int cols = 120, [FromQuery] int rows = 30)
     {
@@ -759,26 +833,8 @@ public class LoopRunsController : ControllerBase
 
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
-        // A live worktree is inspectable for any run that has stopped executing
-        // — parked for review (WaitingHuman), failed (e.g. a node hitting a
-        // session/usage limit), or cancelled — so a human can read the diff or
-        // recover work. Only a still-Running run is off-limits: its executor is
-        // actively writing the worktree, so a concurrent shell would race it.
-        // A refusal is said over an accepted socket: refused before the upgrade, it
-        // reaches the browser as a failed connection with no reason at all.
-        string? refusal = null;
-        if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
-            refusal = "The terminal opens once the run stops executing: it is parked, done or failed.";
-        else if (PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath))
-            refusal = PredatesContainersException.Text;
-        else if (string.IsNullOrWhiteSpace(run.WorktreePath) || !await HttpContext.RequestServices.GetRunFiles().DirectoryExistsAsync(run.WorktreePath, HttpContext.RequestAborted))
-            refusal = "The run has no worktree any more: it was cleaned up.";
-        if (refusal is not null)
-        {
-            using var refused = await HttpContext.WebSockets.AcceptWebSocketAsync();
-            await PtyWebSocketBridge.RefuseAsync(refused, refusal, HttpContext.RequestAborted);
-            return new EmptyResult();
-        }
+        if (await TerminalRefusalAsync(run) is { } refusal)
+            return await RefuseTerminalAsync(refusal);
 
         // The worktree is the run's, so its shell gets the feeds the run's processes get.
         var feeds = await _packageFeeds.ResolveAsync(
@@ -795,6 +851,7 @@ public class LoopRunsController : ControllerBase
     /// needs to attach.
     /// </summary>
     [HttpPost("{id}/editor")]
+    [NeedsNoClaim("it only finds the container on this ILD that an editor attaches to")]
     public async Task<IActionResult> OpenInEditor(string id)
     {
         if (!Guid.TryParse(id, out var guid))
@@ -845,7 +902,7 @@ public class LoopRunsController : ControllerBase
         // Only when there are no figures is the pod looked for: the tab then offers to restore it rather than read "unavailable" (ADR-0040).
         if (stats is not { Running: true } && !string.IsNullOrEmpty(run.WorktreePath)
             && await pods.LostRunAsync(run.WorktreePath, HttpContext.RequestAborted) is not null)
-            return Conflict(new RunPodLostResponse(RunTermination.LostText("pod")));
+            return Conflict(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod"))));
         if (failed) return Ok(new { state = "unavailable" });
         if (owner is null || stats is null)
             return Ok(new { state = "unsupported" });

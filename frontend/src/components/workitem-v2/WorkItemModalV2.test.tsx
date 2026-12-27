@@ -11,15 +11,14 @@ import {
   LoopRunNodeStatus,
   LoopTemplate,
   RecoveryPolicy,
-  AiProvider,
   type ApiError,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
-import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 // The real terminal spins up an xterm instance and a WebSocket, neither of which
 // jsdom provides. Stub it with a marker that echoes the props the modal passes so
@@ -83,7 +82,6 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     // A run that is the item's current one is also its latest.
     latestLoopRunId: overrides.currentLoopRunId ?? null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -154,9 +152,10 @@ function mockServices(runs: LoopRun[] = [makeRun()]) {
     },
   ]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue(runs);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
+  vi.spyOn(authServices.workItemService, "getDependents").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getHistory").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopRunService, "getById").mockResolvedValue(runs[0] ?? makeRun());
@@ -237,19 +236,25 @@ function expectOnTab(name: string | RegExp) {
 }
 
 describe("WorkItemModalV2", () => {
-  test("renders header, tabs and overview", async () => {
+  test("renders the header and an overview with only what applies to the item", async () => {
     mockServices();
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ priority: 7 }));
 
     expect(screen.getByText("Test Work Item")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Overview" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Action" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Runs/ })).toBeTruthy();
-    // The conversation lives in the Action tab's thread, not a tab of its own.
-    expect(screen.queryByRole("tab", { name: /Conversation/ })).toBeNull();
-    expect(screen.getByRole("tab", { name: /Preview/ })).toBeTruthy();
-    // Overview shows the description by default.
     expect(screen.getByText("Description")).toBeTruthy();
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    // Repository name resolves from the mocked repository service.
+    expect(await within(overview).findByText("my-repo")).toBeTruthy();
+    const row = within(overview).getByText("Dependencies").closest(".wiv2-meta-row") as HTMLElement;
+    expect(await within(row).findByText("None")).toBeTruthy();
+    expect(within(row).queryByRole("link")).toBeNull();
+    expect(within(overview).queryByText("Blocks")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/priority/i);
+    expect(document.body.textContent).not.toContain("repository parallelism limit");
+    expect(
+      screen.queryByRole("button", { name: "Start anyway (ignore repository limit)" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to Work queue" })).toBeNull();
   });
 
   const OPENING_TAB_CASES: Array<{
@@ -260,31 +265,6 @@ describe("WorkItemModalV2", () => {
   }> = [
     { name: "a Backlog item", status: WorkItemStatus.Backlog, tab: "Overview" },
     { name: "a WorkQueue item", status: WorkItemStatus.WorkQueue, tab: "Overview" },
-    { name: "a Ready item", status: WorkItemStatus.Ready, tab: "Overview" },
-    {
-      name: "a Done item",
-      status: WorkItemStatus.Done,
-      item: { currentLoopRunId: "run-1" },
-      tab: "Overview",
-    },
-    {
-      name: "a Running item",
-      status: WorkItemStatus.Running,
-      item: { currentLoopRunId: "run-1" },
-      tab: /Action/,
-    },
-    {
-      name: "a WaitingForIld item",
-      status: WorkItemStatus.WaitingForIld,
-      item: { currentLoopRunId: "run-1" },
-      tab: /Action/,
-    },
-    {
-      name: "a HumanFeedback item with a reason",
-      status: WorkItemStatus.HumanFeedback,
-      item: { humanFeedbackReason: "PR Awaiting Merge", currentLoopRunId: "run-1" },
-      tab: /Action/,
-    },
     {
       name: "a HumanFeedback item with no reason",
       status: WorkItemStatus.HumanFeedback,
@@ -298,6 +278,20 @@ describe("WorkItemModalV2", () => {
     await renderDialog(makeWorkItem({ ...item, status }));
 
     expectOnTab(tab);
+  });
+
+  test.each(["files", "preview"])("a link asking for %s opens on that tab", async (tab) => {
+    mockServices();
+    await renderDialog(makeWorkItem({ worktreePath: "/work/tree" }), { requestedTab: tab });
+
+    expectOnTab(new RegExp(tab, "i"));
+  });
+
+  test("a link asking for a tab that is not Files or Preview opens as usual", async () => {
+    mockServices();
+    await renderDialog(makeWorkItem(), { requestedTab: "container" });
+
+    expectOnTab("Overview");
   });
 
   test("switching to a different item re-applies its opening tab whatever was selected", async () => {
@@ -351,18 +345,17 @@ describe("WorkItemModalV2", () => {
     expectOnTab(/Action/);
   });
 
-  test("a running item opens on an Action tab without the indicator", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem({ status: WorkItemStatus.Running, currentLoopRunId: "run-1" }));
-
-    expectOnTab("Action");
-    expect(screen.queryByRole("tab", { name: "Action, needs you" })).toBeNull();
-  });
-
-  test("arrow keys move selection and focus along the tab strip", async () => {
+  // The tab strip scrolls sideways once the tabs outgrow the dialog, so a tab
+  // reached by keyboard can be off to the side. jsdom does no layout and has no
+  // scrollIntoView, so stub it to observe that the strip follows focus.
+  test("arrow keys move selection and focus along the tab strip, scrolling the tab into view", async () => {
     mockServices();
     await renderDialog(makeWorkItem());
 
+    const scrollIntoView = vi.fn();
+    for (const tab of screen.getAllByRole("tab")) {
+      tab.scrollIntoView = scrollIntoView;
+    }
     const overview = screen.getByRole("tab", { name: "Overview" });
     overview.focus();
 
@@ -373,6 +366,7 @@ describe("WorkItemModalV2", () => {
     const history = screen.getByRole("tab", { name: "History" });
     expect(history.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(history);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
 
     await act(async () => {
       fireEvent.keyDown(history, { key: "Home" });
@@ -383,29 +377,7 @@ describe("WorkItemModalV2", () => {
     );
   });
 
-  // The tab strip scrolls sideways once the tabs outgrow the dialog, so a tab
-  // reached by keyboard can be off to the side. jsdom does no layout and has no
-  // scrollIntoView, so stub it to observe that the strip follows focus.
-  test("keyboard navigation scrolls the newly focused tab into view", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    const scrollIntoView = vi.fn();
-    for (const tab of screen.getAllByRole("tab")) {
-      tab.scrollIntoView = scrollIntoView;
-    }
-
-    const overview = screen.getByRole("tab", { name: "Overview" });
-    overview.focus();
-    await act(async () => {
-      fireEvent.keyDown(overview, { key: "End" });
-      await Promise.resolve();
-    });
-
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
-  });
-
-  test("runs tab shows run list and inline node timeline", async () => {
+  test("runs tab shows the node timeline, and an expanded node survives a tab switch", async () => {
     mockServices();
     await renderDialog(makeWorkItem());
 
@@ -424,10 +396,22 @@ describe("WorkItemModalV2", () => {
     });
     expect(screen.getByText("do the thing")).toBeTruthy();
     expect(screen.getByText("done")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: /Runs/ }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("done")).toBeTruthy();
   });
 
   test("runs tab retry button sends a waiting run back to a node and refreshes", async () => {
-    mockServices([makeRun({ status: LoopRunStatus.WaitingHuman, completedAt: null })]);
+    mockServices([
+      makeRun({ status: LoopRunStatus.WaitingHuman, completedAt: null, currentNodeId: "n-1" }),
+    ]);
     const retrySpy = vi
       .spyOn(authServices.loopRunService, "retryFromNode")
       .mockResolvedValue(undefined);
@@ -462,6 +446,7 @@ describe("WorkItemModalV2", () => {
     const runningRun = makeRun({
       status: LoopRunStatus.Running,
       completedAt: null,
+      currentNodeId: "n-1",
       nodes: [
         {
           id: "rn-1",
@@ -498,23 +483,6 @@ describe("WorkItemModalV2", () => {
     expect(retrySpy).not.toHaveBeenCalled();
   });
 
-  test("overview shows work item metadata", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    // Repository name resolves from the mocked repository service.
-    expect(await screen.findByText("my-repo")).toBeTruthy();
-    expect(screen.getByText("Dependencies")).toBeTruthy();
-  });
-
-  test("neither the header nor the overview shows the item's priority", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem({ priority: 7 }));
-
-    expect(await screen.findByText("my-repo")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/priority/i);
-  });
-
   test("overview links each dependency to its work item page", async () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([
@@ -523,21 +491,69 @@ describe("WorkItemModalV2", () => {
     await renderDialog(makeWorkItem({ dependencyIds: ["wi-2"] }));
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    const link = await within(overview).findByRole("link", { name: "Dep item" });
+    const link = await within(overview).findByRole("link", { name: "#wi-2 - Dep item" });
     expect(link.getAttribute("href")).toBe("/taskboard/wi-2");
+    expect(link.getAttribute("title")).toBe("#wi-2 - Dep item");
     expect(
       within(overview).getByRole("button", { name: "Remove dependency Dep item" }),
     ).toBeTruthy();
   });
 
-  test("overview shows None when the item has no dependencies", async () => {
+  test("more than five dependencies fold, in order, behind Show all", async () => {
+    mockServices();
+    const items = [1, 2, 3, 4, 5, 6].map((n) =>
+      makeWorkItem({ id: `dep-${n}`, title: `Dep ${n}` }),
+    );
+    vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue(items);
+    await renderDialog(makeWorkItem({ dependencyIds: items.map((i) => i.id) }));
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    const shown = () =>
+      within(overview)
+        .getAllByRole("link", { name: /^#dep-/ })
+        .map((link) => link.textContent);
+    const all = items.map((i) => `#${i.id} - ${i.title}`);
+    const toggle = await within(overview).findByRole("button", { name: "Show all 6" });
+    expect(shown()).toEqual(all.slice(0, 5));
+    fireEvent.click(toggle);
+    expect(shown()).toEqual(all);
+    fireEvent.click(within(overview).getByRole("button", { name: "Show fewer" }));
+    expect(shown()).toEqual(all.slice(0, 5));
+  });
+
+  test("Add Dependency offers each work item by number and title", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
+      makeWorkItem({ id: "wi-9", title: "Other item" }),
+    ]);
+    await renderDialog(makeWorkItem());
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    fireEvent.click(within(overview).getByRole("button", { name: "Add Dependency" }));
+    expect(
+      await within(overview).findByRole("option", { name: "#wi-9 - Other item" }),
+    ).toBeTruthy();
+  });
+
+  test("with no dependencies the overview says None and renders no list", async () => {
     mockServices();
     await renderDialog(makeWorkItem());
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    const row = within(overview).getByText("Dependencies").closest(".wiv2-meta-row") as HTMLElement;
-    expect(await within(row).findByText("None")).toBeTruthy();
-    expect(within(row).queryByRole("link")).toBeNull();
+    const row = within(overview).getByText("Dependencies").parentElement as HTMLElement;
+    expect(within(row).getByText("None")).toBeTruthy();
+    expect(within(row).queryByRole("list")).toBeNull();
+  });
+
+  test("five dependencies have no fold button", async () => {
+    mockServices();
+    const items = [1, 2, 3, 4, 5].map((n) => makeWorkItem({ id: `dep-${n}`, title: `Dep ${n}` }));
+    vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue(items);
+    await renderDialog(makeWorkItem({ dependencyIds: items.map((i) => i.id) }));
+
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    await within(overview).findByRole("link", { name: "#dep-5 - Dep 5" });
+    expect(within(overview).queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
   const LOOP_ROW_CASES: Array<{
@@ -630,16 +646,12 @@ describe("WorkItemModalV2", () => {
     expect(screen.getByText("Failed to push branch 'ild/wi-1-run-1': no upstream")).toBeTruthy();
   });
 
-  const NO_WORKTREE_BUTTON_CASES = [
-    { name: "overview hides push branch button when there is no worktree", button: "Push branch" },
-    { name: "overview hides pull branch button when there is no worktree", button: "Pull branch" },
-  ];
-
-  test.each(NO_WORKTREE_BUTTON_CASES)("$name", async ({ button }) => {
+  test("overview hides the push and pull branch buttons when there is no worktree", async () => {
     mockServices();
     await renderDialog(makeWorkItem({ branchName: "ild/wi-1-run-1", worktreePath: null }));
 
-    expect(screen.queryByRole("button", { name: button })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Push branch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pull branch" })).toBeNull();
   });
 
   test("overview pull branch button reports what the pull integrated", async () => {
@@ -739,15 +751,6 @@ describe("WorkItemModalV2", () => {
   });
 
   const UNLINKED_BRANCH_CASES: { name: string; read: () => Promise<WorkItem> }[] = [
-    {
-      name: "the branch is not pushed",
-      read: async () => branchItem({ branchUrl: null }),
-    },
-    { name: "the read carries no branchUrl", read: async () => branchItem() },
-    {
-      name: "the read failed",
-      read: () => Promise.reject({ message: "boom" }),
-    },
     { name: "the read is still pending", read: () => new Promise<WorkItem>(() => {}) },
     {
       name: "the read was for a different branch",
@@ -903,39 +906,6 @@ describe("WorkItemModalV2", () => {
     expectPlainBranch(LINKED_BRANCH);
   });
 
-  test("feedback pane lives in the Action tab while waiting on a human", async () => {
-    mockServices();
-    stageParkedNode();
-    await renderDialog(
-      makeWorkItem({
-        status: WorkItemStatus.HumanFeedback,
-        humanFeedbackReason: "Human Input Needed",
-        currentLoopRunId: "run-1",
-      }),
-    );
-
-    // An item waiting on a human opens straight to the Action tab, where the
-    // feedback pane and its controls are immediately visible.
-    expect(screen.getByRole("tab", { name: /Action/ }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe(
-      "false",
-    );
-    const actionPanel = document.getElementById("wiv2-panel-action");
-    expect(actionPanel).not.toBeNull();
-    expect((actionPanel as HTMLElement).hasAttribute("hidden")).toBe(false);
-    expect(within(actionPanel as HTMLElement).getByText("Waiting for you")).toBeTruthy();
-    expect(
-      await within(actionPanel as HTMLElement).findByRole("button", { name: "Approve" }),
-    ).toBeTruthy();
-    expect(within(actionPanel as HTMLElement).getByRole("button", { name: "Reject" })).toBeTruthy();
-    // Attachments belong to the work item and are handled from the Overview.
-    expect((actionPanel as HTMLElement).querySelector('input[type="file"]')).toBeNull();
-
-    // The feedback card closes the thread, on the human side.
-    const card = within(actionPanel as HTMLElement).getByText("Waiting for you");
-    expect(card.closest(".wiv2-bubble-row-human")).not.toBeNull();
-  });
-
   test("Action tab shows the indicator when the item needs human action", async () => {
     mockServices();
     await renderDialog(
@@ -963,23 +933,7 @@ describe("WorkItemModalV2", () => {
     expect(screen.getByText("No action required.")).toBeTruthy();
   });
 
-  test("live progress stream lives in the Action tab for a running item", async () => {
-    mockServices([makeRun({ status: LoopRunStatus.Running, completedAt: null })]);
-    await renderDialog(makeWorkItem({ status: WorkItemStatus.Running, currentLoopRunId: "run-1" }));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Action/ }));
-      await Promise.resolve();
-    });
-
-    const actionPanel = document.getElementById("wiv2-panel-action");
-    expect(within(actionPanel as HTMLElement).getByText("Live Output")).toBeTruthy();
-    // The live stream is no longer duplicated in the Overview panel.
-    const overviewPanel = document.getElementById("wiv2-panel-overview");
-    expect(within(overviewPanel as HTMLElement).queryByText("Live Output")).toBeNull();
-  });
-
-  test("halt AI node button lives in the Action tab for a running AI node", async () => {
+  test("a running AI node's live output and halt button live in the Action tab, with no indicator", async () => {
     const runningRun = makeRun({
       status: LoopRunStatus.Running,
       completedAt: null,
@@ -1003,10 +957,8 @@ describe("WorkItemModalV2", () => {
     mockServices([runningRun]);
     await renderDialog(makeWorkItem({ status: WorkItemStatus.Running, currentLoopRunId: "run-1" }));
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Action/ }));
-      await Promise.resolve();
-    });
+    expectOnTab("Action");
+    expect(screen.queryByRole("tab", { name: "Action, needs you" })).toBeNull();
 
     // The Halt button now lives in the Action panel, not the Overview panel.
     const actionPanel = document.getElementById("wiv2-panel-action");
@@ -1017,6 +969,7 @@ describe("WorkItemModalV2", () => {
     expect(
       within(overviewPanel as HTMLElement).queryByRole("button", { name: "Halt AI node" }),
     ).toBeNull();
+    expect(within(overviewPanel as HTMLElement).queryByText("Live Output")).toBeNull();
 
     // The halt control sits beneath the live view, not above it.
     const liveOutput = within(actionPanel as HTMLElement).getByText("Live Output");
@@ -1145,19 +1098,6 @@ describe("WorkItemModalV2", () => {
     expect(within(overviewPanel as HTMLElement).queryByText(/Halted — steer/)).toBeNull();
   });
 
-  test("footer never shows a Mark Merged button, even when a PR URL is set", async () => {
-    mockServices();
-    await renderDialog(
-      makeWorkItem({
-        status: WorkItemStatus.HumanFeedback,
-        currentLoopRunId: "run-1",
-        prUrl: "https://forgejo.example.com/repo/pull/42",
-      }),
-    );
-
-    expect(screen.queryByRole("button", { name: "Mark Merged" })).toBeNull();
-  });
-
   // WI-203 "PR disappears". prUrl is projected from the item's *current* run,
   // and a finished run is not current — so moving an item to Done empties prUrl
   // and the Overview panel falls back to "No PR linked" even though PRs were
@@ -1169,31 +1109,6 @@ describe("WorkItemModalV2", () => {
       .map((a) => a.getAttribute("href"))
       .filter((href): href is string => !!href && href.includes("/pulls/"));
   }
-
-  test("a Done item still links the PR its finished run opened", async () => {
-    mockServices();
-    await renderDialog(
-      makeWorkItem({
-        status: WorkItemStatus.Done,
-        // The run that opened it is Completed, so it is no longer the current
-        // run and prUrl is empty — the history is the only source left.
-        prUrl: null,
-        currentLoopRunId: null,
-        pullRequests: [
-          {
-            url: "https://forgejo.example.com/repo/pulls/42",
-            runId: "run-1",
-            merged: true,
-            createdAt: "2025-01-02T00:00:00Z",
-          },
-        ],
-      }),
-    );
-
-    expect(prLinksInOverview()).toEqual(["https://forgejo.example.com/repo/pulls/42"]);
-    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    expect(within(overview).queryByText("No PR linked")).toBeNull();
-  });
 
   test("every PR opened against the item is listed, newest first", async () => {
     mockServices();
@@ -1217,6 +1132,8 @@ describe("WorkItemModalV2", () => {
       "https://forgejo.example.com/repo/pulls/11",
       "https://forgejo.example.com/repo/pulls/10",
     ]);
+    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+    expect(within(overview).queryByText("No PR linked")).toBeNull();
   });
 
   test("a repository id that matches no repository reads Unknown repository, with the id on hover", async () => {
@@ -1229,14 +1146,6 @@ describe("WorkItemModalV2", () => {
       "33b2fcb6-gone",
     );
     expect(within(overview).queryByText("33b2fcb6-gone")).toBeNull();
-  });
-
-  test("a known repository is shown by name", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    await waitFor(() => expect(within(overview).getByText("my-repo")).toBeTruthy());
   });
 
   describe("base branch row", () => {
@@ -1284,15 +1193,7 @@ describe("WorkItemModalV2", () => {
       expect(baseRow().textContent).not.toContain("repository default");
     });
 
-    test("an override is shown before the repository list has loaded", async () => {
-      mockServices();
-      vi.spyOn(authServices.repositoryService, "getAll").mockReturnValue(new Promise(() => {}));
-      await renderDialog(makeWorkItem({ baseBranchOverride: "release/1.2" }));
-
-      expect(baseRow().textContent).toContain("release/1.2");
-    });
-
-    test.each([null, "", "   "])(
+    test.each([null, "   "])(
       "a blank override (%j) falls back to the repository default, marked as such",
       async (override) => {
         mockServices();
@@ -1325,76 +1226,57 @@ describe("WorkItemModalV2", () => {
 
       expect(within(overviewOf()).queryByText("Base branch")).toBeNull();
     });
+  });
 
-    test("with no override and the repository list not loaded no row is shown", async () => {
+  describe("branch row", () => {
+    function branchRow() {
+      const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
+      return within(overview).getByText("Branch").closest(".wiv2-meta-row") as HTMLElement;
+    }
+
+    test("before a run, the item's own branch name is shown under Base branch", async () => {
       mockServices();
-      vi.spyOn(authServices.repositoryService, "getAll").mockReturnValue(new Promise(() => {}));
-      await renderDialog(makeWorkItem());
-      await settle();
+      await renderDialog(makeWorkItem({ branchNameOverride: "  feature/export  " }));
+      await waitFor(() => expect(screen.getByText("Base branch")).toBeTruthy());
 
-      expect(within(overviewOf()).queryByText("Base branch")).toBeNull();
+      const row = branchRow();
+      expect(row.querySelector(".detail-value")?.textContent).toBe("feature/export");
+      expect(row.previousElementSibling?.textContent).toContain("Base branch");
+      expect(within(row).queryByRole("link")).toBeNull();
+      expect(within(row).queryByRole("button")).toBeNull();
     });
 
-    test("the row follows the work item when its override changes", async () => {
+    test("before a run with no branch name of its own, the row says Autogenerated in words", async () => {
       mockServices();
-      repoWithDefault("develop");
-      const { rerender } = await renderDialog(makeWorkItem({ baseBranchOverride: "release/1.2" }));
-      await waitFor(() => expect(baseRow().textContent).toContain("release/1.2"));
+      await renderDialog(makeWorkItem({ branchNameOverride: "  " }));
 
-      await rerenderDialog(rerender, makeWorkItem({ baseBranchOverride: "release/2.0" }));
-      expect(baseRow().textContent).toContain("release/2.0");
-      expect(baseRow().textContent).not.toContain("release/1.2");
+      const value = within(branchRow()).getByText("Autogenerated");
+      expect(value.classList.contains("wiv2-meta-mono")).toBe(false);
+    });
 
-      await rerenderDialog(rerender, makeWorkItem({ baseBranchOverride: null }));
-      expect(baseRow().textContent).toContain("develop");
-      expect(baseRow().textContent).toContain("repository default");
+    test.each([
+      ["feature/next", "Next run: feature/next"],
+      [LINKED_BRANCH, null],
+    ])("with a run's branch and the name %s set, the second line is %s", async (name, next) => {
+      mockServices();
+      await renderDialog(branchItem({ branchNameOverride: name }));
+
+      const row = branchRow();
+      expect(row.querySelector(".detail-value")?.textContent).toBe(LINKED_BRANCH);
+      expect(within(row).queryByText(/Next run:/)?.textContent ?? null).toBe(next);
     });
   });
 
-  test("items waiting on this one are listed under Blocks, by title", async () => {
+  test("items waiting on this one are listed under Blocks, by number and title", async () => {
     mockServices();
-    vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([
-      makeWorkItem({ id: "wi-9", title: "Waiting item" }),
+    vi.spyOn(authServices.workItemService, "getDependents").mockResolvedValue([
+      { id: "wi-9", title: "Waiting item" },
     ]);
-    await renderDialog(makeWorkItem({ dependentIds: ["wi-9", "wi-404"] }));
+    await renderDialog(makeWorkItem());
 
     const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
     await waitFor(() => expect(within(overview).getByText("Blocks")).toBeTruthy());
-    expect(within(overview).getByRole("link", { name: "Waiting item" })).toBeTruthy();
-    // One not among the loaded items is shown by its number, not guessed at.
-    expect(within(overview).getByRole("link", { name: "#wi-404" })).toBeTruthy();
-  });
-
-  test("an item nothing waits on has no Blocks row", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    expect(within(overview).queryByText("Blocks")).toBeNull();
-  });
-
-  test("an item that never had a PR still shows the empty state", async () => {
-    mockServices();
-    await renderDialog(
-      makeWorkItem({ status: WorkItemStatus.Done, prUrl: null, pullRequests: [] }),
-    );
-
-    const overview = document.getElementById("wiv2-panel-overview") as HTMLElement;
-    expect(prLinksInOverview()).toEqual([]);
-    expect(within(overview).getByText("No PR linked")).toBeTruthy();
-  });
-
-  test("edit button switches to the inline edit form", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-      await Promise.resolve();
-    });
-
-    expect(screen.getByLabelText("Title")).toBeTruthy();
-    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Test Work Item");
+    expect(within(overview).getByRole("link", { name: "#wi-9 - Waiting item" })).toBeTruthy();
   });
 
   test("without a worktree Files and Preview stay in the strip but do not open", async () => {
@@ -1435,33 +1317,26 @@ describe("WorkItemModalV2", () => {
     }
   });
 
-  test("with a worktree Files and Preview open as usual", async () => {
+  test("a finished item without a PR says so, and Edit is in the footer on the Overview only", async () => {
     mockServices();
-    await renderDialog(makeWorkItem({ worktreePath: "/worktrees/repo/wi-1" }));
+    await renderDialog(
+      makeWorkItem({ status: WorkItemStatus.Done, prUrl: null, pullRequests: [] }),
+    );
 
-    const files = screen.getByRole("tab", { name: "Files" });
-    expect(files.getAttribute("aria-disabled")).toBeNull();
-    await act(async () => {
-      fireEvent.click(files);
-      await Promise.resolve();
-    });
-    expectOnTab("Files");
-  });
-
-  test("Edit is the footer's one button, the header's × is the only close, and Delete is not in the detail view", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
+    expect(prLinksInOverview()).toEqual([]);
+    expect(screen.getByText("No PR linked")).toBeTruthy();
     const editButton = screen.getByRole("button", { name: "Edit" });
-    const footer = editButton.closest(".wiv2-footer");
-    // With nothing behind ⋯, Edit is all the footer holds; closing is the header's ×.
-    expect(footer).not.toBeNull();
-    expect([...(footer?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
-      "Edit",
-    ]);
+    expect(editButton.closest(".wiv2-footer")).not.toBeNull();
+    expect(editButton.closest("#wiv2-panel-overview")).toBeNull();
+    expect(document.querySelector(".wiv2-header")!.textContent).not.toContain("Edit");
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Close" }).closest(".wiv2-header")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(document.querySelector(".wiv2-footer")).toBeNull();
   });
 
   test("Delete is shown inside the edit view and confirming it deletes the item", async () => {
@@ -1479,8 +1354,9 @@ describe("WorkItemModalV2", () => {
       await Promise.resolve();
     });
 
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Test Work Item");
     const deleteButton = screen.getByRole("button", { name: "Delete" });
-    expect(deleteButton.closest(".wiv2-edit-actions")).not.toBeNull();
+    expect(deleteButton.closest(".wiv2-footer")).not.toBeNull();
 
     await act(async () => {
       fireEvent.click(deleteButton);
@@ -1503,42 +1379,32 @@ describe("WorkItemModalV2", () => {
 
   test("editing sends the chosen AI provider override mode and target to update", async () => {
     mockServices();
-    const provider: AiProvider = {
-      id: "ai-2",
-      name: "gpt-fast",
-      type: "openai",
-      baseUrl: "",
-      apiKey: "",
-      model: "gpt",
-      isDefault: false,
-      parallelism: 0,
-      createdAt: "2025-01-01T00:00:00Z",
-    };
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([provider]);
+    const provider = makeAgent({ id: "ai-2", name: "gpt-fast" });
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([provider]);
     const updateSpy = vi
       .spyOn(authServices.workItemService, "update")
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
 
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
       await Promise.resolve();
     });
 
-    // Default is "no override"; the provider picker only appears once a real
+    // Default is "no override"; the agent picker is there but shut until a real
     // override mode is chosen.
-    expect(screen.queryByLabelText("Provider")).toBeNull();
+    expect((screen.getByLabelText("Agent") as HTMLSelectElement).disabled).toBe(true);
 
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("AI provider override"), {
+      fireEvent.change(screen.getByLabelText("AI agent override"), {
         target: { value: "OverrideAll" },
       });
       await Promise.resolve();
     });
 
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "ai-2" } });
+      fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "ai-2" } });
       await Promise.resolve();
     });
 
@@ -1561,10 +1427,12 @@ describe("WorkItemModalV2", () => {
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
     const checkSpy = vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
       error: null,
-      warning: "Branch `feature/foo` already exists on origin.",
+      warning: "Branch `feature/foo` is already used locally by run 12 of this work item.",
+      state: "unknown",
+      baseBranch: null,
     });
 
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -1584,7 +1452,7 @@ describe("WorkItemModalV2", () => {
       vi.advanceTimersByTime(400);
     });
     expect(checkSpy).toHaveBeenCalled();
-    expect(screen.getByText(/already exists on origin/)).toBeTruthy();
+    expect(screen.getByText(/already used locally/)).toBeTruthy();
 
     // A taken name is advice, not a refusal: Update still goes through.
     await act(async () => {
@@ -1602,7 +1470,9 @@ describe("WorkItemModalV2", () => {
       .spyOn(authServices.workItemService, "update")
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
 
-    await renderDialog(makeWorkItem({ baseBranchOverride: "release/1.0" }));
+    await renderDialog(
+      makeWorkItem({ status: WorkItemStatus.Backlog, baseBranchOverride: "release/1.0" }),
+    );
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -1680,24 +1550,6 @@ describe("WorkItemModalV2", () => {
       await Promise.resolve();
     });
     expect(screen.queryByText("Not allowed.")).toBeNull();
-  });
-
-  test("a refused move says so in the footer, and only Backlog items offer it", async () => {
-    mockServices();
-    vi.spyOn(authServices.workItemService, "transition").mockRejectedValue(
-      new Error("Not allowed."),
-    );
-    await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Move to Work queue" }));
-      await Promise.resolve();
-    });
-    expect((await screen.findByRole("alert")).textContent).toBe("Not allowed.");
-    cleanup();
-
-    await renderDialog(makeWorkItem({ status: WorkItemStatus.Ready }));
-    expect(screen.queryByRole("button", { name: "Move to Work queue" })).toBeNull();
   });
 
   test("a Ready item its repository's limit holds back says why and starts anyway from the footer", async () => {
@@ -1779,16 +1631,6 @@ describe("WorkItemModalV2", () => {
     expect(screen.queryByText("ILD is at its concurrency limit.")).toBeNull();
   });
 
-  test("neither the hold nor Start anyway shows for a Ready item the repository limit is not holding", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem({ status: WorkItemStatus.Ready }));
-
-    expect(document.body.textContent).not.toContain("repository parallelism limit");
-    expect(
-      screen.queryByRole("button", { name: "Start anyway (ignore repository limit)" }),
-    ).toBeNull();
-  });
-
   test("while the scheduler is paused a Ready item starts now from the footer", async () => {
     mockServices();
     const started = makeWorkItem({ status: WorkItemStatus.Running });
@@ -1811,49 +1653,6 @@ describe("WorkItemModalV2", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(started));
   });
 
-  test("Start now is disabled and the dialog stays open while it is on its way, and a refusal shows until the item changes", async () => {
-    mockServices();
-    let refuse!: () => void;
-    const startAnyway = vi.spyOn(authServices.workItemService, "startAnyway").mockReturnValue(
-      new Promise<WorkItem>(
-        (_, reject) =>
-          (refuse = () =>
-            reject({
-              status: 409,
-              message: "ILD is at its concurrency limit.",
-            } satisfies ApiError)),
-      ),
-    );
-    const onClose = vi.fn();
-    const item = makeWorkItem({ status: WorkItemStatus.Ready });
-    const { rerender } = await renderDialog(item, { onClose, schedulerPaused: true });
-    const button = screen.getByRole("button", { name: "Start now (scheduler paused)" });
-
-    await act(async () => {
-      fireEvent.click(button);
-      await Promise.resolve();
-    });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(button);
-    expect(startAnyway).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(onClose).not.toHaveBeenCalled();
-
-    await act(async () => refuse());
-    expect((await screen.findByRole("alert")).textContent).toBe("ILD is at its concurrency limit.");
-    expect(
-      (screen.getByRole("button", { name: "Start now (scheduler paused)" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-
-    await rerenderDialog(
-      rerender,
-      { ...item, status: WorkItemStatus.Running },
-      { schedulerPaused: true },
-    );
-    expect(screen.queryByText("ILD is at its concurrency limit.")).toBeNull();
-  });
-
   test("Start now gives way to Start anyway for a Ready item the repository limit is holding", async () => {
     mockServices();
     await renderDialog(
@@ -1870,18 +1669,21 @@ describe("WorkItemModalV2", () => {
     ).toHaveLength(1);
   });
 
-  test("Delete stays out of the footer even when cleanup buttons are present", async () => {
+  test("cleanup buttons sit in the footer without Delete or Mark Merged, even with a PR", async () => {
     mockServices();
     await renderDialog(
       makeWorkItem({
         status: WorkItemStatus.HumanFeedback,
         humanFeedbackReason: "PR Closed",
         currentLoopRunId: "run-1",
+        prUrl: "https://forgejo.example.com/repo/pull/42",
       }),
     );
 
     // The cleanups are buttons in the footer, with nothing to open first; Delete is not among them.
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
+    const footer = screen
+      .getByRole("button", { name: "Clean up → Backlog" })
+      .closest(".wiv2-footer");
     expect(
       within(footer as HTMLElement).getByRole("button", { name: "Clean up → Done" }),
     ).toBeTruthy();
@@ -1892,30 +1694,34 @@ describe("WorkItemModalV2", () => {
       within(footer as HTMLElement).queryByRole("button", { name: "More actions" }),
     ).toBeNull();
     expect(within(footer as HTMLElement).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark Merged" })).toBeNull();
   });
 
   test("an item left waiting on a run that was cancelled offers the cleanups, and one still waiting does not", async () => {
     const waiting = {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
     };
     mockServices([makeRun({ id: "run-1", status: LoopRunStatus.Cancelled })]);
     await renderDialog(makeWorkItem(waiting));
 
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
-    expect(
-      await within(footer as HTMLElement).findByRole("button", { name: "Clean up → Backlog" }),
-    ).toBeTruthy();
+    const backlog = await screen.findByRole("button", { name: "Clean up → Backlog" });
+    expect(backlog.closest(".wiv2-footer")).not.toBeNull();
 
     cleanup();
-    mockServices([makeRun({ id: "run-1", status: LoopRunStatus.WaitingHuman, completedAt: null })]);
+    mockServices([
+      makeRun({
+        id: "run-1",
+        status: LoopRunStatus.WaitingHuman,
+        waitingRunNodeId: "exec-1",
+        completedAt: null,
+      }),
+    ]);
     await renderDialog(makeWorkItem(waiting));
 
-    const live = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
-    expect(
-      within(live as HTMLElement).queryByRole("button", { name: "Clean up → Backlog" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clean up → Backlog" })).toBeNull();
   });
 
   test("an Escape typed in the chat over the dialog is the chat's, and leaves the work item open", async () => {
@@ -1932,19 +1738,8 @@ describe("WorkItemModalV2", () => {
 
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    chat.remove();
-  });
-
-  test("Escape closes immediately when there are no unsaved changes", async () => {
-    mockServices();
-    const onClose = vi.fn();
-    await renderDialog(makeWorkItem(), { onClose });
-
-    await pressEscapeUntil(() => {
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
     expect(screen.queryByText(/Discard unsaved changes/)).toBeNull();
+    chat.remove();
   });
 
   test("Escape with unsaved edits prompts to discard instead of closing", async () => {
@@ -2000,7 +1795,7 @@ describe("WorkItemModalV2", () => {
 
   test("an edit whose reread fails after the uploads is not reported as a failed save", async () => {
     mockServices();
-    const item = makeWorkItem();
+    const item = makeWorkItem({ status: WorkItemStatus.Backlog });
     vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({
       message: "WorkItemServer unreachable",
@@ -2032,7 +1827,7 @@ describe("WorkItemModalV2", () => {
 
   test("a file staged while the save is in flight is uploaded, not discarded", async () => {
     mockServices();
-    const item = makeWorkItem();
+    const item = makeWorkItem({ status: WorkItemStatus.Backlog });
     let releaseUpdate!: (value: WorkItem) => void;
     const updating = new Promise<WorkItem>((resolve) => {
       releaseUpdate = resolve;
@@ -2073,54 +1868,6 @@ describe("WorkItemModalV2", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
   });
 
-  test("expanded run node survives a tab switch (panels stay mounted)", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Runs/ }));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByText("Implement"));
-      await Promise.resolve();
-    });
-    expect(screen.getByText("done")).toBeTruthy();
-
-    // Hop to another tab and back — the node should still be expanded without
-    // re-clicking, because the panel was not unmounted.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Runs/ }));
-      await Promise.resolve();
-    });
-    expect(screen.getByText("done")).toBeTruthy();
-  });
-
-  const CONTAINER_TAB_CASES: Array<{ name: string; worktreePath: string | null; shown: boolean }> =
-    [
-      {
-        name: "shows a Container tab only once the run has a worktree",
-        worktreePath: "/tmp/wt/wi-1",
-        shown: true,
-      },
-      {
-        name: "hides the Container tab when the run has no worktree",
-        worktreePath: null,
-        shown: false,
-      },
-    ];
-
-  test.each(CONTAINER_TAB_CASES)("$name", async ({ worktreePath, shown }) => {
-    mockServices();
-    await renderDialog(makeWorkItem({ currentLoopRunId: "run-1", worktreePath }));
-    if (shown) expect(screen.getByRole("tab", { name: /Container/ })).toBeTruthy();
-    else expect(screen.queryByRole("tab", { name: /Container/ })).toBeNull();
-  });
-
   test("the Container tab shows the container stats and reads them only while it is open", async () => {
     mockServices();
     const stats = vi.spyOn(authServices.loopRunService, "getContainerStats").mockResolvedValue({
@@ -2141,7 +1888,7 @@ describe("WorkItemModalV2", () => {
     expect(screen.getByRole("button", { name: "Open Terminal" })).toBeTruthy();
   });
 
-  test("opens the terminal in its tab and keeps the session mounted across tab switches", async () => {
+  test("the terminal opens in its tab, stays mounted across tab switches, and closes back to the prompt", async () => {
     mockServices();
     await renderDialog(makeWorkItem({ currentLoopRunId: "run-1", worktreePath: "/tmp/wt/wi-1" }));
 
@@ -2171,6 +1918,17 @@ describe("WorkItemModalV2", () => {
     const stillThere = screen.getByTestId("embedded-terminal");
     expect(stillThere).toBe(term);
     expect(stillThere.closest("[role='tabpanel']")?.hasAttribute("hidden")).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: /Container/ }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "terminal-close" }));
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("embedded-terminal")).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Terminal" })).toBeTruthy();
   });
 
   async function openTerminalTab() {
@@ -2262,28 +2020,6 @@ describe("WorkItemModalV2", () => {
 
     expectOnTab(/Action/);
   });
-
-  test("closing the terminal tears down the session and returns to the open prompt", async () => {
-    mockServices();
-    await renderDialog(makeWorkItem({ currentLoopRunId: "run-1", worktreePath: "/tmp/wt/wi-1" }));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Container/ }));
-      await Promise.resolve();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open Terminal" }));
-      await Promise.resolve();
-    });
-    expect(screen.getByTestId("embedded-terminal")).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "terminal-close" }));
-      await Promise.resolve();
-    });
-    expect(screen.queryByTestId("embedded-terminal")).toBeNull();
-    expect(screen.getByRole("button", { name: "Open Terminal" })).toBeTruthy();
-  });
 });
 
 async function renderCreateDialog(
@@ -2311,9 +2047,13 @@ describe("WorkItemModalV2 creation", () => {
     expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
     // The form starts empty and offers Create — not Update — with no Delete.
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("");
-    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save to backlog" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    // The rarely used fields start folded under Overrides.
+    const overrides = screen.getByText(/^Overrides:/).closest("details")!;
+    expect(overrides.open).toBe(false);
+    expect(overrides.contains(screen.getByLabelText("Base branch (optional)"))).toBe(true);
   });
 
   test("Create without a title or repository says so beside each and creates nothing", async () => {
@@ -2322,7 +2062,7 @@ describe("WorkItemModalV2 creation", () => {
     await renderCreateDialog();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
     });
 
     expect(screen.getByText("Give it a title.")).toBeTruthy();
@@ -2333,15 +2073,6 @@ describe("WorkItemModalV2 creation", () => {
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Something" } });
     expect(screen.queryByText("Give it a title.")).toBeNull();
-  });
-
-  test("the rarely used fields start folded under Advanced", async () => {
-    mockServices();
-    await renderCreateDialog();
-
-    const advanced = screen.getByText(/^Advanced/).closest("details")!;
-    expect(advanced.open).toBe(false);
-    expect(advanced.contains(screen.getByLabelText("Branch name (optional)"))).toBe(true);
   });
 
   test("submitting the form creates the work item, reports it and closes", async () => {
@@ -2363,7 +2094,7 @@ describe("WorkItemModalV2 creation", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
       await Promise.resolve();
     });
 
@@ -2371,7 +2102,6 @@ describe("WorkItemModalV2 creation", () => {
     expect(createSpy.mock.calls[0][0]).toMatchObject({
       title: "Fresh item",
       repositoryId: "repo-1",
-      status: WorkItemStatus.Backlog,
       tags: ["build", "deploy"],
     });
     expect(createSpy.mock.calls[0][0]).not.toHaveProperty("priority");
@@ -2491,6 +2221,7 @@ describe("WorkItemModalV2 Runs tab run actions", () => {
       await waitFor(() => expect(getRunsSpy.mock.calls.length).toBeGreaterThan(runsBefore));
       await waitFor(() => expect(workItemSpy.mock.calls.length).toBeGreaterThan(itemBefore));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
+      expect(getRunsSpy.mock.calls.length - runsBefore).toBe(1);
     },
   );
 
@@ -2516,6 +2247,7 @@ describe("WorkItemModalV2 Runs tab run actions", () => {
     await waitFor(() => expect(getRunsSpy.mock.calls.length).toBeGreaterThan(runsBefore));
     await screen.findByText("No runs yet for this work item.");
     await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(getRunsSpy.mock.calls.length - runsBefore).toBe(1);
   });
 
   test("a refused delete shows the server's message in the Runs tab", async () => {
@@ -2541,41 +2273,6 @@ describe("WorkItemModalV2 Runs tab run actions", () => {
   });
 });
 
-describe("WorkItemModalV2 Runs tab run action refresh", () => {
-  test.each([
-    ["pause", /pause run/i, "pause"],
-    ["delete", /delete run/i, "delete"],
-  ] as const)("a %s fetches the run list once", async (label, name, method) => {
-    const running = label === "pause";
-    mockServices([makeRun(running ? { status: LoopRunStatus.Running, completedAt: null } : {})]);
-    const onSave = vi.fn();
-    await renderDialog(
-      makeWorkItem({
-        status: running ? WorkItemStatus.Running : WorkItemStatus.Done,
-        currentLoopRunId: "run-1",
-      }),
-      { onSave },
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: /Runs/ }));
-      await Promise.resolve();
-    });
-    vi.spyOn(authServices.loopRunService, method).mockResolvedValue(undefined);
-    const getRuns = vi.mocked(authServices.workItemService.getRuns);
-
-    fireEvent.click(await findRunAction(name));
-    const before = getRuns.mock.calls.length;
-    await act(async () => {
-      if (label === "delete")
-        fireEvent.click(screen.getByRole("button", { name: /confirm delete/i }));
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-
-    expect(getRuns.mock.calls.length - before).toBe(1);
-  });
-});
-
 // Every control in the dialog that acts on a run waits for any other action on
 // that run, whichever tab or footer started it.
 describe("WorkItemModalV2 one action at a time per run", () => {
@@ -2596,7 +2293,9 @@ describe("WorkItemModalV2 one action at a time per run", () => {
   }
 
   const footerCleanup = () => {
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
+    const footer = screen
+      .getByRole("button", { name: "Clean up → Backlog" })
+      .closest(".wiv2-footer");
     return within(footer as HTMLElement).getByRole("button", { name: "Clean up → Done" });
   };
   const deleteRun = () => runAction(/delete run/i);

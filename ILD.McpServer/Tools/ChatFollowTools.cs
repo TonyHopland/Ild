@@ -7,7 +7,7 @@ namespace ILD.McpServer.Tools;
 /// The tools with which a chat whose scope is not own follows work items (ADR-0043): it is woken, as a turn of its own, when a followed
 /// item's run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted.
 ///
-/// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentController</c>, <c>chat/follows</c>) they call.
+/// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentChatController</c>, <c>chat/follows</c>) they call.
 /// </summary>
 [McpServerToolType]
 [RunOrChatScoped]

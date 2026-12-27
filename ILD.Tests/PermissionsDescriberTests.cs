@@ -50,7 +50,7 @@ public sealed class PermissionsDescriberTests : IDisposable
     {
         var session = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "ada", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+            Id = Guid.NewGuid(), UserId = "ada", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), CreatedAt = DateTime.UtcNow, Permissions = permissions,
         };
         _db.Context.ChatSessions.Add(session);

@@ -28,6 +28,7 @@ describe("ChatTranscript links", () => {
     const { container } = render(
       <ChatTranscript
         chatSessionId="c1"
+        scrollToCard={() => {}}
         messages={[message]}
         streaming={`Streaming: [live](${previewUrl})`}
       />,

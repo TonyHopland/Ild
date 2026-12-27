@@ -2,14 +2,15 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, waitFor, fireEvent, act } from "@testing-library/react";
 import ChatTitlesSettings from "./ChatTitlesSettings";
 import * as authServices from "../../../services/auth";
-import type { AiProvider } from "../../../types";
+import type { AiAgent } from "../../../types";
+import { makeAgent } from "../../../test-fixtures/aiAgents";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-const main = { id: "Main", name: "Main", type: "claude-code", isDefault: true, tags: [] };
+const main = makeAgent({ id: "Main", name: "Main", isDefault: true });
 
 function switchedOn() {
   vi.spyOn(authServices.settingsService, "get").mockImplementation(async (key: string) => ({
@@ -20,21 +21,21 @@ function switchedOn() {
 
 function field() {
   return {
-    tag: screen.getByLabelText("Provider tag") as HTMLInputElement,
+    tag: screen.getByLabelText("Agent tag") as HTMLInputElement,
     save: screen.getByRole("button", { name: "Save" }) as HTMLButtonElement,
   };
 }
 
 /** Whatever the field would say about where titles run. */
 function providerStatement() {
-  return screen.queryByText(/runs on|no default provider|no provider has this tag/i);
+  return screen.queryByText(/runs on|no default agent|no agent has this tag/i);
 }
 
 describe("Chat titles card", () => {
   test("says nothing about providers, and keeps the tag shut, until the providers are read", async () => {
     switchedOn();
-    let answer!: (providers: AiProvider[]) => void;
-    vi.spyOn(authServices.aiProviderService, "getAll").mockReturnValue(
+    let answer!: (providers: AiAgent[]) => void;
+    vi.spyOn(authServices.aiAgentService, "getAll").mockReturnValue(
       new Promise((resolve) => {
         answer = resolve;
       }),
@@ -44,8 +45,7 @@ describe("Chat titles card", () => {
 
     await waitFor(() =>
       expect(
-        (screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement)
-          .checked,
+        (screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     await waitFor(() => expect(field().tag.value).toBe("Fast"));
@@ -53,20 +53,20 @@ describe("Chat titles card", () => {
     expect(field().tag.disabled).toBe(true);
     expect(field().save.disabled).toBe(true);
 
-    answer([main as unknown as AiProvider]);
-    await screen.findByText("No provider has this tag — runs on the default provider (Main)");
+    answer([main]);
+    await screen.findByText("No agent has this tag — runs on the default agent (Main)");
     expect(field().tag.disabled).toBe(false);
   });
 
   test("a provider list that cannot be read is reported, not stated as having no default", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockRejectedValue(
+    vi.spyOn(authServices.aiAgentService, "getAll").mockRejectedValue(
       new Error("Service unavailable"),
     );
 
     render(<ChatTitlesSettings />);
 
-    await screen.findByText("Could not load the AI providers: Service unavailable");
+    await screen.findByText("Could not load the AI agents: Service unavailable");
     await waitFor(() => expect(field().tag.value).toBe("Fast"));
     expect(providerStatement()).toBeNull();
     expect(field().tag.disabled).toBe(true);
@@ -80,13 +80,11 @@ describe("Chat titles card", () => {
       }
       return { key, value: "true" };
     });
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
-    ]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([main]);
 
     render(<ChatTitlesSettings />);
 
-    await screen.findByText("Could not load the stored provider tag: database down");
+    await screen.findByText("Could not load the stored agent tag: database down");
     expect(field().tag.disabled).toBe(true);
     expect(field().save.disabled).toBe(true);
   });
@@ -96,19 +94,21 @@ describe("Chat titles card", () => {
       {
         id: "Gh",
         name: "Gh",
+        providerName: "Gh",
         type: "copilot",
         supportsNoTools: false,
         typeDisplayName: "Copilot",
         isDefault: true,
         tags: [],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
       {
         id: "Fast",
         name: "Fast",
+        providerName: "Fast",
         type: "claude-code",
         isDefault: false,
         tags: ["Fast"],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
     ];
 
     test("while the tag is being read, and once it lands", async () => {
@@ -121,7 +121,7 @@ describe("Chat titles card", () => {
           : Promise.resolve({ key, value: "true" }),
       );
       const providersRead = vi
-        .spyOn(authServices.aiProviderService, "getAll")
+        .spyOn(authServices.aiAgentService, "getAll")
         .mockResolvedValue(providers);
 
       render(<ChatTitlesSettings />);
@@ -129,14 +129,14 @@ describe("Chat titles card", () => {
       await act(async () => {});
 
       expect(providerStatement()).toBeNull();
-      expect(screen.queryByText(/is a Copilot provider/)).toBeNull();
+      expect(screen.queryByText(/runs on Copilot, which/)).toBeNull();
 
       await act(async () =>
         answer({ key: authServices.ChatTitleSettingKeys.TitleProviderTag, value: "Fast" }),
       );
 
       await screen.findByText("Runs on Fast");
-      expect(screen.queryByText(/is a Copilot provider/)).toBeNull();
+      expect(screen.queryByText(/runs on Copilot, which/)).toBeNull();
     });
 
     test("when the tag cannot be read", async () => {
@@ -146,48 +146,56 @@ describe("Chat titles card", () => {
         }
         return { key, value: "true" };
       });
-      vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue(providers);
+      vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue(providers);
 
       render(<ChatTitlesSettings />);
 
-      await screen.findByText("Could not load the stored provider tag: database down");
+      await screen.findByText("Could not load the stored agent tag: database down");
       await act(async () => {});
       expect(providerStatement()).toBeNull();
-      expect(screen.queryByText(/is a Copilot provider/)).toBeNull();
+      expect(screen.queryByText(/runs on Copilot, which/)).toBeNull();
     });
   });
 
   test("a provider the tag lands on that cannot make titles is said to make none", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([
+      main,
       {
         id: "Gh",
         name: "Gh",
+        providerName: "Gh",
         type: "copilot",
         supportsNoTools: false,
         typeDisplayName: "Copilot",
         isDefault: false,
         tags: ["Fast"],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
     ]);
 
     render(<ChatTitlesSettings />);
 
     await screen.findByText("Runs on Gh");
-    expect(screen.getByText(/Gh is a Copilot provider/)).toBeTruthy();
+    expect(screen.getByText(/Gh runs on Copilot/)).toBeTruthy();
 
     fireEvent.change(field().tag, { target: { value: "" } });
-    await screen.findByText("Runs on the default provider (Main)");
-    expect(screen.queryByText(/is a Copilot provider/)).toBeNull();
+    await screen.findByText("Runs on the default agent (Main)");
+    expect(screen.queryByText(/runs on Copilot, which/)).toBeNull();
   });
 
   test("suggests the providers' tags, sorted", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
-      { id: "Fast", name: "Fast", type: "claude-code", isDefault: false, tags: ["Fast", "Cheap"] },
-    ] as unknown as AiProvider[]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([
+      main,
+      {
+        id: "Fast",
+        name: "Fast",
+        providerName: "Fast",
+        type: "claude-code",
+        isDefault: false,
+        tags: ["Fast", "Cheap"],
+      },
+    ] as unknown as AiAgent[]);
 
     render(<ChatTitlesSettings />);
 
@@ -202,16 +210,14 @@ describe("Chat titles card", () => {
 
 describe("Saving the chat titles card", () => {
   const toggle = () =>
-    screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement;
+    screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement;
 
   function stored(smartTitles: string) {
     vi.spyOn(authServices.settingsService, "get").mockImplementation(async (key: string) => ({
       key,
       value: key === authServices.ChatTitleSettingKeys.SmartTitles ? smartTitles : "",
     }));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
-    ]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([main]);
     return vi
       .spyOn(authServices.settingsService, "put")
       .mockImplementation(async (key: string, value: string) => ({ key, value }));
@@ -234,7 +240,7 @@ describe("Saving the chat titles card", () => {
     const put = stored("false");
 
     render(<ChatTitlesSettings />);
-    await screen.findByText("Runs on the default provider (Main)");
+    await screen.findByText("Runs on the default agent (Main)");
     expect(field().tag.disabled).toBe(true);
     expect(field().save.disabled).toBe(true);
 
@@ -258,17 +264,18 @@ describe("Saving the chat titles card", () => {
 describe("Chat titles card with a Codex provider", () => {
   test("a Codex provider the tag lands on is said to make no titles, in its own words", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([
+      main,
       {
         id: "Cx",
         name: "Cx",
+        providerName: "Cx",
         type: " Codex ",
         supportsNoTools: false,
         typeDisplayName: "Codex",
         isDefault: false,
         tags: ["Fast"],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
     ]);
 
     render(<ChatTitlesSettings />);
@@ -279,49 +286,49 @@ describe("Chat titles card with a Codex provider", () => {
         (_, element) =>
           element?.tagName === "SPAN" &&
           (element.textContent ?? "").startsWith(
-            "Cx is a Codex provider, which cannot run without its tools, so it makes no titles:",
+            "Cx runs on Codex, which cannot run without its tools, so it makes no titles:",
           ),
       ),
     ).toBeTruthy();
-    expect(screen.queryByText(/is a Copilot provider/)).toBeNull();
+    expect(screen.queryByText(/runs on Copilot, which/)).toBeNull();
   });
 });
 
 describe("Chat titles card reads what the backend reports about the provider", () => {
   test("any provider reported as unable to run without tools is said to make no titles, by its type's name", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([
+      main,
       {
         id: "Ac",
         name: "Ac",
+        providerName: "Ac",
         type: "acme-cli",
         supportsNoTools: false,
         typeDisplayName: "Acme",
         isDefault: false,
         tags: ["Fast"],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
     ]);
 
     render(<ChatTitlesSettings />);
 
     await screen.findByText("Runs on Ac");
-    expect(
-      screen.getByText(/Ac is a Acme provider, which cannot run without its tools/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Ac runs on Acme, which cannot run without its tools/)).toBeTruthy();
   });
 
   test("a provider that does not report whether it can run without tools gets no note", async () => {
     switchedOn();
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([
-      main as unknown as AiProvider,
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([
+      main,
       {
         id: "Gh",
         name: "Gh",
+        providerName: "Gh",
         type: "copilot",
         isDefault: false,
         tags: ["Fast"],
-      } as unknown as AiProvider,
+      } as unknown as AiAgent,
     ]);
 
     render(<ChatTitlesSettings />);
@@ -331,9 +338,9 @@ describe("Chat titles card reads what the backend reports about the provider", (
   });
 });
 
-describe("Smart session titles switch", () => {
+describe("Smart chat titles switch", () => {
   const toggle = () =>
-    screen.getByRole("checkbox", { name: /smart session titles/i }) as HTMLInputElement;
+    screen.getByRole("checkbox", { name: /smart chat titles/i }) as HTMLInputElement;
 
   test("a flip is not undone by a first read that arrives after it", async () => {
     let answer!: (value: { key: string; value: string }) => void;
@@ -348,7 +355,7 @@ describe("Smart session titles switch", () => {
       key,
       value,
     }));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
 
     render(<ChatTitlesSettings />);
     fireEvent.click(toggle());
@@ -374,7 +381,7 @@ describe("Smart session titles switch", () => {
           saved = () => resolve({ key, value });
         }),
     );
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
 
     render(<ChatTitlesSettings />);
     await waitFor(() => expect(authServices.settingsService.get).toHaveBeenCalled());
@@ -394,7 +401,7 @@ describe("Smart session titles switch", () => {
       if (key === authServices.ChatTitleSettingKeys.SmartTitles) throw new Error("database down");
       return { key, value: "" };
     });
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
 
     render(<ChatTitlesSettings />);
 
@@ -412,7 +419,7 @@ describe("Smart session titles switch", () => {
             })
           : Promise.resolve({ key, value: "" }),
       );
-      vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+      vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
       return () => answer();
     }
 
@@ -450,7 +457,7 @@ describe("Smart session titles switch", () => {
   });
 });
 
-describe("Title attempts", () => {
+describe("Stop trying after (messages)", () => {
   test("are shut while the switch is off, and save once it is on", async () => {
     vi.spyOn(authServices.settingsService, "get").mockImplementation(async (key: string) => ({
       key,
@@ -464,15 +471,15 @@ describe("Title attempts", () => {
     const put = vi
       .spyOn(authServices.settingsService, "put")
       .mockImplementation(async (key: string, value: string) => ({ key, value }));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.value).toBe("3"));
     expect(attempts.disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /smart session titles/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /smart chat titles/i }));
     await waitFor(() => expect(attempts.disabled).toBe(false));
 
     fireEvent.change(attempts, { target: { value: "5" } });
@@ -498,11 +505,11 @@ describe("Title attempts", () => {
     const put = vi
       .spyOn(authServices.settingsService, "put")
       .mockImplementation(async (key: string, value: string) => ({ key, value }));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     fireEvent.change(attempts, { target: { value: "5" } });
     fireEvent.blur(attempts);
@@ -531,7 +538,7 @@ describe("Title attempts", () => {
             value: key === authServices.ChatTitleSettingKeys.SmartTitles ? "true" : "",
           }),
     );
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     return (value: string) => answer(value);
   }
 
@@ -543,7 +550,7 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     // The default, retyped before the read says 5 is stored.
     fireEvent.change(attempts, { target: { value: "" } });
@@ -566,7 +573,7 @@ describe("Title attempts", () => {
 
     render(<ChatTitlesSettings />);
 
-    const attempts = screen.getByLabelText("Title attempts") as HTMLInputElement;
+    const attempts = screen.getByLabelText("Stop trying after (messages)") as HTMLInputElement;
     await waitFor(() => expect(attempts.disabled).toBe(false));
     fireEvent.change(attempts, { target: { value: "4" } });
     fireEvent.blur(attempts);

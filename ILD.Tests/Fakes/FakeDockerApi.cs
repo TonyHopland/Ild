@@ -41,6 +41,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>How many networks without a user-given subnet the engine can address from its default pools (Docker's is about 31); null for no limit.</summary>
     public int? DefaultPoolNetworkLimit { get; set; }
 
+    /// <summary>A subnet the engine holds but does not list, and how it refuses a network on it.</summary>
+    public (string Subnet, int Status, string Message)? UnlistedSubnet { get; set; }
+
+    /// <summary>When set, every network create fails with this.</summary>
+    public (int Status, string Message)? NetworkCreateFailure { get; set; }
+
     /// <summary>Every delete a client asked for, as <c>kind/name</c>, in order.</summary>
     public List<string> Deleted { get; } = [];
 
@@ -231,6 +237,18 @@ internal sealed class FakeDockerApi : IAsyncDisposable
             ["ild/role"] = role,
         };
         lock (_gate) _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = true };
+    }
+
+    /// <summary>Puts the network of a sign-in whose CLI was opened to change settings in the engine.</summary>
+    public void SeedSignInNetwork(string name, string instance)
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["app.kubernetes.io/managed-by"] = "ild",
+            ["ild/instance"] = instance,
+            ["ild/role"] = "signin",
+        };
+        lock (_gate) _networks[name] = new FakeNetwork(name, NextSubnet(), labels, new JsonObject());
     }
 
     /// <summary>Puts a volume of the toolchain store in the engine as if a run host had made it: the tools role, no instance.</summary>
@@ -501,10 +519,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     {
         var body = JsonNode.Parse(request.Body)!.AsObject();
         var name = body["Name"]!.GetValue<string>();
+        if (NetworkCreateFailure is { } broken) return Failure(broken.Status, broken.Message);
         if (_networks.ContainsKey(name)) return Failure(409, $"network with name {name} already exists");
         var network = new FakeNetwork(name, NextSubnet(), LabelsOf(body["Labels"]), body);
         if (UserSubnetOf(network) is { } given)
         {
+            if (UnlistedSubnet is { } taken && Overlap(taken.Subnet, given)) return Failure(taken.Status, taken.Message);
             if (_networks.Values.Any(n => Overlap(SubnetOf(n), given))) return Failure(403, "Pool overlaps with other one on this address space");
         }
         else if (DefaultPoolNetworkLimit is { } limit && _networks.Values.Count(n => UserSubnetOf(n) is null) >= limit)

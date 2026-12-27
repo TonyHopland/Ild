@@ -208,14 +208,13 @@ export default function LoggingSettings() {
               {pressed && <>{LEVEL_HELP[pressed]} </>}
               {overriding ? (
                 <>
-                  Overriding <code>ILD_LOG_LEVEL</code>, which is <strong>{startupLevel}</strong>.
-                  The override applies immediately and lasts until the backend restarts — nothing is
-                  written down, so a restart goes back to <strong>{startupLevel}</strong>.
+                  Overrides <code>ILD_LOG_LEVEL</code> (<strong>{startupLevel}</strong>) until the
+                  backend restarts.
                 </>
               ) : (
                 <>
-                  Following <code>ILD_LOG_LEVEL</code>. Picking a different level overrides it for
-                  the running process only; a restart comes back here.
+                  Follows <code>ILD_LOG_LEVEL</code>. A level picked here lasts until the backend
+                  restarts.
                 </>
               )}
               {levelError && <span className="settings-error"> {levelError}</span>}

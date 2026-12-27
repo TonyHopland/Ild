@@ -26,7 +26,7 @@ const PLACEHOLDERS = [
   {
     key: "WorkItem.IssueRef",
     label: "WorkItem.IssueRef",
-    desc: "Mention of the linked issue, e.g. #123 (empty when none)",
+    desc: "Mention of the linked issue, e.g. #123, or its address if not on the code's provider",
   },
   { key: "EventLog.Summary", label: "EventLog.Summary", desc: "All event log entries" },
   { key: "EventLog.LastN", label: "EventLog.LastN", desc: "Last 10 event log entries" },
@@ -60,7 +60,7 @@ const PLACEHOLDERS = [
   {
     key: "Global.",
     label: "Global.<name>",
-    desc: "A global variable, set on the Global Variables page",
+    desc: "A global variable, set under Settings → Global variables",
   },
 ];
 

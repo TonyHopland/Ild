@@ -7,7 +7,7 @@ namespace ILD.Tests;
 /// <summary>
 /// Covers the live-output transition markers: when a node starts emitting to
 /// the live stream the engine prefixes its first chunk with an
-/// <c>[Ild: &lt;label&gt;]</c> header wrapped in an ANSI colour, so the hand-off
+/// <c>[ILD: &lt;label&gt;]</c> header wrapped in an ANSI colour, so the hand-off
 /// between nodes is visible — and colour-distinct — in the live view.
 /// </summary>
 public class LoopEngineProgressTransitionTests
@@ -16,7 +16,7 @@ public class LoopEngineProgressTransitionTests
     private const string Color = "\u001b[1;36m";
     private const string Reset = "\u001b[0m";
 
-    private static string Marker(string label) => $"\n{Color}[Ild: {label}]{Reset}\n";
+    private static string Marker(string label) => $"\n{Color}[ILD: {label}]{Reset}\n";
 
     [Fact]
     public async Task First_live_chunk_of_a_node_is_prefixed_with_an_Ild_transition_marker()
@@ -120,7 +120,7 @@ public class LoopEngineProgressTransitionTests
         await h.RunAsync();
 
         // The marker carries the colour open + reset around the label...
-        var marker = Assert.Single(notifier.ProgressLines, l => l.Contains("[Ild: Bootstrap]"));
+        var marker = Assert.Single(notifier.ProgressLines, l => l.Contains("[ILD: Bootstrap]"));
         Assert.StartsWith($"\n{Color}", marker);
         Assert.EndsWith($"{Reset}\n", marker);
         // ...while ordinary streamed output stays uncoloured: only the marker
@@ -128,7 +128,7 @@ public class LoopEngineProgressTransitionTests
         Assert.Contains("cloning repo\n", notifier.ProgressLines);
         Assert.All(
             notifier.ProgressLines.Where(l => l.Contains(Color)),
-            l => Assert.Contains("[Ild: ", l));
+            l => Assert.Contains("[ILD: ", l));
     }
 }
 

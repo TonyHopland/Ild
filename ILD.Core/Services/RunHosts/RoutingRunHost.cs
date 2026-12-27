@@ -38,8 +38,12 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<IReadOnlyList<DirectRoute>> DirectRoutesAsync(CancellationToken ct = default) => isolated.DirectRoutesAsync(ct);
 
-    public Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct)
-        => isolated.OpenSignInAsync(agent, command, arguments, cols, rows, ct);
+    public Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null)
+        => isolated.OpenSignInAsync(agent, command, arguments, cols, rows, ct, setup);
+
+    public string SignInHomeDirectory => isolated.SignInHomeDirectory;
+
+    public string SignInIldUrl => isolated.SignInIldUrl;
 
     public Task ShutdownAsync(CancellationToken ct) => isolated.ShutdownAsync(ct);
 
@@ -77,6 +81,8 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<string?> RecoverAsync(Guid runId, CancellationToken ct = default) => isolated.RecoverAsync(runId, ct);
 
+    public bool IsBeingMade(Guid runId) => isolated.IsBeingMade(runId);
+
     public Task RenameBranchAsync(Guid runId, string newName, CancellationToken ct = default) => isolated.RenameBranchAsync(runId, newName, ct);
 
     public Task<bool> IsRunningAsync(RunEnvironment environment, CancellationToken ct = default)
@@ -93,6 +99,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
             throw new PredatesContainersException();
         return await isolated.StartResolvedAsync(command, holder, ct);
     }
+
+    public Task PrepareAgentAsync(string workingDirectory, ManagedAgent agent, Func<Task>? onWaiting, CancellationToken ct = default)
+        => For(workingDirectory).PrepareAgentAsync(workingDirectory, agent, onWaiting, ct);
 
     // Ends processes: the local host has none of a run or chat any more, and ending is never executing.
     public async Task<int> KillAllAsync(Guid ownerId, CancellationToken ct = default)
@@ -112,6 +121,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, NetworkMode mode, CancellationToken ct = default)
         => ForExecution(options.Cwd).OpenTerminalAsync(options, mode, ct);
+
+    public Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+        => ForExecution(command.Start.WorkingDirectory).OpenAgentTerminalAsync(command, cols, rows, ct);
 
     // -- Bundles -----------------------------------------------------------------
 
@@ -144,12 +156,18 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default) => For(path).GetFileLengthAsync(path, ct);
 
-    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
-        => For(path).ReadFileRangeAsync(path, offset, count, consume);
+    public Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default) => For(path).GetFileModifiedAsync(path, ct);
+
+    public Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+        => For(path).ReadFileRangeAsync(path, offset, count, consume, ct);
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default) => For(path).ReplaceFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, Stream content, CancellationToken ct = default) => For(path).WriteFileAsync(path, content, ct);
 
     public Task WriteFileAsync(string path, string content, CancellationToken ct = default) => For(path).WriteFileAsync(path, content, ct);
+
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default) => For(path).WritePrivateFileAsync(path, content, ct);
 
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default) => For(path).WriteReadOnlyFileAsync(path, content, ct);
 

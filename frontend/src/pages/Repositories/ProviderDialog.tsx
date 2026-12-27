@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, RemoteProvider, RemoteProviderTypeOption } from "../../types";
 import { remoteProviderService } from "../../services/auth";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 function generateWebhookSecret(): string {
   const bytes = new Uint8Array(32);
@@ -31,24 +32,9 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  useFocusTrap(true, dialogRef, { initialFocus: "none" });
   useLayoutEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     nameRef.current?.focus();
-    const openerId = opener?.id;
-    return () => {
-      // A save reloads the page behind the form, whose cards are keyed by version
-      // (docs/adr/0021-client-state-scoped-to-its-entity.md), so the commit that closes
-      // the form can replace the opener; once it is done, a replaced opener is found
-      // again by its id.
-      queueMicrotask(() => {
-        const target = opener?.isConnected
-          ? opener
-          : openerId
-            ? document.getElementById(openerId)
-            : null;
-        target?.focus();
-      });
-    };
   }, []);
 
   const loadTypes = useCallback(() => {
@@ -110,24 +96,6 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
     if (!saving) onClose();
   };
 
-  const keepTabInside = (e: React.KeyboardEvent) => {
-    const focusable = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), input:not([disabled]), select:not([disabled])",
-      ) ?? [],
-    );
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
-
   const title = provider ? "Edit Provider" : "New Provider";
   return (
     <div className="modal-overlay" onMouseDown={dismiss}>
@@ -139,10 +107,6 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
         aria-modal="true"
         aria-labelledby="rpDialogTitle"
         onKeyDown={(e) => {
-          if (e.key === "Tab") {
-            keepTabInside(e);
-            return;
-          }
           if (e.key !== "Escape") return;
           e.stopPropagation();
           dismiss();

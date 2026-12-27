@@ -126,7 +126,7 @@ public class WorktreePreviewServiceStartProgressTests : IDisposable
     private async Task<WorktreePreviewResponse> Until(WorktreePreviewService service, string worktree, Func<WorktreePreviewResponse, bool> done)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        limit.CancelAfter(TestLimits.Wait);
         while (true)
         {
             var status = await service.GetStatusAsync(worktree, limit.Token);

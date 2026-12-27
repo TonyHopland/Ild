@@ -3,7 +3,6 @@ using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -33,6 +32,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly WorkItemEditRequestService _editRequests;
     private readonly IssueTracker _tracker;
     private readonly IAgentSessionResolver _sessions;
+    private readonly IssueLinkService _links;
     private readonly Guid _repositoryId = Guid.NewGuid();
     private readonly Guid _runId = Guid.NewGuid();
     private readonly Guid _otherRunId = Guid.NewGuid();
@@ -56,16 +56,17 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
         _requestStore = new RequestStore(_db.Context);
         var events = new RequestEvents(_requestStore, notifier);
-        _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
-        var links = new IssueLinkService(_tracker, _requestStore, events);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
-            notifier: notifier);
+        _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
+        _links = new IssueLinkService(_tracker, _requestStore, events);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            IssueLinks = _links,
+            Notifier = notifier,
+        }.Build();
         _requests = new RequestService(
             _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), _links, _db.Providers);
 
         // A run works on an item that exists: a run whose item cannot be read asks before it creates.
         var ownItem = _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repositoryId).GetAwaiter().GetResult();
@@ -84,11 +85,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Id = id, WorkItemId = workItemId, LoopTemplateVersionId = versionId, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
     };
 
-    private AgentController As(Guid runId)
+    private AgentControllers As(Guid runId)
     {
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, AgentSessions.Actors(_db, _manager));
+            _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, runId) },
@@ -101,8 +102,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
-        var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>()));
+        var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).WorkItems.CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>(), _links));
         return Json(result.Value).GetProperty("id").GetString()!;
     }
 
@@ -123,7 +124,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        var result = await As(_runId).Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("has no linked issue", ErrorOf(result));
@@ -137,11 +138,31 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var result = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
         Assert.Empty(await _requestStore.ListAsync(new RequestQuery(id), Ct));
+    }
+
+    [Fact]
+    public async Task An_issue_is_linked_through_the_repository_of_the_run_while_the_items_own_is_unknown_here()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", null, null, true);
+        await PointRunAtAsync(_runId, id);
+        _db.Context.LoopRuns.Single(r => r.Id == _runId).RepositoryId = _repositoryId;
+        await _db.Context.SaveChangesAsync(Ct);
+        const string other = "https://github.com/o/tracker/issues/13";
+
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, Issue));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: other));
+        var asked = await _editRequests.AskAsync(
+            id, new AgentWorkItemEditRequest { IssueUrl = Issue, Rationale = "the right one" }, new AgentRequester(_runId, null, null), Ct);
+        Assert.Null(asked.Error);
+        var decision = await _requests.ApproveAsync(Assert.Single(await _requestStore.ListAsync(new RequestQuery(id), Ct)).Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 
     [Fact]
@@ -152,8 +173,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
-        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var refused = await As(_runId).Issues.CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var accepted = await As(_runId).Issues.CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
@@ -169,7 +190,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var someoneElses = await MakeItemAsync(Issue);
         var calls = _http.Calls.Count;
 
-        var result = await As(_runId).GetIssue(_tracker, workItemId: someoneElses, cancellationToken: Ct);
+        var result = await As(_runId).Issues.GetIssue(_tracker, workItemId: someoneElses, cancellationToken: Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Equal(calls, _http.Calls.Count);
@@ -196,8 +217,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             ],
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
-        var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var read = await controller.Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        var proposed = await controller.Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         // Outside its scope the comment is not posted: it is asked for, and a person decides.
@@ -212,16 +233,16 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             () => """{"number":12,"title":"Crash","body":"b","state":"open","html_url":"https://github.com/o/tracker/issues/12","user":{"login":"alice"},"labels":[{"name":"bug"}]}""");
         _http.MapMethod(HttpMethod.Get, u => u.Contains("/issues/12/comments?", StringComparison.Ordinal), () => "[]");
 
-        var read = await As(_runId).GetIssue(_tracker, issueUrl: Issue, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
-        var noRepository = await As(_runId).GetIssue(_tracker, issueUrl: Issue, cancellationToken: Ct);
-        var both = await As(_runId).GetIssue(_tracker, workItemId: "WI-1", issueUrl: Issue, cancellationToken: Ct);
-        var elsewhere = await As(_runId).GetIssue(_tracker, issueUrl: "https://other.test/o/tracker/issues/12", repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var read = await As(_runId).Issues.GetIssue(_tracker, issueUrl: Issue, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var noRepository = await As(_runId).Issues.GetIssue(_tracker, issueUrl: Issue, cancellationToken: Ct);
+        var both = await As(_runId).Issues.GetIssue(_tracker, workItemId: "WI-1", issueUrl: Issue, cancellationToken: Ct);
+        var elsewhere = await As(_runId).Issues.GetIssue(_tracker, issueUrl: "https://other.test/o/tracker/issues/12", repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
 
         Assert.Equal("Crash", Json(Assert.IsType<OkObjectResult>(read).Value).GetProperty("title").GetString());
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(noRepository).StatusCode);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(both).StatusCode);
         Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(elsewhere).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(elsewhere));
+        Assert.Contains("not on a provider of main-repo", ErrorOf(elsewhere));
     }
 
     [Fact]
@@ -233,24 +254,24 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https://gitlab.test/o/tracker/issues/12")]
-    [InlineData("https://github.com/o/tracker/pull/12")]
-    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
+    [InlineData("https://gitlab.test/o/tracker/issues/12", "not on a provider of main-repo")]
+    [InlineData("https://github.com/o/tracker/pull/12", "not the address of an issue on GitHub")]
+    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url, string refusal)
     {
-        var created = await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>());
+        var created = await As(_runId).WorkItems.CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>(), _links);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(created).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(created));
+        Assert.Contains(refusal, ErrorOf(created));
 
         var own = await RunOwnedItemAsync();
-        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
+        var updated = await As(_runId).WorkItems.UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(updated).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(updated));
+        Assert.Contains(refusal, ErrorOf(updated));
 
         var other = await MakeItemAsync();
-        var proposed = await As(_runId).UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
+        var proposed = await As(_runId).WorkItems.UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(proposed));
+        Assert.Contains(refusal, ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
         Assert.Empty(await _requestStore.ListAsync(new RequestQuery(other, Kind: RequestKinds.WorkItemEdit), Ct));
     }
@@ -260,10 +281,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await RunOwnedItemAsync(Issue);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
+        Assert.IsType<OkObjectResult>(await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
         Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
+        Assert.IsType<OkObjectResult>(await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 
@@ -272,10 +293,82 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await MakeItemAsync();
 
-        var result = await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
+        var result = await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
 
         Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
         Assert.Single(await _requestStore.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
+    }
+
+    [Fact]
+    public async Task An_agent_reaches_a_third_provider_only_through_the_link_a_person_set()
+    {
+        _db.Context.RemoteProviders.Add(new RemoteProvider { Id = Guid.NewGuid(), Name = "Customer", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" });
+        await _db.Context.SaveChangesAsync(Ct);
+        const string theirs = "https://forge.test/o/tracker/issues/5";
+
+        var passed = await As(_runId).Issues.GetIssue(_tracker, issueUrl: theirs, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var asked = await As(_runId).WorkItems.CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = theirs },
+            Mock.Of<IRequestAsker>(), _links);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(passed).StatusCode);
+        Assert.Contains(theirs, ErrorOf(passed));
+        Assert.Contains("\"Issues\"", ErrorOf(passed));
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(asked).StatusCode);
+        Assert.Empty(_http.Calls);
+
+        var id = await MakeItemAsync();
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, theirs));
+        await PointRunAtAsync(_runId, id);
+        _http.Calls.Clear();
+
+        await As(_runId).Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        // Sending back the link the item already has changes nothing, so it is not refused.
+        var resent = await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = theirs }, _editRequests, Ct);
+
+        Assert.NotEmpty(_http.Calls);
+        Assert.All(_http.Calls, c => Assert.StartsWith("https://forge.test/api/v1/repos/o/tracker/issues/5", c.Url));
+        // The run did not create the item, so its new title is asked for.
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(resent).StatusCode);
+
+        var commented = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(commented).StatusCode);
+
+        // Once no provider covers the link there is nothing a person could approve.
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, "https://jira.test/browse/ABC-1"));
+        var uncovered = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(uncovered).StatusCode);
+        Assert.Contains("no provider", ErrorOf(uncovered));
+    }
+
+    [Fact]
+    public async Task A_run_cannot_reach_another_customers_provider_through_their_repository_or_a_request_approved_too_late()
+    {
+        var customer = new RemoteProvider { Id = Guid.NewGuid(), Name = "Customer", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
+        var theirs = new Repository { Id = Guid.NewGuid(), Name = "theirs", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = customer.Id };
+        _db.Context.RemoteProviders.Add(customer);
+        _db.Context.Repositories.Add(theirs);
+        await _db.Context.SaveChangesAsync(Ct);
+        const string url = "https://forge.test/o/tracker/issues/5";
+
+        var read = await As(_runId).Issues.GetIssue(_tracker, issueUrl: url, repositoryId: theirs.Id.ToString(), cancellationToken: Ct);
+        var listed = await As(_runId).Issues.ListIssues(_tracker, repositoryId: theirs.Id.ToString(), cancellationToken: Ct);
+
+        Assert.Contains("does not use Customer", ErrorOf(read));
+        Assert.Contains("does not use Customer", ErrorOf(listed));
+        Assert.Empty(_http.Calls);
+
+        var repository = _db.Context.Repositories.Single(r => r.Id == _repositoryId);
+        (repository.IssueProviderId, repository.IssueProject) = (customer.Id, "o/tracker");
+        await _db.Context.SaveChangesAsync(Ct);
+        var id = await MakeItemAsync();
+        var asked = await _editRequests.AskAsync(id, new AgentWorkItemEditRequest { IssueUrl = url }, new AgentRequester(_runId, null, null), Ct);
+        (repository.IssueProviderId, repository.IssueProject) = (null, null);
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var approval = await _requests.ApproveAsync(asked.Request!.Id, TestActors.Human, Ct);
+
+        Assert.Contains("not on a provider of main-repo", approval.Error);
+        Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 }

@@ -1,6 +1,6 @@
 # ADR-0013: Retained chat history — many chats per user, deleted only on demand
 
-The chat bubble ([ADR-0010](./0010-standalone-chat-session.md)) was one ephemeral chat per user: starting a second chat threw, "End chat" hard-deleted the session, and a `ChatSessionRetentionSweeper` reclaimed anything idle past a retention window. We replace that with **retained history**: a user keeps many chats indefinitely, browses them in the bubble, resumes any with its full transcript and continued agent session, and a chat is deleted **only** by an explicit per-chat delete or "delete all" — never automatically.
+The chat bubble (ADR-0010) was one ephemeral chat per user: starting a second chat threw, "End chat" hard-deleted the session, and a `ChatSessionRetentionSweeper` reclaimed anything idle past a retention window. We replace that with **retained history**: a user keeps many chats indefinitely, browses them in the bubble, resumes any with its full transcript and continued agent session, and a chat is deleted **only** by an explicit per-chat delete or "delete all" — never automatically.
 
 Two parts of this shift were deliberate trade-offs.
 

@@ -22,7 +22,7 @@ public sealed record ChatFollowResult(ChatFollowOutcome Outcome, string? Error =
 /// <summary>
 /// The work items a chat follows and the wake-ups they queue for it (ADR-0043). A chat can follow only an item its
 /// scope covers (ADR-0050), and the follow ends when the item is done, the chat is deleted or the scope no longer
-/// covers the item.
+/// covers the item. An item that is done or deleted also leaves the selected list of every chat and grant.
 /// </summary>
 public interface IChatFollowService
 {
@@ -38,4 +38,7 @@ public interface IChatFollowService
 
     /// <summary>Queues a wake-up of <paramref name="change"/> for every chat that follows its work item and may still control it.</summary>
     Task RecordAsync(WorkItemChange change, CancellationToken ct = default);
+
+    /// <summary>Records as done every selected item that is Done, for those whose change was never published here.</summary>
+    Task DropDoneSelectedAsync(CancellationToken ct = default);
 }

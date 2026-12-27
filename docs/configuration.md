@@ -14,17 +14,18 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_DB_PASSWORD`                            | Compose only: password for the `ild_core` role, spliced into `ILD_DB_CONNECTION_STRING`. Required, no default                                                                                                                                                                                                                                             |
 | `WORKITEM_DB_PASSWORD`                       | Compose only: password for the `ild_workitems` role. Required, no default                                                                                                                                                                                                                                                                                 |
 | `ILD_CONTAINER_SOCKET_HOST`                  | Compose only: the container engine's socket on the machine the engine runs on, mounted into ILD. Required, no default ([which socket](deployment.md#which-socket))                                                                                                                                                                                        |
-| `ILD_DATA_PATH`                              | Base data directory for ILD runtime files                                                                                                                                                                                                                                                                                                                 |
+| `ILD_DATA_PATH`                              | Base data directory for ILD runtime files. It also holds `instance-id`, by which the WorkItem Server knows this ILD: keep it on a volume, and never copy it to a second ILD                                                                                                                                                                               |
 | `ILD_AGY_RELEASE_MANIFEST_URL`               | Where the Antigravity CLI release manifests are read from, with `{platform}` for the platform name; the vendor's own endpoint when unset (see [Antigravity](#antigravity-agy))                                                                                                                                                                            |
 | `ILD_WORKTREES_PATH`                         | Base directory for per-item worktrees (overrides the `DataRoot`/`worktrees` default)                                                                                                                                                                                                                                                                      |
 | `ILD_LOG_LEVEL`                              | Initial Serilog level (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`)                                                                                                                                                                                                                                                                    |
-| `ILD_SECRET_KEY`                             | Optional encryption-at-rest key for provider API keys and webhook secrets (see below)                                                                                                                                                                                                                                                                     |
+| `ILD_SECRET_KEY`                             | Optional encryption-at-rest key for credentials and provider settings (see below)                                                                                                                                                                                                                                                                         |
 | `ILD_SESSION_TOKEN_PEPPER`                   | Key the stored session-token hashes are derived under (see below); required under compose                                                                                                                                                                                                                                                                 |
 | `ILD_WORKITEM_SERVER_URL`                    | URL used to auto-seed the global WorkItem Server connection                                                                                                                                                                                                                                                                                               |
 | `ILD_WORKITEM_SERVER_API_KEY`                | API key used to auto-seed the global WorkItem Server connection                                                                                                                                                                                                                                                                                           |
 | `ILD_API_URL`                                | Base URL agents and the MCP server use to call back into the ILD API; from ILD's image, the address runs reach ILD at                                                                                                                                                                                                                                     |
 | `ILD_ALLOWED_ORIGINS`                        | Comma-separated CORS origins allowed to call the ILD API                                                                                                                                                                                                                                                                                                  |
-| `ILD_PUBLIC_URL`                             | The address people and AI sessions outside ILD reach it at, e.g. `https://ild.example.com`. `GET /api/v1/agent/_about` names it; unset, it reads the request's own address, or the `X-Forwarded-Proto`/`X-Forwarded-Host` of a request from an `ILD_TRUSTED_PROXIES` proxy                                                                                |
+| `ILD_PUBLIC_URL`                             | The address people and AI sessions outside ILD reach it at, e.g. `https://ild.example.com`. `GET /api/v1/agent/_about` names it; unset, it reads the request's own address, or the `X-Forwarded-Proto`/`X-Forwarded-Host` of a request from an `ILD_TRUSTED_PROXIES` proxy. Other ILDs on the same board link to it from the items this one has claimed   |
+| `ILD_INSTANCE_NAME`                          | The name other ILDs on the same board show for this one, e.g. `Gaming PC` (at most 100 characters). Unset, the name set in Settings → General, else "<user name>'s ILD". Set, it can't be changed there. Give each ILD its own name                                                                                                                       |
 | `ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE`     | Requests per minute each external-agent grant may make (default `300`; the rest get 429). A tool call over `/mcp` counts its own request and each request it makes to the API ([external agents](#external-agents))                                                                                                                                       |
 | `ILD_TRUSTED_PROXIES`                        | Comma-separated addresses or CIDR ranges of the reverse proxies in front of ILD (an ingress controller). ILD reads the caller's address from the `X-Forwarded-For` header of a request one of them sends, so the sign-in throttle and the active-sessions list tell callers apart; unset, every caller behind the proxy counts as the proxy's one address |
 | `ILD_PREVIEW_PROXY_BASE`                     | Origin worktree previews are served under, e.g. `http://ild.localhost:8080`. Unset ⇒ preview proxying is off                                                                                                                                                                                                                                              |
@@ -32,7 +33,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_SHUTDOWN_DRAIN_SECONDS`                 | Seconds the shutdown drain may spend parking in-flight runs (default `20`; see below)                                                                                                                                                                                                                                                                     |
 | `ILD_MAX_ATTACHMENT_MB`                      | Largest single work-item attachment, in MB (default `25`; set on both containers — see below)                                                                                                                                                                                                                                                             |
 | `ILD_MAX_ATTACHMENTS_TOTAL_MB`               | Largest total of attachments one work item may hold, in MB (default `250`; set on both containers)                                                                                                                                                                                                                                                        |
-| `ILD_MAX_RUN_FILE_MB`                        | Largest file ILD reads out of a run, in MB (default `64`); a larger one fails the read                                                                                                                                                                                                                                                                    |
+| `ILD_MAX_RUN_FILE_MB`                        | Largest file ILD reads out of a run, in MB (default `64`); a larger one fails the read. Agent session files are read in pieces, so this doesn't cap their size                                                                                                                                                                                            |
 | `ILD_MAX_RUN_OUTPUT_MB`                      | Largest command output ILD keeps from a run, in MB (default `16`); a log keeps the first part and says it was cut, a result ILD parses fails                                                                                                                                                                                                              |
 | `ILD_MAX_AGENT_OUTPUT_MB`                    | Most a coding agent's CLI may write to its output in one launch, in MB (default `256`); past it the launch is stopped and the node fails                                                                                                                                                                                                                  |
 | `ILD_MAX_BUNDLE_MB`                          | Largest git bundle ILD takes from a run, in MB (default `2048`); a larger one is refused                                                                                                                                                                                                                                                                  |
@@ -44,9 +45,8 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `WORKITEM_API_KEYS`                          | Accepted bearer keys for the WorkItem Server (comma-separated)                                                                                                                                                                                                                                                                                            |
 | `WORKITEM_DATA_PATH`                         | Base data directory for WorkItem Server runtime files                                                                                                                                                                                                                                                                                                     |
 | `WORKITEM_LOG_LEVEL`                         | Serilog level for the WorkItem Server (docker compose defaults it to `ILD_LOG_LEVEL`)                                                                                                                                                                                                                                                                     |
-| `GIT_CONFIG`                                 | Path to the host `.gitconfig` mounted into the ILD container (default `~/.gitconfig`). Git in ILD's own container reads it; run containers and pods do not get it                                                                                                                                                                                         |
-| `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`       | The git author identity of agent commits, passed to every run and chat. Run containers and pods have no `.gitconfig`, so set these                                                                                                                                                                                                                        |
-| `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` | Override the git committer identity for agent commits                                                                                                                                                                                                                                                                                                     |
+| `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`       | The git author identity of agent commits, passed to every run and chat container and pod (default `ILD Developer`, `ild@localhost`)                                                                                                                                                                                                                       |
+| `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` | The git committer identity of agent commits; each value left unset is the author's                                                                                                                                                                                                                                                                        |
 | `ASPNETCORE_URLS`                            | HTTP bind address for each .NET host (standard ASP.NET Core variable)                                                                                                                                                                                                                                                                                     |
 
 The ILD API log level is also changeable at runtime through `PUT /api/v1/logging/level` without restarting; `ILD_LOG_LEVEL` only sets the starting level. The WorkItem Server has no runtime endpoint; its level is fixed at startup.
@@ -55,14 +55,14 @@ ILD issues each run and chat its own token for its agent's calls back into the A
 
 ## External agents
 
-An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share access with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow**, and a scope of its own items, selected items or all items. A new grant has every permission Off, which is read-only. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
+An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share access with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow**, and a scope of its own items, selected items (a done or deleted item leaves that list by itself; select a reopened item again) or all items. A new grant has every permission Off, which is read-only. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
 
 - **REST.** `Authorization: Bearer <token>` on `/api/v1/agent/...`; `GET /api/v1/agent/_about` describes the surface and needs no token.
 - **MCP.** A Streamable-HTTP MCP server at `/mcp` on the same address as the UI, with the same header. For Claude Code: `claude mcp add --transport http ild https://ild.example.com/mcp --header "Authorization: Bearer <token>"`. The tools are those ILD's own agents get, without the ones that need a run or a chat.
 - **Reaching ILD.** `/mcp` is served by the same listener as the UI and the API, so a reverse proxy that forwards ILD's address already forwards it. Keep it on HTTPS when the AI is not on the same network: the token is a bearer credential.
 - **Loopback.** A tool call reaches the API by calling this process with the caller's token, at the first plain-HTTP address ILD listens on. Where that is not reachable from inside the process, set `Mcp__LoopbackUrl` (the `Mcp:LoopbackUrl` setting) to the address it is.
 - **Limits.** Each grant has its own request budget, `ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE` (default `300`); a request over it is a 429 with a JSON body and a `Retry-After` header. Behind a proxy, set `ILD_PUBLIC_URL` so `_about` names the public address.
-- **Step limit.** A grant's answer to a human-feedback stop never refills a run's AI step count, and it cannot answer or resume a run stopped at the limit; only you can ([Chat control](#chat-control)).
+- **Step limit.** A grant's answer to a human-feedback stop never refills a run's AI step count, and it cannot answer or resume a run stopped at the limit; only you can ([Chat permissions](#chat-permissions)).
 - **Ending.** A grant stops working at its expiry or when revoked, on its next request. What it asked for stays pending until a human decides it.
 
 ## Where runs execute
@@ -75,7 +75,7 @@ Where a run's agent, commands and files live is not a setting ([ADR-0036](adr/00
 
 ## Kubernetes run host
 
-When ILD's image runs in a Kubernetes cluster, each **loop run** gets a pod of its own with a volume of its own, created when the run starts and deleted when it is cleaned up. The pod stays up while a Human node waits, so previews keep working. Chats, scheduled jobs included, share one pod. The provider sign-in terminal runs in a short-lived pod of its own (`ild-signin-<id>`, labelled `ild/role=signin`), with a NetworkPolicy of its own that allows all egress and no ingress, so the CLI's OAuth flow can reach the provider; it is deleted when the terminal closes, and the sweep removes one left behind. ILD keeps the graph, the human nodes, the database and the UI; the pod only executes. Setup, RBAC and the example manifests are in [Kubernetes run host](deployment.md#kubernetes-run-host); the decisions are in [ADR-0033](adr/0033-kubernetes-run-host.md).
+When ILD's image runs in a Kubernetes cluster, each **loop run** gets a pod of its own with a volume of its own, created when the run starts and deleted when it is cleaned up. The pod stays up while a Human node waits, so previews keep working. Chats, scheduled jobs included, share one pod. The provider sign-in terminal runs in a short-lived pod of its own (`ild-signin-<id>`, labelled `ild/role=signin`), with a NetworkPolicy of its own that allows all egress and no ingress, so the CLI's OAuth flow can reach the provider; it is deleted when the terminal closes, and the sweep removes one left behind. **Configure in CLI** uses such a pod too (and, on the container run host, such a container with an internal network of its own); unless the network mode is `Off`, it reaches ILD only, as a run does. ILD keeps the graph, the human nodes, the database and the UI; the pod only executes. Setup, RBAC and the example manifests are in [Kubernetes run host](deployment.md#kubernetes-run-host); the decisions are in [ADR-0033](adr/0033-kubernetes-run-host.md).
 
 Nothing in ILD is specific to a CNI or a storage backend. The cluster needs Kubernetes 1.30 or later (the exec API's v5 channel protocol, which can close a command's stdin) and a CNI that enforces NetworkPolicy for the isolation described below.
 
@@ -107,7 +107,7 @@ What a run's pod gets:
 - **Objects.** A ConfigMap (the owner), a PersistentVolumeClaim, a NetworkPolicy and the Pod, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. The claim, policy and pod carry an `ownerReference` to the ConfigMap. ILD deletes the pod first and waits until it is gone, and only then the ConfigMap and the policies, so a pod is never left without its policy; a pod still there after `ILD_K8S_READY_TIMEOUT_SECONDS` is deleted with a grace period of 0. Upgrading from a version that made a Secret per run: those Secrets are no longer swept, and can be deleted once no runs are active (`kubectl -n <run namespace> delete secrets -l app.kubernetes.io/managed-by=ild`), and the Role's `secrets` verbs are no longer needed. Apply [`default-deny-networkpolicy.yaml`](kubernetes/default-deny-networkpolicy.yaml): without a default-deny policy for `app.kubernetes.io/managed-by=ild` pods in the run namespace, a pod without its policy is fully open, and Settings warns about it.
 - **Hardening.** No service account token, all capabilities dropped, non-root, `RuntimeDefault` seccomp, no privilege escalation. Pods are spread across nodes with a topology spread constraint.
 - **Network.** Egress only to ILD's pods (the gateway and the MCP endpoint on the port of `ILD_API_URL`, the egress proxy); no DNS (except with the `off` route, below), so ILD's Service address is pinned in the pod (`hostAliases`) and every other name is resolved by the egress proxy; ingress only from ILD's pods. A pod cannot reach another run directly. It cannot reach Postgres, the WorkItem Server or the Kubernetes API through the egress proxy either while their [protection](#agent-network-limits) is on, which it is unless you switch it off. Everything else an agent connects to goes through the egress proxy and its [network limits](#agent-network-limits), except in network mode `off`, which adds a second NetworkPolicy, `<run object>-open`, that allows all egress for as long as the run has the direct route ([details](#agent-network-limits)). Run and chat pods get the cluster's DNS as their nameserver, which only that policy lets them reach. ILD's Service address is looked up when the pod is made: a Service that is deleted and recreated gets a new address, and a pod made before that must be replaced (ILD replaces the chat pod when it restarts).
-- **Git.** Code goes in and out as bundles over exec. The pod never holds the git credential or the mirror. It has no `.gitconfig`: set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` on ILD and they are set on every pod, so commits have an author.
+- **Git.** Code goes in and out as bundles over exec. The pod never holds the git credential or the mirror. Every pod gets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, so commits have an author; unless you set them on ILD it is `ILD Developer <ild@localhost>`.
 - **Models.** The agent CLIs reach the model through ILD's gateway with a placeholder credential. A provider that needs a read-only copy of its credential is not supported in a pod yet.
 - **Agent CLIs** are run by name from the pod image's `PATH`, not from the ILD data volume.
 
@@ -135,7 +135,7 @@ When ILD's image runs outside Kubernetes, each **loop run** gets a container, a 
 | `ILD_CHAT_IDLE_TIMEOUT_MINUTES`              | Minutes the shared chat container may sit idle before the sweep removes it (default `30`; `0` never removes it). Idle means no chat command or agent turn running, no chat preview or preview service running, and no repository being cloned into a chat. The volume and network stay; the next chat makes the container again. Run containers are never touched                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ILD_CONTAINER_READY_TIMEOUT_SECONDS`        | How long a starting run waits for its container to run (default `120`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-What a run gets: a named volume, an `internal` network that reaches only ILD, and a container (uid 10001, all capabilities dropped, `no-new-privileges`, default seccomp) from the runner image, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. As with a pod, code goes in and out as bundles over exec, the container never holds the git credential, and the model is reached through ILD's gateway with a placeholder credential. Set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` on ILD so commits have an author.
+What a run gets: a named volume, an `internal` network that reaches only ILD, and a container (uid 10001, all capabilities dropped, `no-new-privileges`, default seccomp) from the runner image, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. As with a pod, code goes in and out as bundles over exec, the container never holds the git credential, and the model is reached through ILD's gateway with a placeholder credential. Commits are by `ILD Developer <ild@localhost>` unless you set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` or `GIT_COMMITTER_EMAIL` on ILD.
 
 ### Run toolchains
 
@@ -164,7 +164,7 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `Cargo.toml`                                                           | rust      | `rust-toolchain.toml`'s channel, else stable                                           |
 | `pom.xml`, `build.gradle(.kts)`                                        | java      | `.java-version`, else 21                                                               |
 
-- **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the [custom MCP servers](#custom-mcp-servers-json) a provider names in every run, while a Node project's own Node comes first.
+- **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the MCP servers a provider's [settings](#settings-json) name in every run, while a Node project's own Node comes first.
 - **Chrome** is in the runner image, at `/opt/google/chrome/chrome`, for the chrome-devtools MCP server.
 - **The agents ILD has installed** go into the store ahead of time, when ILD starts and within a minute of installing or updating one, so the first run or chat does not wait for them.
 - **The first run that needs a toolchain version** installs it into the store, in a short-lived installer of the runner image that mounts only the zone it writes (and the toolchains read-only, for a repository's tools) and, like a run, has a network that reaches only ILD (an `internal` network on Docker and Podman, a NetworkPolicy to ILD's proxy port on Kubernetes). It downloads through the egress proxy, which judges it under the **Installers** scope of Settings → Network, and logs it there with the zone (`agents`, `toolchains` or `repo-<id>`). ILD ships no allow list: run installs in `monitor`, then allow the hosts the log shows for the Installers scope (Settings → Network, **Add allowed hosts from the log**) before switching to `whitelist`. A refused install names the hosts and the scope to allow them in. Later runs that need the same start without it. If an install fails, the run fails with the installer's last lines and the hosts the proxy refused it.
@@ -190,7 +190,7 @@ The built-in manifest address is a Cloud Run endpoint the vendor's own installer
 
 A manifest names only the newest build, so **Update** installs that one, automatic updates skip Antigravity (there is no release date to hold a build back by), and **Roll back** returns to the previous install ILD kept, without downloading. A run in a container or pod of its own reads the manifest on that machine, so it gets the build for that machine's architecture and C library. The version ILD holds is used when that machine already has it, or the manifest still names it; the manifest names only the newest build, so otherwise the run gets that one and the installer's log says so. This is weaker than for the npm agents, whose runs always get the exact version ILD selected: a rollback or hold of Antigravity reaches a run only while the held version is still installed there or still offered. With the release server unreachable, a run host that already has Antigravity uses the newest install it has, with a warning, and one that has none fails with a message saying so.
 
-**Signing in.** With no Gemini API key on the provider, a run uses the Google sign-in made in the provider terminal. ILD keeps the two files the CLI wrote (`~/.gemini/antigravity-cli/antigravity-oauth-token` and `~/.config/antigravity/credential-user-scope`) where only it can read them, writes a copy into the run's home as plain text for the turn, and deletes the copy when the turn ends. Anything the agent runs in that turn can read it meanwhile, which is why a Gemini API key, which never reaches the run, is the safer choice. A token the CLI refreshes during the turn is not saved back.
+**Signing in.** With no Gemini API key on the provider, a run uses the Google sign-in made with the provider's **Sign in** button. ILD keeps the two files the CLI wrote (`~/.gemini/antigravity-cli/antigravity-oauth-token` and `~/.config/antigravity/credential-user-scope`) where only it can read them, writes a copy into the run's home as plain text for the turn, and deletes the copy when the turn ends. Anything the agent runs in that turn can read it meanwhile, which is why a Gemini API key, which never reaches the run, is the safer choice. A token the CLI refreshes during the turn is not saved back.
 
 ## Agent telemetry
 
@@ -250,18 +250,24 @@ The two behave differently when changed. `session.idleDays` is re-evaluated on e
 
 The credentials themselves stay environment variables (`ILD_PASSWORD`, `ILD_USERNAME`) because they are secrets.
 
+## Where a repository's issues are
+
+The repository form (Settings → Repositories) has one choice, **Issues**. **With the code** is the default. Pick another provider from Settings and name the project there, `owner/repo` on GitHub and Forgejo or `organisation/project` on Azure DevOps, when the backlog is elsewhere. Agents list and read issues there, and may link and comment on issues of that provider and of the code's provider. The provider's login is used only for its own server. A provider that repositories name here cannot be deleted while they do.
+
+A person may link a work item to an issue on any server. Without a provider that covers the address, ILD shows the link and never calls it ([ADR-0046](adr/0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md)).
+
 ## Chat permissions
 
 A chat can drive work as well as create it. The operator decides how far, per chat ([ADR-0050](adr/0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md), [ADR-0043](adr/0043-chats-are-woken-by-the-items-they-follow.md)).
 
-- **Set what a chat may do.** When you start a chat, its settings offer the three permissions, each **Off**, **Ask** or **Allow**: creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment), and a **Scope**: **own** (the work items the chat created, the default), **selected** (also the ones on its **Selected work items** list) or **all**. Inside its scope a chat on Allow acts, and merging and the two comments follow each item's own permissions; outside it, or under Ask, the chat's call becomes a request you decide, and changing a variable or loop template always does. A new chat creates and edits work items, asks to manage runs and has scope own. A chat shows icons in its header and in the chat list: an eye when it follows work items; the ILD logo when it manages runs on Allow, grey, or in colour when it also overrides work item permissions; and how far it edits work items it did not create, a document with a plus when it creates work items and edits others only by asking (a new chat), a pencil when it edits the items on its selected list (in the logo's colour for scope all), and a speech bubble when it only asks. What each permission reads and how fast a change holds is defined in CONTEXT.md under **Chat permissions**; a chat a schedule starts holds the schedule's permissions.
+- **Set what a chat may do.** When you start a chat, its settings offer the three permissions, each **Off**, **Ask** or **Allow**: creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment), and a **Scope**: **own** (the work items the chat created, the default), **selected** (also the ones on its **Selected work items** list, which a done or deleted item leaves by itself; select a reopened item again) or **all**. Inside its scope a chat on Allow acts, and merging and the two comments follow each item's own permissions; outside it, or under Ask, the chat's call becomes a request you decide, and changing a variable or loop template always does. A new chat creates and edits work items, asks to manage runs and has scope own. A chat shows icons in its header and in the chat list: an eye when it follows work items; the ILD logo when it manages runs on Allow, grey, or in colour when it also overrides work item permissions; and how far it edits work items it did not create, a document with a plus when it creates work items and edits others only by asking (a new chat), a pencil when it edits the items on its selected list (in the logo's colour for scope all), and a speech bubble when it only asks. What each permission reads and how fast a change holds is defined in CONTEXT.md under **Chat permissions**; a chat a schedule starts holds the schedule's permissions.
 - **Change it mid-chat.** Open the chat's settings: the permissions, the scope, the selected list and the Repositories permission can all be changed while the chat runs. A permission or list change holds at once, a Repositories change from the next message. Each change is written into the chat as a line with the old value, the new value and the time. Only you can change them: the chat cannot change its own permissions.
 - **Have it follow an item.** A chat whose scope is not own can follow a work item inside its scope: add it under **Following** in the chat's settings, or ask the chat to follow it. A followed item wakes the chat with a turn of its own, shown in the transcript as a system event, when its run parks (a Human or PR node, with the stop's name, prompt and outputs), completes or fails, when the item's status changes to anything but Running or Human Feedback, or when it is deleted. A wake-up never interrupts a turn in progress: it waits until the chat is idle, and pending ones arrive together, oldest first. A follow ends when the item is Done or deleted (the chat is told once), when the scope no longer covers the item, or when you delete the chat.
-- **What stops it: the step limit.** A run stops after `ai.maxTraversals` AI steps (**Settings → Ild**, default 25) without a person answering. Only a person refills the count (the exact rule is in CONTEXT.md under **AI Traversal Cap**); a chat's or an outside AI's answer does not, so a chat that keeps answering a run's stops cannot keep it going for ever. At the limit the run is **Waiting for you** (listed on the **Needs you** page) as "Max AI Steps Reached". The chat is told so, and its attempts to answer or resume it are refused; only you can continue it from the run's page: continue or continue with guidance (which refills the count), or abandon (which ends the run).
+- **What stops it: the step limit.** A run stops after `ai.maxTraversals` AI steps (**Settings → General**, default 25) without a person answering. Only a person refills the count (the exact rule is in CONTEXT.md under **AI Traversal Cap**); a chat's or an outside AI's answer does not, so a chat that keeps answering a run's stops cannot keep it going for ever. At the limit the run is **Waiting for you** (listed on the **Needs you** page) as "Max AI Steps Reached". The chat is told so, and its attempts to answer or resume it are refused; only you can continue it from the run's page: continue or continue with guidance (which refills the count), or abandon (which ends the run).
 
 ## Chat history
 
-Chats are kept until someone deletes them, unless inactive chats are set to be deleted under **Settings → Ild → Chat history**. Like the other settings there it applies to every user and needs no restart.
+Chats are kept until someone deletes them, unless inactive chats are set to be deleted under **Settings → General → Chat history**. Like the other settings there it applies to every user and needs no restart.
 
 | Setting                       | Default | Meaning                                                       |
 | ----------------------------- | ------- | ------------------------------------------------------------- |
@@ -272,7 +278,7 @@ The days run from 1 to 3650. A chat's last activity is its newest message, from 
 
 ## AI provider updates
 
-The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agents** menu on the AI Providers page.
+The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu under Settings → AI Providers.
 
 `ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1` with a warning in the log. Compose passes it to the `ild` container from `.env`.
 
@@ -284,11 +290,11 @@ The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub
 
 **Rollback and the hold.** Every switch to a new version remembers the version it replaced, so an agent normally keeps two installs: the current one and the previous one (more only while it is in use). **Roll back** switches the agent back to the previous one at once, even while it is in use; runs already going keep the install they started in, and the version rolled back from is removed at the first wake that finds the agent idle. After a rollback there is nothing to roll back to until the next update, and the version rolled back from is _held_: automatic updates install only a version newer than it (and past the cooldown), which lifts the hold. **Update** by hand installs the latest version and lifts the hold too. Installs made before this existed have no previous version until their next update.
 
-**Installed agents menu.** The menu on the AI Providers page reads the current state when it opens; nothing is pushed live. Each agent shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
+**Installed agent CLIs menu.** The menu under Settings → AI Providers reads the current state when it opens; nothing is pushed live. Each CLI shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
 
 ## Background work and leftover processes
 
-ILD does not wait for processes an agent leaves running. Claude Code's own headless mode waits for work the agent **registered** as background work (Bash with `run_in_background`, Monitor, background subagents and workflows): the node keeps running while it does, the UI lists those tasks on the running node, and when they end the agent gets one more turn with the outcome. A process the agent started any other way (`&`, `nohup`) is not waited for, not listed and not stopped by ILD; it ends with the run's container. There is no ILD setting for the waits: the CLI's limits (30 minutes for a background command, a 10-minute idle cap for the rest) stay at their defaults, and the node's own timeout ends the launch and the tasks with it.
+ILD does not wait for processes an agent leaves running. Claude Code's own headless mode waits for work the agent **registered** as background work (Bash with `run_in_background`, Monitor, background subagents and workflows): the node keeps running while it does, the UI lists those tasks on the running node, and when they end the agent gets one more turn with the outcome. A process the agent started any other way (`&`, `nohup`) is not waited for, not listed and not stopped by ILD; it ends with the run's container. There is no ILD setting for the waits: the CLI's limits (30 minutes for a background command, a 10-minute idle cap for the rest) stay at their defaults, and stopping the run ends the launch and the tasks with it.
 
 An agent that registers a dev server as a background command and ends its turn therefore keeps the node running until that command reaches its limit, and holds its AI-provider slot meanwhile. Tell the agent to start servers it only needs for verification in the foreground and stop them, or not to register them. The other providers (Codex, OpenCode, Pi, GitHub Copilot) have no such wait. See [ADR-0041](adr/0041-the-wait-for-background-work-belongs-to-the-agent-cli.md).
 
@@ -359,12 +365,12 @@ Kubernetes settings. If you raise the drain, raise the grace period with it.
 
 ## Secret encryption at rest
 
-Provider API keys and webhook secrets are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
+Provider API keys, webhook secrets, and the settings JSON of AI providers and agents (which can hold secrets) are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
 
 Behaviour is backwards-compatible so you can adopt it on an existing database without a data migration:
 
 - When `ILD_SECRET_KEY` is unset, secrets are stored as plaintext (a warning is logged). Restrict access to the database volume accordingly.
-- Existing plaintext rows remain readable after a key is added, and are re-written in encrypted form the next time that provider's secret is changed (a save that does not modify the secret leaves the stored value untouched). To encrypt existing secrets immediately, re-enter them on the affected providers.
+- Existing plaintext rows remain readable after a key is added, and are re-written in encrypted form the next time that value is changed (a save that does not modify it leaves the stored value untouched). To encrypt existing secrets immediately, re-enter them on the affected providers and agents.
 - **Losing the key makes already-encrypted secrets unrecoverable.** Back it up, and treat rotating it as re-entering the affected provider secrets.
 
 Other credentials follow their own paths: the bootstrap password is hashed (PBKDF2), the WorkItem Server shared key is supplied at runtime via `WORKITEM_API_KEYS` / `ILD_WORKITEM_SERVER_API_KEY` rather than relying on database storage, and session tokens are hashed under the pepper below.
@@ -379,7 +385,7 @@ Unkeyed hashes are **not** accepted once a pepper is configured: accepting them 
 
 ## ild.config.json
 
-Place an `ild.config.json` file in the root of a repository to enable QA preview for that repo. ILD reads this file from the worktree whenever a preview is started.
+Place an `ild.config.json` file in the root of a repository to enable Preview for that repo. ILD reads this file from the worktree whenever a preview is started.
 
 ```json
 {
@@ -415,15 +421,15 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 { "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }
 ```
 
-The command must write the report itself. Under Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`), `dotnet test` rejects `--logger trx`: an xunit.v3 project writes TRX with `--report-xunit-trx`, while other frameworks need the `Microsoft.Testing.Extensions.TrxReport` package and `--report-trx`. Under VSTest, `--logger trx` still works. A check has no install step either, and a run starts from a fresh checkout, so a command that needs dependencies installs them first: `<install from the lockfile> && <run the tests>`. Prefer an install that reuses what is already there, so the check stays fast once dependencies are in place, and call the project's own copy of a tool rather than one that happens to be on the `PATH`. Keep reports in git-ignored paths, so that a check leaves the tree clean.
+The command must write the report itself. Under Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`), `dotnet test` rejects `--logger trx`: an xunit.v3 project writes TRX with `--report-xunit-trx`, while other frameworks need the `Microsoft.Testing.Extensions.TrxReport` package and `--report-trx`. Under VSTest, `--logger trx` still works. A check has no install step either, and a run starts from a fresh checkout, so a command that needs dependencies installs them first: `<install from the lockfile> && <run the tests>`. Prefer an install that reuses what is already there, so the check stays fast once dependencies are in place, and call the project's own copy of a tool rather than one that happens to be on the `PATH`. A check's own output (reports, temporary files) must be ignored by git, so that a check leaves the tree clean: while it runs, ILD reads the tree every 10 seconds, and a file git does not ignore that stays unchanged for two readings in a row restarts the check.
 
 ILD keeps each result by the exact contents of the run's worktree (uncommitted changes included) and the check's definition, so asking again for an unchanged tree answers from the store and runs nothing, and two requests for a check that is already running share that execution. The results belong to the run and are not shared with other runs.
 
-A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 240, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again with the cursor and `waitSeconds` up to 300, as many times as it takes, rather than sleeping or running the tests itself. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
+A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 240, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test, and needs the checks to repeat named (`checks: ["frontend"]`); the repeats stop when the worktree moves to another tree. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again with the cursor and `waitSeconds` up to 300, as many times as it takes, rather than sleeping or running the tests itself. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
 
-`aliases` lists the command lines an agent types out of habit that stand for the check, such as `["dotnet test", "vp test --run"]`. A run's agent finds a small `ild-check` wrapper ahead of each program named first in an alias on its `PATH`: when the command line equals an alias word for word, in the check's `cwd`, the wrapper asks ILD for the check instead, prints its log as it arrives and exits with its exit code, so a tree that already has a result answers at once; any other command line (`--filter`, watch mode, a single file, another subcommand) runs the real program. The wrappers are made when the agent launches, from the aliases then in the worktree's `ild.config.json`; a program that is written by a path (`/usr/bin/dotnet`) is not caught, nor is an alias that names a shell or interpreter (`node`, `bash`, `python`, …), which gets no wrapper because one ahead of the agent on `PATH` would switch the shim off for everything it runs; the template analytics count those commands (from the first 120 characters of each, so a lower bound). See [ADR-0045](./adr/0045-test-commands-an-agent-types-go-through-the-check-cache.md).
+`aliases` lists the command lines an agent types out of habit that stand for the check, such as `["dotnet test", "vp test --run"]`. A run's agent finds a small `ild-check` wrapper ahead of each program named first in an alias on its `PATH`: when the command line equals an alias word for word, in the check's `cwd`, the wrapper asks ILD for the check instead, prints its log as it arrives and exits with its exit code, so a tree that already has a result answers at once; any other command line (`--filter`, watch mode, a single file, another subcommand) runs the real program: the repository's own `node_modules/.bin/<program>`, nearest first from the current directory up to the worktree's root, else the one on the `PATH`, and where the run has none the wrapper says in one line that it is not installed and to declare it in `run.tools`, and exits 127. The wrappers are made when the agent launches, from the aliases then in the worktree's `ild.config.json`; a program that is written by a path (`/usr/bin/dotnet`) is not caught, nor is an alias that names a shell or interpreter (`node`, `bash`, `python`, …), which gets no wrapper because one ahead of the agent on `PATH` would switch the shim off for everything it runs; the template analytics count those commands (from the first 120 characters of each, so a lower bound). See [ADR-0045](./adr/0045-test-commands-an-agent-types-go-through-the-check-cache.md).
 
-A loop runs checks with a **Check** node: it starts the named checks, or every check, at the current tree, waits, and routes `on_success` when all passed. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
+A loop runs checks with a **Check** node: it starts the named checks, or every check, at the current tree, waits until each has passed, failed or could not be run there, and routes `on_success` when all passed. It first kills a check still running at an older tree and cancels repeats an agent queued; attempts that already finished at the current tree count. On `on_failure` its output lists only the checks that failed, each with the end of its log. When the same checks fail again at the same tree as at its last visit, it stops the run for a person instead of sending it round again. A check running when the worktree moves to another tree is killed once two readings, 10 seconds apart, show the same change, rather than run to the end; a check that keeps changing the tree is given up on with the files named, and the Check node stops the run for a person without starting it again. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
 
 ### Profile fields
 
@@ -455,6 +461,7 @@ A loop runs checks with a **Check** node: it starts the named checks, or every c
 | `public`               | boolean | When `true`, this service's port is exposed as the primary preview URL in the UI                                                                                                                                                                                                                                                                                                                         |
 | `publicUrl`            | string  | Overrides the advertised URL outright; may use `${PUBLIC_HOST}` and `${PORT}`                                                                                                                                                                                                                                                                                                                            |
 | `rewriteHost`          | boolean | Default `true`. Whether the [preview proxy](./deployment.md#worktree-preview-proxy) replaces the `Host` header with the loopback address it forwards to. Leave it on for host-checking dev servers (Vite, webpack-dev-server, Rails, Django); set it to `false` only for a service that must see the browser-facing hostname, and allow the preview wildcard in that service's own configuration instead |
+| `hostname`             | string  | A [fixed preview address](./deployment.md#fixed-addresses): one DNS label, not starting with `wi-`, unique in the profile (any case). The first running service with it has it; all are free after ILD restarts                                                                                                                                                                                          |
 
 ### Token syntax
 
@@ -477,8 +484,8 @@ preview `.env` are secrets rather than templates and are never expanded — see
 Every port alias in the profile is allocated when the preview starts — including
 aliases whose service you have not started yet, which is what lets `${PORT:name}`
 resolve on a per-service start. Stopping the preview discards the allocations;
-starting it again allocates afresh, so a service without a `suggestedPort` draws a
-different ephemeral port on each run. Tokens are expanded per launch against the
+starting it again allocates afresh, so a service without a `suggestedPort` can get a
+different port on each run: ILD chooses a free one, normally in 20000-29999. Tokens are expanded per launch against the
 current run's allocation, so a `${PORT:name}` cross-reference always carries the
 port the referenced service is listening on **in the run that launched it**.
 
@@ -496,7 +503,7 @@ launch. Two rules follow from that, and both are enforced rather than left to yo
   profile, which launches everything in one run.
 
 `suggestedPort` pins a service to a fixed port across restarts (ILD uses it when
-it is free and falls back to an ephemeral port when it is not), which is worth
+it is free and chooses one as above when it is not), which is worth
 having for a stable browser URL. Cross-references do not need it.
 
 ### Preview volumes
@@ -528,7 +535,7 @@ error, reported before any step runs. Each volume's folder exists before the
 first install step, and a `cwd` inside one is allowed.
 
 Where the folder is depends on the repository's **Keep preview data between
-runs** setting (Repositories page, next to the custom `.env`; off by default). It
+runs** setting (Settings → Repositories, next to the custom `.env`; off by default). It
 is read when a run starts, and when a preview or a Start node's install begins;
 changing it does not affect a run or preview that is already running.
 
@@ -676,7 +683,7 @@ Three things follow that are worth knowing when you write a profile:
 
 Nothing is inherited on your behalf, so anything your app needs — a database URL,
 an API key, a bucket name — you supply, in the repository's encrypted preview
-`.env` (Repositories page, or a work item's **Preview** tab) or in a service's
+`.env` (Settings → Repositories, or a work item's **Preview** tab) or in a service's
 `env` block. The `.env` is the better of the two for a credential: it is stored
 encrypted, never written into the worktree, and never returned through the agent
 API, so it does not end up committed to your repository or readable straight out
@@ -882,6 +889,11 @@ It also carries `python3`, for scripted edits (no pip or venv), and the
 (`run.tools`, `.python-version`) still comes first on `PATH`, and `dotnet ef`
 works once the run has a .NET SDK from the store.
 
+Beside Chrome it carries Liberation, Noto Color Emoji and Symbola, so that a
+screenshot shows `sans-serif` and `system-ui` as proportional text, and emoji and
+common symbols as glyphs. It has no CJK font. `RUNNER_WITH_CHROME=0` builds it
+without these fonts.
+
 A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
@@ -891,7 +903,9 @@ A run does not have everything a developer machine has:
   installs dependencies in the run (`vp install` or `pnpm install`). `pnpm` is
   the corepack shim at the version the project's `packageManager` pins, and a
   repository can declare `vp` or `pnpm` in `run.tools`
-  ([Run toolchains](#run-toolchains)). If an install cannot run, say in the pull
+  ([Run toolchains](#run-toolchains)). For a program a check's `aliases` name,
+  the repository's own `node_modules/.bin` copy runs once dependencies are
+  installed, and the `run.tools` one before that. If an install cannot run, say in the pull
   request which frontend checks were not run and rely on CI.
 - **A `main` CI baseline.** A run cannot fetch the CI log of `main`. To tell a
   failure from the change, re-run the failing tests on the merge base (for
@@ -928,7 +942,7 @@ agent a configured AI provider needs is
 **installed automatically** — at startup for any provider that already exists,
 and when a provider using a not-yet-installed agent is added — so a fresh or
 upgraded deployment doesn't fail its first AI run on a missing CLI. Installs run
-in the background; the **AI Provider** page shows each agent's current/latest
+in the background; the **Installed agent CLIs** menu under Settings → AI Providers shows each CLI's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
 
@@ -951,8 +965,8 @@ dependency that needs its postinstall fails later.
 The **Network** section of Settings limits which hosts the coding agent may
 reach: a whitelist, a blacklist, a mode toggle (`off` / `monitor` /
 `whitelist` / `blacklist`, default `monitor`, stored as the `network.mode` app setting) and a log
-of every destination the agent asked for, each line with **Add to whitelist** /
-**Add to blacklist**. The same section declares **forwards**, the way anything
+of every destination the agent asked for, each line with **Allow** /
+**Block**. The same section declares **forwards**, the way anything
 speaking raw TCP gets out at all —
 see [Reaching a database from a preview](#reaching-a-database-from-a-preview). See
 [ADR-0019](adr/0019-agent-egress-through-in-container-proxy.md) and
@@ -965,7 +979,11 @@ An entry is either global or scoped to one AI provider, in which case it applies
 only to launches made for that provider. The **Installers** scope applies only to the toolchain installers ([Run toolchains](#run-toolchains)); global entries apply to them too, and no provider's entries do. ILD ships no allow list and adds, changes or removes no entry on its own: the policy starts empty in `monitor`. Review the Network Log, then use **Add allowed hosts from the log** (on the log, or per scope: all providers, one provider, the installers) to tick the hosts to allow, as the exact host or as `.suffix`. Nothing is written until you confirm, and switching to `whitelist` while a scope has recent traffic and no allow entry warns you once and links to it. In `whitelist` mode a connection is
 allowed only if a matching whitelist entry applies to it; in `blacklist` mode it
 is blocked only if a matching blacklist entry does; `monitor` logs everything and
-blocks nothing. Edits apply to the agent's **next connection** — no restart, and
+its lists block nothing. What `monitor` still refuses is refused in every proxied
+mode: the [protected destinations](#agent-network-limits) that are switched on, ILD's loopback, other
+runs' networks and host names that start with `.` or `*`. The proxy also turns away
+a connection without a valid ILD credential, one over its connection or log limits,
+and one it cannot log. Edits apply to the agent's **next connection** — no restart, and
 a host that is newly blacklisted has its open connections reset.
 
 **The TLS name inside a tunnel.** A TLS connection through the proxy must name the host it asked for: the server name in its
@@ -996,7 +1014,7 @@ for the run, which is a hole in the network described above:
   networks, so they cannot reach each other's ports. The network is labelled like the
   others and the sweep removes it once nothing is on it.
 - **Kubernetes:** ILD adds a second NetworkPolicy, `<run object>-open`, that allows all
-  egress, DNS included, for the run's (or the chat's) pod, owned by the run's Secret
+  egress, DNS included, for the run's (or the chat's) pod, owned by the run's ConfigMap
   like the others. It needs a CNI that enforces NetworkPolicy, as the run's own
   policy always did, and a namespace-wide default-deny egress policy you added
   still applies. Run and chat pods are given the cluster's DNS as their nameserver (the first
@@ -1030,7 +1048,7 @@ connect directly the same way.
   an `off` process runs, as above); a preview service
   follows the new mode once it is started again. Changes between `monitor`, `whitelist` and
   `blacklist`, and list edits, apply to the next connection. Previews, Cmd nodes
-  and the provider terminal follow the mode when they start; git run for the
+  and the **Sign in** terminal follow the mode when they start; git run for the
   agent, chat repository clones and writes to agent-visible files never use the
   proxy.
 
@@ -1096,7 +1114,9 @@ note "via model gateway", one line per request. In `whitelist` mode an upstream 
 `blacklist` mode a listed one is, and the CLI gets an error that names the host and the provider scope to allow it in. The
 upstream is your own provider configuration, so it is exempt from the protected destinations, like a declared forward: a local
 model on a LAN address keeps working while `private` is on. ILD adds no entry for it: before using `whitelist`, allow the
-provider's upstream host from the log in the provider's scope in Settings → Network, or its model calls are refused. Entries
+provider's upstream host from the log in the provider's scope in Settings → Network, or its model calls are refused. That entry
+also lets the agent call the host directly, without the login; such a direct call goes through the proxy and is judged like any
+other, protected destinations included. Entries
 that an earlier version added for providers, and the Installers entries it seeded, remain as ordinary entries and can be deleted
 there. The log covers what left for a run or chat. ILD's own calls that are not on a run's behalf (the Codex login refresh, agent version
 checks, git fetches into the mirror) are not judged by the lists and not logged.
@@ -1139,6 +1159,8 @@ many days have passed and its work item is Done, never while the item is still
 in play; its worktree went when it ended), the window is
 read on every pass, so a change in Settings takes effect on the next sweep
 without a restart, and a sweep that removed anything refreshes an open log view.
+Well before that, shortly after a run is over for good, the stored results of its
+passed and skipped tests are removed; the counts, failures and flaky tests stay.
 
 Under `dotnet run` nothing keeps an agent behind the proxy: a client that ignores
 `HTTP(S)_PROXY` connects directly, and with `ILD_NETWORK_PROXY_PORT` unset there is
@@ -1146,7 +1168,7 @@ no proxy and the lists are not applied at all.
 
 ## Repository clone URLs
 
-A repository's clone URL must not contain credentials. Put the token in the remote provider's API key: ILD hands it to git itself and never to an agent. Creating a repository, or changing its clone URL, with a `user:token@` in the URL is refused. A URL saved with credentials before this rule keeps working, shows a warning on the Repositories page, and is never shown to an agent or returned by the API without them; remove the credential from the URL once the provider's key holds it.
+A repository's clone URL must not contain credentials. Put the token in the remote provider's API key: ILD hands it to git itself and never to an agent. Creating a repository, or changing its clone URL, with a `user:token@` in the URL is refused. A URL saved with credentials before this rule keeps working, shows a warning under Settings → Repositories, and is never shown to an agent or returned by the API without them; remove the credential from the URL once the provider's key holds it.
 
 ## Package feeds
 
@@ -1259,142 +1281,129 @@ Known limits:
 - `npm config set` and `npm login` fail in a process that has feeds, because the
   npm user config it is given is read-only. The agent's own `~/.npmrc` is not
   read in those processes.
-- Chat sessions and the AI provider login terminal get no feeds.
+- Chat sessions and the **Sign in** terminal get no feeds.
 
 ## AI provider configuration
 
-Each AI provider stores a free-form JSON config blob (`AiProvider.Config`) that
-tunes the adapter it runs. Fields are schema-driven — every adapter advertises
-its own set — and apply to **every repository** that provider runs in, because
-the config lives on the provider, not in a target repo.
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
-### Custom MCP servers (JSON)
+What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
-The **OpenCode**, **Claude Code**, **GitHub Copilot** and **Codex** adapters expose a `customMcpServersJson`
-field that attaches arbitrary [MCP](https://modelcontextprotocol.io) servers to
-the agent, on top of the built-in `ild` server. This lets you create provider
-variants that differ only by the tools they carry — e.g. a plain **OpenCode**
-provider and an **OpenCode w/chrome** provider whose agents can drive a headless
-browser for debugging and screenshots.
+| Setting | An agent's own value |
+| --- | --- |
+| Settings (JSON) | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
+| Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`, and a short flag equals its long form (`-p` and `--profile` on Codex); Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
+| Parallel limit | Applies beside the provider's, which counts all its agents together; a launch needs room under both |
 
-Set it on the **AI Providers** page: create or edit an OpenCode, Claude Code,
-GitHub Copilot or Codex provider and fill in the **Custom MCP servers (JSON)** field. The value is stored
-on the provider (`AiProvider.Config`) and applies to every run that uses it. It
-is _not_ a per-loop-node setting — the Loop Editor's node settings do not carry
-provider config.
+A provider's and an agent's settings apply to **every repository** that provider's agents run in,
+because they live in ILD, not in a target repo.
 
-The value is a JSON object mapping a server name to its definition:
+### Settings (JSON)
 
-```json
-{
-  "chrome-devtools": {
-    "command": "npx",
-    "args": [
-      "-y",
-      "chrome-devtools-mcp@latest",
-      "--headless",
-      "--isolated",
-      "--chrome-arg=--no-sandbox",
-      "--chrome-arg=--disable-setuid-sandbox"
-    ]
-  }
-}
-```
+Each provider and agent has one JSON object with **the CLI's own settings, under the
+CLI's own names**: the model, MCP servers, and anything else that CLI reads, such as
+hooks, permissions or every option of a server. ILD keeps no list of allowed names.
+**Configure in CLI** is the easy way to fill it; it can also be edited by hand under
+**Settings → AI Providers**. It is stored encrypted when `ILD_SECRET_KEY` is set.
 
-- `command` may be a single string or an array of argv tokens.
-- `args` (optional array) is appended after `command`.
-- `env` (optional object) becomes the server process's environment.
+| CLI type (version)       | The JSON is what the CLI calls                                                | Model          | MCP servers under |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------- | ----------------- |
+| Claude Code (2.1.356)    | `settings.json`, with the servers of its MCP config                           | `model`        | `mcpServers`      |
+| Codex (0.180.0)          | `config.toml`, written as JSON                                                | `model`        | `mcp_servers`     |
+| GitHub Copilot (1.0.129) | `settings.json`, with the servers of `mcp-config.json`                        | `model`        | `mcpServers`      |
+| OpenCode (2.6.7)         | `opencode.json`                                                               | `model`, as `<provider>/<model>` | `mcp.servers` |
+| Pi (1.11.0)              | `settings.json`, with the servers of `mcp.json`                               | `defaultModel` | `mcpServers`      |
+| Antigravity (1.6.3)      | `antigravity-cli/settings.json`, with the servers of `config/mcp_config.json` | `model`        | `mcpServers`      |
 
-Each adapter translates this into its own native shape (OpenCode's
-`{ "type": "local", "command": [...], "environment": {...} }`, Claude Code's
-`{ "command": ..., "args": [...], "env": {...} }` and Copilot's
-`{ "type": "local", "command": ..., "args": [...], "env": {...}, "tools": ["*"] }`)
-and merges it alongside the `ild` entry. The name `ild` is reserved and any
-custom server using it is ignored, so it can never clobber the built-in server.
-The custom servers are injected even when the `ild` tool is disabled for the
-node.
+For OpenCode, `<provider>` is the provider's name in lowercase, with spaces and dots
+turned into `-`; ILD renames it in the settings when the provider is renamed.
 
-Invalid or partially-malformed JSON is ignored and **never fails an AI node
-run** — the parser fails open, keeping whatever well-formed servers it can and
-skipping the rest.
-
-**GitHub Copilot** receives the servers through `--additional-mcp-config`, for
-that run only. Its **ILD** tool box is its only tool switch: the built-in `ild`
-server is attached when it is ticked, which it is by default for new loop steps
-and chats. Unlike the other providers, an explicit selection without `ild` — an
-empty list, or one like `["read"]` whose keys Copilot does not honour — turns ILD
-off rather than falling back to the defaults, so Copilot loop steps and chats
-saved before Copilot had an ILD box stay without ILD until you tick it.
-
-**Codex** takes each server as a `-c mcp_servers.<name>=…` override for that run
-only, and its **ILD** tool box works exactly like Copilot's. Codex hands an MCP
-server only a few variables of its own environment and would show a server's
-arguments in its process list, so ILD keeps both out of it: each custom server
-is started through a small ILD launcher that reads the server's command,
-arguments and `env` from a short-lived file the agent can read but not change,
-adds the egress proxy variables for the provider (so an `npx` server downloads
-through the proxy; the server's own `env` wins on a conflict), and then becomes
-the server. The built-in `ild` server reads its URL and token from such a file
-too; if it cannot start, the Codex run fails rather than going on without ILD's
-tools. Codex only accepts a server name made of letters, digits, `-` and `_`: a
-server named otherwise is skipped with a warning in the ILD log, and the run goes
-on without it.
-
-The **Pi** adapter reaches the built-in `ild` server through Pi's own MCP
-support: a generated, read-only extension registers the server for the run, and
-the node's tools appear to Pi as `mcp__ild__<tool>`. Pi does not attach custom
-MCP servers and does not expose this field.
-
-> The `chrome-devtools` example above requires Chrome and Node/npm where the agent
-> runs. In a run's container or pod, the runner image has Chrome and the run has
-> the agents' Node on `PATH` ([Run toolchains](#run-toolchains)); under
-> `dotnet run`, they must be on your machine. `--no-sandbox` is required because
-> agents run as a non-root user.
-
-### Custom OpenCode config (JSON)
-
-The **OpenCode** adapter also exposes an `opencodeConfigJson` field: an
-`opencode.json` fragment that ILD merges into the config it generates for each
-run. Use it for what ILD does not set itself, such as model options, `instructions`
-or agents. The user's own `~/.config/opencode/opencode.json` is still not read:
-only this field and the generated config reach opencode.
+A Claude Code provider with a model and two servers:
 
 ```json
 {
-  "instructions": ["AGENTS.md"],
-  "provider": {
-    "my-provider": {
-      "models": {
-        "my-model": { "options": { "reasoningEffort": "high" } }
-      }
+  "model": "opus",
+  "permissions": { "defaultMode": "plan" },
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--chrome-arg=--no-sandbox"]
+    },
+    "docs": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
     }
   }
 }
 ```
 
-The provider key is the provider's name in lowercase, with spaces and dots turned into `-`.
+Every launch (runs, chats, **Open agent** and **Configure in CLI**) writes the merged
+settings into the CLI's own files, or its own variable for OpenCode, and removes them
+when the launch ends. On ILD's own machine a CLI that reads them from its home gets a
+home of the run's own, so they never stay in ILD's home or reach another agent.
 
-- Objects are merged deeply, so `provider.<id>.models.<model>.options` and other
-  keys beside what ILD sets are kept. Arrays and scalars are replaced.
-- ILD wins on `model`, `small_model`, `provider.<id>.npm`,
-  `provider.<id>.options.baseURL` and `apiKey` (the model gateway URL and token),
-  and `mcp.ild`.
-- `permission` is ILD-only: your `permission` key is dropped, so the field cannot
-  switch on `webfetch`, `websearch`, `execute`, `external_directory` or `task`, or
-  weaken a run without tools. `permission` and `tools` inside `agent.*` and
-  `mode.*` are ignored too, because opencode applies those after the global rules;
-  other agent settings such as `prompt` are kept.
-- `mcp` entries are allowed. A same-named entry from **Custom MCP servers (JSON)**
-  replaces yours; `ild` is reserved.
-- Invalid JSON, or JSON that is not an object, is ignored with a warning in the
-  ILD log and never fails a run. Don't put secrets here.
+What ILD must set itself wins over the JSON: the login, the model gateway, the egress
+proxy, ILD's own `ild` MCP server, and what an unattended run needs. Put no model key
+in the JSON; the agent never holds the real one. A launch is not given the entries that
+would say otherwise, such as Claude Code's `apiKeyHelper` or `env.ANTHROPIC_BASE_URL`,
+a Claude Code rule that denies the `mcp__ild` tools, OpenCode's `permission`, Codex's
+`model_provider`, or what a CLI may do without asking, which every launch sets with a flag
+(Claude Code's `permissions.defaultMode`, Codex's `approval_policy` and `sandbox_mode`). Such an entry is saved as typed; the provider and agent forms name the
+ones that are not used, and **Configure in CLI** lists a change to one under **Not kept**
+instead of saving it.
+
+The settings are one CLI's own, so a provider's type changes only once neither it nor any
+of its agents has settings, or settings from before the update that are not converted:
+empty, save or dismiss them, change the type, then add those of the new CLI.
+
+Nothing is started, and **Settings → AI Providers** says why, for a Claude Code deny or
+ask rule that takes ILD's tools along with others (`*`, `mcp__*`), for `--settings` in
+Claude Code's extra CLI arguments, for a stored setting or a used API key that
+`ILD_SECRET_KEY` cannot decrypt, or while old settings wait to be converted (below).
+
+Pi's own `models.json`, which a provider signing in through Pi takes from ILD's home,
+goes into a run's container or pod with its literal keys and secret headers replaced.
+A `$NAME` or `!command` value is kept.
+
+- A server named `ild` is ignored.
+- Claude Code and Antigravity are not given a server that is switched off (`disabled`,
+  or `disabledMcpServers` for Claude Code).
+- Codex takes only server names made of letters, digits, `-` and `_`; another is left
+  out with a warning in the ILD log. Codex hands a server only a few of its own
+  variables, so ILD adds the egress proxy variables to each server's `env`, over any
+  of the same name; a server's own `NO_PROXY` or `no_proxy` stays.
+- OpenCode's `permission`, `permissions` and `tools`, also inside `agent.*` and `mode.*`,
+  and a `providers` entry for this provider are dropped: they could switch on what a run must not have.
+- Pi servers get `exposure: "direct"` unless they say otherwise.
+- Each CLI may replace forms such as `${NAME}` or `$NAME` inside values, as its own
+  documentation describes.
+- **GitHub Copilot** and **Codex** use the **ILD** tool box as their only tool switch: the
+  built-in `ild` server is attached when it is ticked, which it is by default for new loop
+  steps and chats. An explicit selection without `ild` turns ILD off.
+
+A run's [network limits](#agent-network-limits) apply to a server's address as to any
+other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs;
+the runner image has both ([Run toolchains](#run-toolchains)).
+
+#### Settings from before this version
+
+The update converts the earlier Model, Custom MCP servers and Custom OpenCode config
+fields by itself, also in a restored older backup. A value it cannot convert is kept and
+shown on the provider or agent, which runs without it until its settings are saved or
+the message is dismissed. A value `ILD_SECRET_KEY` cannot decrypt stays as stored until
+the settings are saved (for a provider's config, also its extra CLI arguments), which
+discards it. Meanwhile its provider and agents are not converted, each shows what it had
+before, and nothing is started for those that had something, nor for any agent of a
+provider that had; they are converted once the right key is back.
+**An older ILD cannot read converted settings, so take a backup before updating.**
 
 ### Extra CLI arguments
 
 Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode** and **Pi**)
 has an **Extra CLI arguments** field (`extraArgs`) for flags ILD itself doesn't
 pass, such as `--effort high` for Claude Code. Combined with tags, this lets two
-providers run the same CLI differently — e.g. one tagged `Fast` with no extra
+agents run the same CLI differently — e.g. one tagged `Fast` with no extra
 arguments and one tagged `Thinking` with `--effort high` — and each AI node picks
 one by tag.
 
@@ -1406,9 +1415,10 @@ backslash makes the next character literal. Nothing is expanded, so `$HOME`,
 
 Saving is refused, with a message naming the problem, when the value has an
 unbalanced quote, a bare `--`, the model flag (`--model`, `--model=…`, and `-m`
-for OpenCode and Codex — set the model with the **Model** field instead), or any
-other flag ILD already sets for that CLI (for example `--print` or `--resume` for
-Claude Code; `--standalone` for OpenCode). Codex also refuses `-C`/`--cd`, which would move it out of the
+for OpenCode and Codex — set the model in the settings JSON instead), or any
+other flag ILD already sets for that CLI, headless or in an agent terminal (for
+example `--print` or `--resume` for Claude Code; `--standalone` for OpenCode).
+Codex also refuses `-C`/`--cd`, which would move it out of the
 worktree, and `-s`/`--sandbox`, which contradicts how ILD runs it. Its config
 overrides `-c`/`--config` are allowed, e.g. `-c model_reasoning_effort=high`,
 except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,
@@ -1416,17 +1426,21 @@ except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,
 one-letter flag counts with its value attached too (`-mgpt-5`).
 
 The arguments are added, after ILD's own flags and before the prompt, to every
-launch of the agent: loop AI nodes and chat turns. The provider's terminal on the
-AI Providers page opens the CLI with them too (and with none of a run's flags),
-shows `Launched with: …` above the CLI's output, and keeps the CLI's error output
-and exit code on screen if it rejects them — so open the terminal after saving to
-check that the CLI accepts them. Helper calls such as OpenCode's session
-export/import and the install and version checks don't get them.
+launch of the agent: loop AI nodes, chat turns and the agent terminal that **Open agent** opens on a
+run. **Configure in CLI** under Settings → AI Providers opens the CLI with them too
+(and with none of a run's flags): the provider's button with the provider's
+arguments, an agent's with the ones the agent ends up with. It keeps the CLI's
+error output and exit code on screen if it rejects them, so use it after saving
+to check that the CLI accepts them. The **Sign in** terminal gets the provider's
+arguments as well and shows `Launched with: …` above the CLI's output, except
+for Claude, where it runs `claude setup-token` instead. Helper calls such as
+OpenCode's session export/import and the install and version checks don't get
+them.
 A changed value applies to the next launch.
 
 **Don't put secrets here**: the arguments are visible in the process list. Use the
-provider's API key or environment settings instead.
+provider's API key instead.
 
 A stored value that can't be split (e.g. one saved by an older version or edited
 in the database) never fails a run: the agent launches without the extra
-arguments and a warning is logged, and the terminal says they were ignored.
+arguments and a warning is logged, and the **Sign in** terminal says they were ignored.

@@ -29,7 +29,6 @@ function backlogItem(n: number): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

@@ -41,7 +41,7 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = host.Factory.AdminUsername, Name = "Release chat", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            Id = Guid.NewGuid(), UserId = host.Factory.AdminUsername, Name = "Release chat", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
             ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-outage", CreatedAt = DateTime.UtcNow, Permissions = ActorPermissions.ForNewChat(),
         };
         db.ChatSessions.Add(chat);
@@ -56,11 +56,11 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
         return await host.Factory.CreateClient().SendAsync(request, Ct);
     }
 
-    private static async Task AssertReportsTheOutageAsync(HttpResponseMessage response)
+    private static async Task AssertReportsTheOutageAsync(HttpResponseMessage response, string error = "WorkItem Server unreachable")
     {
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
-        Assert.Equal("WorkItemServer unreachable", body.GetProperty("error").GetString());
+        Assert.Equal(error, body.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
     {
         var chat = await SeedChatAsync();
 
-        await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/workitems/WI-1/queue", new { }));
+        await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/workitems/WI-1/queue", new { }), "The WorkItem Server did not answer. Nothing was changed.");
         await AssertReportsTheOutageAsync(await AsChatAsync(chat, "/api/v1/agent/chat/follows", new { workItemId = "WI-1" }));
     }
 

@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Repository, WorkItem, WorkItemStatus } from "../../types";
 import type { TypedSignalRMessage } from "../../types/signalr";
@@ -6,26 +6,25 @@ import { workItemService, repositoryService, loopTemplateService } from "../../s
 import TaskboardColumn from "../../components/TaskboardColumn";
 import WorkItemModalV2 from "../../components/workitem-v2/WorkItemModalV2";
 import Icon from "../../components/Icon";
-import Sheet from "../../components/Sheet";
+import WorkItemFilters from "../../components/WorkItemFilters";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useFoldedColumns } from "../../hooks/useFoldedColumns";
+import SetupChecklist from "../../components/SetupChecklist";
+import { useSetupStatus } from "../../hooks/useSetupStatus";
 import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
+import type { SignalRConnection } from "../../hooks/useSignalR";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
-import { normalizeWorkItemStatus } from "../../utils/workItemStatus";
+import { useChangeRefused } from "../../hooks/useChangeRefused";
+import { useLatest } from "../../hooks/useLatest";
+import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
 import { errorMessage } from "../../utils/errorMessage";
-import { makeLoopTagMatcher } from "../../utils/workItemJson";
-import {
-  EMPTY_TASKBOARD_FILTER,
-  compareTags,
-  isFilterActive,
-  sameTag,
-  type TaskboardFilter,
-} from "../../utils/taskboardFilter";
+import { EMPTY_TASKBOARD_FILTER, type TaskboardFilter } from "../../utils/taskboardFilter";
 import {
   columnOf,
   findLoadedItem,
   TASKBOARD_COLUMNS,
+  waitingElsewhereIn,
   type ApplyOptions,
   type TaskboardColumnKey,
 } from "../../utils/taskboardColumns";
@@ -34,6 +33,29 @@ import { repositoryName } from "../../utils/repositoryName";
 import "./Taskboard.css";
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** How long the board's first read waits for the live updates to connect. */
+const CONNECT_WAIT_MS = 1000;
+
+/**
+ * Whether the board may be read: once the hub is connected, so nothing changes
+ * unheard between the read and the join, or once there is no use waiting for it.
+ */
+function useReadyToRead(connectionState: SignalRConnection["connectionState"]): boolean {
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), CONNECT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const attempted = useRef(false);
+  if (connectionState === "connecting") attempted.current = true;
+  const ready = useRef(false);
+  ready.current ||=
+    waited ||
+    connectionState === "connected" ||
+    connectionState === "reconnecting" ||
+    (attempted.current && connectionState === "disconnected");
+  return ready.current;
+}
 
 export default function Taskboard() {
   const navigate = useNavigate();
@@ -56,14 +78,15 @@ export default function Taskboard() {
   const [mobileColumn, setMobileColumn] = useState<TaskboardColumnKey>(
     WorkItemStatus.HumanFeedback,
   );
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const foldedColumns = useFoldedColumns();
-  const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const pickerRef = useRef<HTMLDivElement>(null);
   // Search reaches the server once typing pauses; the repository and tags at once.
   const [appliedSearch, setAppliedSearch] = useState(filter.search);
+  const { on, off, connectionState } = useSharedWorkItemHub();
+  const readyToRead = useReadyToRead(connectionState);
   const {
     columns,
+    counted,
     isInitialLoading,
     reloadAll,
     loadMore,
@@ -71,10 +94,10 @@ export default function Taskboard() {
     removeItem,
     findItem,
     requestCountsRefresh,
-  } = useTaskboardColumns({ ...filter, search: appliedSearch }, setErrorText);
-  const { on, off, connectionState } = useSharedWorkItemHub();
+  } = useTaskboardColumns({ ...filter, search: appliedSearch }, setErrorText, readyToRead);
   // Only a pause the server has reported shows on the cards and in the dialog.
-  const { running: schedulerRunning } = useSchedulerState();
+  const { running: schedulerRunning, serverProblem } = useSchedulerState();
+  const { status: setupStatus, refresh: refreshSetup } = useSetupStatus();
   const schedulerPaused = schedulerRunning === null ? undefined : !schedulerRunning;
   // Highest getById request ordinal issued per work item. A newly created item
   // receives a burst of hub events (create → claim → run-progressed → human),
@@ -92,15 +115,10 @@ export default function Taskboard() {
   // outlives any fetch a later run or preview event supersedes, so both are
   // still reconciled.
   const itemChangedRef = useRef(new Set<string>());
-  // The work-item hub replays nothing on (re)subscribe — unlike SubscribeToRun,
-  // SubscribeToWorkItems has no backlog buffer — so any events delivered while
-  // the socket was down are lost for good. We reload the board on each
-  // reconnect to re-sync; this ref skips the very first connect, whose load the
-  // board's own first pages already performed.
-  const hasConnectedRef = useRef(false);
+  // The hub state the board was last read or seen under; null until first read.
+  const readUnderRef = useRef<string | null>(null);
 
   useEffect(() => {
-    requestTagsRefresh();
     void repositoryService
       .getEvery()
       .then((repos) => {
@@ -176,7 +194,7 @@ export default function Taskboard() {
       // status never lingers behind the event.
       const loaded = findItem(workItemId);
       if (loaded) {
-        applyItem({ ...loaded, status: normalizeWorkItemStatus(newStatus) }, { countAsNew: false });
+        applyItem({ ...loaded, status: newStatus }, { countAsNew: false });
       }
       syncWorkItem(workItemId, { itemChanged: true });
       delayedTimers.push(setTimeout(() => syncWorkItem(workItemId, { itemChanged: false }), 500));
@@ -247,23 +265,44 @@ export default function Taskboard() {
     };
   }, [on, off]);
 
-  // Reload the board whenever the hub transitions back into "connected". The
-  // first connect is skipped because the board's first pages are already
-  // loading; every later transition follows a dropout during which the
-  // work-item hub buffered nothing, so reloading what each column shows is the
-  // only way to recover missed events. The item open in the dialog is re-read
-  // too, since it may not be on any column. The scheduler paused state and the
-  // tags in use are re-synced for the same reason.
+  // The work-item hub replays nothing on (re)subscribe, so whatever happened
+  // while it was not connected is lost: every connection reloads what each column
+  // shows, unless the first read already ran under it. The item open in the
+  // dialog is re-read too, since it may not be on any column, and so are the tags.
   useEffect(() => {
-    if (connectionState !== "connected") return;
-    if (!hasConnectedRef.current) {
-      hasConnectedRef.current = true;
+    if (!readyToRead) return;
+    const readUnder = readUnderRef.current;
+    readUnderRef.current = connectionState;
+    if (readUnder === connectionState) return;
+    if (readUnder === null) {
+      requestTagsRefresh();
       return;
     }
+    if (connectionState !== "connected") return;
     reloadAll({ windowed: true });
     if (openWorkItemId) syncWorkItem(openWorkItemId, { itemChanged: false });
     requestTagsRefresh();
-  }, [connectionState]);
+  }, [connectionState, readyToRead]);
+
+  // The change that was refused left the item as it was; how it stands now is read again.
+  useChangeRefused(({ workItemId }) => {
+    for (const id of new Set([workItemId, openWorkItemId]))
+      if (id) syncWorkItem(id, { itemChanged: true });
+  });
+
+  // How long ago another ILD was heard from is not announced, so while the board shows one of its items it reads again.
+  const showsOtherIlds =
+    (editingItem !== null && holderElsewhere(editingItem) !== null) ||
+    TASKBOARD_COLUMNS.some(({ key }) => columns[key].items.some(holderElsewhere));
+  const rereadClaims = useLatest(() => {
+    reloadAll({ windowed: true });
+    if (openWorkItemId) syncWorkItem(openWorkItemId, { itemChanged: false });
+  });
+  useEffect(() => {
+    if (!showsOtherIlds) return;
+    const timer = setInterval(() => rereadClaims.current(), CLAIM_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [showsOtherIlds, rereadClaims]);
 
   // Keep the open detail item in sync with the id in the URL. Resolving from
   // the loaded board keeps the dialog's data fresh; a direct link to an item
@@ -357,6 +396,7 @@ export default function Taskboard() {
 
   const handleCreated = (created: WorkItem) => {
     showReadBack(created, { countAsNew: true });
+    if (setupStatus?.showChecklist !== false) void refreshSetup();
   };
 
   const openCreateModal = () => {
@@ -389,15 +429,6 @@ export default function Taskboard() {
     }
   };
 
-  const toggleTagFilter = (tag: string) => {
-    setFilter((prev) => ({
-      ...prev,
-      tags: prev.tags.some((t) => sameTag(t, tag))
-        ? prev.tags.filter((t) => !sameTag(t, tag))
-        : [...prev.tags, tag],
-    }));
-  };
-
   // Centres the picked column's tab. The picker first renders once both the
   // board and the folds have loaded, so each of those re-runs it too.
   useEffect(() => {
@@ -406,68 +437,9 @@ export default function Taskboard() {
       ?.scrollIntoView?.({ inline: "center", block: "nearest" });
   }, [mobileColumn, isMobile, isInitialLoading, foldedColumns.loaded]);
 
-  const repositoryOptions = [...repositories].sort((a, b) => a.name.localeCompare(b.name));
   const repositoryNameOf = (id: string) => repositoryName(id, repositories, repositoriesLoaded);
   const repositoryDefaultsOf = (id: string) =>
     repositories.find((r) => r.id === id)?.defaultWorkItemPermissions;
-  // A selected tag keeps its chip after its last use is gone, so it can still be unselected.
-  const tagChips = [
-    ...tagOptions,
-    ...filter.tags.filter((tag) => !tagOptions.some((option) => sameTag(option, tag))),
-  ].sort(compareTags);
-  const isLoopTag = makeLoopTagMatcher(loopTemplateNames);
-  const filterActive = isFilterActive(filter);
-  const activeFilterCount = (filter.repositoryId ? 1 : 0) + filter.tags.length;
-  // The repository and tag filters: inline on a wide screen, in a sheet on a phone.
-  const filterControls = (
-    <>
-      <select
-        className="taskboard-filter-repo"
-        aria-label="Filter by repository"
-        value={filter.repositoryId}
-        onChange={(e) => setFilter((prev) => ({ ...prev, repositoryId: e.target.value }))}
-      >
-        <option value="">All repositories</option>
-        {repositoryOptions.map((repo) => (
-          <option key={repo.id} value={repo.id}>
-            {repo.name}
-          </option>
-        ))}
-      </select>
-      {tagChips.length > 0 && (
-        <div className="taskboard-filter-tags" role="group" aria-label="Filter by tag">
-          {tagChips.map((tag) => {
-            const active = filter.tags.some((selected) => sameTag(selected, tag));
-            const loop = isLoopTag(tag);
-            return (
-              <button
-                key={tag}
-                type="button"
-                className={`taskboard-filter-tag${loop ? " taskboard-filter-tag--loop" : ""}${
-                  active ? " is-active" : ""
-                }`}
-                aria-pressed={active}
-                onClick={() => toggleTagFilter(tag)}
-              >
-                {loop && <Icon name="loop" size={12} />}
-                {tag}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {filterActive && (
-        <button
-          type="button"
-          className="taskboard-filter-clear"
-          onClick={() => setFilter(EMPTY_TASKBOARD_FILTER)}
-        >
-          Clear filters
-        </button>
-      )}
-    </>
-  );
-
   // The folds wait for the user's preferences too, so no column opens only to fold again.
   if (isInitialLoading || !foldedColumns.loaded) {
     return (
@@ -480,37 +452,19 @@ export default function Taskboard() {
   return (
     <div className="page-container taskboard-page">
       <ErrorBanner message={errorText} onDismiss={() => setErrorText("")} />
+      {serverProblem && (
+        <p className="taskboard-problem" role="alert">
+          Nothing new starts here. {serverProblem}
+        </p>
+      )}
       <div className="taskboard-toolbar">
-        <div className="taskboard-filter" role="search">
-          <input
-            type="search"
-            className="taskboard-filter-search"
-            placeholder="Search title or #id"
-            aria-label="Search work items"
-            value={filter.search}
-            onChange={(e) => setFilter((prev) => ({ ...prev, search: e.target.value }))}
-          />
-          {isMobile ? (
-            <button
-              type="button"
-              className="btn btn-secondary taskboard-filters-button"
-              aria-haspopup="dialog"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen(true)}
-            >
-              <Icon name="filter" />
-              Filters
-              {activeFilterCount > 0 && (
-                <span className="taskboard-filters-count">
-                  {activeFilterCount}
-                  <span className="sr-only"> on</span>
-                </span>
-              )}
-            </button>
-          ) : (
-            filterControls
-          )}
-        </div>
+        <WorkItemFilters
+          filter={filter}
+          onChange={setFilter}
+          repositories={repositories}
+          tags={tagOptions}
+          loopTemplateNames={loopTemplateNames}
+        />
         <button
           type="button"
           className={`btn btn-primary taskboard-new${isMobile ? " btn-icon" : ""}`}
@@ -524,10 +478,11 @@ export default function Taskboard() {
       <div role="status" aria-live="polite" className="taskboard-live-region">
         {announcement}
       </div>
-      {isMobile && (
+      {isMobile && !setupStatus?.showChecklist && (
         <div className="taskboard-picker" role="tablist" aria-label="Columns" ref={pickerRef}>
           {TASKBOARD_COLUMNS.map(({ key, label }) => {
-            const total = columns[key].total;
+            const { items, total: all } = columns[key];
+            const total = all - waitingElsewhereIn(key, items, counted.waitingElsewhere);
             const picked = key === mobileColumn;
             return (
               <button
@@ -547,47 +502,44 @@ export default function Taskboard() {
           })}
         </div>
       )}
-      <div className={`taskboard${isMobile ? " taskboard--one" : ""}`}>
-        {TASKBOARD_COLUMNS.filter(({ key }) => !isMobile || key === mobileColumn).map(
-          ({ key, label }) => {
-            const column = columns[key];
-            return (
-              <TaskboardColumn
-                key={key}
-                status={key}
-                label={label}
-                workItems={column.items}
-                total={column.total}
-                onWorkItemUpdate={handleWorkItemUpdate}
-                onWorkItemPlaced={handleWorkItemPlaced}
-                onWorkItemClick={handleCardClick}
-                onError={(msg) => setErrorText(msg)}
-                onMoveWorkItem={handleMoveWorkItem}
-                loopTemplateNames={loopTemplateNames}
-                repositoryName={repositoryNameOf}
-                repositoryDefaults={repositoryDefaultsOf}
-                onLoadMore={() => loadMore(key)}
-                loadingMore={column.loadingMore}
-                alone={isMobile}
-                foldChoice={foldedColumns.choices[key] ?? null}
-                onFoldChange={(folded) => foldedColumns.setFolded(key, folded)}
-                schedulerPaused={schedulerPaused}
-              />
-            );
-          },
-        )}
-      </div>
-      {isMobile && filtersOpen && (
-        <Sheet title="Filters" onClose={closeFilters}>
-          <div className="taskboard-filter taskboard-filter--sheet">{filterControls}</div>
-          <button
-            type="button"
-            className="btn btn-primary taskboard-filters-done"
-            onClick={closeFilters}
-          >
-            Show results
-          </button>
-        </Sheet>
+      {setupStatus?.showChecklist ? (
+        <SetupChecklist
+          status={setupStatus}
+          onCreateWorkItem={openCreateModal}
+          onChanged={() => void refreshSetup()}
+        />
+      ) : (
+        <div className={`taskboard${isMobile ? " taskboard--one" : ""}`}>
+          {TASKBOARD_COLUMNS.filter(({ key }) => !isMobile || key === mobileColumn).map(
+            ({ key, label }) => {
+              const column = columns[key];
+              return (
+                <TaskboardColumn
+                  key={key}
+                  status={key}
+                  label={label}
+                  workItems={column.items}
+                  total={column.total}
+                  {...counted}
+                  onWorkItemUpdate={handleWorkItemUpdate}
+                  onWorkItemPlaced={handleWorkItemPlaced}
+                  onWorkItemClick={handleCardClick}
+                  onError={(msg) => setErrorText(msg)}
+                  onMoveWorkItem={handleMoveWorkItem}
+                  loopTemplateNames={loopTemplateNames}
+                  repositoryName={repositoryNameOf}
+                  repositoryDefaults={repositoryDefaultsOf}
+                  onLoadMore={() => loadMore(key)}
+                  loadingMore={column.loadingMore}
+                  alone={isMobile}
+                  foldChoice={foldedColumns.choices[key] ?? null}
+                  onFoldChange={(folded) => foldedColumns.setFolded(key, folded)}
+                  schedulerPaused={schedulerPaused}
+                />
+              );
+            },
+          )}
+        </div>
       )}
       {/* Existing items open in the tabbed detail dialog, keyed by the URL so the
           link matches the open item; a new item opens the same dialog with no
@@ -605,6 +557,7 @@ export default function Taskboard() {
           onSave={handleWorkItemUpdate}
           onDelete={handleDeleted}
           revealGlobalProposalId={searchParams.get("globalRequest")}
+          requestedTab={searchParams.get("tab")}
           schedulerPaused={schedulerPaused}
         />
       )}

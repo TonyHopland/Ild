@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../utils/constants";
-import { FEEDBACK_REASON, RUN_MEMORY_LIMIT_SETTING } from "../../utils/labels";
-import NodeActionButtons, { type NodeAction } from "./NodeActionButtons";
+import { FEEDBACK_REASON } from "../../utils/labels";
+import FailedNodeActions from "./FailedNodeActions";
+import { failureMessage } from "./RunDetailSections";
 import {
   HaltReason,
   LoopRun,
@@ -30,12 +31,6 @@ interface HaltSteerControlsProps {
   /** Cleanup handlers reused for a halted run. */
   onCleanupDone?: () => void | Promise<unknown>;
   onCleanupBacklog?: () => void | Promise<unknown>;
-  /**
-   * Whether to offer the standalone Abandon-run affordance. Defaults to true;
-   * pass false where abandoning does not belong (e.g. the action tab, which is
-   * only for steering the live run — abandoning lives on the run tab).
-   */
-  showAbandon?: boolean;
   /** Another action on this run is in flight: every control here waits for it. */
   blocked?: boolean;
 }
@@ -111,12 +106,8 @@ function interruptedNode(run: LoopRun): LoopRunNode | null {
  * is shown. While an AI node is in flight it renders a Halt button; once the run
  * is halted it renders the steer window (note + Resume + Cleanup) so the human
  * can continue the same agent session or wind the run down — right where they
- * were watching, not buried in a node detail. Whenever the run is still live —
- * actively running or parked for human feedback — it also renders an Abandon
- * button that stops the run and resets the work item to Backlog, so a run
- * heading the wrong way can be dropped and retried fresh after editing the
- * description, even when the AI is not currently running. The Abandon button is
- * opt-out via `showAbandon` so it only appears on the run tab, not the action tab.
+ * were watching, not buried in a node detail. Abandoning a run lives in the
+ * Runs tab's run menu, not here.
  */
 export default function HaltSteerControls({
   run,
@@ -127,13 +118,10 @@ export default function HaltSteerControls({
   onResumeFailed,
   onCleanupDone,
   onCleanupBacklog,
-  showAbandon = true,
   blocked = false,
 }: HaltSteerControlsProps) {
   const [halting, setHalting] = useState(false);
   const [resuming, setResuming] = useState(false);
-  const [abandoning, setAbandoning] = useState(false);
-  const [confirmingAbandon, setConfirmingAbandon] = useState(false);
   const [steerNote, setSteerNote] = useState("");
   const [errorText, setErrorText] = useState("");
 
@@ -163,92 +151,34 @@ export default function HaltSteerControls({
     isWaitingHuman && !run.isHalted && run.humanFeedbackReason === FEEDBACK_REASON.DeadEnd;
   const outOfMemory = run.humanFeedbackReason === FEEDBACK_REASON.OutOfMemory;
   const interruption = throttled ? interruptedNode(run) : null;
-  // Abandon applies to any non-terminal run — actively running OR parked for
-  // human feedback — so a run heading the wrong way can be dropped without
-  // first halting it, even when the AI is not currently running. A halted run
-  // is excluded because its steer window already offers Cleanup -> Backlog.
-  const canAbandon =
-    showAbandon && !!onCleanupBacklog && (isRunningStatus || isWaitingHuman) && !isHalted;
+  if (!canHalt && !isHalted && !failedNode && !deadEnd) return null;
 
-  if (!canHalt && !canAbandon && !isHalted && !failedNode && !deadEnd) return null;
+  // The API's refusals are plain objects rather than Errors.
+  const attempt = async (act: () => void | Promise<unknown>, fallback: string) => {
+    setErrorText("");
+    try {
+      await act();
+    } catch (error) {
+      setErrorText(failureMessage(error, fallback));
+    }
+  };
 
   const handleHalt = async () => {
     if (!onHalt) return;
-    setErrorText("");
     setHalting(true);
-    try {
-      await onHalt();
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to halt run.");
-    } finally {
-      setHalting(false);
-    }
+    await attempt(onHalt, "Failed to halt run.");
+    setHalting(false);
   };
 
   const handleResume = async () => {
     if (!onResumeSteer) return;
-    setErrorText("");
     setResuming(true);
-    try {
+    await attempt(async () => {
       await onResumeSteer(steerNote);
       setSteerNote("");
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to resume run.");
-    } finally {
-      setResuming(false);
-    }
+    }, "Failed to resume run.");
+    setResuming(false);
   };
-
-  const handleAbandon = async () => {
-    if (!onCleanupBacklog) return;
-    setErrorText("");
-    setAbandoning(true);
-    try {
-      await onCleanupBacklog();
-      setConfirmingAbandon(false);
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to abandon run.");
-    } finally {
-      setAbandoning(false);
-    }
-  };
-
-  const memoryWarning = ` The same work is likely to run out of memory again unless the memory limit (${RUN_MEMORY_LIMIT_SETTING}) is raised or the node does less at once.`;
-  const noteAdded = "anything you typed above is added after its prompt";
-  const failedActions: [NodeAction, NodeAction] | null =
-    failedNode && onRetryFailed && onResumeFailed
-      ? [
-          {
-            label: "Retry node",
-            title: "Start this node again from scratch",
-            confirmLabel: "Confirm retry",
-            pendingLabel: "Retrying…",
-            groupLabel: "Confirm retry node",
-            prompt: outOfMemory
-              ? `Retry starts this node again from scratch. The agent is told the previous attempt ran out of memory; ${noteAdded}.${memoryWarning}`
-              : `Retry starts this node again from scratch; ${noteAdded}.`,
-            tone: "danger",
-            act: onRetryFailed,
-          },
-          {
-            label: "Resume node",
-            title: "Continue this node in the same agent session",
-            confirmLabel: "Confirm resume",
-            pendingLabel: "Resuming…",
-            groupLabel: "Confirm resume node",
-            prompt: outOfMemory
-              ? `Resume continues this node in the same agent session, from its saved session and the run's files as they were left, so finished work is not redone. The agent is told it ran out of memory; anything you typed above is added.${memoryWarning}`
-              : "Resume continues this node in the same agent session, from its saved session and the run's files as they were left, so finished work is not redone. Anything you typed above is added.",
-            tone: "primary",
-            unavailableReason:
-              failedNode.canResume === false
-                ? `This node cannot be resumed${failedNode.resumeUnavailableReason ? `: ${failedNode.resumeUnavailableReason}` : ""}`
-                : null,
-            act: onResumeFailed,
-          },
-        ]
-      : null;
-  const noteActed = () => setSteerNote("");
 
   return (
     <div className="wiv2-halt-steer">
@@ -260,55 +190,17 @@ export default function HaltSteerControls({
           </button>
         </div>
       )}
-      {(canHalt || canAbandon) && (
+      {canHalt && (
         <div className="wiv2-halt-bar">
-          {canHalt && (
-            <button
-              type="button"
-              className="btn btn-sm btn-warning"
-              onClick={() => void handleHalt()}
-              disabled={halting || blocked}
-              title="Interrupt this AI node now, then resume it with optional guidance"
-            >
-              {halting ? "Halting…" : "Halt AI node"}
-            </button>
-          )}
-          {canAbandon &&
-            (confirmingAbandon ? (
-              <span className="wiv2-abandon-confirm" role="group" aria-label="Confirm abandon run">
-                <span className="wiv2-abandon-prompt">
-                  Abandon this run and reset the work item to Backlog? Its worktree, local branch
-                  and AI session data are removed unless it is pinned; the run and its history are
-                  kept.
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() => void handleAbandon()}
-                  disabled={abandoning || blocked}
-                >
-                  {abandoning ? "Abandoning…" : "Confirm abandon"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  onClick={() => setConfirmingAbandon(false)}
-                  disabled={abandoning}
-                >
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => setConfirmingAbandon(true)}
-                disabled={blocked}
-                title="Stop this run and send the work item back to Backlog so you can edit the description and try again on a new run. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-              >
-                Abandon run
-              </button>
-            ))}
+          <button
+            type="button"
+            className="btn btn-sm btn-warning"
+            onClick={() => void handleHalt()}
+            disabled={halting || blocked}
+            title="Stops the agent at once. You can then resume it with guidance."
+          >
+            {halting ? "Halting…" : "Halt AI node"}
+          </button>
         </div>
       )}
       {deadEnd && (
@@ -321,37 +213,21 @@ export default function HaltSteerControls({
           </div>
         </div>
       )}
-      {failedNode && failedActions && (
+      {failedNode && onRetryFailed && onResumeFailed && (
         <div className="wiv2-feedback">
           <div className="wiv2-feedback-title">
             {outOfMemory ? "Out of memory — retry or resume" : "Node failed — retry or resume"}
           </div>
           {failedNode.error && <div className="feedback-reason">{failedNode.error}</div>}
-          {failedNode.canResume === false && (
-            <div className="feedback-reason">
-              This node cannot be resumed
-              {failedNode.resumeUnavailableReason ? `: ${failedNode.resumeUnavailableReason}` : ""}.
-              Retry starts it over.
-            </div>
-          )}
-          <textarea
-            className="feedback-textarea"
-            value={steerNote}
-            onChange={(e) => setSteerNote(e.target.value)}
-            placeholder="Optional note for the agent — leave blank to add nothing…"
-            rows={3}
+          <FailedNodeActions
+            node={failedNode}
+            outOfMemory={outOfMemory}
+            onRetry={onRetryFailed}
+            onResume={onResumeFailed}
+            onStart={() => setErrorText("")}
+            onError={setErrorText}
+            blocked={blocked}
           />
-          <div className="feedback-actions">
-            <NodeActionButtons
-              first={failedActions[0]}
-              second={failedActions[1]}
-              note={steerNote}
-              onStart={() => setErrorText("")}
-              onActed={noteActed}
-              onError={setErrorText}
-              blocked={blocked}
-            />
-          </div>
         </div>
       )}
       {isHalted && (
@@ -365,7 +241,7 @@ export default function HaltSteerControls({
           {stepCapped && (
             <div className="feedback-reason">
               The AI ran {run.aiTraversalCount ?? 0} steps without human input. Resume to let it
-              carry on — with guidance if it is heading the wrong way — or abandon the run.
+              carry on, with guidance if it is heading the wrong way, or clean up to Backlog.
             </div>
           )}
           {globalMissing && (
@@ -379,13 +255,15 @@ export default function HaltSteerControls({
                       <code>{name}</code>
                     </span>
                   ))}
-                  . Set them on the <Link to={ROUTES.GLOBAL_VARIABLES}>Global Variables page</Link>,
-                  then resume.
+                  . Set them under{" "}
+                  <Link to={ROUTES.GLOBAL_VARIABLES}>Settings → Global variables</Link>, then
+                  resume.
                 </>
               ) : (
                 <>
-                  The next step uses global variables that were missing or empty. Set them on the{" "}
-                  <Link to={ROUTES.GLOBAL_VARIABLES}>Global Variables page</Link>, then resume.
+                  The next step uses global variables that were missing or empty. Set them under{" "}
+                  <Link to={ROUTES.GLOBAL_VARIABLES}>Settings → Global variables</Link>, then
+                  resume.
                 </>
               )}
             </div>
@@ -422,20 +300,20 @@ export default function HaltSteerControls({
               <button
                 type="button"
                 className="btn btn-sm btn-warning"
-                onClick={() => void onCleanupDone()}
+                onClick={() => void attempt(onCleanupDone, "Failed to clean up.")}
                 disabled={blocked}
               >
-                Cleanup -&gt; Done
+                Clean up → Done
               </button>
             )}
             {onCleanupBacklog && (
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => void onCleanupBacklog()}
+                onClick={() => void attempt(onCleanupBacklog, "Failed to clean up.")}
                 disabled={blocked}
               >
-                Cleanup -&gt; Backlog
+                Clean up → Backlog
               </button>
             )}
           </div>

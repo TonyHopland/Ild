@@ -30,7 +30,8 @@ public sealed record LoopRunDigest(
     DateTime? ThrottleResetAt,
     IReadOnlyList<LoopRunVisitDigest> Nodes,
     IReadOnlyList<LoopRunFeedbackDigest> Feedback,
-    LoopRunPrDigest? Pr);
+    LoopRunPrDigest? Pr,
+    IReadOnlyList<AgentTerminalUsageTotals> AgentTerminalUsage);
 
 /// <summary>
 /// One node visit, in execution order. <see cref="IncomingEdge"/> is the edge

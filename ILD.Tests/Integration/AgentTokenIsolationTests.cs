@@ -67,7 +67,7 @@ public class AgentTokenIsolationTests(SharedApiFactory factory) : IClassFixture<
         {
             Id = Guid.NewGuid(),
             Name = "repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             DefaultIntakeStatus = WorkItemStatus.Backlog,
             CreatedAt = DateTime.UtcNow,

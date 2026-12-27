@@ -369,7 +369,7 @@ public sealed class ChatScheduleFiringTests
         var chatsBefore = (await host.ChatHistoryAsync()).Length;
         var unresolved = await host.RunNowAsync(id);
         Assert.True(IsOutcome(unresolved, "Failed"), unresolved.ToString());
-        Assert.Contains("no provider has tag 'nightly'", Reason(unresolved));
+        Assert.Contains("no agent has tag 'nightly'", Reason(unresolved));
         Assert.Equal(JsonValueKind.Null, unresolved.GetProperty("chatSessionId").ValueKind);
         Assert.Equal(chatsBefore, (await host.ChatHistoryAsync()).Length);
         Assert.Equal(1, host.Adapter.ChatTurns);
@@ -387,12 +387,12 @@ public sealed class ChatScheduleFiringTests
         var first = host.PostRunAsync(id);
         await host.Registry.EnteredAsync(slow);
 
-        using (var second = await host.PostRunAsync(id).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var second = await host.PostRunAsync(id).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         body["name"] = "Renamed while firing";
-        using (var edit = await host.PutScheduleAsync(id, body).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var edit = await host.PutScheduleAsync(id, body).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
-        using (var delete = await host.Client.DeleteAsync($"/api/v1/chat/schedules/{id}", TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken))
+        using (var delete = await host.Client.DeleteAsync($"/api/v1/chat/schedules/{id}", TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken))
             Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
 
         host.Registry.Release(slow);

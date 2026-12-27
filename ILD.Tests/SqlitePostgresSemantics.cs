@@ -8,8 +8,7 @@ namespace ILD.Tests;
 
 /// <summary>
 /// Makes a test SQLite database answer the way production's Postgres does where
-/// production code depends on it, so that code stays written for Postgres alone
-/// (AGENTS.md, "Databases").
+/// production code depends on it, so that code stays written for Postgres alone.
 /// </summary>
 public static class SqlitePostgresSemantics
 {

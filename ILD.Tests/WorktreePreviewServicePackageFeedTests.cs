@@ -1,6 +1,4 @@
 using ILD.Core.Services.RunHosts.Local;
-using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -48,15 +46,6 @@ public sealed class WorktreePreviewServicePackageFeedTests : IDisposable
         return _service;
     }
 
-    private static int FindFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     /// <summary>
     /// A profile whose install step runs <paramref name="installCommand"/> and whose
     /// services each record the feed variables in <c>{name}.marker</c> before serving.
@@ -67,7 +56,7 @@ public sealed class WorktreePreviewServicePackageFeedTests : IDisposable
         {
             name,
             port = name,
-            suggestedPort = FindFreePort(),
+            suggestedPort = PreviewPorts.FindFreePort(),
             command = $"printf '%s\\n%s' \"$NPM_CONFIG_USERCONFIG\" \"$VSS_NUGET_EXTERNAL_FEED_ENDPOINTS\" > {name}.marker; "
                 + $"PORT=${{PORT}} exec node -e \"require('http').createServer((q,r)=>{{r.end('ok')}}).listen(process.env.PORT)\"",
             healthUrl = "http://127.0.0.1:${PORT}/",

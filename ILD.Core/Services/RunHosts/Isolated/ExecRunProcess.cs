@@ -126,7 +126,7 @@ internal sealed class ExecRunProcess : IRunProcess
         }
     }
 
-    private const int KilledExitCode = 137;
+    internal const int KilledExitCode = 137;
 
     private static async Task Forward(Stream from, ByteChannelStream to)
     {

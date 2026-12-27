@@ -13,7 +13,7 @@ export function usePullRequestMerge(workItem: WorkItem | null, onSave: (wi: Work
   // Merge the linked PR on the remote (and optionally delete the branch), then
   // continue along on_merged. A refusal fires the edge the pull request's state
   // names (on_merge_conflict, on_ci_failed) or leaves the item parked with the
-  // error, so the error is surfaced rather than swallowed like the other actions.
+  // error, which is shown.
   const handleMerge = useCallback(
     async (deleteBranch: boolean) => {
       if (!workItem) return;
@@ -30,8 +30,11 @@ export function usePullRequestMerge(workItem: WorkItem | null, onSave: (wi: Work
               : `The PR was not merged; the run continued along ${result.edge}.`
             : (result.warning ?? (deleteBranch ? "PR merged and branch deleted." : "PR merged.")),
         );
-        const updated = await workItemService.getById(workItem.id);
-        onSave(updated);
+        // Best effort: the merge went through whether or not this read does.
+        await workItemService
+          .getById(workItem.id)
+          .then(onSave)
+          .catch(() => {});
       } catch (error) {
         setMergeError((error as { message?: string })?.message ?? "Failed to merge PR.");
         const details = (error as { details?: { suggestedEdge?: string | null } })?.details;

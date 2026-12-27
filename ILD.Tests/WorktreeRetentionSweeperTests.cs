@@ -6,6 +6,7 @@ using ILD.Data;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -165,9 +166,9 @@ public class WorktreeRetentionSweeperTests
         // Done-item run behind them all.
         var doneRuns = new List<Guid>();
         var keptRuns = new List<Guid>();
-        for (var i = 0; i < 250; i++)
+        for (var i = 0; i < 3; i++)
             doneRuns.Add(AddRun(db, version.Id, doneItem, now.AddDays(-60).AddMinutes(i)));
-        for (var i = 0; i < 250; i++)
+        for (var i = 0; i < 201; i++)
             keptRuns.Add(AddRun(db, version.Id, activeItem, now.AddDays(-50).AddMinutes(i)));
         doneRuns.Add(AddRun(db, version.Id, doneItem, now.AddDays(-1)));
         db.Context.SaveChanges();
@@ -180,10 +181,9 @@ public class WorktreeRetentionSweeperTests
 
         await BuildSweeper(db, workItems.Object, reclaimer.Object, retentionDays: 0).SweepOnceAsync(CancellationToken.None);
 
-        foreach (var id in doneRuns)
-            Assert.Null(await db.LoopRuns.GetByIdAsync(id));
-        foreach (var id in keptRuns)
-            Assert.NotNull(await db.LoopRuns.GetByIdAsync(id));
+        var remaining = db.Context.LoopRuns.Select(r => r.Id).ToHashSet();
+        Assert.DoesNotContain(doneRuns, remaining.Contains);
+        Assert.Equal(keptRuns.Count, remaining.Count);
     }
 
     [Fact]
@@ -259,6 +259,7 @@ public class WorktreeRetentionSweeperTests
         services.AddSingleton(reclaimer.Object);
         services.AddSingleton(settings.Object);
         services.AddSingleton(TestActors.Instance);
+        services.AddSingleton<IWorkItemClaims>(new FakeClaims());
         services.AddRealFinishedRunCleaner();
 
         await NewSweeper(services.BuildServiceProvider()).SweepOnceAsync(CancellationToken.None);
@@ -310,7 +311,8 @@ public class WorktreeRetentionSweeperTests
     [InlineData(LoopRunStatus.Cancelled, Item.HumanFeedback, true)]
     [InlineData(LoopRunStatus.Cancelled, Item.Gone, true)]
     [InlineData(LoopRunStatus.Failed, Item.Done, true)]
-    [InlineData(LoopRunStatus.Failed, Item.Gone, true)]
+    // A missing item may be back once the server is; the work stays as long as finished runs do.
+    [InlineData(LoopRunStatus.Failed, Item.Gone, false)]
     // A Failed run of an item still in play may be reopened; it keeps everything.
     [InlineData(LoopRunStatus.Failed, Item.HumanFeedback, false)]
     [InlineData(LoopRunStatus.Failed, Item.Running, false)]
@@ -386,7 +388,7 @@ public class WorktreeRetentionSweeperTests
         var reclaimer = ReclaimerReturning(true);
 
         await BuildSweeper(db, WorkItemsReturning(workItemId, RemoteWorkItemStatus.Done).Object,
-            reclaimer.Object, retentionDays: 14, run.Id)
+            reclaimer.Object, retentionDays: 14, [run.Id])
             .SweepOnceAsync(CancellationToken.None);
 
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
@@ -425,6 +427,63 @@ public class WorktreeRetentionSweeperTests
         Assert.NotNull(after);
         Assert.Null(after!.WorktreePath);
         Assert.Equal(0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
+    }
+
+    [Fact]
+    public async Task A_failed_run_of_another_server_is_not_judged_by_the_item_with_the_same_number_here()
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Failed, DateTime.UtcNow.AddDays(-1), "/tmp/wt/theirs", "ild/wi-x-run-theirs");
+
+        await BuildSweeper(db, WorkItemsReturning("WI-1", RemoteWorkItemStatus.Done).Object, ReclaimerReturning(true).Object,
+            retentionDays: 14, claims: new FakeClaims { OfAnotherServer = true }).SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal("/tmp/wt/theirs", (await ReadAsync(db, run.Id))!.WorktreePath);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(40, false)]
+    public async Task What_a_run_that_lost_its_item_left_stays_for_the_retention_time_and_then_goes_though_the_item_goes_on(int daysAgo, bool kept)
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Cancelled, DateTime.UtcNow.AddDays(-daysAgo), "/tmp/wt/kept", "ild/wi-x-run-kept");
+        run.WorkKept = true;
+        db.Context.SaveChanges();
+        await FinishedRunCleanerWiring.SeedSnapshotAsync(db, run.Id);
+        var workItems = WorkItemsReturning("WI-1", RemoteWorkItemStatus.Running);
+
+        // A sweeper of its own for the second pass, as after a restart.
+        for (var pass = 0; pass < 2; pass++)
+            await BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal(kept ? "/tmp/wt/kept" : null, (await ReadAsync(db, run.Id))!.WorktreePath);
+        Assert.Equal(kept ? 1 : 0, FinishedRunCleanerWiring.SnapshotCount(db, run.Id));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "/tmp/wt/kept")]
+    public async Task Only_a_404_of_the_WorkItem_Server_itself_lets_the_work_of_a_missing_item_go(bool ofTheServer, string? left)
+    {
+        using var db = new TestDb();
+        var (version, _) = SeedTemplate(db);
+        var run = SeedRun(db, version.Id, "WI-1", LoopRunStatus.Failed, DateTime.UtcNow.AddDays(-40), "/tmp/wt/kept", "ild/wi-x-run-kept");
+        var client = new WorkItemServerClient(new HttpClient(new NotFoundHandler(ofTheServer)), null!);
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(x => x.GetWorkItemAsync("WI-1")).Returns(async () =>
+        {
+            Assert.Null(await client.GetAsync(new WorkItemServerOptions { BaseUrl = "http://server.test" }, "WI-1"));
+            return null;
+        });
+
+        var failure = await Record.ExceptionAsync(
+            () => BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None));
+
+        Assert.Equal(ofTheServer, failure is null);
+        Assert.Equal(left, (await ReadAsync(db, run.Id))?.WorktreePath);
     }
 
     private static (LoopTemplateVersion version, LoopTemplate template) SeedTemplate(TestDb db)
@@ -500,12 +559,13 @@ public class WorktreeRetentionSweeperTests
     }
 
     private static WorktreeRetentionSweeper BuildSweeper(
-        TestDb db, IWorkItemManager workItems, IRunReclaimer reclaimer, int retentionDays, params Guid[] engineOwned)
+        TestDb db, IWorkItemManager workItems, IRunReclaimer reclaimer, int retentionDays, Guid[]? engineOwned = null,
+        FakeClaims? claims = null)
     {
         var settings = new Mock<ISchedulerSettingsService>();
         settings.Setup(s => s.GetRunRetentionDaysAsync(It.IsAny<CancellationToken>())).ReturnsAsync(retentionDays);
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(engineOwned);
+        engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(engineOwned ?? []);
         Mock.Get(workItems).Setup(x => x.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(db.LoopRuns.DeleteAsync);
 
         var services = new ServiceCollection();
@@ -515,6 +575,7 @@ public class WorktreeRetentionSweeperTests
         services.AddSingleton(reclaimer);
         services.AddSingleton(settings.Object);
         services.AddSingleton(engine.Object);
+        services.AddSingleton<IWorkItemClaims>(claims ?? new FakeClaims());
         services.AddSingleton(TestActors.Instance);
         services.AddRealFinishedRunCleaner();
         return NewSweeper(services.BuildServiceProvider());

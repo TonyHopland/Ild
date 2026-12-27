@@ -2,6 +2,7 @@ using ILD.Data.Enums;
 using System.Text.Json;
 using ILD.Api.Contracts;
 using ILD.Api.Controllers;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Tests.Fakes;
@@ -28,7 +29,8 @@ public sealed class RepositoryDefaultPermissionsSaveTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private RepositoriesController Repositories() => TestActors.SignedIn(
-        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object));
+        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object, new RepositoryAddressBook(_db.Context),
+            new NoopWorkItemNotifier(), Mock.Of<IWorkItemScheduler>(), Mock.Of<IIssueTracker>()));
 
     private RepositorySaveRequest Save(string? permissionsJson, string name = "repo")
     {

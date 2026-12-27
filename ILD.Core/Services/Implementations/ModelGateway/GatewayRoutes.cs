@@ -1,6 +1,3 @@
-using ILD.Core.Services.Implementations.Network;
-using ILD.Data.Entities;
-
 namespace ILD.Core.Services.Implementations.ModelGateway;
 
 /// <summary>
@@ -35,19 +32,5 @@ public static class GatewayRoutes
         "opencode" or "pi" => Upstream,
         "agy" => Google,
         _ => null,
-    };
-
-    /// <summary>
-    /// The hosts the egress proxy refuses the agent while it holds a gateway lease for this provider, so
-    /// the gateway is the only way to the model. A pattern is an exact host or a leading-dot suffix.
-    /// </summary>
-    public static IReadOnlyList<string> ModelHosts(AiProvider provider) => RouteFor(provider.Type) switch
-    {
-        Anthropic => [AnthropicHost],
-        ChatGpt => [ChatGptHost, "api.openai.com", "auth.openai.com"],
-        GitHub => [".githubcopilot.com"],
-        Google => [GoogleHost],
-        Upstream when Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out var uri) => [uri.Host],
-        _ => [],
     };
 }

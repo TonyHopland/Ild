@@ -48,6 +48,38 @@
   margin-top: 2px;
 }
 
+.wiv2-edit-address {
+  overflow-wrap: anywhere;
+}
+
+.wiv2-start-block {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wiv2-start-block p {
+  margin: 0;
+}
+
+.wiv2-start-block a {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .wiv2-start-block a {
+    min-height: 44px;
+  }
+}
+
+.wiv2-header-pills .wiv2-start-block-pill {
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .wiv2-header-title-row {
   display: flex;
   align-items: center;
@@ -242,20 +274,6 @@
   min-height: 0;
 }
 
-.wiv2-body-edit {
-  overflow-y: auto;
-  padding: var(--space-4) var(--space-5) 0;
-  flex: 1;
-  min-height: 0;
-}
-
-/* New work item is a short form: a right-sized dialog, not a near-fullscreen one. */
-.wiv2-dialog-form {
-  width: min(760px, 96vw);
-  height: auto;
-  max-height: 94vh;
-}
-
 /* The tab strip scrolls sideways once the tabs outgrow the dialog rather than
    compressing them past the point of being readable or reachable. The scrollbar
    is hidden: it would otherwise be laid out inside the strip, shortening the
@@ -367,7 +385,19 @@
   flex: 1;
 }
 
+/* A button that wraps to a row of its own stays on the side of the others. */
+.wiv2-edit-form .wiv2-footer {
+  justify-content: flex-end;
+}
+
 /* ---------- action tab: chat thread ---------- */
+
+/* Where the jump-to-bottom button sits at the foot of the thread. */
+.wiv2-jump-bottom {
+  position: sticky;
+  bottom: 0.25rem;
+  align-self: center;
+}
 
 .wiv2-thread {
   display: flex;
@@ -683,7 +713,12 @@
   border: 0;
   font-size: var(--fs-md);
   color: var(--text);
-  max-width: 78ch;
+}
+
+/* Words stay whole, so a table too wide for the description scrolls instead of crushing its cells. */
+.wiv2-description :is(th, td) {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 /* ---------- metadata ---------- */
@@ -712,6 +747,22 @@
 .wiv2-meta-btn {
   margin-top: var(--space-1);
   margin-left: calc(-1 * var(--space-2));
+}
+
+.wiv2-dep-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 0.78rem;
+}
+
+.wiv2-dep-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Every PR the item ever opened, newest first — one row each, so several runs'
@@ -753,6 +804,10 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   word-break: break-all;
+}
+
+.wiv2-branch-rename {
+  overflow-wrap: anywhere;
 }
 
 .wiv2-meta-node {
@@ -815,14 +870,23 @@
 }
 
 .wiv2-attach-staged,
-.wiv2-attach-list {
+.wiv2-attach-list,
+.wiv2-dep-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
   width: 100%;
+}
+
+.wiv2-attach-staged {
+  gap: 0.25rem;
+}
+
+.wiv2-attach-list,
+.wiv2-dep-list {
+  gap: var(--space-2);
 }
 
 .wiv2-attach-row,
@@ -835,11 +899,44 @@
   font-size: 0.78rem;
 }
 
+.wiv2-attach-info {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wiv2-attach-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.wiv2-attach-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+@media (max-width: 767px) {
+  .wiv2-attach-actions .btn.btn-icon {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .wiv2-attach-name {
   flex: 1 1 auto;
   min-width: 0;
   word-break: break-all;
   color: #e0e0e0;
+}
+
+/* Scoped to the list: the picker's staged rows share the name class and keep wrapping. */
+.wiv2-attach-list-entry .wiv2-attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wiv2-attach-agent {
@@ -906,6 +1003,13 @@
   overflow-y: auto;
 }
 
+.wiv2-runs-elsewhere {
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 .wiv2-run-item {
   display: flex;
   flex-direction: column;
@@ -946,9 +1050,29 @@
   gap: 0.5rem;
 }
 
-.wiv2-run-links {
-  font-size: var(--fs-sm);
-  color: #808090;
+.wiv2-run-map {
+  position: relative;
+  flex: 0 0 auto;
+  height: 260px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.wiv2-run-map-expand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+}
+.wiv2-run-map-overlay {
+  position: fixed;
+  inset: 4vh 4vw;
+  z-index: 2000;
+  background: var(--bg, #14141f);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
 }
 .wiv2-runs-detail-header {
   display: flex;
@@ -1209,6 +1333,7 @@
 
 .wiv2-run-ended-note {
   margin: 0.25rem 0 0.5rem;
+  overflow-wrap: anywhere;
   color: #a0a0b0;
   font-size: 0.8rem;
 }
@@ -1280,6 +1405,10 @@
 
 /* ---------- qa / misc ---------- */
 
+.wiv2-moved-on {
+  overflow-wrap: anywhere;
+}
+
 .wiv2-moved-on p {
   margin: 0;
 }
@@ -1294,6 +1423,7 @@
 }
 
 .wiv2-empty {
+  overflow-wrap: anywhere;
   color: #606070;
   font-style: italic;
   font-size: 0.85rem;
@@ -1301,31 +1431,44 @@
 }
 
 .wiv2-edit-form {
-  max-width: 900px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.wiv2-edit-form .form-row {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-/* Create/Update and Cancel stay in view at the foot of the form however long
-   it gets. */
-.wiv2-edit-actions {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  position: sticky;
-  bottom: 0;
-  padding: var(--space-3) 0 var(--space-4);
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+  flex-direction: column;
+}
+
+/* The columns are as tall as the panel, so the description can take what the main one has left. A
+   column with more than that runs past them, and the panel scrolls to it. */
+.wiv2-edit-form .wiv2-tabpanel {
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-form .wiv2-overview-cols {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.wiv2-edit-form .wiv2-overview-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-description {
+  flex: 1 0 12rem;
+  height: 12rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.wiv2-edit-description textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
 }
 
 /* A required field: its label carries a mark, out of its accessible name. */
-.wiv2-edit-form label.is-required::after {
+.wiv2-edit-form .is-required::after {
   content: " *";
   /* The empty alternative keeps the mark out of the accessible name where supported. */
   content: " *" / "";
@@ -1356,11 +1499,6 @@
 
 .wiv2-edit-advanced[open] > summary {
   margin-bottom: var(--space-2);
-}
-
-/* Pushes Delete to the left while Cancel/Update stay on the right. */
-.wiv2-edit-actions-spacer {
-  flex: 1;
 }
 
 /* ---------- files explorer ---------- */
@@ -1401,6 +1539,72 @@
 .wiv2-terminal-error {
   margin: 0;
   color: #f87171;
+}
+
+.wiv2-agent-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1rem;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.wiv2-agent-picker > * {
+  flex-shrink: 0;
+}
+
+.wiv2-agent-picker fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #2d2d44;
+  border-radius: 0.375rem;
+}
+
+/* A long list scrolls by itself, so the session choice and Open stay in view. */
+.wiv2-agent-picker fieldset:first-of-type {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.wiv2-agent-picker legend {
+  padding: 0 0.25rem;
+  color: #a0a0b0;
+}
+
+.wiv2-agent-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.wiv2-agent-option:has(input:disabled) {
+  color: #80808f;
+}
+
+.wiv2-agent-cli {
+  margin-left: 0.25rem;
+  font-size: 0.75rem;
+  color: #80808f;
+}
+
+.wiv2-agent-unavailable {
+  display: block;
+  font-size: 0.75rem;
+}
+
+.wiv2-agent-actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .wiv2-files {
@@ -1914,6 +2118,15 @@
     width: auto;
   }
 
+  /* One column: everything is as tall as it needs, and the panel scrolls. */
+  .wiv2-edit-form .wiv2-overview-cols {
+    flex: none;
+  }
+
+  .wiv2-edit-description {
+    flex: none;
+  }
+
   .wiv2-runs {
     flex-direction: column;
   }
@@ -1997,6 +2210,14 @@
   margin-bottom: calc(-1 * var(--space-2));
 }
 
+.wiv2-check-report {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .wiv2-failed-output {
   margin: 0;
   padding: 10px 12px;
@@ -2050,8 +2271,7 @@
     align-items: stretch;
   }
 
-  .wiv2-dialog,
-  .wiv2-dialog.wiv2-dialog-form {
+  .wiv2-dialog {
     width: 100vw;
     height: 100dvh;
     max-height: none;
@@ -2086,17 +2306,84 @@
     padding: var(--space-2) var(--space-3);
   }
 
-  .wiv2-footer .btn {
-    min-height: 40px;
+  /* The actions share the row, so it ends up in one piece below the chat button. */
+  .wiv2-footer-spacer {
+    display: none;
   }
 
-  /* Answers fill the width row by row, each as wide as its label needs, with
-     room for a thumb. */
-  .wiv2-feedback .feedback-actions > .btn {
+  .wiv2-footer .btn {
     flex: 1 1 auto;
     justify-content: center;
     min-height: 44px;
+    padding: 0 var(--space-2);
+  }
+
+  /* Above the actions, so a message never splits their row. */
+  .wiv2-footer-error {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  /* Answers fill the width row by row, each as wide as its label needs. */
+  .wiv2-feedback .feedback-actions > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
     margin-left: 0;
+  }
+
+  /* Room for a thumb on the answers and on what confirms them. */
+  .wiv2-feedback .feedback-actions > .btn,
+  .wiv2-feedback .wiv2-abandon-confirm > .btn,
+  .wiv2-pr-details .feedback-actions > .btn,
+  .merge-confirm-actions > .btn,
+  .merge-confirm-option {
+    min-height: 44px;
+  }
+
+  .wiv2-feedback > .feedback-actions > .btn-primary:first-child {
+    flex-basis: 100%;
+  }
+
+  /* The thread takes the screen's width: the dialog's padding is enough. */
+  .wiv2-tabpanel-action {
+    padding: 0;
+  }
+
+  .wiv2-bubble-row-ai,
+  .wiv2-bubble-row-human {
+    margin: 0;
+  }
+
+  /* One scroll: what a person answers scrolls with the tab, or with the Needs you pane. */
+  .wiv2-bubble .feedback-scroll,
+  .wiv2-failed-output,
+  .wiv2-interruption-output,
+  .pr-view-description {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* One line while empty, then as high as what is typed. A browser without
+     field-sizing keeps the field its rows ask for. */
+  @supports (field-sizing: content) {
+    .wiv2-feedback > .feedback-textarea {
+      field-sizing: content;
+      min-height: 44px;
+      max-height: none;
+      resize: none;
+    }
+
+    /* A long placeholder would otherwise wrap and make the empty field higher. */
+    .wiv2-feedback > .feedback-textarea:placeholder-shown {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wiv2-feedback > .feedback-textarea::placeholder {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   /* Runs: the run list is a strip that scrolls sideways; a step's status and
@@ -2197,11 +2484,6 @@
 
   .preview-table .preview-cell-actions .btn {
     min-height: 40px;
-  }
-
-  /* Forms: fields stack. */
-  .wiv2-edit-form .form-row {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -2466,4 +2748,83 @@
   border: 1px solid #2a2a3a;
   border-radius: 0.375rem;
   cursor: pointer;
+}
+
+/* ---------- loop picker and the create form's folded permissions ---------- */
+
+.loop-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.wiv2-edit-form label.loop-picker-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.wiv2-edit-form label.loop-picker-card input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: inherit;
+}
+
+.wiv2-edit-form label.loop-picker-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wiv2-edit-form label.loop-picker-card:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.loop-picker-name {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+
+.wiv2-edit-form label.loop-picker-card.is-selected .loop-picker-name::before {
+  content: "";
+  display: inline-block;
+  width: 0.3em;
+  height: 0.6em;
+  margin: 0 0.5em 0.15em 0.1em;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.loop-picker-description {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  /* Descriptions can run to paragraphs: the card shows the first lines. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wiv2-loop-tag {
+  display: inline-block;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.wiv2-permissions-summary {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-sm);
 }

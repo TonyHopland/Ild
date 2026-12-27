@@ -161,8 +161,7 @@ export function RunSessions({
   return (
     <Collapsible title={`AI sessions (${sessions.length})`}>
       <div className="wiv2-run-hint">
-        Saved adapter sessions for this run. Use these ids when routing an AI node to a specific
-        session.
+        AI sessions saved from this run. Use these ids to point an AI node at a specific session.
       </div>
       {errorText && (
         <div className="wiv2-error" role="alert">
@@ -178,7 +177,12 @@ export function RunSessions({
         return (
           <div key={key} className="wiv2-run-entry">
             <div className="wiv2-run-entry-head">
-              <span className="wiv2-run-entry-name">{session.adapterName}</span>
+              <span>
+                <span className="wiv2-run-entry-name">{session.name ?? session.adapterName}</span>
+                {session.name && (
+                  <span className="wiv2-run-entry-meta"> {session.adapterName}</span>
+                )}
+              </span>
               {session.isCurrent && <span className="wiv2-run-entry-current">Current</span>}
               <span className="wiv2-run-entry-meta">
                 Updated: {formatTimestamp(session.updatedAt ?? session.createdAt)}
@@ -195,11 +199,6 @@ export function RunSessions({
               </button>
             </div>
             <code className="wiv2-run-entry-id">{session.sessionId}</code>
-            {session.placeholders.length > 0 && (
-              <div className="wiv2-run-entry-meta">
-                Placeholders: {session.placeholders.join(", ")}
-              </div>
-            )}
           </div>
         );
       })}

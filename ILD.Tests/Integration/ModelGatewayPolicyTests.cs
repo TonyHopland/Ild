@@ -83,9 +83,9 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "gw-policy-" + Guid.NewGuid().ToString("N")[..6], Type = "opencode", BaseUrl = _source.BaseUrl, Model = "m" };
         await using var scope = _factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateAiProviderAsync(provider);
+        await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         var lease = _factory.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, owner ?? Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider), chat);
+            .Open(provider.Id, owner ?? Guid.NewGuid(), "http://localhost", chat);
         return (provider.Id, lease.GitHubPlaceholder);
     }
 
@@ -104,7 +104,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
     {
         try
         {
-            await _logged.Of(provider).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await _logged.Of(provider).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         }
         catch (TimeoutException)
         {
@@ -179,7 +179,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
             var name = (await scope.ServiceProvider.GetRequiredService<IProviderStore>().GetAiProviderByIdAsync(provider))!.Name;
             Assert.Contains($"provider '{name}'", body);
         }
-        Assert.Contains("Settings > Network", body);
+        Assert.Contains("Settings → Network", body);
         Assert.DoesNotContain("real", body);
         Assert.DoesNotContain("upstream\"", body);
         Assert.Empty(_hits);

@@ -28,12 +28,11 @@ public class AINodeExecutorSessionPlaceholderTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         var adapter = new CapturingAdapter(newSessionId: "new-sess");
         var runStore = new Mock<ILoopRunStore>();
@@ -54,7 +53,7 @@ public class AINodeExecutorSessionPlaceholderTests
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(runStore.Object);
         services.AddSingleton(workItems);
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));

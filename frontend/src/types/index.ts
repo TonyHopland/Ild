@@ -9,6 +9,8 @@ export interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** Set once the server failed to say who is signed in, while it is asked again. */
+  notAnswering?: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -24,10 +26,10 @@ export enum WorkItemStatus {
 }
 
 /**
- * How a work item overrides the AI provider its AI nodes run against.
- * {@link None} leaves each node's own provider choice untouched;
+ * How a work item overrides the AI agent its AI nodes run against.
+ * {@link None} leaves each node's own agent choice untouched;
  * {@link OverrideDefault} swaps only nodes that fell back to the default
- * provider; {@link OverrideAll} swaps every AI node regardless of what the
+ * agent; {@link OverrideAll} swaps every AI node regardless of what the
  * loop pinned. Mirrors the backend's AiProviderOverrideMode.
  */
 export enum AiProviderOverrideMode {
@@ -55,13 +57,19 @@ export interface WorkItem {
   /** The item's place in the board order: lower comes first, see `compareServerOrder`. */
   priority: number;
   tags: string[];
-  /**
-   * Deprecated: template is resolved from {@link tags} at run start
-   * (PRD §3.7). The server may still return it for legacy reasons.
-   */
+  /** Deprecated: {@link loopName} is the loop the item runs. The server may still return it. */
   loopTemplateId?: string;
   loopTemplateVersion?: string;
-  repositoryId: string;
+  /** This ILD's repository with the item's address; null when none has it, or several do and the item names none of them. */
+  repositoryId: string | null;
+  /** The repository an item from before addresses names by id, until a person confirms it; only filters go by it. */
+  unconfirmedRepositoryId?: string | null;
+  /** The repository the item names, such as `github.com/owner/repo`; null when it names none. */
+  repositoryAddress?: string | null;
+  /** The loop that runs the item, whether or not this ILD has it; null until it is chosen. */
+  loopName?: string | null;
+  /** Why this ILD cannot start the item, whatever its repository's limit or the scheduler says; null when it can. */
+  startBlock?: StartBlock | null;
   /**
    * Repository the current run was created on, which an edit to
    * {@link repositoryId} never moves. The item's own repository when there is
@@ -69,12 +77,16 @@ export interface WorkItem {
    */
   runRepositoryId?: string | null;
   /**
-   * AI provider override for this item's AI nodes. Defaults to
+   * AI agent override for this item's AI nodes. Defaults to
    * {@link AiProviderOverrideMode.None}. {@link aiProviderOverrideId} names the
-   * provider the override targets.
+   * agent the override targets.
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
+  /** The agent the override targets, by name. With it, a null {@link aiProviderOverrideId} says this ILD has none, or several, of that name. */
+  agentName?: string | null;
+  /** The override targets an agent this ILD does not have or cannot tell, whether or not {@link agentName} names it. */
+  agentIsMissing?: boolean;
   /**
    * Custom branch name used verbatim by every run of this item, with no
    * `-run-<n>` suffix. Blank/null keeps the generated per-run name. Unlike
@@ -89,13 +101,6 @@ export interface WorkItem {
    * must exist on the remote when that run starts.
    */
   baseBranchOverride?: string | null;
-  /**
-   * When true, {@link branchNameOverride} names a branch that already exists on
-   * origin: runs check it out, commit on top of it and push to it (never
-   * force-pushing), and its PR targets {@link baseBranchOverride}. Only takes
-   * effect on the item's next run.
-   */
-  useExistingBranch?: boolean;
   prUrl: string | null;
   pullRequestBranch: string | null;
   humanFeedbackReason: string | null;
@@ -106,6 +111,8 @@ export interface WorkItem {
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;
+  /** Which ILD on this board works on the item; absent from a server without claims. */
+  claim?: WorkItemClaim | null;
   humanFeedbackActions: string | null;
   createdAt: string;
   /** When the WorkItem server last changed the item; moves with every change its history records. */
@@ -129,7 +136,6 @@ export interface WorkItem {
   /** Why the run's worktree cannot be read, when its pod is gone. Null or absent otherwise. */
   worktreeProblem?: string | null;
   dependencyIds: string[];
-  dependentIds: string[];
   isPreviewRunning?: boolean;
   /** Overall preview state: running, partial, failed, starting or stopped. */
   previewState?: string;
@@ -157,7 +163,7 @@ export interface WorkItem {
   agentUploadedAttachmentIds?: string[] | null;
   /** Requests of every kind on this item still waiting for a person. */
   pendingRequestCount?: number;
-  /** The issue this work item is linked to, on its repository's provider. */
+  /** The issue this work item is linked to, on any server. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;
@@ -166,12 +172,76 @@ export interface WorkItem {
    * repository had reached its parallelism limit; null otherwise.
    */
   repositoryParallelismHold?: RepositoryParallelismHold | null;
+  /** Set on a Ready item the latest scheduler pass left waiting for a free slot; null otherwise. */
+  concurrencyLimitHold?: ConcurrencyLimitHold | null;
+  /** Set on a Ready item that waits because another claimed item uses its custom branch. */
+  branchHold?: { reason: string } | null;
+}
+
+/** An ILD that holds a work item, by the name and address it gave itself. */
+export interface ClaimHolder {
+  name: string;
+  url: string | null;
+  /** Null when the server does not know it. */
+  lastSeenAt: string | null;
+  /** When the item becomes free unless the holder is heard from; null when that is not known. */
+  expiresAt: string | null;
+}
+
+/** The end of a claim whose holder stopped answering; kept until the item is claimed or moved. */
+export interface ClaimLapse {
+  name: string;
+  wasMine: boolean;
+  at: string;
+}
+
+export interface WorkItemClaim {
+  holder: ClaimHolder | null;
+  /** Whether the holder is this ILD. */
+  isMine: boolean;
+  lapsed: ClaimLapse | null;
+}
+
+/** How this ILD is known to the others on its board. */
+export interface InstanceInfo {
+  name: string;
+  /** The name comes from ILD_INSTANCE_NAME, so it cannot be changed here. */
+  nameFromEnvironment: boolean;
+  url: string | null;
+  /** The other ILDs that use the same name. */
+  sameName: { name: string; lastSeenAt: string }[];
+  /** Whether the WorkItem Server knows another ILD at all. */
+  hasOthers: boolean;
+}
+
+export interface StartBlock {
+  /** Why, as every screen and agent says it. */
+  reason: string;
+  kind:
+    | "missingRepository"
+    | "noRepositoryAddress"
+    | "severalRepositoriesMatch"
+    | "noRepositorySet"
+    | "missingLoop"
+    | "noLoopSet"
+    | "severalLoopsMatch"
+    | "missingAgent"
+    | "severalAgentsMatch";
+  /** The address, loop or AI agent it is about. */
+  name?: string | null;
 }
 
 /** A repository's slot count and limit as of the scheduler pass that held an item back. */
 export interface RepositoryParallelismHold {
   inProgress: number;
   limit: number;
+}
+
+/** How the instance's slots were used as of the scheduler pass that held an item back. */
+export interface ConcurrencyLimitHold {
+  inUse: number;
+  limit: number;
+  waitingForPerson: number;
 }
 
 export type WorkItemHistoryKind = "Created" | "Baseline" | "Changed" | "Deleted";
@@ -212,7 +282,6 @@ export interface WorkItemEditChanges {
     tags?: string[] | null;
     branchNameOverride?: string | null;
     baseBranchOverride?: string | null;
-    useExistingBranch?: boolean | null;
     addDependencies?: EditProposalDependency[] | null;
     removeDependencies?: EditProposalDependency[] | null;
     /** The linked issue URL the proposal sets; empty proposes unlinking it. */
@@ -225,7 +294,6 @@ export interface WorkItemEditChanges {
     tags: string[] | null;
     branchNameOverride: string | null;
     baseBranchOverride: string | null;
-    useExistingBranch?: boolean | null;
     dependencies?: string[] | null;
     /** The work item's link when the proposal was made. */
     linkedIssueUrl?: string | null;
@@ -292,7 +360,8 @@ export interface WorkItemPullRequest {
 
 /**
  * Compact PR status carried on a {@link WorkItem} (mirrors the backend's
- * WorkItemPrStatus). A badge-relevant subset of {@link RemotePrSnapshot}.
+ * WorkItemPrStatus): the badge-relevant subset of {@link RemotePrSnapshot}, and
+ * the merge gate's verdict on it.
  */
 export interface WorkItemPrStatus {
   state: string;
@@ -302,6 +371,8 @@ export interface WorkItemPrStatus {
   ci: RemotePrCiStatus;
   approved: boolean;
   changesRequested: boolean;
+  /** Why ILD would refuse to merge it; null when nothing it knows of stands in the way. */
+  mergeRefusal?: string | null;
 }
 
 export interface WorktreePreviewProfile {
@@ -315,8 +386,16 @@ export interface WorktreePreviewService {
   status: string;
   port: number | null;
   suggestedPort: number | null;
+  /** Marked "public": true in ild.config.json: what "Open App" opens. */
+  public?: boolean;
   healthUrl: string | null;
   publicUrl: string | null;
+  /** The name the service asked for in ild.config.json. */
+  hostname?: string | null;
+  /** The fixed address it answers at while it has that name. */
+  hostnameUrl?: string | null;
+  /** The work item that had the name when this service started. */
+  hostnameTakenBy?: string | null;
   /** http://127.0.0.1:<port>, the address that works from inside the run. */
   localUrl: string | null;
   /** The address the calling agent can open; set only on the agent API. */
@@ -446,12 +525,16 @@ export interface WorkItemPage {
 
 /**
  * What the server makes of a custom branch name. `error` means it cannot be
- * saved at all; `warning` means it is legal but already taken, which is advice
+ * saved at all; `warning` means it is legal but held by something, which is advice
  * rather than a refusal — the binding check happens when the run starts.
  */
 export interface BranchNameCheck {
   error: string | null;
   warning: string | null;
+  /** Whether the branch is on the remote; `unknown` when the remote was not heard from. */
+  state: "existing" | "new" | "unknown" | null;
+  /** The base a new branch is created from, or null when no repository is known. */
+  baseBranch: string | null;
 }
 
 export interface WorktreeFileContent {
@@ -653,7 +736,8 @@ export interface LoopRunAvailableSession {
   createdAt: string;
   updatedAt: string | null;
   isCurrent: boolean;
-  placeholders: string[];
+  /** What the loop calls the session, else the step that used it last; null for one only a terminal used. */
+  name: string | null;
   // Snapshot metadata. Legacy (remove with migration B): all null for a snapshot not yet
   // converted to the current format.
   format: string | null;
@@ -724,6 +808,14 @@ export interface ContainerStats {
   diskWriteBytes?: number | null;
 }
 
+/** What Open agent used on a run with one agent: a part of the run's totals. */
+export interface AgentTerminalUsageTotals {
+  agent: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}
+
 export interface LoopRun {
   id: string;
   workItemId: string;
@@ -733,7 +825,7 @@ export interface LoopRun {
   currentNodeId: string | null;
   isPaused: boolean;
   isHalted?: boolean;
-  /** The execution of the Human or PR node the run waits on a person at; null when it is not waiting for one. */
+  /** The execution of the Human, PR or Check node the run waits on a person at; null when it is not waiting for one. */
   waitingRunNodeId?: string | null;
   /** Who parked the run, when `isHalted`; absent/null for a human's Halt. */
   haltReason?: HaltReason | string | null;
@@ -752,6 +844,10 @@ export interface LoopRun {
   branchRenameDropped?: boolean;
   /** Whether the run still owns a worktree or local branch to reclaim. */
   hasLocalGitState?: boolean;
+  /** Whether the run lost its work item, and so keeps its worktree and branch after its end until {@link historyKeptUntil}. */
+  workKept?: boolean;
+  /** Why a live run is not going on, while it waits for the WorkItem Server. */
+  serverWait?: string | null;
   nodeExecutionCount: number;
   /** AI nodes run since a human last touched the run; reset by every human interaction. */
   aiTraversalCount?: number;
@@ -766,6 +862,8 @@ export interface LoopRun {
   totalInputTokens?: number;
   totalOutputTokens?: number;
   totalCostUsd?: number | null;
+  /** Run detail only. */
+  agentTerminalUsage?: AgentTerminalUsageTotals[];
   availableSessions?: LoopRunAvailableSession[];
   availableVariables?: LoopRunVariable[];
   nodes: LoopRunNode[];
@@ -1008,9 +1106,15 @@ export interface Repository {
   id: string;
   name: string;
   remoteProviderId: string;
+  /** Where its issues are when not with the code; null (sent as "") means with the code. */
+  issueProviderId?: string | null;
+  /** `owner/repo`, or organisation and project, on the issue provider. */
+  issueProject?: string | null;
   cloneUrl: string;
   // True when the stored URL carries a credential; the URL itself arrives without it.
   cloneUrlHasCredentials?: boolean;
+  /** What work items name the repository by, taken from its clone URL; null when that gives none. */
+  address?: string | null;
   defaultBranch: string | null;
   worktreesPath: string | null;
   defaultIntakeStatus: WorkItemStatus;
@@ -1041,6 +1145,19 @@ export interface RepositoryPackageFeed {
 export type RepositoryInput = Omit<Partial<Repository>, "packageFeeds"> & {
   packageFeeds?: string[];
 };
+
+/** Which repository a work item belongs to that names none of this ILD's by address. */
+export interface RepositoryQuestion {
+  /** The item's address, which no repository here has and the answer replaces; null without one. */
+  address: string | null;
+  /** This ILD's repository with the stored id, for an item without an address, when an item can name it. */
+  suggestedRepositoryId: string | null;
+  /** How many other items get the same answer. */
+  otherItems: number;
+  /** Another ILD works on this board, and may be the one that has the repository. */
+  otherIlds: boolean;
+  repositories: { id: string; name: string; address: string | null }[];
+}
 
 /** A private package feed. Its PAT is write-only: only `patHint` ever comes back. */
 export interface PackageFeed {
@@ -1079,6 +1196,8 @@ export interface AiRequest {
   workItemId: string | null;
   /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
   repositoryId: string | null;
+  /** The stored repository of its item while nobody has confirmed it, which filters go by. */
+  unconfirmedRepositoryId?: string | null;
   /** The current title of the work item it concerns; null when it concerns none or the item could not be read. */
   workItemTitle: string | null;
   requester: {
@@ -1096,6 +1215,8 @@ export interface AiRequest {
     grantName: string | null;
     /** Whether the person reading can open the requester. */
     linkable: boolean;
+    /** The requesting run is on another WorkItem Server, so its item number is not one of this server's. */
+    onAnotherServer?: boolean;
   };
   /** What is to be done, by kind. The loop template's `document` only comes when one request is read. */
   payload: Record<string, unknown>;
@@ -1311,34 +1432,25 @@ export interface AiProvider {
   baseUrl: string;
   apiKey: string;
   hasApiKey?: boolean;
+  /** The model its settings name; blank leaves it to the CLI. */
   model: string;
-  isDefault: boolean;
+  /** The CLI's own settings as one JSON object, under the CLI's own names. */
+  settings: string | null;
+  /** What the update could not convert into {@link settings}, as it was stored. */
+  settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
+  /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
-  /**
-   * The non-secret "Custom MCP servers (JSON)" value extracted from the
-   * provider's config blob. Carried (rather than the whole blob, which can hold
-   * secrets) so the AI Providers form can seed the field and round-trip it on
-   * save; the server folds it back into `AiProvider.Config`.
-   */
-  customMcpServersJson?: string | null;
+  /** A run or chat turn is launched on it now, so it cannot be deleted. */
+  inUse?: boolean;
   /**
    * The "Extra CLI arguments" value extracted from the provider's config blob,
-   * round-tripped like {@link customMcpServersJson}.
+   * which is never returned whole as it can hold secrets.
    */
   extraArgs?: string | null;
-  /** The "Custom OpenCode config (JSON)" value (opencode providers), round-tripped like {@link extraArgs}. */
-  opencodeConfigJson?: string | null;
-  /** Labels AI nodes name to run on this provider; each is held by at most one provider. */
-  tags?: string[];
-  supportedTools?: AiToolDefinition[];
-  /**
-   * What the provider's type declares, from its adapter: whether a saved tool
-   * selection left empty means "no tools" rather than the defaults, whether it
-   * can run a call with no tools at all, and its name in user-facing text.
-   */
-  emptyToolSelectionMeansNone?: boolean;
-  supportsNoTools?: boolean;
-  typeDisplayName?: string;
   /**
    * How a run reaches this provider's model credential, from its adapter:
    * `gateway` means the agent holds only a placeholder, `read-only-copy` that it
@@ -1348,11 +1460,76 @@ export interface AiProvider {
   createdAt: string;
 }
 
+/** What `POST /aiproviders` takes beside the provider's own fields, for its first agent. */
+export type NewAiProvider = Partial<AiProvider> & { agentName?: string };
+
+/** The settings an agent can have its own value for. */
+export type AiAgentSettingName = "settings" | "extraArgs";
+
+/** What work runs on: an entry under an {@link AiProvider}. A null setting is the provider's. */
+export interface AiAgent {
+  id: string;
+  aiProviderId: string;
+  providerName: string;
+  providerType: string;
+  name: string;
+  isDefault: boolean;
+  parallelism: number | null;
+  /** A run or chat turn is using it now, so it cannot be deleted. */
+  inUse?: boolean;
+  /** The model a launch ends up with; blank leaves it to the CLI. */
+  effectiveModel: string;
+  /** Only what differs from the provider's {@link AiProvider.settings}. */
+  settings: string | null;
+  /** What the update could not convert into {@link settings}, as it was stored. */
+  settingsProblem?: string | null;
+  /** Why nothing is started with these settings. */
+  launchProblem?: string | null;
+  /** The entries no launch is given, as ILD sets them itself. */
+  notUsed?: string[];
+  extraArgs: string | null;
+  /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
+  tags: string[];
+  /**
+   * What the provider's type declares, from its adapter: the tools it offers,
+   * whether a saved tool selection left empty means "no tools" rather than the
+   * defaults, whether it can run a call with no tools at all, and its name in
+   * user-facing text.
+   */
+  supportedTools?: AiToolDefinition[];
+  emptyToolSelectionMeansNone?: boolean;
+  supportsNoTools?: boolean;
+  typeDisplayName?: string;
+}
+
+/** An agent as saved: a blank setting means it has no value of its own. */
+export interface AiAgentInput {
+  aiProviderId: string;
+  name: string;
+  /** True moves the default mark here; left out, a save leaves it where it is. */
+  isDefault?: boolean;
+  tags: string[];
+  parallelism: number;
+  /** Left out, the stored value stays; blank removes it. */
+  settings?: string;
+  extraArgs: string;
+}
+
+/** What an agent with some unsaved own values would launch with, merged by the server. */
+export interface AiAgentPreview {
+  model: string | null;
+  settings: string | null;
+  notUsed?: string[];
+  extraArgs: string | null;
+  problems: { field: AiAgentSettingName; message: string }[];
+}
+
 export type CredentialPath = "gateway" | "read-only-copy";
 
 /**
  * What a provider type's adapter declares about a model selector: `Required` is
- * part of its connection details and may not be blank, `Optional` means blank
+ * part of its connection details (it may be saved blank, but nothing launches
+ * without one), `Optional` means blank
  * falls back to whatever the CLI picks itself, and `Unsupported` means the
  * adapter's CLI takes no model and the field is not offered.
  */
@@ -1374,6 +1551,7 @@ export interface AgentAdapterDescriptor {
   displayName: string;
   /** Null for a type that connects with a Base URL and API key. */
   cliAuth: CliAuth | null;
+  canSignIn: boolean;
 }
 
 export interface AiToolDefinition {
@@ -1447,12 +1625,8 @@ export interface ApiError {
   details?: unknown;
   /** The server's machine-readable reason, when it gave one (`run-pod-lost`). */
   code?: string;
-}
-
-export interface SignalRMessage {
-  type: string;
-  payload: unknown;
-  timestamp: string;
+  /** The ILD that holds the work item, when that is why the change was refused. */
+  claimedBy?: string;
 }
 
 // SignalR payloads (mirror ILD.Data.DTOs.SignalRPayloads).
@@ -1477,14 +1651,6 @@ export interface EventLoggedPayload {
   nodeId: string | null;
   runNodeId: string | null;
   timestamp: string;
-}
-
-export interface RunPausedPayload {
-  runId: string;
-}
-
-export interface RunResumedPayload {
-  runId: string;
 }
 
 export interface RunHaltedPayload {
@@ -1532,10 +1698,6 @@ export interface ChatSchedulesChangedPayload {
   scheduleId: string;
 }
 
-export interface DependencyResolvedPayload {
-  workItemId: string;
-}
-
 export interface HumanFeedbackRequiredPayload {
   workItemId: string;
   reason: string;
@@ -1579,6 +1741,12 @@ export interface WorkItemRunProgressedPayload {
   workItemId: string;
 }
 
+/** An item that depends on another, as the other one lists it. */
+export interface WorkItemDependent {
+  id: string;
+  title: string;
+}
+
 export interface WorkItemPrStatusChangedPayload {
   workItemId: string;
 }
@@ -1594,9 +1762,16 @@ export interface WorkItemDeletedPayload {
   affectedIds: string[];
 }
 
+/** A dependency on `workItemId` was added or removed. */
+export interface DependentsChangedPayload {
+  workItemId: string;
+}
+
 export interface SchedulerStateChangedPayload {
   isPaused: boolean;
   maxConcurrent: number;
+  /** Why this ILD takes no new work from its WorkItem Server; null when it does. */
+  serverProblem?: string | null;
 }
 
 // ---- Chat (ADR-0010) ----
@@ -1660,6 +1835,10 @@ export interface ChatSession {
   messages: ChatMessage[];
   /** The turn the server has in flight for this chat, or null when it is idle. */
   activeTurnId: string | null;
+  /** The chat's agent has been deleted, so it takes no message. */
+  agentMissing?: boolean;
+  /** Another agent of its provider type can carry it on. */
+  agentReplaceable?: boolean;
   /** The chat's container is still being prepared; messages sent now wait for it. */
   preparing?: boolean;
   /** Why preparing the container failed, or null/absent when it has not. */
@@ -1714,7 +1893,7 @@ export interface ChatSessionSummary {
 /** Which repositories a scheduled chat may use. */
 export type ChatScheduleRepositoryScope = "All" | "Selected" | "None";
 
-/** A chat schedule as its owner saves it. An empty AI tag means the default provider. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
+/** A chat schedule as its owner saves it. An empty AI tag means the default agent. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
 export interface ChatScheduleInput {
   name: string;
   prompt: string;
@@ -1728,7 +1907,7 @@ export interface ChatScheduleInput {
   repositoryIds: string[];
   /**
    * On, every firing is a new turn in the schedule's chat, until that chat is deleted or the AI tag
-   * picks another provider; off, every firing starts a new chat.
+   * picks another agent; off, every firing starts a new chat.
    */
   continueSession: boolean;
   /** What each chat the schedule starts may do; left out, a saved schedule keeps its own. */
@@ -2017,7 +2196,7 @@ export interface ChatAnalytics {
   totalCostUsd: number;
 }
 
-/** Per agent-provider rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
+/** Per-agent rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
 export interface ProviderAnalytics {
   provider: string;
   totalRuns: number;
@@ -2153,4 +2332,60 @@ export interface RunBranchRenameResult {
   branchName: string;
   pending: boolean;
   note: string | null;
+}
+
+/** A session of the run an agent can continue: the loop's own, or one only an agent terminal used. */
+export interface AgentTerminalSession {
+  id: string;
+  kind: "run" | "terminal";
+  updatedAt: string | null;
+  /** What the loop calls the session, else the step that used it last; null for a terminal session. */
+  name: string | null;
+  /** The agent it ran with last; null when that is not known. */
+  lastAgent: string | null;
+}
+
+export interface AgentTerminalAgent {
+  id: string;
+  name: string;
+  cli: string;
+  /** Why its CLI cannot be opened in a terminal; null when it can. */
+  unavailableReason: string | null;
+  sessions: AgentTerminalSession[];
+}
+
+/** What Open agent offers on a run. */
+export interface AgentTerminalOptions {
+  agents: AgentTerminalAgent[];
+  preselectedAgentId: string | null;
+  /** Why no terminal opens on the run; null when one does. */
+  unavailableReason: string | null;
+}
+
+export interface CliSettingChange {
+  /** The setting's keys, joined by dots. */
+  path: string;
+  change: "added" | "changed" | "removed";
+  /** Masked by the server when it may be secret; null for an added setting. */
+  old: string | null;
+  /** Masked likewise; null for a removed setting. */
+  new: string | null;
+}
+
+/** What a CLI wrote that is not one of its settings. */
+export interface CliNotKept {
+  name: string;
+  reason: string;
+  value: string | null;
+}
+
+/** What a CLI changed, for the operator to save or discard. */
+export interface CliReview {
+  id: string;
+  /** Why nothing can be saved, such as a file that could not be read. */
+  error: string | null;
+  changes: CliSettingChange[];
+  notKept: CliNotKept[];
+  warnings: string[];
+  hasChanges: boolean;
 }

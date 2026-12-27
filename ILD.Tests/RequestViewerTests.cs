@@ -4,6 +4,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace ILD.Tests;
@@ -35,7 +36,7 @@ public sealed class RequestViewerTests : IDisposable
         WorkItemId = workItemId,
         RequesterKind = RequesterKinds.Chat,
         RequesterId = Guid.NewGuid(),
-        Payload = new RequestPayloads.WorkItemEdit(null, null, null, null, null, null, null, addDependencies.ToList(), null, null).ToJson(),
+        Payload = new RequestPayloads.WorkItemEdit(null, null, null, null, null, null, addDependencies.ToList(), null, null).ToJson(),
         CreatedAt = DateTime.UtcNow,
     };
 
@@ -55,6 +56,21 @@ public sealed class RequestViewerTests : IDisposable
         _manager.Verify(m => m.GetBriefsAsync(It.IsAny<IReadOnlyCollection<string>>()), Times.Once);
         _manager.Verify(m => m.GetWorkItemAsync(It.IsAny<string>()), Times.Never);
         Assert.Equal(items + 1, _asked!.Count);
+    }
+
+    [Fact]
+    public async Task A_request_of_a_run_on_another_server_names_no_item_of_this_one()
+    {
+        var run = await TestRuns.SeedAsync(_db);
+        await _db.Context.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, Guid.NewGuid()), TestContext.Current.CancellationToken);
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, Guid.NewGuid().ToString(), TestContext.Current.CancellationToken);
+        var request = new Request { Id = Guid.NewGuid(), Kind = RequestKinds.GlobalVariable, RequesterKind = RequesterKinds.Run, RequesterId = run, Payload = new RequestPayloads.GlobalVariable("n", "v", "why").ToJson() };
+        Know();
+
+        var requester = Json((await Viewer().ViewAsync([request], "ada", false, CancellationToken.None))[0]).GetProperty("requester");
+
+        Assert.Equal((null, false, true),
+            (requester.GetProperty("workItemId").GetString(), requester.GetProperty("linkable").GetBoolean(), requester.GetProperty("onAnotherServer").GetBoolean()));
     }
 
     [Fact]

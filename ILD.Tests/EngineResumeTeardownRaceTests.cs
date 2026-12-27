@@ -39,8 +39,6 @@ namespace ILD.Tests;
 /// </summary>
 public class EngineResumeTeardownRaceTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
     [Fact]
     public async Task Signal_resume_drive_is_drained_before_the_shared_connection_is_read_or_disposed()
     {
@@ -74,7 +72,7 @@ public class EngineResumeTeardownRaceTests
             // on re-parking, is held by the gate after using the shared connection.
             await h.Engine.SignalNodeResultAsync(h.RunId, firstWaiting.Id,
                 NodeSignal.Custom("Respond", "user-text"));
-            await gate.DriveBusyOnConnection.Task.WaitAsync(Patience, TestContext.Current.CancellationToken);
+            await gate.DriveBusyOnConnection.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
             // The re-park is observable and the drive is still live: the drain must not be done.
             var idle = h.WaitUntilIdleAsync();
@@ -82,7 +80,7 @@ public class EngineResumeTeardownRaceTests
             Assert.False(idle.IsCompleted, "the drain finished while the resume drive was still live");
 
             gate.Release.TrySetResult();
-            await idle.WaitAsync(Patience, TestContext.Current.CancellationToken);
+            await idle.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         }
         finally
         {

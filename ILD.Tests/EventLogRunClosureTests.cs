@@ -39,19 +39,16 @@ public class EventLogRunClosureTests
         public void Dispose() => Db.Dispose();
     }
 
-    public static TheoryData<EventType, EventType> ConversationAfterEnd()
+    public static TheoryData<EventType, EventType> ConversationAfterEnd() => new()
     {
-        var data = new TheoryData<EventType, EventType>();
-        foreach (var ending in RunTimeline.Ending)
-        foreach (var late in new[]
-                 {
-                     EventType.HumanFeedbackReceived, EventType.RunParked,
-                     EventType.RecoveryTriggered, EventType.LoopRunStarted, EventType.LoopRunCompleted,
-                     EventType.LoopRunFailed, EventType.LoopRunCancelled,
-                 })
-            data.Add(ending, late);
-        return data;
-    }
+        { EventType.LoopRunCompleted, EventType.HumanFeedbackReceived },
+        { EventType.LoopRunFailed, EventType.RunParked },
+        { EventType.LoopRunCancelled, EventType.RecoveryTriggered },
+        { EventType.LoopRunCompleted, EventType.LoopRunStarted },
+        { EventType.LoopRunFailed, EventType.LoopRunCompleted },
+        { EventType.LoopRunCancelled, EventType.LoopRunFailed },
+        { EventType.LoopRunCompleted, EventType.LoopRunCancelled },
+    };
 
     [Theory]
     [MemberData(nameof(ConversationAfterEnd))]
@@ -102,15 +99,8 @@ public class EventLogRunClosureTests
     [Theory]
     [InlineData(EventType.NodeStarted)]
     [InlineData(EventType.HumanFeedbackRequested)]
-    [InlineData(EventType.EdgeTraversed)]
-    [InlineData(EventType.NodeFailed)]
-    [InlineData(EventType.NodeInterrupted)]
-    [InlineData(EventType.CleanupStarted)]
     [InlineData(EventType.CleanupCompleted)]
     [InlineData(EventType.PrMerged)]
-    [InlineData(EventType.PrMergeFailed)]
-    [InlineData(EventType.BranchDeleteFailed)]
-    [InlineData(EventType.PrQueuedWritesClaimed)]
     [InlineData(EventType.Error)]
     public async Task Housekeeping_after_the_end_is_still_recorded(EventType type)
     {

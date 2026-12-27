@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -127,7 +128,7 @@ public class WorktreePreviewServiceEnvironmentIsolationTests : IDisposable
     public async Task Services_inherit_no_orchestrator_secret()
     {
         var seeded = SeedOrchestratorEnvironment();
-        WriteServiceConfig(FindFreePort());
+        WriteServiceConfig(PreviewPorts.FindFreePort());
 
         var started = await BuildService().StartAsync(_worktree, cancellationToken: CancellationToken.None);
         Assert.Equal("running", started.State);
@@ -168,7 +169,7 @@ public class WorktreePreviewServiceEnvironmentIsolationTests : IDisposable
     [Fact]
     public async Task StopAsync_terminates_every_service()
     {
-        WriteServiceConfig(FindFreePort(), FindFreePort());
+        WriteServiceConfig(PreviewPorts.FindFreePort(), PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var started = await service.StartAsync(_worktree, cancellationToken: CancellationToken.None);
@@ -227,7 +228,7 @@ public class WorktreePreviewServiceEnvironmentIsolationTests : IDisposable
 
     private static async Task<bool> WaitForExitAsync(int pid)
     {
-        for (var attempt = 0; attempt < 40; attempt++)
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait;)
         {
             if (!IsAlive(pid)) return true;
             await Task.Delay(50);
@@ -246,15 +247,6 @@ public class WorktreePreviewServiceEnvironmentIsolationTests : IDisposable
         {
             return false;
         }
-    }
-
-    private static int FindFreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     /// <summary>

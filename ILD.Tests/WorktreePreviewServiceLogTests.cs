@@ -76,7 +76,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
     [Fact]
     public async Task GetServiceLogAsync_returns_the_started_services_captured_output()
     {
-        WriteConfig(FindFreePort());
+        WriteConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var started = await service.StartAsync(_worktree, cancellationToken: CancellationToken.None);
@@ -100,7 +100,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
         // the shared scratch root would let the agent pre-create one as a symlink
         // and turn the pump into an arbitrary orchestrator-uid write (and the reader
         // into an arbitrary read). The 0700 private root forecloses both.
-        WriteConfig(FindFreePort());
+        WriteConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var started = await service.StartAsync(_worktree, cancellationToken: CancellationToken.None);
@@ -134,7 +134,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
     {
         // Configured worktree, but nothing started yet — there is no log file on
         // disk, so the reader reports null rather than throwing.
-        WriteConfig(FindFreePort());
+        WriteConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var log = await service.GetServiceLogAsync(_worktree, "web", cancellationToken: TestContext.Current.CancellationToken);
@@ -163,7 +163,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
     [InlineData(".hidden")]
     public async Task A_service_name_that_is_not_a_bare_file_name_is_refused_before_anything_is_written(string name)
     {
-        WriteConfig(FindFreePort(), name);
+        WriteConfig(PreviewPorts.FindFreePort(), name);
         var service = BuildService();
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync(_worktree, cancellationToken: CancellationToken.None));
@@ -178,7 +178,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
     [InlineData("a/b")]
     public async Task Editing_a_service_to_a_name_that_is_not_a_bare_file_name_is_refused(string name)
     {
-        WriteConfig(FindFreePort(), name);
+        WriteConfig(PreviewPorts.FindFreePort(), name);
         var configPath = Path.Combine(_worktree, "ild.config.json");
         var before = File.ReadAllText(configPath);
         var service = BuildService();
@@ -195,7 +195,7 @@ public class WorktreePreviewServiceLogTests : IDisposable
     [InlineData("install.log")]
     public async Task A_log_that_is_a_link_is_not_written_through(string logName)
     {
-        WriteConfig(FindFreePort(), install: true);
+        WriteConfig(PreviewPorts.FindFreePort(), install: true);
         var service = BuildService();
         var first = await service.StartAsync(_worktree, cancellationToken: CancellationToken.None);
         var logDirectory = Path.GetDirectoryName(first.Services.Single().LogFilePath!)!;
@@ -210,14 +210,5 @@ public class WorktreePreviewServiceLogTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync(_worktree, cancellationToken: CancellationToken.None));
 
         Assert.Equal("untouched", File.ReadAllText(outside));
-    }
-
-    private static int FindFreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

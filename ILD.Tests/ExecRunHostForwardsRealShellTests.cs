@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.RunHosts.Isolated;
 
 namespace ILD.Tests;
@@ -50,20 +51,13 @@ public sealed class ExecRunHostForwardsRealShellTests : IDisposable
         Assert.True(process.ExitCode == 0, error.Result);
     }
 
-    private static int FreePort()
-    {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
-    }
-
     [Fact]
     public async Task A_tls_client_that_checks_the_host_name_reaches_the_server_through_the_proxy_by_the_forwards_name()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && Has("setsid") && Has("socat"), "needs Linux with bash, setsid and socat");
         var ct = TestContext.Current.CancellationToken;
-        var destinationPort = FreePort();
-        var localPort = FreePort();
+        var destinationPort = PreviewPorts.FindFreePort();
+        var localPort = PreviewPorts.FindFreePort(new HashSet<int> { destinationPort });
 
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=postgres", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -105,10 +99,10 @@ public sealed class ExecRunHostForwardsRealShellTests : IDisposable
     private static async Task<string> ConnectAsync(string address, int port, string targetHost, CancellationToken ct)
     {
         using var client = new TcpClient();
-        for (var attempt = 0; ; attempt++)
+        for (var waited = Stopwatch.StartNew(); ;)
         {
             try { await client.ConnectAsync(IPAddress.Parse(address), port, ct); break; }
-            catch (SocketException) when (attempt < 100) { await Task.Delay(50, ct); }
+            catch (SocketException) when (waited.Elapsed < TestLimits.Wait) { await Task.Delay(50, ct); }
         }
         // A self-signed certificate is its own root; the host name is what is under test, so only a mismatch fails.
         using var tls = new SslStream(client.GetStream(), false, (_, _, _, errors) => (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0);

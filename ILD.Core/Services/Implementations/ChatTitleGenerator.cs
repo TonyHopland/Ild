@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -22,7 +23,8 @@ public sealed class ChatTitleGenerator
     private readonly IChatNotifier _notifier;
     private readonly IWorkItemManager _workItems;
     private readonly ILogger<ChatTitleGenerator> _log;
-    private readonly IEgressPolicy? _egressPolicy;
+    private readonly IEgressPolicy _egressPolicy;
+    private readonly IAiUsageLeases _leases;
 
     public ChatTitleGenerator(
         AppDbContext db,
@@ -31,9 +33,11 @@ public sealed class ChatTitleGenerator
         IAppSettingStore settings,
         IChatNotifier notifier,
         IWorkItemManager workItems,
-        ILogger<ChatTitleGenerator> log,
-        IEgressPolicy? egressPolicy = null)
+        IEgressPolicy egressPolicy,
+        IAiUsageLeases leases,
+        ILogger<ChatTitleGenerator> log)
     {
+        _leases = leases;
         _db = db;
         _providers = providers;
         _registry = registry;
@@ -77,18 +81,26 @@ public sealed class ChatTitleGenerator
         }
 
         var tag = (await _settings.GetByKeyAsync(AppSettingKeys.ChatTitleProviderTag, ct))?.Value;
-        var (provider, providerError) = await AiNodeProviderResolver.ResolveAsync(
-            _providers, tag, RemoteAiProviderOverrideMode.None, overrideId: null);
-        if (provider is null)
+        var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
+            _providers, tag, AiAgentOverride.None);
+        if (agent is null)
         {
-            _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, providerError);
+            _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, agentError);
             return;
         }
+        using var launch = await AiAgentLaunch.BeginAsync(_providers, _leases, agent, ct);
+        if (launch is null)
+        {
+            _log.LogWarning("Chat {ChatSessionId} keeps its title: agent {Agent} was deleted", chatSessionId, agent.Name);
+            return;
+        }
+        agent = launch.Agent;
+        var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         if (!_registry.GetTraits(provider.Type).SupportsNoTools)
         {
             _log.LogWarning(
                 "Chat {ChatSessionId} keeps its title: provider {Provider} ({ProviderType}) cannot run a call without tools",
-                chatSessionId, provider.Name, provider.Type);
+                chatSessionId, agent.Name, provider.Type);
             return;
         }
 
@@ -99,12 +111,12 @@ public sealed class ChatTitleGenerator
         if (!result.Success)
         {
             _log.LogWarning("The title model for chat {ChatSessionId} failed on provider {Provider}: {Error}",
-                chatSessionId, provider.Name, result.Error);
+                chatSessionId, agent.Name, result.Error);
             return;
         }
         // Spent whether or not the answer makes a title, and kept even if the job is cancelled now.
         if (result.Usage is { HasData: true } usage)
-            await ChatUsageLedger.RecordTitleAsync(_db, chatSessionId, usage, provider.Name, CancellationToken.None);
+            await ChatUsageLedger.RecordTitleAsync(_db, chatSessionId, usage, agent.Name, CancellationToken.None);
         if (ChatTitles.CleanGenerated(result.Output ?? string.Empty) is not { } title)
         {
             _log.LogWarning("The title model for chat {ChatSessionId} answered with no usable title", chatSessionId);

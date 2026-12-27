@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 import { LoopRunStatus, WorkItemStatus } from "../../types";
 import type { LoopRun, WorkItem } from "../../types";
+import { heldBy } from "../../test-fixtures/claims";
 import {
   asksForManualMerge,
+  asksWhichRepository,
   providerMayStillMerge,
   repositoryHoldOf,
   startOfferOf,
@@ -30,11 +32,32 @@ describe("repositoryHoldOf: the repository limit holding a Ready item back", () 
   });
 });
 
+describe("asksWhichRepository: whether a person is asked for the item's repository", () => {
+  const startBlock = { kind: "noRepositoryAddress" as const, reason: "" };
+
+  test.each<[string, Pick<WorkItem, "status" | "startBlock" | "claim">, boolean]>([
+    ["in the Backlog, which has no bullet", { status: WorkItemStatus.Backlog, startBlock }, true],
+    ["when Done", { status: WorkItemStatus.Done, startBlock }, false],
+    [
+      "held by another ILD",
+      { status: WorkItemStatus.Running, startBlock, claim: heldBy("Gaming PC") },
+      false,
+    ],
+    [
+      "with an address no repository here has",
+      { status: WorkItemStatus.Ready, startBlock: { kind: "missingRepository", reason: "" } },
+      true,
+    ],
+  ])("%s", (_, item, asked) => {
+    expect(asksWhichRepository(item)).toBe(asked);
+  });
+});
+
 describe("startOfferOf: which start the footer offers", () => {
   test.each<
     [
       string,
-      Pick<WorkItem, "status" | "repositoryParallelismHold">,
+      Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock">,
       boolean | undefined,
       string | null,
     ]
@@ -56,6 +79,16 @@ describe("startOfferOf: which start the footer offers", () => {
       { status: WorkItemStatus.Ready, repositoryParallelismHold: hold },
       undefined,
       "anyway",
+    ],
+    [
+      "a held Ready item this ILD cannot start, scheduler paused",
+      {
+        status: WorkItemStatus.Ready,
+        repositoryParallelismHold: hold,
+        startBlock: { kind: "missingRepository", reason: "" },
+      },
+      true,
+      null,
     ],
     ["an unheld Ready item, scheduler paused", { status: WorkItemStatus.Ready }, true, "now"],
     ["an unheld Ready item, scheduler running", { status: WorkItemStatus.Ready }, false, null],

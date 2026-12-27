@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Backup;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Implementations;
@@ -60,6 +61,10 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
+        services.AddScoped<IRepositoryAddressBook, RepositoryAddressBook>();
+        services.AddScoped<ILocalNameBook, LocalNameBook>();
+        services.AddScoped<ILocalNameChanges, LocalNameChanges>();
+        services.AddScoped<RepositoryConfirmation>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IRequestEvents, RequestEvents>();
@@ -71,6 +76,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
         services.AddScoped<IChatFollowService, ChatFollowService>();
         services.AddHostedService<ChatFollowRecorder>();
+        services.AddHostedService<SelectedListSweeper>();
         services.AddHostedService<ChatWakeUpDispatcher>();
         services.AddScoped<IActorPolicy, ActorPolicy>();
         services.AddScoped<IPermissionsDescriber, PermissionsDescriber>();
@@ -118,6 +124,7 @@ public static class ServiceCollectionExtensions
             {
                 Probe = sp.GetRequiredService<NetworkEnforcementProbe>(),
                 Refusals = sp.GetRequiredService<InstallerRefusals>(),
+                Installs = sp.GetRequiredService<AgentInstallsUnderWay>(),
                 // The lasting copy of the preview data repositories keep; each run works on a copy of its own.
                 PreviewData = new PreviewDataStore(PreviewVolumes.Root(config), sp.GetRequiredService<ILogger<PreviewDataStore>>())
                 {
@@ -157,6 +164,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<InteractiveProviderSessionService>>(), sp.GetService<IEgressPolicy>(), sp.GetService<IManagedAgentUsage>(), sp.GetService<IServiceScopeFactory>(),
                 selection.Host, selection.SignIn, selection.LocalTerminalCommands);
         });
+        services.AddSingleton<CliReviewStore>(_ => new CliReviewStore());
+        services.AddSingleton<CliConfigureService>();
         // Before GracefulRunDrainService, so it stops after the drain has parked the runs.
         services.AddHostedService<RunHostShutdownService>();
         services.AddHostedService(sp => new RunHostSweeper(
@@ -172,6 +181,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IConnectionTester, ConnectionTester>();
         services.AddScoped<IPackageFeedResolver, PackageFeedResolver>();
         services.AddHttpClient<IManagedAgentService, ManagedAgentService>();
+        services.AddSingleton<AgentInstallsUnderWay>();
         services.AddSingleton<ManagedAgentProvisioner>();
         services.AddSingleton<IManagedAgentProvisioner>(sp => sp.GetRequiredService<ManagedAgentProvisioner>());
         services.AddHostedService(sp => sp.GetRequiredService<ManagedAgentProvisioner>());
@@ -210,6 +220,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IFinishedRunCleaner, FinishedRunCleaner>();
         services.AddSingleton<IRunChecks, RunChecks>();
         services.AddHostedService<CheckExecutionRecovery>();
+        services.AddHostedService<CheckResultTrimmer>();
         services.AddSingleton(sp => ClaudeProjectFolders.ForProcess(sp.GetRequiredService<ILogger<ClaudeProjectFolders>>()));
         services.AddHostedService<ClaudeProjectFolderSweeper>();
         services.AddScoped<IStorageService, StorageService>();
@@ -361,18 +372,37 @@ public static class ServiceCollectionExtensions
         // WorkItemServerUrl exists, at which point its options snapshot
         // refreshes the next time the host starts.
         services.AddHttpClient<IWorkItemServerClient, WorkItemServerClient>();
-        services.AddScoped<ILoopTemplateResolver, DbLoopTemplateResolver>();
         services.AddScoped<IWorkItemServerOptionsResolver, DbWorkItemServerOptionsResolver>();
+        services.AddSingleton<IInstanceIdentity>(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            return new InstanceIdentity(
+                InstanceIdentity.LoadId(configuration["App:DataPath"] ?? "data"),
+                Environment.GetEnvironmentVariable(InstanceIdentity.NameVariable) ?? configuration[InstanceIdentity.NameVariable],
+                PublicUrl.Configured(configuration),
+                sp.GetRequiredService<BootstrapCredentials>().Username,
+                sp.GetRequiredService<IServiceScopeFactory>());
+        });
+        services.AddSingleton<IWorkItemClaims, WorkItemClaims>();
         services.AddScoped<IRemoteWorkItemCoordinator, RemoteWorkItemCoordinator>();
         services.AddSingleton<RepositoryParallelismHolds>();
+        services.AddSingleton<ConcurrencyLimitHolds>();
+        services.AddSingleton<BranchHolds>();
         services.AddSingleton<ReadyClaimGate>();
         services.AddSingleton<IConfigureOptions<WorkItemSchedulerOptions>, WorkItemSchedulerOptionsConfigurator>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IAiProviderConcurrencyTracker, AiProviderConcurrencyTracker>();
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddScoped<AiAgentUses>();
         services.AddSingleton<InteractiveShellSessionService>();
+        services.AddSingleton<AgentTerminalHolds>();
+        services.AddSingleton<AgentTerminalService>();
         services.AddScoped<ISchedulerSettingsService, SchedulerSettingsService>();
         services.AddSingleton<WorkItemScheduler>();
         services.AddSingleton<IWorkItemScheduler>(sp => sp.GetRequiredService<WorkItemScheduler>());
+        // Before the reconciler, whose recovery of many runs can take longer than a claim
+        // lives without a heartbeat; and so still running during the shutdown drain.
+        services.AddHostedService<WorkItemClaimKeeper>();
         // Order matters: hosted services start sequentially, and the reconciler
         // does its whole job inside StartAsync. Registering it first means the
         // scheduler's first pass derives its active set from runs the reconciler

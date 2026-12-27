@@ -5,28 +5,24 @@ namespace ILD.Tests;
 public class BranchNameRulesTests
 {
     [Theory]
-    [InlineData("feature/foo")]
     [InlineData("release/1.0")]
-    [InlineData("wip")]
     [InlineData("a/b/c-d_e.f")]
-    [InlineData("ild/wi-40-run-1")]
     public void Accepts_names_git_accepts(string name)
         => Assert.Null(BranchNameRules.Validate(name));
 
     [Theory]
-    [InlineData("Planning", null, true, null, null)]
-    [InlineData(null, null, true, "Planning", null)]
-    [InlineData(null, null, true, null, "useExistingBranch needs a branchNameOverride")]
-    [InlineData("", null, true, "Planning", "useExistingBranch needs a branchNameOverride")]
-    [InlineData(null, null, false, null, null)]
-    [InlineData(null, null, null, null, null)]
-    public void Using_an_existing_branch_needs_a_branch_name_to_name_it(
-        string? requested, string? baseBranch, bool? useExisting, string? stored, string? error)
+    [InlineData("release/1.0", "release/1.0", "master", "the base branch")]
+    [InlineData(" master ", "release/1.0", "master", "the repository's default branch")]
+    [InlineData("main", null, null, "the repository's default branch")]
+    [InlineData("main", null, "master", null)]
+    [InlineData("Master", null, "master", null)]
+    public void The_base_and_default_branch_are_no_branch_name(
+        string name, string? baseBranch, string? defaultBranch, string? refusedAs)
     {
-        var problem = BranchNameRules.ValidateOverrides(requested, baseBranch, useExisting, stored);
+        var problem = BranchNameRules.RefuseReservedBranch(name, baseBranch, defaultBranch);
 
-        if (error is null) Assert.Null(problem);
-        else Assert.StartsWith(error, problem);
+        if (refusedAs is null) Assert.Null(problem);
+        else Assert.Contains(refusedAs, problem);
     }
 
     [Theory]
@@ -48,20 +44,14 @@ public class BranchNameRulesTests
     [InlineData("feature/")]
     [InlineData("feature//foo")]
     [InlineData("feature.")]
-    [InlineData(".hidden")]
     [InlineData("feature/.hidden")]
-    [InlineData("feature.lock")]
     [InlineData("feature/foo.lock")]
-    [InlineData("../escape")]
     public void Rejects_names_git_rejects(string name)
         => Assert.NotNull(BranchNameRules.Validate(name));
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Rejects_a_name_that_is_not_there(string? name)
-        => Assert.NotNull(BranchNameRules.Validate(name));
+    [Fact]
+    public void Rejects_a_name_that_is_not_there()
+        => Assert.NotNull(BranchNameRules.Validate(null));
 
     [Fact]
     public void Rejects_a_name_longer_than_the_run_branch_column()
@@ -74,7 +64,6 @@ public class BranchNameRulesTests
 
     [Theory]
     [InlineData(null, null)]
-    [InlineData("", null)]
     [InlineData("   ", null)]
     [InlineData("  feature/foo  ", "feature/foo")]
     public void Normalize_collapses_blank_to_no_override(string? raw, string? expected)

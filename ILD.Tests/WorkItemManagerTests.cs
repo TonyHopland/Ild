@@ -1,4 +1,3 @@
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.DTOs;
@@ -67,7 +66,7 @@ public class WorkItemManagerTests
     private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupWithEngine(out Mock<ILoopEngine> engine)
         => SetupCore(out engine);
 
-    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null)
+    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null, AgentTerminalHolds? terminals = null, IWorkItemClaims? claims = null)
     {
         var db = new TestDb(server);
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
@@ -80,8 +79,17 @@ public class WorkItemManagerTests
         eventLog.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(1L);
         engine = new Mock<ILoopEngine>();
-        return (new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            engine: engine.Object, remoteProvider: remoteProvider?.Object, runPreparations: runPreparations, requestEvents: requestEvents?.Invoke(db)), db, repo.Id, repoMgr, eventLog);
+        return (new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Engine = engine.Object,
+            RemoteProvider = remoteProvider?.Object,
+            RunPreparations = runPreparations,
+            RequestEvents = requestEvents?.Invoke(db),
+            TerminalHolds = terminals,
+            Claims = claims,
+        }.Build(), db, repo.Id, repoMgr, eventLog);
     }
 
     // Park a work item at a PR node awaiting merge: a run waiting on a person,
@@ -138,6 +146,7 @@ public class WorkItemManagerTests
             });
         }
         db.Context.SaveChanges();
+        db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running).GetAwaiter().GetResult();
         mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.PrAwaitingMerge).GetAwaiter().GetResult();
         return (id, runId, runNodeId);
     }
@@ -151,6 +160,7 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
         await mgr.TransitionToReadyAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Ready);
 
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
@@ -237,7 +247,12 @@ public class WorkItemManagerTests
         var repoMgr = new Mock<IRepositoryManager>();
         var eventLog = new Mock<IEventLogService>();
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Notifier = notifier.Object,
+        }.Build();
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "orig", "origdesc", repo.Id);
         notifier.Invocations.Clear();
@@ -265,7 +280,12 @@ public class WorkItemManagerTests
         var repoMgr = new Mock<IRepositoryManager>();
         var eventLog = new Mock<IEventLogService>();
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Notifier = notifier.Object,
+        }.Build();
 
         var ok = await mgr.UpdateAsync(TestActors.Human, Guid.NewGuid().ToString(), "t", "d");
         Assert.False(ok);
@@ -331,7 +351,10 @@ public class WorkItemManagerTests
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
 
         var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repo.Id);
         var otherDep = await mgr.CreateWorkItemAsync(TestActors.Human, "other dep", "", repo.Id);
@@ -367,7 +390,11 @@ public class WorkItemManagerTests
         db.Context.SaveChanges();
         var notifier = new Mock<IWorkItemNotifier>();
         var scheduler = new Mock<IWorkItemScheduler>();
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object, scheduler: scheduler.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            Notifier = notifier.Object,
+            Scheduler = scheduler.Object,
+        }.Build();
 
         var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repo.Id);
         var freed = await mgr.CreateWorkItemAsync(TestActors.Human, "freed", "", repo.Id);
@@ -712,9 +739,8 @@ public class WorkItemManagerTests
         using var _ = db;
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToReadyAsync(TestActors.Human, id);
-        await mgr.TransitionToRunningAsync(TestActors.Human, id);
         SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
 
         var ok = await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "PR Awaiting Merge");
 
@@ -837,8 +863,10 @@ public class WorkItemManagerTests
         var feed = new WorkItemChangeFeed();
         var seen = new List<WorkItemChange>();
         feed.Subscribe(change => { seen.Add(change); return Task.CompletedTask; });
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions,
-            TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, changeFeed: feed);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            ChangeFeed = feed,
+        }.Build();
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repo.Id);
         var chat = Guid.NewGuid();
 
@@ -883,8 +911,13 @@ public class WorkItemManagerTests
         services.AddRealFinishedRunCleaner();
         var cleaner = services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>();
         var eventLog = new Mock<IEventLogService>();
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            engine: engine.Object, runReclaimer: reclaimer.Object, finishedRunCleaner: cleaner);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            EventLog = eventLog.Object,
+            Engine = engine.Object,
+            RunReclaimer = reclaimer.Object,
+            FinishedRunCleaner = cleaner,
+        }.Build();
         return (mgr, db, repo.Id, engine, owned, cleaner);
     }
 
@@ -921,6 +954,23 @@ public class WorkItemManagerTests
         Assert.Equal(0, FinishedRunCleanerWiring.SnapshotCount(db, runId));
         Assert.Equal(route == HandEnd.CleanupToBacklog ? RemoteWorkItemStatus.Backlog : RemoteWorkItemStatus.Done,
             (await mgr.GetWorkItemAsync(id))!.Status);
+    }
+
+    [Theory]
+    [InlineData(HandEnd.CleanupToDone)]
+    [InlineData(HandEnd.CleanupToBacklog)]
+    public async Task What_a_run_that_lost_its_item_left_goes_when_a_person_cleans_up(HandEnd route)
+    {
+        var (mgr, db, repoId, _, _, _) = SetupWithCleaner();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        var runId = await SeedRunWithLocalStateAsync(db, id, LoopRunStatus.Cancelled);
+        (await db.Context.LoopRuns.FindAsync([runId], TestContext.Current.CancellationToken))!.WorkKept = true;
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await EndByHandAsync(mgr, route, id);
+
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).WorktreePath);
     }
 
     [Theory]
@@ -1059,6 +1109,46 @@ public class WorkItemManagerTests
 
             Assert.True(result.Success);
             Assert.Equal(MergeRepoCloneUrl, pushedWith!.RemoteUrl);
+        }
+        finally
+        {
+            Directory.Delete(worktree, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_claim_a_push_by_hand_commits_nothing_and_one_whose_hook_outlived_the_claim_stays_here(bool refused)
+    {
+        var claims = new FakeClaims { Answer = FakeClaims.Not(refused) };
+        var (mgr, db, repoId, repoMgr, _) = SetupCore(out var _, claims: claims);
+        using var _ = db;
+        var worktree = Directory.CreateTempSubdirectory("ild-push-").FullName;
+        try
+        {
+            var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Keep my work", "", repoId);
+            var run = await db.Context.LoopRuns.FindAsync([SeedLoopRun(db, id)], TestContext.Current.CancellationToken);
+            (run!.WorktreePath, run.BranchName, run.RepositoryId) = (worktree, "ild/wi-x-run-1", repoId);
+            await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+            repoMgr.Setup(r => r.HasUncommittedChangesAsync(worktree)).ReturnsAsync(true);
+            repoMgr.Setup(r => r.CommitAsync(worktree, It.IsAny<string>())).ReturnsAsync(true);
+            var pushed = false;
+            repoMgr.Setup(r => r.PushAsync(worktree, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+                .Returns(async (string _, string _, CancellationToken ct, GitAuthOptions? auth) =>
+                {
+                    claims.Answer = FakeClaims.Not(refused);
+                    await auth!.BeforePush!(ct);
+                    pushed = true;
+                    return (true, null);
+                });
+
+            await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.CommitAndPushBranchAsync(id));
+            repoMgr.Verify(r => r.CommitAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+            claims.Answer = FakeClaims.Held;
+            await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.CommitAndPushBranchAsync(id));
+            Assert.False(pushed);
         }
         finally
         {
@@ -1583,6 +1673,23 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task Every_answer_naming_an_earlier_visit_is_refused()
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        var old = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackInputAsync(id, runId, "ok", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.RejectHumanFeedbackAsync(id, runId, "no", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackRespondAsync(id, runId, "again", expectedRunNodeId: old));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackEdgeAsync(id, runId, "send_back", "fix", expectedRunNodeId: old));
+
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        Assert.True(await mgr.SubmitHumanFeedbackInputAsync(id, runId, "ok", expectedRunNodeId: runNodeId));
+    }
+
+    [Fact]
     public async Task A_second_answer_to_a_question_already_answered_is_refused()
     {
         var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
@@ -1659,6 +1766,25 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task A_delete_the_server_fails_is_reported_and_leaves_the_items_runs()
+    {
+        var (_, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await new WorkItemManagerBuilder(db).Build().CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        var runId = await SeedRunWithLocalStateAsync(db, id, LoopRunStatus.WaitingHuman);
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<CancellationToken>()))
+            .Returns((WorkItemServerOptions o, string i, CancellationToken ct) => db.ServerClient.GetAsync(o, i, ct));
+        client.Setup(c => c.DeleteAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("500"));
+        var mgr = new WorkItemManagerBuilder(db) { Server = client.Object }.Build();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => mgr.DeleteAsync(TestActors.Human, id));
+
+        Assert.Equal("/tmp/worktrees/hand-ended", db.Fresh().LoopRuns.Single(r => r.Id == runId).WorktreePath);
+    }
+
+    [Fact]
     public async Task DeleteAsync_returns_false_for_unknown_id()
     {
         var (mgr, db, _, _, _) = Setup();
@@ -1678,7 +1804,10 @@ public class WorkItemManagerTests
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
 
         var dependency = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repo.Id);
         var middle = await mgr.CreateWorkItemAsync(TestActors.Human, "mid", "", repo.Id);
@@ -1711,9 +1840,16 @@ public class WorkItemManagerTests
             .Returns((WorkItemServerOptions o, string id, WorkItemActor a, CancellationToken ct) => db.ServerClient.DeleteAsync(o, id, a, ct));
         client.Setup(c => c.ListAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<RemoteWorkItemStatus?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("boom"));
-        var creator = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var creator = new WorkItemManagerBuilder(db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
         var id = await creator.CreateWorkItemAsync(TestActors.Human, "a", "", repo.Id);
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, client.Object, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            Server = client.Object,
+            Notifier = notifier.Object,
+        }.Build();
         notifier.Invocations.Clear();
 
         Assert.True(await mgr.DeleteAsync(TestActors.Human, id));
@@ -1728,7 +1864,10 @@ public class WorkItemManagerTests
         var db = new TestDb();
         using var _ = db;
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
 
         Assert.False(await mgr.DeleteAsync(TestActors.Human, Guid.NewGuid().ToString()));
 
@@ -1736,6 +1875,101 @@ public class WorkItemManagerTests
     }
 
     // ---- MergePullRequestAsync -------------------------------------------
+
+    [Fact]
+    public async Task An_open_agent_terminal_refuses_a_merge_before_anything_reaches_the_forge()
+    {
+        var remote = new Mock<IRemoteProvider>(MockBehavior.Strict);
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine, remote, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        using var terminal = holds.TryOpen(runId);
+        // Moving the card off the wait does not take the run out of the pull request heartbeat.
+        await mgr.TransitionToRunningAsync(TestActors.Human, id);
+        Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
+
+        await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
+
+        remote.VerifyNoOtherCalls();
+        engine.VerifyNoOtherCalls();
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).PrSnapshot);
+    }
+
+    // The run is stopped by another scope while this one still holds it as waiting, as a merge webhook does.
+    private static void StopElsewhere(TestDb db, Guid runId)
+    {
+        using var other = db.Fresh();
+        var run = other.LoopRuns.Single(r => r.Id == runId);
+        run.Status = LoopRunStatus.Cancelled;
+        run.HumanFeedbackReason = "PR merged";
+        other.SaveChanges();
+    }
+
+    [Fact]
+    public async Task A_move_to_Done_clears_the_reason_of_a_run_stopped_by_another_scope()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        StopElsewhere(db, runId);
+
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Done, currentLoopRunId: runId);
+
+        Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).HumanFeedbackReason);
+    }
+
+    [Fact]
+    public async Task Linking_a_pull_request_does_not_undo_a_stop()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        StopElsewhere(db, runId);
+
+        await mgr.LinkPullRequestAsync(TestActors.Human, id, "https://example/repo/pulls/43");
+
+        var run = db.Fresh().LoopRuns.Single(r => r.Id == runId);
+        Assert.Equal(LoopRunStatus.Cancelled, run.Status);
+        Assert.Equal("https://example/repo/pulls/43", run.PrUrl);
+    }
+
+    [Fact]
+    public async Task Ending_a_failed_run_by_hand_ends_its_agent_terminal()
+    {
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, _) = SetupCore(out var _, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", status: LoopRunStatus.Failed);
+        var terminal = holds.TryOpen(runId)!;
+        terminal.Ending.Register(terminal.Dispose);
+
+        Assert.True(await mgr.CleanupToDoneAsync(TestActors.Human, id));
+
+        Assert.False(holds.IsOpen(runId));
+    }
+
+    [Fact]
+    public async Task Ending_an_active_run_by_hand_leaves_its_agent_terminal_for_the_engine_to_end()
+    {
+        var holds = new AgentTerminalHolds();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, terminals: holds);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1");
+        using var terminal = holds.TryOpen(runId)!;
+        // Ended before the run is Cancelled, the terminal's release would let held progress advance it.
+        bool? endedEarly = null;
+        engine.Setup(e => e.StopRunAsync(runId, It.IsAny<string>(), It.IsAny<Guid?>()))
+            .Callback(() => endedEarly = terminal.Ending.IsCancellationRequested)
+            .ReturnsAsync(id);
+
+        Assert.True(await mgr.CleanupToDoneAsync(TestActors.Human, id));
+
+        Assert.False(endedEarly);
+    }
 
     [Fact]
     public async Task MergePullRequest_merges_deletes_branch_and_fires_on_merged()
@@ -1759,6 +1993,68 @@ public class WorkItemManagerTests
         remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>()), Times.Once);
         remote.Verify(r => r.DeleteBranchAsync(MergeRepoCloneUrl, "ild/wi-x-run-1"), Times.Once);
         VerifyFiredOnly(engine, runId, runNodeId, LoopOutputs.OnMerged);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_claim_a_merge_does_not_reach_the_forge(bool refused)
+    {
+        var remote = new Mock<IRemoteProvider>();
+        ExpectGateThenSnapshot(remote, "42");
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, claims: new FakeClaims { Answer = FakeClaims.Not(refused) });
+        using var _ = db;
+        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+
+        await Assert.ThrowsAsync(FakeClaims.ThrownFor(refused), () => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
+
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        engine.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true, "Claimed by Laptop")]
+    [InlineData(false, "the WorkItem Server did not answer")]
+    public async Task A_merge_that_happened_is_recorded_though_the_claim_was_lost_after_it_and_the_branch_stays(bool refused, string why)
+    {
+        var claims = new FakeClaims();
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>()))
+            .Callback(() => claims.Answer = FakeClaims.Not(refused)).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "42");
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, claims: claims);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        engine.Setup(e => e.DeliverHumanFeedbackAsync(runId, It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(FakeClaims.ThrownFor(refused), refused ? ["Laptop"] : [])!);
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
+
+        Assert.True(result!.Merged);
+        Assert.Contains(why, result.BranchWarning);
+        Assert.EndsWith(WorkItemMerges.MergedButNotContinued, result.BranchWarning);
+        remote.Verify(r => r.DeleteBranchAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.True(db.Fresh().LoopRuns.Single(r => r.Id == runId).IsPrMerged);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_that_happened_is_never_an_outage_to_try_again_though_the_forge_may_report_it_as_failed(bool reported)
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>())).ReturnsAsync(reported);
+        ExpectGateThenSnapshot(remote, "42", MergeSnapshot(state: "closed", merged: true));
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
+        engine.Setup(e => e.DeliverHumanFeedbackAsync(runId, It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()))
+            .ThrowsAsync(new HttpRequestException("away"));
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
+
+        Assert.Equal((reported, !reported), (result!.Merged, result.NoLongerHolds));
+        Assert.Equal(WorkItemMerges.MergedButNotContinued, reported ? result.BranchWarning : result.Error);
     }
 
     [Fact]
@@ -1911,9 +2207,7 @@ public class WorkItemManagerTests
         if (!merged) Assert.Equal(output, result.FiredOutput);
         if (!merged) Assert.Equal(edge, result.FiredEdge);
         VerifyFallback(engine, runId, runNodeId, edge, output, inputContains);
-        // The baseline still holds the chosen edge, so a later poll sees nothing new.
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
-        Assert.Contains(edge, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 
@@ -1925,9 +2219,11 @@ public class WorkItemManagerTests
         ExpectGateThenSnapshot(remote, "32", MergeSnapshot(state: "closed", merged: true));
         var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine1, remote);
         using var _ = db;
-        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/32", "ild/wi-x-run-32", wiredEdges: LoopOutputs.OnMerged);
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/32", "ild/wi-x-run-32", wiredEdges: LoopOutputs.OnMerged);
 
         await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
+
+        Assert.True((await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).IsPrMerged);
 
         eventLog.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
             It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
@@ -2177,7 +2473,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task MergePullRequest_records_the_fired_state_so_a_later_poll_does_not_see_it_as_new()
+    public async Task MergePullRequest_marks_the_run_merged_and_leaves_the_fired_edge_for_a_poll_to_deliver_if_it_cannot()
     {
         var snapshot = MergeSnapshot(state: "closed", merged: true);
         var remote = new Mock<IRemoteProvider>();
@@ -2185,12 +2481,13 @@ public class WorkItemManagerTests
         ExpectGateThenSnapshot(remote, "22", snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine0, remote);
         using var _ = db;
-        var (_, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/22", "ild/wi-x-run-22");
+        var (_, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/22", "ild/wi-x-run-22", wiredEdges: LoopOutputs.OnMerged);
 
         await mgr.MergePullRequestAsync(TestActors.Human, (await db.Context.LoopRuns.SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).WorkItemId, deleteBranch: false);
 
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
-        Assert.Contains(LoopOutputs.OnMerged, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
+        Assert.True(run.IsPrMerged);
+        Assert.DoesNotContain(LoopOutputs.OnMerged, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 
@@ -2320,6 +2617,7 @@ public class WorkItemManagerTests
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         var runId = SeedLoopRun(db, id);
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "Need approval", "[\"approve\",\"reject\"]",
             currentLoopRunId: runId);
 
@@ -2355,6 +2653,7 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         var run = RunTimeline.SeedRun(db, id, RunTimeline.SeedVersion(db), LoopRunStatus.WaitingHuman);
 
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "Need approval", currentLoopRunId: run.Id);
 
         await using (var read = db.Fresh())
@@ -2374,10 +2673,10 @@ public class WorkItemManagerTests
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId);
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "reason", "actions");
-        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Backlog);
 
         var wi = await mgr.GetWorkItemAsync(id);
-        Assert.Equal(RemoteWorkItemStatus.Running, wi!.Status);
+        Assert.Equal(RemoteWorkItemStatus.Backlog, wi!.Status);
         Assert.Null(wi.HumanFeedbackReason);
         Assert.Null(wi.HumanFeedbackActions);
     }
@@ -2445,7 +2744,12 @@ public class WorkItemManagerTests
         eventLog.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .ReturnsAsync(1L);
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Notifier = notifier.Object,
+        }.Build();
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id);
         notifier.Invocations.Clear();
@@ -2480,7 +2784,12 @@ public class WorkItemManagerTests
         var repoMgr = new Mock<IRepositoryManager>();
         var eventLog = new Mock<IEventLogService>();
         var notifier = new Mock<IWorkItemNotifier>();
-        var mgr = new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Notifier = notifier.Object,
+        }.Build();
 
         var id = agentCreated
             ? await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id, Guid.NewGuid(), forceBacklog: true)
@@ -2504,8 +2813,14 @@ public class WorkItemManagerTests
         var notifier = new Mock<IWorkItemNotifier>();
         var preview = new Mock<IWorktreePreviewService>();
         var engine = new Mock<ILoopEngine>();
-        var mgr = new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            notifier.Object, preview.Object, engine: engine.Object);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoMgr.Object,
+            EventLog = eventLog.Object,
+            Notifier = notifier.Object,
+            Preview = preview.Object,
+            Engine = engine.Object,
+        }.Build();
         return (mgr, db, repo.Id, preview, notifier, engine);
     }
 
@@ -2800,6 +3115,8 @@ public class WorkItemManagerTests
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "ship it", "", repoId);
         var runId = SeedRunWithPr(db, ltvId, id, "https://forgejo/repo/pulls/1", LoopRunStatus.Running, DateTime.UtcNow.AddHours(-1));
 
+        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
+
         // While the run is alive the PR is visible both ways.
         var before = await mgr.GetWorkItemAsync(id);
         Assert.Equal("https://forgejo/repo/pulls/1", before!.PrUrl);
@@ -3021,9 +3338,7 @@ public class WorkItemManagerTests
         // worktree and branch with it. The work-item server keeps running.
         db.Dispose();
         using var restarted = new TestDb(server);
-        var freshMgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, restarted.Providers, new Mock<IEventLogService>().Object,
-            restarted.LoopRuns, restarted.ServerClient, restarted.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var freshMgr = new WorkItemManagerBuilder(restarted).Build();
 
         Assert.Empty(restarted.Context.LoopRuns);
         var view = (await freshMgr.GetWorkItemAsync(id))!;
@@ -3277,9 +3592,13 @@ public class WorkItemManagerTests
             .AddInterceptors(sql)
             .Options);
         var resolver = new CountingOptionsResolver(db.ServerOptions);
-        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, eventLog.Object,
-            new ILD.Data.Stores.LoopRunStore(runsContext), db.ServerClient, resolver, TestActors.Instance,
-            previewService: preview.Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            EventLog = eventLog.Object,
+            LoopRuns = new ILD.Data.Stores.LoopRunStore(runsContext),
+            ServerOptions = resolver,
+            Preview = preview.Object,
+        }.Build();
 
         var target = await mgr.CreateWorkItemAsync(TestActors.Human, "target", "", repo.Id);
         var a = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repo.Id);
@@ -3292,8 +3611,8 @@ public class WorkItemManagerTests
         SeedRun(db, a, LoopRunStatus.Failed, now.AddHours(-1), "/worktrees/a-retry");
         SeedRun(db, b, LoopRunStatus.Completed, now.AddHours(-2), "/worktrees/b-old");
         var bLatest = SeedRun(db, b, LoopRunStatus.Completed, now.AddHours(-1), "/worktrees/b");
-        await db.LoopRuns.SetWorkItemStatusReasonAsync(a, "waiting on review");
-        await db.LoopRuns.SetWorkItemStatusReasonAsync(c, "blocked upstream");
+        foreach (var (id, reason) in new[] { (a, "waiting on review"), (c, "blocked upstream") })
+            await mgr.ParkWithoutRunAsync(TestActors.Human, id, reason);
         var expected = new Dictionary<string, (Guid? Run, bool Preview, string? Reason)>
         {
             [target] = (null, false, null),
@@ -3356,9 +3675,9 @@ public class WorkItemManagerTests
         // What the unanswered write of this request did.
         await mgr.UpdateAsync(asked, id, "New title", "New description", ["b", "a"], branchNameOverride: "feature/x");
         await mgr.AddDependencyAsync(asked, id, dependency);
-        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, false, null, null);
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, null, null);
         RequestPayloads.WorkItemEdit Edit(string title = "New title", List<string>? tags = null, string description = "New description") =>
-            new(title, description, tags ?? ["b", "a"], "  feature/x ", null, null, null, [dependency], null, null);
+            new(title, description, tags ?? ["b", "a"], "  feature/x ", null, null, [dependency], null, null);
 
         Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: false, ct)).Outcome);
         Assert.Equal(WorkItemEditOutcome.Applied, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: true, ct)).Outcome);

@@ -5,6 +5,7 @@ import {
   LoopRunNode,
   LoopRunNodeStatus,
   LoopRunStatus,
+  NodeType,
   Repository,
   RemotePrSnapshot,
   WorkItem,
@@ -13,6 +14,7 @@ import {
   WorktreePreviewService,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
+import { NO_ISSUE_PROVIDER_HINT, useIssueUrlCheck } from "../../hooks/useIssueUrlCheck";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -21,17 +23,27 @@ import MarkdownRenderer from "../MarkdownRenderer";
 import FeedbackActions from "../FeedbackActions";
 import { useSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import AttachmentList from "./AttachmentList";
+import FoldedList from "../FoldedList";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import type { WorktreePreviewAct } from "./useWorktreePreview";
 import type { BranchSyncAct } from "./useBranchSync";
 import type { PullRequestMergeAct } from "./usePullRequestMerge";
 import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
-import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
+import {
+  feedbackReasonLabel,
+  pillClass,
+  startBlockOf,
+  type Tone,
+  FEEDBACK_REASON,
+} from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
-import { repositoryName } from "../../utils/repositoryName";
-import { OPEN_PR_AWAITING_APPROVAL, PR_AWAITING_MERGE } from "./offers";
+import { itemRepositoryName, repositoryName } from "../../utils/repositoryName";
+import { errorMessage } from "../../utils/errorMessage";
+import { holderElsewhere } from "../../utils/claim";
+import { waitsForAnswer } from "./offers";
+import FailedNodeActions from "./FailedNodeActions";
 import { RestorePod } from "./RestorePodButton";
 import { BranchRenameStatus } from "./BranchRename";
 import {
@@ -188,33 +200,23 @@ function writeLabel(write: { kind: string; targetId?: string | null }): string {
   return "Reply";
 }
 
-const HUMAN_INPUT_NEEDED = "Human Input Needed";
-
 /** Why the item waits on a person, as far as the run on screen bears it out. */
 export type Feedback =
   | { kind: "reason"; reason: string }
   | {
       kind: "answer";
-      reason:
-        | typeof HUMAN_INPUT_NEEDED
-        | typeof PR_AWAITING_MERGE
-        | typeof OPEN_PR_AWAITING_APPROVAL;
+      reason: string;
       /** The run the answer goes to. */
       runId: string;
     };
-
-/** Whether run detail `run` is waiting for an answer from a person. */
-function waitsForAnswer(run: LoopRun): boolean {
-  return run.status === LoopRunStatus.WaitingHuman && !run.isHalted;
-}
 
 /**
  * What the feedback banner shows beside run `runId`, whose detail is `run`
  * (null until read). The item's own status reason, when there is no run or it
  * was given after the run started; which of the two is not known until the
  * run has been read. Otherwise the reason the item's current run gives, if
- * that is the run on screen, and an answer only while the run has not been
- * read to be doing anything other than waiting for one.
+ * that is the run on screen: with an answer when it waits for one, and nothing
+ * once an answer has set it running again.
  */
 export function feedbackFor(
   workItem: WorkItem,
@@ -230,13 +232,12 @@ export function feedbackFor(
   }
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
-  if (
-    reason !== HUMAN_INPUT_NEEDED &&
-    reason !== PR_AWAITING_MERGE &&
-    reason !== OPEN_PR_AWAITING_APPROVAL
-  )
-    return { kind: "reason", reason };
-  return run && !waitsForAnswer(run) ? null : { kind: "answer", reason, runId };
+  // Answered, or about to park, and one of the two not read again yet. A run that stopped some
+  // other way keeps the answers of its last question on the item, so the list alone does not say so.
+  if (run?.status === LoopRunStatus.Running && workItem.humanFeedbackActions) return null;
+  return waitsForAnswer(workItem, run)
+    ? { kind: "answer", reason, runId }
+    : { kind: "reason", reason };
 }
 
 /**
@@ -249,10 +250,74 @@ function failedNodeOf(run: LoopRun | null): LoopRunNode | null {
   return last?.status === LoopRunNodeStatus.Failed ? last : null;
 }
 
+/** The node visit the run waits at, once the run is read. */
+const waitingVisitOf = (run: LoopRun | null) =>
+  run?.nodes.find((node) => node.id === run.waitingRunNodeId);
+
+/**
+ * What the banner shows the waiting node as saying: its prompt, or for a wait with no prompt of its own
+ * what the node put out. A pull request's is shown in PR details. Null when the banner offers no answer.
+ */
+export function askedMessageOf(
+  workItem: WorkItem,
+  runId: string | null,
+  run: LoopRun | null,
+  prompt: string | null,
+): string | null {
+  const feedback = feedbackFor(workItem, runId, run);
+  if (feedback?.kind !== "answer") return null;
+  if (prompt !== null) return prompt;
+  if (feedback.reason === FEEDBACK_REASON.PrAwaitingMerge) return null;
+  return waitingVisitOf(run)?.output ?? null;
+}
+
+/** The failed node a banner of this kind shows, or null when it shows none. */
+function failedNodeShown(feedback: Feedback, run: LoopRun | null): LoopRunNode | null {
+  const stoppedOnNode =
+    feedback.kind === "reason" &&
+    (feedback.reason === NODE_FAILED || feedback.reason === FEEDBACK_REASON.OutOfMemory);
+  return stoppedOnNode ? failedNodeOf(run) : null;
+}
+
+/** The same rule as the Runs tab, plus a run that ended on this node. */
+function canRetryNode(workItem: WorkItem, run: LoopRun, node: LoopRunNode): boolean {
+  return (
+    (runTakesRetryNow(run) || runReopensOnRetry(run, workItem)) &&
+    nodeTakesRetry(node.status, node.nodeType)
+  );
+}
+
+/** A run parked on a failed node takes a note with its retry; one that ended on it has no box for one. */
+const takesNote = (workItem: WorkItem, run: LoopRun, node: LoopRunNode) =>
+  run.status === LoopRunStatus.WaitingHuman && canRetryNode(workItem, run, node);
+
+/**
+ * The visit of the question the banner asks: the one a run waits at for an answer, or the failed node
+ * whose retry takes a note. Empty when the banner has nothing to type into.
+ */
+export function questionVisitOf(workItem: WorkItem, run: LoopRun): string {
+  const feedback = feedbackFor(workItem, run.id, run);
+  if (!feedback) return "";
+  if (feedback.kind === "answer") return run.waitingRunNodeId ?? "";
+  const failed = failedNodeShown(feedback, run);
+  return failed && takesNote(workItem, run, failed) ? failed.id : "";
+}
+
+/** The note on a failed node, where the page keeps it beyond the banner's life. */
+export interface NoteDraft {
+  value: string;
+  /** The retry or resume that takes the note is on its way. */
+  sending: boolean;
+  update: (change: { input?: string; loading?: boolean }) => void;
+}
+
 /**
  * A run stopped on a failed node: which node, what it recorded when it failed,
  * and the ways on from here, so the human does not have to hunt for them on the
  * Runs tab. Everything shown is what the run recorded; nothing is guessed.
+ *
+ * A run parked on the node retries or resumes it with an optional note. One that
+ * had already ended on it is reopened from that execution instead.
  */
 function FailedNodeCard({
   workItem,
@@ -260,21 +325,39 @@ function FailedNodeCard({
   node,
   detail,
   onShowRuns,
+  held,
+  note,
 }: {
   workItem: WorkItem;
   run: LoopRun;
   node: LoopRunNode;
-  detail: Pick<WorkItemDetail, "handleCleanupBacklog" | "refreshRuns" | "runLock">;
+  detail: Pick<
+    WorkItemDetail,
+    "handleCleanupBacklog" | "handleResumeFailed" | "handleRetryFailed" | "refreshRuns" | "runLock"
+  >;
   onShowRuns?: () => void;
+  held: boolean;
+  note?: NoteDraft;
 }) {
   const [error, setError] = useState<string | null>(null);
-  // The same rule as the Runs tab, plus a run that ended on this node.
-  const canRetry =
-    (runTakesRetryNow(run) || runReopensOnRetry(run, workItem)) &&
-    nodeTakesRetry(node.status, node.nodeType);
-  const busy = detail.runLock.pendingOf(run.id) !== null;
+  const canRetry = canRetryNode(workItem, run, node);
+  const busy = held || !!note?.sending || detail.runLock.pendingOf(run.id) !== null;
   const recorded = node.error ?? node.output;
+  const parked = run.status === LoopRunStatus.WaitingHuman;
+  const outOfMemory = workItem.humanFeedbackReason === FEEDBACK_REASON.OutOfMemory;
   const failedAt = node.completedAt ? new Date(node.completedAt).toLocaleString() : null;
+
+  const actOnParked = async (act: () => Promise<unknown>) => {
+    note?.update({ loading: true });
+    let sent = false;
+    try {
+      sent = await detail.runLock.hold(run.id, "steer", act);
+    } finally {
+      // Cleared as the wait ends, in one change, or the note would be reported as not delivered.
+      note?.update(sent ? { input: "", loading: false } : { loading: false });
+    }
+    detail.refreshRuns();
+  };
 
   const resume = async () => {
     setError(null);
@@ -300,12 +383,42 @@ function FailedNodeCard({
     }
   };
 
+  const cleanUpToBacklog = async () => {
+    setError(null);
+    try {
+      await detail.runLock.hold(workItem.currentLoopRunId, "abandon", detail.handleCleanupBacklog);
+    } catch (e) {
+      setError(failureMessage(e, "Failed to clean up."));
+    }
+  };
+
+  const otherWays = (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm btn-secondary"
+        disabled={busy}
+        title="End the run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed."
+        onClick={() => void cleanUpToBacklog()}
+      >
+        Clean up → Backlog
+      </button>
+      {onShowRuns && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onShowRuns}>
+          See it in the run timeline
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="wiv2-feedback wiv2-feedback-failed">
       <div className="wiv2-failed-head">
         <Icon name="alert" size={18} />
         <div>
-          <div className="wiv2-failed-title">“{node.nodeLabel}” failed</div>
+          <div className="wiv2-failed-title">
+            “{node.nodeLabel}” {outOfMemory ? "ran out of memory" : "failed"}
+          </div>
           <div className="wiv2-failed-meta">
             {[node.nodeType ? `${node.nodeType} node` : null, failedAt && `failed ${failedAt}`]
               .filter(Boolean)
@@ -321,57 +434,61 @@ function FailedNodeCard({
       ) : (
         <div className="wiv2-failed-meta">The node recorded no output when it failed.</div>
       )}
-      <div className="feedback-actions">
-        {canRetry && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={busy}
-            onClick={() => void retry()}
-          >
-            <Icon name="retry" />
-            Retry this node
-          </button>
-        )}
-        {canRetry && nodeOffersResume(node) && (
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            disabled={busy || !node.canResume}
-            title={resumeDisabledReason(node) ?? "Continue the agent session where it left off"}
-            onClick={() => void resume()}
-          >
-            <Icon name="retry" />
-            Resume agent session
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn btn-sm btn-secondary"
-          disabled={busy}
-          title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-          onClick={() =>
-            void detail.runLock.hold(
-              workItem.currentLoopRunId,
-              "abandon",
-              detail.handleCleanupBacklog,
-            )
+      {canRetry && parked ? (
+        <FailedNodeActions
+          node={node}
+          outOfMemory={outOfMemory}
+          onRetry={(note) => actOnParked(() => detail.handleRetryFailed(run.id, note))}
+          onResume={(note) => actOnParked(() => detail.handleResumeFailed(run.id, note))}
+          onStart={() => setError(null)}
+          onError={setError}
+          blocked={busy}
+          note={
+            note && {
+              value: note.value,
+              sending: note.sending,
+              onChange: (input) => note.update({ input }),
+            }
           }
         >
-          Clean up → Backlog
-        </button>
-        {onShowRuns && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onShowRuns}>
-            See it in the run timeline
-          </button>
-        )}
-      </div>
-      {canRetry && (
-        <div className="wiv2-failed-meta">
-          Retry runs “{node.nodeLabel}” again with the same input, in the same worktree. The run
-          keeps its history. Resume instead continues the agent's earlier session, so it keeps what
-          it had read and planned.
-        </div>
+          {otherWays}
+        </FailedNodeActions>
+      ) : (
+        <>
+          <div className="feedback-actions">
+            {canRetry && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={busy}
+                onClick={() => void retry()}
+              >
+                <Icon name="retry" />
+                Retry this node
+              </button>
+            )}
+            {canRetry && nodeOffersResume(node) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={busy || !node.canResume}
+                title={resumeDisabledReason(node) ?? "Continue the agent session where it left off"}
+                onClick={() => void resume()}
+              >
+                <Icon name="retry" />
+                Resume agent session
+              </button>
+            )}
+            {otherWays}
+          </div>
+          {canRetry && (
+            <div className="wiv2-failed-meta">
+              Retry runs “{node.nodeLabel}” again with the same input, in the same worktree. The run
+              keeps its history. Resume instead continues the agent's earlier session, so it keeps
+              what it had read and planned.
+            </div>
+          )}
+        </>
       )}
       {error && <div className="preview-message preview-error">{error}</div>}
     </div>
@@ -386,23 +503,40 @@ export function FeedbackBanner({
   detail,
   prompt,
   onShowRuns,
+  shortcuts = false,
+  held = false,
+  note,
 }: {
   workItem: WorkItem;
   runId: string | null;
   run: LoopRun | null;
   detail: RunAnswerAct &
     PullRequestMergeAct &
-    Pick<WorkItemDetail, "feedbackOutputs" | "handleCleanupBacklog" | "refreshRuns" | "runLock">;
+    Pick<
+      WorkItemDetail,
+      | "feedbackOutputs"
+      | "handleCleanupBacklog"
+      | "handleResumeFailed"
+      | "handleRetryFailed"
+      | "refreshRuns"
+      | "runLock"
+    >;
   prompt: string | null;
   /** Opens the Runs tab, offered from a failed node's card. */
   onShowRuns?: () => void;
+  /** Number the answers and press them with the keyboard. */
+  shortcuts?: boolean;
+  /** What is on screen is being read again: it can be typed into, but not sent. */
+  held?: boolean;
+  /** Keeps the note on a failed node; without it the note lasts as long as the banner. */
+  note?: NoteDraft;
 }) {
   const submitDefaultOnEnter = useSubmitDefaultOnEnter();
   const feedback = feedbackFor(workItem, runId, run);
   if (!feedback) return null;
 
   if (feedback.kind === "reason") {
-    const failed = feedback.reason === NODE_FAILED && run ? failedNodeOf(run) : null;
+    const failed = failedNodeShown(feedback, run);
     if (failed && run)
       return (
         <FailedNodeCard
@@ -411,6 +545,8 @@ export function FeedbackBanner({
           node={failed}
           detail={detail}
           onShowRuns={onShowRuns}
+          held={held}
+          note={note}
         />
       );
     return (
@@ -421,21 +557,30 @@ export function FeedbackBanner({
     );
   }
 
-  const isPr = feedback.reason === PR_AWAITING_MERGE;
+  const isPr = feedback.reason === FEEDBACK_REASON.PrAwaitingMerge;
   const answering = feedback.runId;
+  const asked = run?.waitingRunNodeId ?? undefined;
   const reply = detail.replyFor(answering);
+  const busy = reply.loading || held || (isPr && detail.mergeLoading);
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.
-  const outputs = run && waitsForAnswer(run) ? detail.feedbackOutputs : null;
+  const outputs = run?.waitingRunNodeId ? detail.feedbackOutputs : null;
+  const visit = waitingVisitOf(run);
+  const message = askedMessageOf(workItem, runId, run, prompt);
 
   return (
     <div className="wiv2-feedback">
       <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Waiting for you"}</div>
-      {prompt && (
+      {message && (
         <div className="feedback-scroll">
-          <div className="markdown-container">
-            <MarkdownRenderer content={prompt} />
-          </div>
+          {visit?.nodeType === NodeType.Check ? (
+            // As written: Markdown would run the indented log lines together.
+            <pre className="wiv2-check-report">{message}</pre>
+          ) : (
+            <div className="markdown-container">
+              <MarkdownRenderer content={message} />
+            </div>
+          )}
         </div>
       )}
       <CheckWarnings runId={answering} />
@@ -447,19 +592,24 @@ export function FeedbackBanner({
             ? "Optional feedback for the next node..."
             : "Optional input or context...",
           rows: isPr ? 5 : 3,
+          // What is typed while an answer is on its way would be cleared along with it.
+          readOnly: reply.loading,
         }}
+        question={`${answering}|${asked ?? ""}`}
         actions={workItem.humanFeedbackActions}
-        onApprove={() => detail.handleApprove(answering)}
-        onReject={() => detail.handleReject(answering)}
-        onEdge={(name) => detail.handleEdge(answering, name)}
+        onApprove={() => detail.handleApprove(answering, asked)}
+        onReject={() => detail.handleReject(answering, asked)}
+        onEdge={(name) => detail.handleEdge(answering, name, asked)}
         onMerge={isPr ? detail.handleMerge : undefined}
-        busy={reply.loading}
+        busy={busy}
         isVisible={outputs?.status === "ready" ? outputs.isVisible : () => false}
         needsConfirm={outputs?.status === "ready" ? outputs.needsConfirm : undefined}
         colorOf={outputs?.status === "ready" ? outputs.colorOf : undefined}
         defaultOutput={outputs?.status === "ready" ? outputs.defaultOutput : null}
         answersPending={outputs === null || outputs.status === "loading"}
         submitDefaultOnEnter={submitDefaultOnEnter}
+        destinationOf={outputs?.status === "ready" ? outputs.destinationOf : undefined}
+        shortcuts={shortcuts}
       />
       {detail.feedbackOutputs.status === "error" && (
         <div className="preview-message preview-error">
@@ -474,8 +624,8 @@ export function FeedbackBanner({
       {isPr && detail.mergeError && detail.mergeSuggestedEdge && (
         <button
           type="button"
-          disabled={reply.loading}
-          onClick={() => detail.handleEdge(answering, detail.mergeSuggestedEdge!)}
+          disabled={busy}
+          onClick={() => detail.handleEdge(answering, detail.mergeSuggestedEdge!, asked)}
         >
           Continue along {detail.mergeSuggestedEdge}
         </button>
@@ -776,18 +926,26 @@ function PreviewServiceTable({
                   )}
                 </td>
                 <td data-label="Link">
-                  {service.publicUrl ? (
-                    <a
-                      href={service.publicUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="preview-url"
-                    >
-                      {service.publicUrl}
-                    </a>
-                  ) : (
-                    <span className="detail-value">—</span>
-                  )}
+                  <div>
+                    {service.publicUrl ? (
+                      <a
+                        href={service.publicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="preview-url"
+                      >
+                        {service.publicUrl}
+                      </a>
+                    ) : (
+                      <span className="detail-value">—</span>
+                    )}
+                    {service.hostnameTakenBy && (
+                      <div className="preview-message">
+                        The name {service.hostname} was taken by work item {service.hostnameTakenBy}{" "}
+                        when this service started.
+                      </div>
+                    )}
+                  </div>
                 </td>
                 <td className="preview-cell-actions">
                   <div className="preview-row-actions">
@@ -983,11 +1141,9 @@ function RepoEnvEditor({
         <span className="preview-env-state">{repository.hasPreviewEnv ? "(set)" : "(none)"}</span>
       </summary>
       <div className="preview-message preview-env-warning" role="note">
-        ⚠ Repository-wide: stored encrypted in ILD on the <strong>{repository.name}</strong>{" "}
-        repository and applies to <strong>every</strong> work item that uses it, not just this one.
-        It is injected as environment variables when a preview starts — never written to a file in
-        the worktree, so it can't be committed to the repo — and takes effect on the next preview
-        start.
+        ⚠ Stored encrypted. Applies to <strong>every</strong> work item of the{" "}
+        <strong>{repository.name}</strong> repository, not just this one. Used from the next preview
+        start, and never written into the worktree.
       </div>
       <textarea
         className="preview-config-editor preview-env-editor"
@@ -1003,15 +1159,12 @@ function RepoEnvEditor({
         }
       />
       <div className="preview-message">
-        A preview reaches a database or anything else outside the container through a{" "}
-        <strong>forward</strong> declared in Settings → Network — point the connection string at{" "}
-        <code>127.0.0.1:&lt;local port&gt;</code>. Without one the attempt is dropped by the
-        firewall and times out with nothing recorded anywhere.
+        To reach a database or another service outside the container, add a forward in Settings →
+        Network and use <code>127.0.0.1:&lt;local port&gt;</code>.
       </div>
       <div className="preview-config-toolbar">
         <span className="preview-message">
-          {message ??
-            "Injected as env vars on preview start; these override the per-service ild.config env."}
+          {message ?? "These override the env in ild.config.json."}
         </span>
         <div className="preview-config-buttons">
           <button
@@ -1070,14 +1223,15 @@ export function PreviewPanel({
   const anyStarted = preview?.services?.some((service) => service.status !== "stopped") ?? false;
   const startInProgress = isStartInProgress(preview?.state);
   const primaryPreviewUrl = useMemo(
-    () => preview?.services?.find((service) => !!service.publicUrl)?.publicUrl ?? null,
+    () =>
+      preview?.services?.find((service) => service.public && service.publicUrl)?.publicUrl ?? null,
     [preview],
   );
 
   if (!workItem.worktreePath) {
     return (
       <div className="wiv2-empty">
-        No worktree — QA preview is only available for items with an active worktree.
+        No worktree — preview is only available for items with an active worktree.
       </div>
     );
   }
@@ -1196,6 +1350,16 @@ export function PreviewPanel({
   );
 }
 
+const numberedTitle = (id: string, title: string) => `#${id} - ${title}`;
+
+function DependencyLink({ id, label }: { id: string; label: string }) {
+  return (
+    <Link to={`/taskboard/${id}`} className="wiv2-dep-link" title={label}>
+      {label}
+    </Link>
+  );
+}
+
 /**
  * Metadata block: status, repo, tags, PR, dependencies, dates.
  * Used as the persistent sidebar in the split variant and as an overview
@@ -1212,6 +1376,7 @@ export function MetaPanel({
       | "allWorkItems"
       | "currentRun"
       | "dependencies"
+      | "dependents"
       | "editAttachments"
       | "handleAddDependency"
       | "handleLinkIssue"
@@ -1225,22 +1390,25 @@ export function MetaPanel({
 }) {
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
+  const [prError, setPrError] = useState<string | null>(null);
+  const { uncovered: issueUncovered } = useIssueUrlCheck(
+    workItem.issueUrl ?? "",
+    workItem.repositoryId ?? workItem.runRepositoryId,
+    true,
+  );
   const [showLinkIssue, setShowLinkIssue] = useState(false);
   const [issueUrlInput, setIssueUrlInput] = useState("");
   const [issueError, setIssueError] = useState<string | null>(null);
   const [showAddDep, setShowAddDep] = useState(false);
   const [selectedDepId, setSelectedDepId] = useState("");
+  const [depError, setDepError] = useState<string | null>(null);
 
   // The repository by name. An id that matches none of the loaded repositories
   // says so in words (the id is on hover), never as a bare GUID; until the list
   // has loaded nothing is claimed either way.
-  const repoName =
-    repositoryName(workItem.repositoryId, detail.repositories, detail.repositoriesLoaded) ?? "";
-  // Items waiting on this one, by title when it is one of the items loaded here.
-  const blocks = (workItem.dependentIds ?? []).map((id) => ({
-    id,
-    title: detail.allWorkItems.find((w) => w.id === id)?.title ?? null,
-  }));
+  const repoName = itemRepositoryName(workItem, (id) =>
+    repositoryName(id, detail.repositories, detail.repositoriesLoaded),
+  );
   const baseOverride = workItem.baseBranchOverride?.trim();
   const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
   const baseBranch = baseOverride
@@ -1248,8 +1416,12 @@ export function MetaPanel({
     : repository
       ? { name: repository.defaultBranch?.trim() || "main", isDefault: true }
       : null;
+  const branchOverride = workItem.branchNameOverride?.trim();
+  const readOnly = holderElsewhere(workItem) !== null;
   const tagList = parseTags(workItem);
-  const isLoopTag = makeLoopTagMatcher(detail.templates.map((t) => t.name));
+  const isLoopTag = makeLoopTagMatcher(
+    workItem.loopName ? [workItem.loopName] : detail.templates.map((t) => t.name),
+  );
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleString() : "—");
 
   // Every PR ever opened against the item, newest first, and a superset of
@@ -1257,22 +1429,28 @@ export function MetaPanel({
   // moment the run finishes and could never show more than one (WI-203).
   const prHistory: WorkItemPullRequest[] = workItem.pullRequests ?? [];
 
-  // While the item is mid run, surface the pinned loop's name and the node the
-  // engine is currently on. Both come from the current run's detail.
+  // While the item is mid run, the loop is the one its run is pinned to, with the node the engine is on.
+  const isRunning = workItem.status === WorkItemStatus.Running;
   const { currentRun } = detail;
-  const loopName = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name ?? null;
+  const runLoop = detail.templates.find((t) => t.id === currentRun?.loopTemplateId)?.name;
+  const loopName = (isRunning ? runLoop : null) ?? workItem.loopName ?? null;
   const currentNodeLabel = workItem.preparingContainer
     ? "Preparing container"
     : (currentRun?.nodes.find((n) => n.nodeId === currentRun.currentNodeId)?.nodeLabel ?? null);
-  const isRunning = workItem.status === WorkItemStatus.Running;
 
   return (
     <div className="wiv2-meta">
       <div className="wiv2-meta-row">
         <span className="detail-label">Repository</span>
-        <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
-          {repoName}
-        </span>
+        {workItem.repositoryId ? (
+          <span className="detail-value" title={repository ? undefined : workItem.repositoryId}>
+            {repoName}
+          </span>
+        ) : (
+          <span className={repoName ? "detail-value wiv2-meta-mono" : "detail-value pr-none"}>
+            {repoName ?? "No repository address"}
+          </span>
+        )}
       </div>
       {baseBranch && (
         <div className="wiv2-meta-row">
@@ -1283,12 +1461,89 @@ export function MetaPanel({
           </span>
         </div>
       )}
-      {isRunning && loopName && (
+      <div className="wiv2-meta-row wiv2-meta-col">
+        <span className="detail-label">Branch</span>
+        {workItem.branchName ? (
+          <>
+            {detail.branchUrl ? (
+              <a
+                href={detail.branchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="detail-value wiv2-meta-mono pr-link"
+              >
+                {workItem.branchName}
+              </a>
+            ) : (
+              <span className="detail-value wiv2-meta-mono">{workItem.branchName}</span>
+            )}
+            {branchOverride && branchOverride !== workItem.branchName && (
+              <span className="detail-value">
+                Next run: <span className="wiv2-meta-mono">{branchOverride}</span>
+              </span>
+            )}
+            <BranchRenameStatus
+              pendingBranchName={detail.currentRun?.pendingBranchName}
+              note={detail.currentRun?.branchRenameNote}
+              dropped={detail.currentRun?.branchRenameDropped}
+            />
+            {detail.worktreeProblem && (
+              <span className="preview-message preview-error" role="alert">
+                {detail.worktreeProblem}
+              </span>
+            )}
+            {workItem.worktreePath && !readOnly && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary wiv2-meta-btn"
+                  onClick={() => void detail.handlePushBranch()}
+                  disabled={detail.pushBranchLoading}
+                  title="Commit all changes and push this branch to origin"
+                >
+                  {detail.pushBranchLoading ? "Pushing..." : "Push branch"}
+                </button>
+                {detail.pushBranchError && (
+                  <span className="preview-message preview-error">{detail.pushBranchError}</span>
+                )}
+                {!detail.pushBranchError && detail.pushBranchMessage && (
+                  <span className="preview-message">{detail.pushBranchMessage}</span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary wiv2-meta-btn"
+                  onClick={() => void detail.handlePullBranch()}
+                  disabled={detail.pullBranchLoading}
+                  title="Fetch origin and rebase this branch onto its remote counterpart"
+                >
+                  {detail.pullBranchLoading ? "Pulling..." : "Pull branch"}
+                </button>
+                {detail.pullBranchError && (
+                  <span className="preview-message preview-error">{detail.pullBranchError}</span>
+                )}
+                {!detail.pullBranchError && detail.pullBranchMessage && (
+                  <span className="preview-message">{detail.pullBranchMessage}</span>
+                )}
+              </>
+            )}
+          </>
+        ) : branchOverride ? (
+          <span className="detail-value wiv2-meta-mono">{branchOverride}</span>
+        ) : (
+          <span className="detail-value pr-none">Autogenerated</span>
+        )}
+      </div>
+      {loopName && (
         <div className="wiv2-meta-row">
           <span className="detail-label">Loop</span>
           <span className="detail-value">
             {loopName}
-            {currentNodeLabel && <span className="wiv2-meta-node"> · {currentNodeLabel}</span>}
+            {isRunning && currentNodeLabel && (
+              <span className="wiv2-meta-node"> · {currentNodeLabel}</span>
+            )}
+            {startBlockOf(workItem)?.kind === "missingLoop" && (
+              <span className="wiv2-meta-node"> · not on this ILD</span>
+            )}
           </span>
         </div>
       )}
@@ -1326,6 +1581,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No PR linked</span>
         )}
+        {/* A form already open stays when another ILD takes the item, with what was typed in it. */}
         {showLinkPr ? (
           <div className="link-pr-form">
             <input
@@ -1335,16 +1591,25 @@ export function MetaPanel({
               placeholder="https://forgejo/pr/..."
               className="pr-input"
             />
+            {prError && (
+              <span className="detail-value" role="alert">
+                {prError}
+              </span>
+            )}
             <div className="link-pr-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 onClick={() => {
                   if (!prUrlInput.trim()) return;
-                  void detail.handleLinkPr(prUrlInput.trim()).then(() => {
-                    setShowLinkPr(false);
-                    setPrUrlInput("");
-                  });
+                  setPrError(null);
+                  detail.handleLinkPr(prUrlInput.trim()).then(
+                    () => {
+                      setShowLinkPr(false);
+                      setPrUrlInput("");
+                    },
+                    (error: unknown) => setPrError(errorMessage(error, "Could not link the PR")),
+                  );
                 }}
               >
                 Link
@@ -1352,21 +1617,26 @@ export function MetaPanel({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => setShowLinkPr(false)}
+                onClick={() => {
+                  setShowLinkPr(false);
+                  setPrError(null);
+                }}
               >
                 Cancel
               </button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowLinkPr(true)}
-          >
-            <Icon name="plus" size={14} />
-            Link PR
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowLinkPr(true)}
+            >
+              <Icon name="plus" size={14} />
+              Link PR
+            </button>
+          )
         )}
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
@@ -1383,6 +1653,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No issue linked</span>
         )}
+        {issueUncovered && <span className="form-hint">{NO_ISSUE_PROVIDER_HINT}</span>}
         {showLinkIssue ? (
           <div className="link-pr-form">
             <input
@@ -1432,35 +1703,37 @@ export function MetaPanel({
             </div>
           </div>
         ) : (
-          <div className="link-pr-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost wiv2-meta-btn"
-              onClick={() => {
-                setIssueUrlInput(workItem.issueUrl ?? "");
-                setShowLinkIssue(true);
-              }}
-            >
-              <Icon name="plus" size={14} />
-              {workItem.issueUrl ? "Change" : "Link issue"}
-            </button>
-            {workItem.issueUrl && (
+          !readOnly && (
+            <div className="link-pr-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-ghost wiv2-meta-btn"
                 onClick={() => {
-                  setIssueError(null);
-                  detail.handleLinkIssue("").catch((error: unknown) => {
-                    setIssueError(
-                      (error as { message?: string })?.message ?? "Could not unlink the issue",
-                    );
-                  });
+                  setIssueUrlInput(workItem.issueUrl ?? "");
+                  setShowLinkIssue(true);
                 }}
               >
-                Unlink
+                <Icon name="plus" size={14} />
+                {workItem.issueUrl ? "Change" : "Link issue"}
               </button>
-            )}
-          </div>
+              {workItem.issueUrl && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost wiv2-meta-btn"
+                  onClick={() => {
+                    setIssueError(null);
+                    detail.handleLinkIssue("").catch((error: unknown) => {
+                      setIssueError(
+                        (error as { message?: string })?.message ?? "Could not unlink the issue",
+                      );
+                    });
+                  }}
+                >
+                  Unlink
+                </button>
+              )}
+            </div>
+          )
         )}
         {!showLinkIssue && issueError && (
           <span className="detail-value" role="alert">
@@ -1472,6 +1745,7 @@ export function MetaPanel({
         <span className="detail-label">Attachments</span>
         <AttachmentList
           workItem={workItem}
+          readOnly={readOnly}
           onRemoved={(attachmentId) => {
             detail.editAttachments.forgetUploaded(attachmentId);
             void detail.refetchWorkItem();
@@ -1480,24 +1754,39 @@ export function MetaPanel({
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
         <span className="detail-label">Dependencies</span>
-        <div className="dependency-list">
-          {detail.dependencies.length === 0 && <span className="detail-value">None</span>}
-          {detail.dependencies.map((dep) => (
-            <span key={dep.id} className="dependency-tag">
-              <Link to={`/taskboard/${dep.id}`} className="dependency-link">
-                {dep.title}
-              </Link>
-              <button
-                type="button"
-                className="dependency-remove-btn"
-                onClick={() => void detail.handleRemoveDependency(dep.id)}
-                aria-label={`Remove dependency ${dep.title}`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
+        {detail.dependencies.length === 0 ? (
+          <span className="detail-value">None</span>
+        ) : (
+          <FoldedList items={detail.dependencies} buttonClassName="wiv2-meta-btn">
+            {(shown) => (
+              <ul className="wiv2-dep-list">
+                {shown.map((dep) => (
+                  <li key={dep.id} className="wiv2-dep-row">
+                    <DependencyLink id={dep.id} label={numberedTitle(dep.id, dep.title)} />
+                    {!readOnly && (
+                      <div className="wiv2-attach-actions">
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-sm btn-secondary"
+                          onClick={() => {
+                            setDepError(null);
+                            detail.handleRemoveDependency(dep.id).catch((error: unknown) => {
+                              setDepError(errorMessage(error, "Could not remove the dependency"));
+                            });
+                          }}
+                          aria-label={`Remove dependency ${dep.title}`}
+                          title="Remove"
+                        >
+                          <Icon name="close" />
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FoldedList>
+        )}
         {showAddDep ? (
           <div className="link-pr-form">
             <select
@@ -1512,7 +1801,7 @@ export function MetaPanel({
                 )
                 .map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.title}
+                    {numberedTitle(w.id, w.title)}
                   </option>
                 ))}
             </select>
@@ -1522,10 +1811,15 @@ export function MetaPanel({
                 className="btn btn-sm btn-primary"
                 onClick={() => {
                   if (!selectedDepId) return;
-                  void detail.handleAddDependency(selectedDepId).then(() => {
-                    setShowAddDep(false);
-                    setSelectedDepId("");
-                  });
+                  setDepError(null);
+                  detail.handleAddDependency(selectedDepId).then(
+                    () => {
+                      setShowAddDep(false);
+                      setSelectedDepId("");
+                    },
+                    (error: unknown) =>
+                      setDepError(errorMessage(error, "Could not add the dependency")),
+                  );
                 }}
               >
                 Add
@@ -1533,35 +1827,47 @@ export function MetaPanel({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => setShowAddDep(false)}
+                onClick={() => {
+                  setShowAddDep(false);
+                  setDepError(null);
+                }}
               >
                 Cancel
               </button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost wiv2-meta-btn"
-            onClick={() => setShowAddDep(true)}
-          >
-            <Icon name="plus" size={14} />
-            Add Dependency
-          </button>
+          !readOnly && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => setShowAddDep(true)}
+            >
+              <Icon name="plus" size={14} />
+              Add Dependency
+            </button>
+          )
+        )}
+        {depError && (
+          <span className="detail-value" role="alert">
+            {depError}
+          </span>
         )}
       </div>
-      {blocks.length > 0 && (
+      {detail.dependents.length > 0 && (
         <div className="wiv2-meta-row wiv2-meta-col">
           <span className="detail-label">Blocks</span>
-          <div className="dependency-list">
-            {blocks.map((b) => (
-              <span key={b.id} className="dependency-tag">
-                <Link to={`/taskboard/${b.id}`} className="dependency-link">
-                  {b.title ?? `#${b.id}`}
-                </Link>
-              </span>
-            ))}
-          </div>
+          <FoldedList items={detail.dependents} buttonClassName="wiv2-meta-btn">
+            {(shown) => (
+              <ul className="wiv2-dep-list">
+                {shown.map((b) => (
+                  <li key={b.id} className="wiv2-dep-row">
+                    <DependencyLink id={b.id} label={numberedTitle(b.id, b.title)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FoldedList>
         </div>
       )}
       <div className="wiv2-meta-row">
@@ -1576,67 +1882,6 @@ export function MetaPanel({
         <span className="detail-label">Completed</span>
         <span className="detail-value wiv2-meta-date">{fmt(workItem.completedAt)}</span>
       </div>
-      {workItem.branchName && (
-        <div className="wiv2-meta-row wiv2-meta-col">
-          <span className="detail-label">Branch</span>
-          {detail.branchUrl ? (
-            <a
-              href={detail.branchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="detail-value wiv2-meta-mono pr-link"
-            >
-              {workItem.branchName}
-            </a>
-          ) : (
-            <span className="detail-value wiv2-meta-mono">{workItem.branchName}</span>
-          )}
-          <BranchRenameStatus
-            pendingBranchName={detail.currentRun?.pendingBranchName}
-            note={detail.currentRun?.branchRenameNote}
-            dropped={detail.currentRun?.branchRenameDropped}
-          />
-          {detail.worktreeProblem && (
-            <span className="preview-message preview-error" role="alert">
-              {detail.worktreeProblem}
-            </span>
-          )}
-          {workItem.worktreePath && (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary wiv2-meta-btn"
-                onClick={() => void detail.handlePushBranch()}
-                disabled={detail.pushBranchLoading}
-                title="Commit all changes and push this branch to origin"
-              >
-                {detail.pushBranchLoading ? "Pushing..." : "Push branch"}
-              </button>
-              {detail.pushBranchError && (
-                <span className="preview-message preview-error">{detail.pushBranchError}</span>
-              )}
-              {!detail.pushBranchError && detail.pushBranchMessage && (
-                <span className="preview-message">{detail.pushBranchMessage}</span>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary wiv2-meta-btn"
-                onClick={() => void detail.handlePullBranch()}
-                disabled={detail.pullBranchLoading}
-                title="Fetch origin and rebase this branch onto its remote counterpart"
-              >
-                {detail.pullBranchLoading ? "Pulling..." : "Pull branch"}
-              </button>
-              {detail.pullBranchError && (
-                <span className="preview-message preview-error">{detail.pullBranchError}</span>
-              )}
-              {!detail.pullBranchError && detail.pullBranchMessage && (
-                <span className="preview-message">{detail.pullBranchMessage}</span>
-              )}
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

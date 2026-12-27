@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -21,7 +22,11 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: SettlingFinishedRunCleaner.Register);
+        public ApiFactory Factory { get; } = new(configureServices: services =>
+        {
+            SettlingFinishedRunCleaner.Register(services);
+            services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
+        });
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -734,6 +739,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
             });
             await db.SaveChangesAsync(Ct);
         }
+        await host.Factory.PutFromBeforeClaimsAsync(id, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
 
         var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/pr/merge", new { });
 
@@ -768,6 +774,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         };
         db.AddRange(template, version, run);
         await db.SaveChangesAsync(Ct);
+        if (status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman) await host.Factory.PutFromBeforeClaimsAsync(workItemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
         return run.Id;
     }
 

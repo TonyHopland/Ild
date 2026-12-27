@@ -44,7 +44,7 @@ function overview(incomplete: boolean, worktreesBytes = 5 * GB) {
         entries: [
           {
             key: "private",
-            label: "Orchestrator private",
+            label: "ILD private files",
             repositoryId: null,
             repositoryName: null,
             bytes: 3 * MB,
@@ -52,7 +52,7 @@ function overview(incomplete: boolean, worktreesBytes = 5 * GB) {
           },
           {
             key: "scratch",
-            label: "Agent scratch",
+            label: "Agent temporary files",
             repositoryId: null,
             repositoryName: null,
             bytes: null,

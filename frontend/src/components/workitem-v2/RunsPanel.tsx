@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
 import {
   WorkItem,
   WorkItemStatus,
@@ -10,6 +10,7 @@ import {
   NodeType,
   type RunBackgroundTask,
   type RunConversationMessage,
+  type ApiError,
 } from "../../types";
 import { loopRunService } from "../../services/auth";
 import { ROUTES } from "../../utils/constants";
@@ -29,11 +30,12 @@ import {
   useRunEvents,
   type RunEvents,
 } from "./RunDetailSections";
-import { RunChecksSection } from "./RunChecks";
+import { RunChecksSection, runProgress } from "./RunChecks";
 import type { VersionGraph } from "./useWorkItemDetail";
 import { useRunActionLock, type RunAction, type RunActionLock } from "./useRunActionLock";
 import HaltSteerControls from "./HaltSteerControls";
 import RunCostSummary from "./RunCostSummary";
+import RunLoopMap from "./RunLoopMap";
 import Icon from "../Icon";
 import MenuButton, { type MenuItem } from "../MenuButton";
 import { nodeStatusLabel, pillClass, runStatusLabel, runStatusTone } from "../../utils/labels";
@@ -41,9 +43,11 @@ import {
   nodeOffersResume,
   nodeTakesRetry,
   resumeDisabledReason,
+  retryableRunNodeId,
   runOffersRetry,
   runTakesRetryNow,
 } from "./retry";
+import { holderElsewhere, runElsewhere } from "../../utils/claim";
 import { runHasEnded } from "../../utils/runEnded";
 
 interface EffectiveInput {
@@ -202,6 +206,8 @@ function RunConversationHistory({ runId }: { runId: string }) {
   );
 }
 
+const nodeRowId = (runNodeId: string) => `run-node-${runNodeId}`;
+
 function NodeRow({
   node,
   nodeType,
@@ -235,7 +241,7 @@ function NodeRow({
   const status = normalizeNodeStatus(node.status);
 
   return (
-    <div className={`wiv2-node ${expanded ? "wiv2-node-expanded" : ""}`}>
+    <div id={nodeRowId(node.id)} className={`wiv2-node ${expanded ? "wiv2-node-expanded" : ""}`}>
       <div className="wiv2-node-header-row">
         <button type="button" className="wiv2-node-header" onClick={() => setExpanded((p) => !p)}>
           <span
@@ -280,8 +286,7 @@ function NodeRow({
             className="btn btn-sm btn-ghost wiv2-node-resume"
             disabled={retryDisabled || !node.canResume}
             title={
-              resumeDisabledReason(node) ??
-              "Resume this node's agent session where it left off, keeping what it already did and knew"
+              resumeDisabledReason(node) ?? "Continue this node's agent session where it left off"
             }
             aria-label="Resume this node's agent session"
             onClick={() => onResume(node.id)}
@@ -334,6 +339,8 @@ function NodeRow({
 interface RunsPanelProps {
   workItem: WorkItem;
   runs: LoopRun[];
+  /** Why an empty list does not mean there are no runs: still loading, or a failed read. */
+  runsUnknown?: string | null;
   progressText: string;
   backgroundTasks?: RunBackgroundTask[];
   /** Called after a retry so the parent can refresh the run list. */
@@ -378,13 +385,32 @@ interface RunsPanelProps {
   runLock?: RunActionLock;
 }
 
+const asDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Where the work of a run that lost its work item is, while it is there. */
+function KeptWorkNote({ run }: { run: LoopRun }) {
+  return (
+    <p className="wiv2-run-ended-note">
+      This run lost its work item. Its work is kept{" "}
+      {run.historyKeptUntil
+        ? `until ${asDate(run.historyKeptUntil)}`
+        : "for as long as the run is pinned"}
+      : worktree <code>{run.worktreePath}</code>, branch <code>{run.branchName}</code>. Clean up
+      worktree under Run actions removes it now.
+    </p>
+  );
+}
+
 /**
  * Where an ended run's worktree went and until when its history is kept. The
  * date is the server's: the run ended plus the retention days. Retention also
  * waits for the work item to be Done, so until it is the date is a lower bound.
  */
 function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boolean }) {
-  if (!runHasEnded(run.status) || run.hasLocalGitState !== false) return null;
+  if (!runHasEnded(run.status)) return null;
+  if (run.workKept && run.worktreePath) return <KeptWorkNote run={run} />;
+  if (run.hasLocalGitState !== false) return null;
   if (run.retain)
     return (
       <p className="wiv2-run-ended-note">
@@ -392,9 +418,7 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
       </p>
     );
   if (!run.historyKeptUntil) return null;
-  const until = new Date(run.historyKeptUntil).toLocaleDateString(undefined, {
-    dateStyle: "medium",
-  });
+  const until = asDate(run.historyKeptUntil);
   return (
     <p className="wiv2-run-ended-note">
       Worktree removed when the run ended.{" "}
@@ -405,7 +429,9 @@ function EndedRunNote({ run, workItemDone }: { run: LoopRun; workItemDone: boole
   );
 }
 
-type RunDetailProps = Omit<RunsPanelProps, "runs" | "runLock"> & {
+const RUN_REREAD_MS = 5000;
+
+type RunDetailProps = Omit<RunsPanelProps, "runs" | "runsUnknown" | "runLock"> & {
   runId: string;
   runLock: RunActionLock;
   /** Called once a delete of this run went through. */
@@ -440,10 +466,16 @@ function RunDetail({
   runLock,
   onDeleted,
 }: RunDetailProps) {
+  const readOnly = holderElsewhere(workItem) !== null;
   const [runDetail, setRunDetail] = useState<LoopRun | null>(null);
   const [loading, setLoading] = useState(true);
+  // How many reads in a row have failed. While any has, the run shown is as an
+  // earlier read found it.
+  const [failedReads, setFailedReads] = useState(0);
   const [confirmingReclaim, setConfirmingReclaim] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingAbandon, setConfirmingAbandon] = useState(false);
+  const navigate = useNavigate();
   const [errorText, setErrorText] = useState("");
   // Best effort: without the graph no node types or edges are shown.
   const [graph, setGraph] = useState<VersionGraph | null>(null);
@@ -464,10 +496,22 @@ function RunDetail({
   const readRun = useCallback(
     async (settledBefore: number) => {
       const read = ++reads.current;
-      const data = await loopRunService.getById(runId).then(normalizeRun, () => null);
+      let data: LoopRun | null = null;
+      let failed = false;
+      try {
+        data = normalizeRun(await loopRunService.getById(runId));
+      } catch (error) {
+        // A run that is gone is not one that could not be refreshed.
+        failed = (error as Partial<ApiError> | null)?.status !== 404;
+      }
       if (read !== reads.current) return;
-      setRunDetail(data);
       setLoading(false);
+      if (failed) {
+        setFailedReads((count) => count + 1);
+        return;
+      }
+      setRunDetail(data);
+      setFailedReads(0);
       setReadAfter(settledBefore);
     },
     [runId],
@@ -479,6 +523,13 @@ function RunDetail({
   useEffect(() => {
     void readRun(settled);
   }, [readRun, workItem, settled]);
+
+  // A failed read is asked again, or the controls could wait for it for good.
+  useEffect(() => {
+    if (failedReads === 0) return;
+    const retry = setTimeout(() => void readRun(settled), RUN_REREAD_MS);
+    return () => clearTimeout(retry);
+  }, [failedReads, readRun, settled]);
 
   const templateId = runDetail?.loopTemplateId;
   const templateVersion = runDetail?.templateVersion;
@@ -524,7 +575,7 @@ function RunDetail({
 
   // Halt, steer and abandon act on the work item's current run, which need not
   // be the run shown here; they hold that run's slot. Their handlers come from
-  // the dialog and handle their own failures.
+  // the dialog and let a failure through, for the control that was pressed to show.
   const currentRunId = workItem.currentLoopRunId;
   const holdingCurrentRun = <A extends unknown[]>(
     kind: RunAction,
@@ -550,6 +601,16 @@ function RunDetail({
       setConfirmingReclaim(false),
     );
 
+  const handleAbandon = async (abandonRun: () => void | Promise<unknown>) => {
+    setErrorText("");
+    try {
+      await abandonRun();
+      setConfirmingAbandon(false);
+    } catch (error) {
+      setErrorText(failureMessage(error, "Failed to abandon run."));
+    }
+  };
+
   const handleDelete = async (deleteRun: (runId: string) => Promise<unknown>) => {
     await actOnRun("delete", deleteRun, "Failed to delete run.", () => onDeleted(runId));
     setConfirmingDelete(false);
@@ -566,7 +627,18 @@ function RunDetail({
   // A live run offers a retry; it takes one only when parked or paused, and
   // not while another action on it is in flight.
   const retryDisabled = busy || !runTakesRetryNow(runDetail);
-  const canRetry = runOffersRetry(runDetail);
+  const canRetry = !readOnly && runOffersRetry(runDetail);
+  // Retry and Resume belong to the one attempt a run can go on from, not to every completed node.
+  const retryNodeId = canRetry ? retryableRunNodeId(runDetail) : undefined;
+
+  // The map's node stands for every visit; the list entry shown is its latest.
+  const scrollToNode = (nodeId: string) => {
+    const latest = runDetail.nodes.filter((node) => node.nodeId === nodeId).pop();
+    if (!latest) return;
+    document
+      .getElementById(nodeRowId(latest.id))
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   const isLiveRun =
     runDetail.id === workItem.currentLoopRunId && workItem.status === WorkItemStatus.Running;
@@ -583,7 +655,28 @@ function RunDetail({
   // The run's less frequent actions sit behind ⋯ so the header stays short.
   // Cleaning up and deleting still ask to confirm, inline under the header.
   const isRunning = runDetail.status === LoopRunStatus.Running;
+  const isWaitingHuman = runDetail.status === LoopRunStatus.WaitingHuman;
+  // Abandon drops the work item's current run, so it is offered on that run only. A halted run is
+  // left out: its steer window already offers Clean up → Backlog.
+  const abandonCurrentRun = holdingCurrentRun("abandon", onCleanupBacklog);
+  const canAbandon =
+    !!abandonCurrentRun &&
+    runDetail.id === currentRunId &&
+    (isRunning || isWaitingHuman) &&
+    !(onResumeSteer && isWaitingHuman && runDetail.isHalted);
   const runMenu: MenuItem[] = [
+    {
+      id: "network-run",
+      label: "Network log of this run",
+      onSelect: () =>
+        navigate(`${ROUTES.SETTINGS}/network?runId=${encodeURIComponent(runDetail.id)}`),
+    },
+    {
+      id: "network-work-item",
+      label: "Network log of this work item",
+      onSelect: () =>
+        navigate(`${ROUTES.SETTINGS}/network?workItemId=${encodeURIComponent(workItem.id)}`),
+    },
     ...(onReclaimRun && canReclaim
       ? [
           {
@@ -594,13 +687,26 @@ function RunDetail({
           },
         ]
       : []),
+    ...(canAbandon
+      ? [
+          {
+            id: "abandon",
+            label: "Abandon run",
+            title:
+              "Stop this run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed.",
+            danger: true,
+            disabled: busy || runLock.pendingOf(currentRunId) !== null,
+            onSelect: () => setConfirmingAbandon(true),
+          },
+        ]
+      : []),
     ...(isRunning && onCancelRun
       ? [
           {
             id: "cancel",
             label: "Cancel run",
             title:
-              "Stop this run. Its worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept.",
+              "Stop this run; the work item goes to Waiting for you. Unless the run is pinned, its worktree, local branch and AI session data are removed.",
             danger: true,
             disabled: busy,
             onSelect: () => void actOnRun("cancel", onCancelRun, "Failed to cancel run."),
@@ -622,6 +728,11 @@ function RunDetail({
 
   return (
     <>
+      {failedReads > 0 && (
+        <div className="wiv2-error" role="status">
+          This run could not be refreshed; it is shown as last read.
+        </div>
+      )}
       {errorText && (
         <div className="wiv2-error" role="alert">
           {errorText}
@@ -659,30 +770,33 @@ function RunDetail({
                   className="btn btn-sm btn-secondary"
                   disabled={busy}
                   onClick={() => void actOnRun("pause", onPauseRun, "Failed to pause run.")}
+                  title="Stops the current step now and holds the run. Resume run starts that step again."
                 >
                   Pause run
                 </button>
               ))}
-        <button
-          type="button"
-          className={`btn btn-sm ${runDetail.retain ? "btn-secondary" : "btn-ghost"}`}
-          aria-pressed={!!runDetail.retain}
-          disabled={busy}
-          onClick={() =>
-            void actOnRun(
-              "retain",
-              (id) => loopRunService.setRetain(id, !runDetail.retain),
-              "Failed to update retain.",
-            )
-          }
-          title={
-            runDetail.retain
-              ? "Pinned: this run's worktree, branch, AI sessions and history are never auto-deleted while it is pinned. Click to unpin."
-              : "Pin this run so its worktree, branch, AI sessions and history are never auto-deleted while it is pinned."
-          }
-        >
-          {runDetail.retain ? "📌 Retained" : "Retain"}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className={`btn btn-sm ${runDetail.retain ? "btn-secondary" : "btn-ghost"}`}
+            aria-pressed={!!runDetail.retain}
+            disabled={busy}
+            onClick={() =>
+              void actOnRun(
+                "retain",
+                (id) => loopRunService.setRetain(id, !runDetail.retain),
+                "Failed to pin or unpin the run.",
+              )
+            }
+            title={
+              runDetail.retain
+                ? "Its worktree, branch, AI sessions and history are not auto-deleted. Click to unpin."
+                : "Keep this run's worktree, branch, AI sessions and history from being auto-deleted."
+            }
+          >
+            {runDetail.retain ? "📌 Pinned" : "Pin"}
+          </button>
+        )}
         <MenuButton label="Run actions" items={runMenu} placement="down" small />
       </div>
       {confirmingReclaim && onReclaimRun && (
@@ -704,6 +818,30 @@ function RunDetail({
             className="btn btn-sm btn-secondary"
             onClick={() => setConfirmingReclaim(false)}
             disabled={busy}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {confirmingAbandon && abandonCurrentRun && (
+        <div className="wiv2-abandon-confirm" role="group" aria-label="Confirm abandon run">
+          <span className="wiv2-abandon-prompt">
+            Abandon this run and reset the work item to Backlog? Its worktree, local branch and AI
+            session data are removed unless it is pinned; the run and its history are kept.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            onClick={() => void handleAbandon(abandonCurrentRun)}
+            disabled={busy || runLock.pendingOf(currentRunId) !== null}
+          >
+            {runLock.pendingOf(currentRunId) === "abandon" ? "Abandoning…" : "Confirm abandon"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => setConfirmingAbandon(false)}
+            disabled={runLock.pendingOf(currentRunId) !== null}
           >
             Cancel
           </button>
@@ -733,6 +871,19 @@ function RunDetail({
           </button>
         </div>
       )}
+      {graph && (
+        <RunLoopMap
+          graph={graph}
+          runNodes={runDetail.nodes}
+          currentNodeId={runDetail.currentNodeId}
+          onSelectNode={scrollToNode}
+        />
+      )}
+      {runDetail.serverWait && !runHasEnded(runDetail.status) && (
+        <p className="wiv2-run-ended-note" role="status">
+          This run is waiting. {runDetail.serverWait}
+        </p>
+      )}
       <EndedRunNote run={runDetail} workItemDone={workItem.status === WorkItemStatus.Done} />
       <RunCostSummary run={runDetail} />
       <RunVariables variables={runDetail.availableVariables ?? []} />
@@ -740,20 +891,22 @@ function RunDetail({
       <RunChecksSection
         runId={runDetail.id}
         live={runDetail.id === currentRunId}
-        progress={`${runDetail.status}|${runDetail.nodes.length}|${runDetail.nodes[runDetail.nodes.length - 1]?.status ?? ""}`}
+        progress={runProgress(runDetail)}
       />
       {runDetail.id !== workItem.latestLoopRunId && <RunConversationHistory runId={runDetail.id} />}
-      <HaltSteerControls
-        run={runDetail}
-        workItemStatus={workItem.status}
-        onHalt={holdingCurrentRun("halt", onHalt)}
-        onResumeSteer={holdingCurrentRun("steer", onResumeSteer)}
-        onRetryFailed={holdingCurrentRun("steer", onRetryFailed)}
-        onResumeFailed={holdingCurrentRun("steer", onResumeFailed)}
-        onCleanupDone={holdingCurrentRun("abandon", onCleanupDone)}
-        onCleanupBacklog={holdingCurrentRun("abandon", onCleanupBacklog)}
-        blocked={busy || runLock.pendingOf(currentRunId) !== null}
-      />
+      {!readOnly && (
+        <HaltSteerControls
+          run={runDetail}
+          workItemStatus={workItem.status}
+          onHalt={holdingCurrentRun("halt", onHalt)}
+          onResumeSteer={holdingCurrentRun("steer", onResumeSteer)}
+          onRetryFailed={holdingCurrentRun("steer", onRetryFailed)}
+          onResumeFailed={holdingCurrentRun("steer", onResumeFailed)}
+          onCleanupDone={holdingCurrentRun("abandon", onCleanupDone)}
+          onCleanupBacklog={holdingCurrentRun("abandon", onCleanupBacklog)}
+          blocked={busy || runLock.pendingOf(currentRunId) !== null}
+        />
+      )}
       <div className="wiv2-node-list">
         {runDetail.nodes.length === 0 && <div className="wiv2-empty">No nodes executed yet.</div>}
         {runDetail.nodes.map((node, i) => {
@@ -781,8 +934,12 @@ function RunDetail({
                 progressText={progressText}
                 backgroundTasks={backgroundTasks}
                 events={runEvents}
-                onRetry={canRetry ? (runNodeId) => void handleRetry(runNodeId) : undefined}
-                onResume={canRetry ? (runNodeId) => void handleResume(runNodeId) : undefined}
+                onRetry={
+                  node.id === retryNodeId ? (runNodeId) => void handleRetry(runNodeId) : undefined
+                }
+                onResume={
+                  node.id === retryNodeId ? (runNodeId) => void handleResume(runNodeId) : undefined
+                }
                 retryDisabled={retryDisabled}
               />
             </Fragment>
@@ -798,8 +955,13 @@ function RunDetail({
  * actions, variables, AI sessions and node timeline with each node's events.
  * The only place runs are shown and managed.
  */
-export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelProps) {
-  const { workItem } = detailProps;
+export default function RunsPanel({ runs, runsUnknown, runLock, ...allProps }: RunsPanelProps) {
+  const { workItem, progressText, readVersionGraph } = allProps;
+  const elsewhere = runElsewhere(workItem);
+  // Without its handlers the detail offers none of the actions they stand for.
+  const detailProps = holderElsewhere(workItem)
+    ? { workItem, progressText, readVersionGraph }
+    : allProps;
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const ownRunLock = useRunActionLock();
   // Hides a deleted run until the parent's refetched `runs` drop it, and keeps
@@ -818,12 +980,22 @@ export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelPr
   }, []);
 
   if (visibleRuns.length === 0) {
-    return <div className="wiv2-empty">No runs yet for this work item.</div>;
+    return (
+      <div className="wiv2-empty">
+        {elsewhere ?? runsUnknown ?? "No runs yet for this work item."}
+      </div>
+    );
   }
 
   return (
     <div className="wiv2-runs">
       <div className="wiv2-runs-list">
+        {runsUnknown && (
+          <div className="wiv2-error" role="status">
+            {runsUnknown}
+          </div>
+        )}
+
         {visibleRuns.map((run) => {
           const status = normalizeRunStatus(run.status);
           return (
@@ -847,16 +1019,8 @@ export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelPr
         })}
       </div>
       <div className="wiv2-runs-detail">
-        {effectiveRunId && (
-          <div className="wiv2-run-links">
-            <Link to={`${ROUTES.SETTINGS}/network?runId=${encodeURIComponent(effectiveRunId)}`}>
-              Network log of this run
-            </Link>
-            {" · "}
-            <Link to={`${ROUTES.SETTINGS}/network?workItemId=${encodeURIComponent(workItem.id)}`}>
-              Network log of this work item
-            </Link>
-          </div>
+        {elsewhere && (
+          <p className="wiv2-runs-elsewhere">{elsewhere}. These are earlier runs on this ILD.</p>
         )}
         {effectiveRunId ? (
           <RunDetail

@@ -119,10 +119,14 @@
 }
 
 /* Tables */
+.markdown-body .markdown-table {
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+
 .markdown-body table {
   border-collapse: collapse;
   width: 100%;
-  margin: 0.5em 0;
   font-size: 0.8rem;
 }
 
@@ -146,6 +150,11 @@
 /* Strikethrough */
 .markdown-body del {
   color: #6b7280;
+}
+
+/* Images */
+.markdown-body img {
+  max-width: 100%;
 }
 
 /* Images attached to a work item, fetched with the API token and shown from an object URL */

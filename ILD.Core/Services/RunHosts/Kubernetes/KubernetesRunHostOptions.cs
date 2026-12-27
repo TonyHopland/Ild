@@ -25,8 +25,6 @@ public sealed record KubernetesRunHostOptions
     public const string RunNodeSelectorSetting = "ILD_K8S_RUN_NODE_SELECTOR";
     public const string RunTolerationSecondsSetting = "ILD_K8S_RUN_TOLERATION_SECONDS";
 
-    private static readonly string[] GitIdentitySettings = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"];
-
     /// <summary>The namespace the run objects live in; null means the namespace ILD itself runs in.</summary>
     public string? Namespace { get; init; }
 
@@ -71,7 +69,7 @@ public sealed record KubernetesRunHostOptions
     /// <summary>The port of the model gateway's HTTPS listener, which the Copilot CLI is pointed at; 0 when there is none.</summary>
     public int GatewayTlsPort { get; init; } = ILD.Core.Services.Implementations.ModelGateway.GatewayTlsEndpoint.DefaultPort;
 
-    /// <summary>The git author and committer identity ILD was given (<c>GIT_AUTHOR_NAME</c> and the like), which the pod has no <c>.gitconfig</c> to take from.</summary>
+    /// <summary>The git author and committer identity of the pod, from <see cref="RunHosts.GitIdentity.From"/>.</summary>
     public IReadOnlyDictionary<string, string> GitIdentity { get; init; } = new Dictionary<string, string>();
 
     public TimeSpan SweepInterval { get; init; } = TimeSpan.FromMinutes(10);
@@ -140,7 +138,7 @@ public sealed record KubernetesRunHostOptions
             GatewayTlsPort = ILD.Core.Services.Implementations.ModelGateway.GatewayTlsEndpoint.PortFrom(Value(GatewayTlsPortSetting)) ?? 0,
             SweepInterval = TimeSpan.FromMinutes(PositiveInt(Value(SweepIntervalSetting), SweepIntervalSetting) ?? 10),
             ReadyTimeout = TimeSpan.FromSeconds(PositiveInt(Value(ReadyTimeoutSetting), ReadyTimeoutSetting) ?? 300),
-            GitIdentity = GitIdentitySettings.Select(name => (name, value: Value(name))).Where(e => e.value is not null).ToDictionary(e => e.name, e => e.value!),
+            GitIdentity = RunHosts.GitIdentity.From(setting),
             Kubeconfig = Value(KubeconfigSetting),
             IldUrl = ildUrl,
             ChatIdleTimeout = RunHostOptions.ChatIdleTimeoutOf(Value(RunHostOptions.ChatIdleTimeoutSetting)),

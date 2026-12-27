@@ -15,7 +15,7 @@ internal static class PreviewDependencies
     /// asks about itself. Every surface a human checks agrees the preview is fine while
     /// the link between the two services is dead; the reference is also baked into the
     /// child's environment for as long as it runs, so the next start of the referenced
-    /// service (a fresh ephemeral port, unless <c>suggestedPort</c> pins it) cannot
+    /// service (a freshly chosen port, unless <c>suggestedPort</c> pins it) cannot
     /// repair it.
     /// </para>
     ///

@@ -81,6 +81,7 @@ internal sealed class LoopEngineHarness : IDisposable
         var runNotifier = notifier ?? new NoopRunNotifier();
         services.AddSingleton<IEventLogService>(new EventLogService(Db.EventLogs, runNotifier));
         services.AddSingleton<IRunNotifier>(runNotifier);
+        services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton<IWorkItemManager>(WorkItemsMock.Object);
         services.AddSingleton<IWorkItemNotifier>(WorkItemNotifierMock.Object);
         services.AddSingleton<INodeExecutorRegistry>(Registry);
@@ -187,7 +188,7 @@ internal sealed class LoopEngineHarness : IDisposable
     /// </summary>
     internal static async Task WaitUntilIdleAsync(LoopEngine engine, Guid runId, TimeSpan? timeout = null)
     {
-        var limit = timeout ?? TimeSpan.FromSeconds(10);
+        var limit = timeout ?? TestLimits.Wait;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.Elapsed < limit)
         {

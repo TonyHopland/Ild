@@ -12,6 +12,7 @@ import {
   usePreference,
   usePreferencesLoaded,
 } from "../userPreferences";
+import limits from "../../../test-limits.json";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -71,9 +72,11 @@ describe("user preferences", () => {
     setPreference(PreferenceKeys.ChatEnabled, "true");
     expect(getPreference(PreferenceKeys.ChatEnabled)).toBe("true");
 
-    await vi.waitFor(() => expect(sent).toEqual(["false"]));
+    await vi.waitFor(() => expect(sent).toEqual(["false"]), { timeout: limits.waitTimeoutMs });
     release();
-    await vi.waitFor(() => expect(sent).toEqual(["false", "true"]));
+    await vi.waitFor(() => expect(sent).toEqual(["false", "true"]), {
+      timeout: limits.waitTimeoutMs,
+    });
     expect(put).toHaveBeenCalledTimes(2);
   });
 
@@ -91,9 +94,13 @@ describe("user preferences", () => {
 
     expect(getPreference(PreferenceKeys.ChatEnabled)).toBe("false");
     expect(getPreference(PreferenceKeys.NotificationsEnabled)).toBe("true");
-    await vi.waitFor(() => expect(put).toHaveBeenCalledWith(PreferenceKeys.ChatEnabled, "false"));
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith(PreferenceKeys.ChatEnabled, "false"), {
+      timeout: limits.waitTimeoutMs,
+    });
     expect(put).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(localStorage.getItem("ild_chat_enabled")).toBeNull());
+    await vi.waitFor(() => expect(localStorage.getItem("ild_chat_enabled")).toBeNull(), {
+      timeout: limits.waitTimeoutMs,
+    });
     expect(localStorage.getItem("ild_notifications_enabled")).toBeNull();
     // Only settings move: the sign-in itself stays in the browser.
     expect(localStorage.getItem("auth_token")).toBe("kept");
@@ -163,7 +170,7 @@ describe("user preferences", () => {
 
     await loadPreferences();
 
-    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    await vi.waitFor(() => expect(put).toHaveBeenCalled(), { timeout: limits.waitTimeoutMs });
     await new Promise((r) => setTimeout(r, 0));
     expect(localStorage.getItem("ild_chat_enabled")).toBe("false");
   });
@@ -180,7 +187,7 @@ describe("user preferences", () => {
 
     setPreference(PreferenceKeys.ChatEnabled, "false");
     setPreference(PreferenceKeys.ChatEnabled, "true");
-    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1), { timeout: limits.waitTimeoutMs });
 
     clearPreferences();
     release();

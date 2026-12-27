@@ -12,9 +12,9 @@ export default function ChatRetentionSettings() {
         settingKey={ChatRetentionSettingKeys.AutoDeleteInactive}
         label="Delete inactive chats"
       >
-        Delete every chat, of every user, that has had no new message for the number of days below.
-        A deleted chat cannot be brought back. Starred chats are kept until their star is removed.
-        Turning this on also deletes the chats that are already inactive, within the hour.
+        Deletes every user&apos;s chats with no new message for the days below, including ones
+        already that old, within the hour. Starred chats are kept. Deleted chats can&apos;t be
+        brought back.
       </ToggleSettingField>
       <NumericSettingField
         settingKey={ChatRetentionSettingKeys.AutoDeleteInactiveDays}
@@ -24,9 +24,8 @@ export default function ChatRetentionSettings() {
         fallback={14}
         unit="days"
       >
-        Used while the switch above is on; set it before turning that on. Counted from a chat&apos;s
-        newest message, or from when it was started if it has none. Renaming, starring or reading a
-        chat does not count.
+        Set this before turning the switch on. Counted from the chat&apos;s newest message, or from
+        its start if it has none.
       </NumericSettingField>
     </section>
   );

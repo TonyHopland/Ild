@@ -83,3 +83,25 @@ export function resumeDisabledReason(
   if (node.canResume) return null;
   return node.resumeUnavailableReason ?? "Resume is not available for this attempt";
 }
+
+/**
+ * The one attempt of a run that offers Retry and Resume: the node the run is parked or paused on
+ * (its last visit), else the latest attempt that failed or was interrupted. Earlier completed
+ * attempts offer nothing, so the button marks where a run can go on from.
+ */
+export function retryableRunNodeId(
+  run: Pick<LoopRun, "currentNodeId" | "nodes">,
+): string | undefined {
+  const nodes = run.nodes ?? [];
+  const lastWhere = (test: (node: LoopRunNode) => boolean) => {
+    for (let i = nodes.length - 1; i >= 0; i--) if (test(nodes[i])) return nodes[i];
+    return undefined;
+  };
+  return (
+    (run.currentNodeId ? lastWhere((node) => node.nodeId === run.currentNodeId) : undefined)?.id ??
+    lastWhere(
+      (node) =>
+        node.status === LoopRunNodeStatus.Failed || node.status === LoopRunNodeStatus.Interrupted,
+    )?.id
+  );
+}

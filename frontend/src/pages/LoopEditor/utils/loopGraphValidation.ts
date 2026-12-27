@@ -3,6 +3,17 @@ import { NodeType } from "../../../types";
 
 const nodeType = (node: Node): string | undefined => (node.data as { type?: string }).type;
 
+const nodeLabel = (node: Node): string | undefined =>
+  (node.data as { label?: string }).label?.trim();
+
+/** A node as the editor shows it: by its label, with its id where another node shares that label. */
+const nodeName = (node: Node, nodes: Node[]): string => {
+  const label = nodeLabel(node);
+  if (!label || label === node.id) return node.id;
+  const shared = nodes.some((other) => other.id !== node.id && nodeLabel(other) === label);
+  return shared ? `'${label}' (${node.id})` : `'${label}'`;
+};
+
 /**
  * Client-side structural checks run before the server-side validate call:
  * a graph needs a Start node, a Cleanup node, every node reachable from Start,
@@ -46,7 +57,9 @@ export function validateLoopGraphLocally(nodes: Node[], edges: Edge[]): string[]
       }
     }
 
-    const unreachableNodes = nodes.filter((node) => !reachable.has(node.id)).map((node) => node.id);
+    const unreachableNodes = nodes
+      .filter((node) => !reachable.has(node.id))
+      .map((node) => nodeName(node, nodes));
     if (unreachableNodes.length > 0) {
       errors.push(`Unreachable nodes from Start: ${unreachableNodes.join(", ")}`);
     }

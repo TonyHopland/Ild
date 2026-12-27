@@ -27,7 +27,6 @@ function item(id: string, status: WorkItemStatus): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
   };
 }
 

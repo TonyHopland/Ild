@@ -1,3 +1,4 @@
+using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
@@ -24,9 +25,18 @@ public sealed record NodeSignal(ExternalActionResultType Type, string? Output = 
     public static NodeSignal Respond(string? output = null) => Custom("Respond", output);
 }
 
+/// <summary>
+/// Makes the signal for a parked run, called under the run's lock once the run is known to take it. What it writes through
+/// <paramref name="runs"/> or changes on <paramref name="run"/>, the row as it is now, commits with the signal or not at
+/// all. Null sends nothing and drops the changes to <paramref name="run"/>, but what was written through
+/// <paramref name="runs"/> still commits, so a source returning null must have handed nothing over.
+/// </summary>
+public delegate Task<(NodeSignal Signal, bool ByPerson)?> SignalSource(LoopRun run, ILoopRunStore runs);
+
 public interface ILoopEngine
 {
-    Task StartRunAsync(string workItemId, CancellationToken cancellationToken = default);
+    /// <param name="claimNumber">The number of the claim the item was moved to Running with; the run keeps it.</param>
+    Task StartRunAsync(string workItemId, long? claimNumber = null, CancellationToken cancellationToken = default);
     Task PauseRunAsync(Guid runId);
     Task ResumeRunAsync(Guid runId);
 
@@ -44,7 +54,7 @@ public interface ILoopEngine
     /// marks a driverless "Completed yet Running" row Failed, deliberately
     /// keeping the completion timestamp it was finalized with; and
     /// <c>WorkItemManager</c> writes Completed on the Cleanup→Backlog path and
-    /// Cancelled as its no-engine fallback. Routing any of those through here
+    /// Cancelled as its fallback for a stop that failed. Routing any of those through here
     /// would overwrite the outcome each one means to record.
     ///
     /// That is the point of the Active Work Item Set being derived: a run stops
@@ -70,6 +80,13 @@ public interface ILoopEngine
     /// <paramref name="actorChatSessionId"/> names the chat that asked for the stop, which is not woken by it (ADR-0043).
     /// </summary>
     Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null);
+
+    /// <summary>
+    /// Ends a run whose work item is not this ILD's any more: another ILD holds it, a person moved it on, or it is gone.
+    /// As <see cref="StopRunAsync"/>, except that the run's work is kept (<c>LoopRun.WorkKept</c>), and that a run at its
+    /// Cleanup node whose item is Done, by <paramref name="itemStatus"/>, has completed.
+    /// </summary>
+    Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus);
 
     /// <summary>
     /// <see cref="StopRunAsync"/>, then park the work item in HumanFeedback for
@@ -146,6 +163,12 @@ public interface ILoopEngine
     /// review or comment a person wrote on the pull request). Only then is the AI traversal budget refilled (ADR-0018).
     /// </summary>
     Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson);
+
+    /// <summary>
+    /// As <see cref="SignalNodeResultAsync(Guid, Guid, NodeSignal, bool)"/>, for a signal that hands the run something
+    /// which must count as handed over only if the run is told: <paramref name="source"/> makes it.
+    /// </summary>
+    Task SignalNodeResultAsync(Guid runId, Guid runNodeId, SignalSource source);
 
     /// <summary>
     /// Deliver a person's answer to the parked node <paramref name="runNodeId"/>:

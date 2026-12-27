@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -91,6 +92,28 @@ public class RunBranchRenameEngineTests
         await h.RunAsync();
 
         Assert.Equal([New], watcher.Branches);
+    }
+
+    [Fact]
+    public async Task A_rename_asked_for_while_an_agent_terminal_is_open_is_applied_when_it_closes()
+    {
+        var holds = new AgentTerminalHolds();
+        var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new Mock<IRunBranchRenameService>();
+        service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => applied.TrySetResult())
+            .Returns(Task.CompletedTask);
+        using var h = new LoopEngineHarness(configure: s => s.AddSingleton(service.Object).AddSingleton(holds));
+        h.AddNode("a", NodeType.AI);
+        Seed(h, LoopRunStatus.WaitingHuman, New);
+        var terminal = holds.TryOpen(h.RunId)!;
+
+        Assert.False(await h.Engine.ApplyPendingBranchRenameAsync(h.RunId));
+        Assert.False(applied.Task.IsCompleted);
+        terminal.Dispose();
+
+        await applied.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        await h.WaitUntilIdleAsync();
     }
 
     /// <summary>A node that asks for a rename while it runs, then ends as scripted.</summary>
@@ -217,7 +240,7 @@ public class RunBranchRenameEngineTests
             .Returns(async (Guid id, bool _) => { ownedAtCleanup.Add((await h.Engine.GetActiveRunIdsAsync()).Contains(id)); return true; });
 
         var applying = h.Engine.ApplyPendingBranchRenameAsync(h.RunId);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await h.Engine.StopRunAsync(h.RunId, "cancelled");
         release.SetResult();
         await applying;
@@ -267,7 +290,7 @@ public class RunBranchRenameEngineTests
         h.Registry.Register(blocker);
         Seed(h);
         await h.LaunchAsync();
-        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await blocker.Entered.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         await h.Db.LoopRuns.SetPendingBranchNameAsync(h.RunId, New);
 
         var applied = await h.Engine.ApplyPendingBranchRenameAsync(h.RunId);

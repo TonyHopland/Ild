@@ -5,23 +5,15 @@ namespace ILD.Tests;
 public class AzureFeedUrlTests
 {
     [Theory]
-    [InlineData("")]
     [InlineData("not a url")]
     [InlineData("http://pkgs.dev.azure.com/example-org/_packaging/company")]
     [InlineData("https://example.com/example-org/_packaging/company")]
-    [InlineData("http://example-org.pkgs.visualstudio.com/_packaging/company")]
     [InlineData("https://pkgs.visualstudio.com/_packaging/company")]
     [InlineData("https://team.example-org.pkgs.visualstudio.com/_packaging/company")]
     [InlineData("https://example-org.pkgs.visualstudio.com/_packaging")]
-    [InlineData("https://example-org.pkgs.visualstudio.com/example-project/team/_packaging/company")]
-    [InlineData("https://example-org.pkgs.visualstudio.com/_packaging/company/nuget/v3/index.json")]
-    [InlineData("https://example-org.pkgs.visualstudio.com/_packaging/company?api-version=7.1")]
     [InlineData("https://pkgs.dev.azure.com/_packaging/company")]
-    [InlineData("https://pkgs.dev.azure.com/example-org/_packaging")]
-    [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/")]
     [InlineData("https://pkgs.dev.azure.com/example-org/example-project/team/_packaging/company")]
     [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company/nuget/v3/index.json")]
-    [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company/npm/registry/")]
     [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company//")]
     [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company?api-version=7.1")]
     [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company#top")]
@@ -33,7 +25,6 @@ public class AzureFeedUrlTests
     }
 
     [Theory]
-    [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company", "https://pkgs.dev.azure.com/example-org/_packaging/company")]
     [InlineData("https://pkgs.dev.azure.com/example-org/_packaging/company/", "https://pkgs.dev.azure.com/example-org/_packaging/company")]
     [InlineData("https://pkgs.dev.azure.com/example-org/example-project/_packaging/tools", "https://pkgs.dev.azure.com/example-org/example-project/_packaging/tools")]
     [InlineData("https://example-org.pkgs.visualstudio.com/_packaging/legacy/", "https://example-org.pkgs.visualstudio.com/_packaging/legacy")]

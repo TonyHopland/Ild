@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using ILD.Data.Security;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
@@ -16,20 +18,8 @@ public sealed record AiProviderConfig
 
     public string? BinaryPath { get; init; }
     public string? Provider { get; init; }
-    public string? Model { get; init; }
     public string? ApiKey { get; init; }
     public string? Api { get; init; }
-
-    /// <summary>
-    /// Raw JSON for the per-provider "Custom MCP servers (JSON)" field. Left as
-    /// an opaque string here — <see cref="CustomMcpServers.Parse"/> turns it into
-    /// normalized servers so a malformed value fails open rather than breaking
-    /// the whole provider config parse.
-    /// </summary>
-    public string? CustomMcpServersJson { get; init; }
-
-    /// <summary>Raw JSON of the opencode-only "Custom OpenCode config (JSON)" field; the adapter parses it fail-open.</summary>
-    public string? OpencodeConfigJson { get; init; }
 
     public string? ExtraArgs { get; init; }
 
@@ -47,6 +37,41 @@ public sealed record AiProviderConfig
         }
     }
 
+    /// <summary>
+    /// <paramref name="configJson"/> with <paramref name="value"/> under <paramref name="key"/>,
+    /// preserving every other key of a well-formed JSON object (including secrets the UI never
+    /// sees, such as an embedded <c>apiKey</c>). A null <paramref name="value"/> means the caller
+    /// isn't managing the field, so the blob is returned unchanged. Every spelling of the key is
+    /// replaced, since keys are read case-insensitively, and a blank value clears it. A blob that
+    /// is malformed or not a JSON object can't be merged into, so it fails open to a fresh object
+    /// holding just this key (mirroring <see cref="Parse"/>) — the only case where other keys are
+    /// not carried over. The key is camelCase to match the shape <see cref="Parse"/> reads.
+    /// </summary>
+    public static string? WithField(string? configJson, string key, string? value)
+    {
+        // A config that cannot be decrypted is only replaced by something to put in it.
+        if (value is null || string.IsNullOrWhiteSpace(value) && SecretProtector.IsSealed(configJson)) return configJson;
+
+        JsonObject obj;
+        try
+        {
+            obj = (string.IsNullOrWhiteSpace(configJson)
+                ? null
+                : JsonNode.Parse(configJson) as JsonObject) ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            obj = new JsonObject();
+        }
+
+        foreach (var spelling in obj.Select(p => p.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
+            obj.Remove(spelling);
+        if (!string.IsNullOrWhiteSpace(value))
+            obj[key] = value;
+
+        return obj.Count == 0 ? null : obj.ToJsonString();
+    }
+
     /// <summary>The configured binary path, or <paramref name="fallback"/> when none is set.</summary>
     public string BinaryPathOr(string fallback) => BinaryPath ?? fallback;
 
@@ -54,11 +79,8 @@ public sealed record AiProviderConfig
     {
         BinaryPath = Blank(BinaryPath),
         Provider = Blank(Provider),
-        Model = Blank(Model),
         ApiKey = Blank(ApiKey),
         Api = Blank(Api),
-        CustomMcpServersJson = Blank(CustomMcpServersJson),
-        OpencodeConfigJson = Blank(OpencodeConfigJson),
         ExtraArgs = Blank(ExtraArgs),
     };
 

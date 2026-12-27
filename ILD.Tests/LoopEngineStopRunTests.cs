@@ -1,5 +1,4 @@
 using ILD.Tests.Fakes;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -66,7 +65,7 @@ public class LoopEngineStopRunTests
         Assert.Equal(LoopRunStatus.Cancelled, h.ReloadRun().Status);
         h.WorkItemsMock.Verify(m => m.TransitionAsync(
             It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
+            It.IsAny<string?>(), It.IsAny<string?>(), run.Id, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
@@ -124,9 +123,7 @@ public class LoopEngineStopRunTests
         // A real work item on the fake server: without one TransitionAsync
         // returns before it ever reaches the run, and the write-back this test
         // exists to catch never happens.
-        var seedMgr = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object,
-            db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var seedMgr = new WorkItemManagerBuilder(db).Build();
         var workItemId = await seedMgr.CreateWorkItemAsync(TestActors.Human, "cancel me", "", null);
 
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
@@ -145,14 +142,16 @@ public class LoopEngineStopRunTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var services = new ServiceCollection();
+        services.AddSingleton(new AgentTerminalHolds());
         // One context per scope, as the API host registers it — this is what
         // makes an entity tracked in one scope stale in the next.
         services.AddScoped(_ => db.Fresh());
         services.AddScoped<ILoopRunStore>(sp => new LoopRunStore(sp.GetRequiredService<AppDbContext>()));
         services.AddScoped<ILoopTemplateStore>(sp => new LoopTemplateStore(sp.GetRequiredService<AppDbContext>()));
-        services.AddScoped<IWorkItemManager>(sp => new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object,
-            sp.GetRequiredService<ILoopRunStore>(), db.ServerClient, db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance));
+        services.AddScoped<IWorkItemManager>(sp => new WorkItemManagerBuilder(db)
+        {
+            LoopRuns = sp.GetRequiredService<ILoopRunStore>(),
+        }.Build());
         services.AddSingleton<IRunNotifier>(new NoopRunNotifier());
         services.AddSingleton<IWorkItemNotifier>(new Mock<IWorkItemNotifier>().Object);
         using var sp = services.BuildServiceProvider();

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.RunHosts;
@@ -5,6 +6,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -47,20 +49,75 @@ public sealed class PiAdapter : CliAgentAdapterBase
     }
 
     /// <summary>pi's own sign-in, kept in the credential store, which the run gets a copy of rather than the store.</summary>
-    private static string? ReadStoredLogin(IProcessEnvironment environment)
+    private static string? ReadStoredLogin(IProcessEnvironment environment) => ReadUserAgentFile(environment, "auth.json");
+
+    private static string? ReadUserAgentFile(IProcessEnvironment environment, string name)
     {
         var home = environment.Get("HOME");
-        var path = string.IsNullOrEmpty(home) ? null : Path.Combine(home, ".pi", "agent", "auth.json");
+        var path = string.IsNullOrEmpty(home) ? null : Path.Combine(home, ".pi", "agent", name);
         try { return path is not null && File.Exists(path) ? File.ReadAllText(path) : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
+    // The literal keys of a models.json. "$NAME" and "!command" only say where to get one, and are kept.
+    private static string? WithoutKeys(string? modelsJson)
+    {
+        if (modelsJson is null) return null;
+        try
+        {
+            var root = JsonNode.Parse(modelsJson, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            Strip(root, header: false);
+            return root?.ToJsonString();
+        }
+        // What cannot be read may hold a key anywhere, so none of it is passed on.
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return null;
+        }
+
+        static void Strip(JsonNode? node, bool header)
+        {
+            if (node is JsonArray array)
+                foreach (var item in array)
+                    Strip(item, header);
+            if (node is not JsonObject obj) return;
+            foreach (var (name, value) in obj.ToList())
+                if (value is JsonValue text && text.TryGetValue<string>(out var literal)
+                    && (header ? SecretHeader : SecretField).IsMatch(name)
+                    && !literal.StartsWith('$') && !literal.StartsWith('!'))
+                    // Not removed: pi refuses a provider with models and no apiKey.
+                    obj[name] = "removed-by-ild";
+                else
+                    Strip(value, header || name == "headers");
+        }
+    }
+
+    // The fields that hold a credential: "maxTokensField" and the like only name one. A header of the user's own is told
+    // by any such word in its name.
+    private static readonly Regex SecretField = new(
+        "^(api[-_]?key|api[-_]?secret|(access|refresh|auth|bearer)?[-_]?token|(client[-_]?)?secret|authorization|cookie)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SecretHeader = new(
+        "authorization|cookie|key|token|secret", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     protected override string CliName => "pi";
-    protected override string StartHelp => "install or update Pi from the AI Provider page, or make sure the pi binary is on PATH.";
+    protected override string StartHelp => "install or update Pi from Settings → AI Providers, or make sure the pi binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
+
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+        => sessionId.Length > 0
+            && (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)
+                || await FindSessionFileAsync(SessionDirectory(runId, RunHost.RunHomeFor(worktreePath)), sessionId, ct) is not null);
+
+    // A run in its own pod or container cannot see ILD's scratch directory: pi's files go to the run's home there.
+    private static string SessionDirectory(Guid runId, string? runHome)
+        => runHome is not null
+            ? Path.Combine(runHome, ".pi", "sessions")
+            : Path.Combine(AgentIsolation.ScratchRoot, SessionDirSegment, runId.ToString("N"));
 
     private sealed class Turn : CliAgentTurn
     {
@@ -71,18 +128,16 @@ public sealed class PiAdapter : CliAgentAdapterBase
         private readonly string _sessionDirectory;
         private string? _sessionPath;
         private StreamResult? _stdout;
+        private readonly StringBuilder _raw = new();
 
         public Turn(PiAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         {
             _adapter = adapter;
             _ctx = ctx;
             _worktreePath = worktreePath;
-            // A run in its own pod or container cannot see ILD's scratch directory: pi's files go to the run's home there.
             var runHome = adapter.RunHost.RunHomeFor(worktreePath);
             _settings = ResolveSettings(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools, gateway.Value, runHome);
-            _sessionDirectory = runHome is not null
-                ? Path.Combine(runHome, ".pi", "sessions")
-                : Path.Combine(AgentIsolation.ScratchRoot, SessionDirSegment, ctx.RunContext.LoopRunId.ToString("N"));
+            _sessionDirectory = SessionDirectory(ctx.RunContext.LoopRunId, runHome);
         }
 
         public override string BinaryPath => _settings.BinaryPath;
@@ -97,11 +152,18 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override async Task PrepareAsync()
         {
             if (string.IsNullOrWhiteSpace(_settings.BinaryPath))
-                throw Failed("[pi-error] binaryPath is not configured");
+                throw Failed($"[pi-error] {LaunchRefusal.CustomCliPath(_ctx.Provider.Name)}");
 
             await _adapter.RunHost.CreateDirectoryAsync(_sessionDirectory, _ctx.Cancel);
             await _adapter.PrepareRuntimeFilesAsync(_settings, _ctx.Cancel);
             Files.Keep(_settings.IldExtensionPath);
+        }
+
+        // The settings hold the servers' secrets, so they go when the launch does.
+        public override async ValueTask DisposeAsync()
+        {
+            try { await _adapter.RunHost.DeleteAsync(SettingsFiles(_settings.AgentDirectory).ToList()); }
+            catch (Exception ex) { _adapter._logger.LogWarning(ex, "Could not remove the pi settings in {Path}: {Reason}", _settings.AgentDirectory, ex.Message); }
         }
 
         // Reuses the file pi already has for the session, else writes the stored one back; false when there is neither.
@@ -130,22 +192,65 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
         public override Task<AgentLaunch> LaunchAsync()
             => Task.FromResult(new AgentLaunch(
-                BuildRunProcessStartInfo(_settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger)),
+                BuildRunProcessStartInfo(
+                    _settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger),
+                    _ctx.Interactive, newSessionId: _ctx.Interactive && ResumeSessionId is null ? _ctx.SessionId : null),
                 BuildRunEnvironment(_settings, _sessionDirectory)));
+
+        // The directory is the run's own, so all in it are.
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
+            foreach (var (path, firstLine) in await _adapter.RunHost.ListFilesAsync(_sessionDirectory, "*.jsonl", ct))
+                if (SessionHeaderId(firstLine) is { } id)
+                    stamps[id] = await _adapter.RunHost.GetFileLengthAsync(path, ct);
+            return stamps;
+        }
+
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } sessionPath
+                && await _adapter.PersistSessionFileAsync(_ctx with { Cancel = ct }, sessionId, sessionPath, SessionSnapshotFormats.PiJsonl, _adapter._logger);
+
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+            => await _adapter.FindSessionFileAsync(_sessionDirectory, sessionId, ct) is { } path
+                ? await _adapter.ReadTerminalUsageAsync(_usage, sessionId, path, opened ?? 0,
+                    () => Task.FromResult<AdapterUsageParser.SessionTally>(new AdapterUsageParser.PiTally(Terminal)), ct)
+                : null;
 
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await PiAdapter.ReadStdoutAsync(stdout, _ctx.ProgressCallback, _ctx.OnSessionId, _ctx.Cancel);
+            => _stdout = await PiAdapter.ReadStdoutAsync(stdout, _ctx.ProgressCallback, _ctx.OnSessionId, _ctx.Cancel, _raw);
 
         public override StreamResult ParseStream() => _stdout!;
 
         public override Task<TokenUsage?> UsageAsync() => Task.FromResult(AdapterUsageParser.ParsePi(_stdout!.RawStdout));
+
+        public override Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct) => Task.FromResult(AdapterUsageParser.ParsePi(_raw.ToString()));
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
+    /// <summary>The flags a launch sets, headless or in a terminal, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session"];
+        ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session", "--session-id"];
+
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-a"] = "--approve",
+        ["-c"] = "--continue",
+        ["-h"] = "--help",
+        ["-n"] = "--name",
+        ["-na"] = "--no-approve",
+        ["-nbt"] = "--no-builtin-tools",
+        ["-nc"] = "--no-context-files",
+        ["-np"] = "--no-prompt-templates",
+        ["-ns"] = "--no-skills",
+        ["-p"] = "--print",
+        ["-r"] = "--resume",
+        ["-v"] = "--version",
+        ["-xt"] = "--exclude-tools",
+    };
 
     /// <summary>
     /// Pi connects with a Base URL and API key and offers every workspace tool.
@@ -158,20 +263,16 @@ public sealed class PiAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     /// <summary>What pi is launched with: no update check or telemetry, its session and agent directories, and the provider's API key under the name its config reads.</summary>
     internal static Dictionary<string, string?> BuildRunEnvironment(PiAdapterSettings settings, string sessionDirectory)
     {
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["PI_SKIP_VERSION_CHECK"] = "1",
-            ["PI_TELEMETRY"] = "0",
-            ["PI_CODING_AGENT_SESSION_DIR"] = sessionDirectory,
-        };
-        if (!string.IsNullOrWhiteSpace(settings.AgentDirectory))
-            environment["PI_CODING_AGENT_DIR"] = settings.AgentDirectory;
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+        ApplyQuietStart(environment);
+        environment["PI_CODING_AGENT_SESSION_DIR"] = sessionDirectory;
+        environment["PI_CODING_AGENT_DIR"] = settings.AgentDirectory;
         if (!string.IsNullOrWhiteSpace(settings.ApiKeyEnvironmentVariableName)
             && !string.IsNullOrWhiteSpace(settings.ApiKey))
         {
@@ -179,6 +280,46 @@ public sealed class PiAdapter : CliAgentAdapterBase
         }
         return environment;
     }
+
+    private static void ApplyQuietStart(IDictionary<string, string?> environment)
+    {
+        environment["PI_SKIP_VERSION_CHECK"] = "1";
+        environment["PI_TELEMETRY"] = "0";
+    }
+
+    private static void AddApiKey(ProcessStartInfo psi, string? apiKey)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey)) return;
+        psi.ArgumentList.Add("--api-key");
+        psi.ArgumentList.Add(apiKey);
+    }
+
+    /// <summary>Pi writes a session's model picks only to its session file, so it is given one of a known name.</summary>
+    internal const string SettingsSessionFile = "ild-session.jsonl";
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        ApplyQuietStart(terminal.Environment);
+        terminal.Environment["PI_CODING_AGENT_DIR"] = $"{terminal.Home}/.pi/agent";
+        terminal.Environment["PI_CODING_AGENT_SESSION_DIR"] = null;
+        if (Uri.TryCreate(terminal.Provider.BaseUrl, UriKind.Absolute, out _))
+            terminal.Environment[ProviderKeyVariable] = terminal.ModelKey;
+        else
+            AddApiKey(terminal.Start, terminal.ModelKey);
+        terminal.Start.ArgumentList.Add("--session");
+        terminal.Start.ArgumentList.Add($"{terminal.Home}/{SettingsSessionFile}");
+        terminal.Files[SettingsSessionFile] = JsonSerializer.Serialize(new
+        {
+            type = "session",
+            version = 3,
+            id = Guid.NewGuid().ToString(),
+            timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+            cwd = terminal.Home,
+        }) + "\n";
+    }
+
+    /// <summary>The variable a written <c>models.json</c> reads the provider's key from.</summary>
+    internal const string ProviderKeyVariable = "ILD_PI_PROVIDER_API_KEY";
 
     // The prompt is not an argument here — pi reads its turn from stdin (see
     // the StandardInput write in ExecuteAsync), so the extra arguments go last.
@@ -188,21 +329,31 @@ public sealed class PiAdapter : CliAgentAdapterBase
         string sessionDirectory,
         string? sessionId,
         string? sessionPath,
-        IReadOnlyList<string>? extraArgs = null)
+        IReadOnlyList<string>? extraArgs = null,
+        bool interactive = false,
+        string? newSessionId = null)
     {
         var psi = new ProcessStartInfo(settings.BinaryPath)
         {
-            RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardInput = !interactive,
+            StandardInputEncoding = interactive ? null : new UTF8Encoding(false),
+            RedirectStandardOutput = !interactive,
+            RedirectStandardError = !interactive,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
         };
 
-        psi.ArgumentList.Add("--mode");
-        psi.ArgumentList.Add("json");
+        if (!interactive)
+        {
+            psi.ArgumentList.Add("--mode");
+            psi.ArgumentList.Add("json");
+        }
+        // The terminal UI asks whether to load the repository's own pi files, which headless leaves out; extra arguments decide otherwise.
+        else if (extraArgs?.Any(arg => arg is "--approve" or "-a" or "--no-approve" or "-na") != true)
+        {
+            psi.ArgumentList.Add("--no-approve");
+        }
         psi.ArgumentList.Add("--session-dir");
         psi.ArgumentList.Add(sessionDirectory);
 
@@ -241,11 +392,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(settings.Model);
         }
 
-        if (settings.PassApiKeyViaCli && !string.IsNullOrWhiteSpace(settings.ApiKey))
-        {
-            psi.ArgumentList.Add("--api-key");
-            psi.ArgumentList.Add(settings.ApiKey);
-        }
+        if (settings.PassApiKeyViaCli)
+            AddApiKey(psi, settings.ApiKey);
 
         if (!string.IsNullOrWhiteSpace(sessionPath))
         {
@@ -257,6 +405,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add("--session");
             psi.ArgumentList.Add(sessionId);
         }
+        else if (!string.IsNullOrWhiteSpace(newSessionId))
+        {
+            psi.ArgumentList.Add("--session-id");
+            psi.ArgumentList.Add(newSessionId);
+        }
 
         foreach (var arg in extraArgs ?? [])
             psi.ArgumentList.Add(arg);
@@ -264,9 +417,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return psi;
     }
 
-    internal static async Task<StreamResult> ReadStdoutAsync(StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct)
+    /// <param name="raw">Where the output is kept as it is read, for a caller that needs it when the read is cancelled.</param>
+    internal static async Task<StreamResult> ReadStdoutAsync(
+        StreamReader reader, Func<string, Task>? progressCallback, Action<string>? onSessionId, CancellationToken ct, StringBuilder? raw = null)
     {
-        var raw = new StringBuilder();
+        raw ??= new StringBuilder();
         var content = new StringBuilder();
         string? sessionId = null;
         string? completedAssistantText = null;
@@ -440,9 +595,12 @@ public sealed class PiAdapter : CliAgentAdapterBase
     }
 
     private static bool SessionHeaderMatches(string firstLine, string sessionId)
+        => string.Equals(SessionHeaderId(firstLine), sessionId, StringComparison.OrdinalIgnoreCase);
+
+    private static string? SessionHeaderId(string firstLine)
     {
         if (!TryParseJson(firstLine, out var doc))
-            return false;
+            return null;
 
         using (doc!)
         {
@@ -451,7 +609,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 && TryGetString(root, "type", out var type)
                 && string.Equals(type, "session", StringComparison.OrdinalIgnoreCase)
                 && TryGetString(root, "id", out var id)
-                && string.Equals(id, sessionId, StringComparison.OrdinalIgnoreCase);
+                    ? id
+                    : null;
         }
     }
 
@@ -467,27 +626,34 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return sb.ToString();
     }
 
+    private static readonly string[] SettingsFileNames = ["settings.json", "mcp.json", "models.json"];
+
+    /// <summary>Where the agent directories are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (AgentDirSegment, SettingsFileNames);
+
+    private static string[] SettingsFiles(string agentDirectory)
+        => SettingsFileNames.Select(name => Path.Combine(agentDirectory, name)).ToArray();
+
     private async Task PrepareRuntimeFilesAsync(PiAdapterSettings settings, CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(settings.AgentDirectory))
-        {
-            await RunHost.CreateDirectoryAsync(settings.AgentDirectory, ct);
+        await RunHost.CreateDirectoryAsync(settings.AgentDirectory, ct);
+        var files = SettingsFiles(settings.AgentDirectory);
+        await RunHost.WritePrivateFileAsync(files[0], settings.SettingsJson, ct);
+        await RunHost.WritePrivateFileAsync(files[1], settings.McpJson, ct);
 
-            // Older builds wrote an HTTP-calling ild.ts here, and the agent dir is
-            // reused by later turns of the same run or chat. pi loads it before any
-            // `-e` path and keeps the first tool of a name, so a leftover would
-            // shadow the MCP tools; it also still holds the token of its day.
-            // Whatever is there goes, and what cannot go never holds up the launch.
-            await RunHost.DeleteAsync([LegacyExtensionPath(settings.AgentDirectory)], ct);
+        // Older builds wrote an HTTP-calling ild.ts here, and the agent dir is
+        // reused by later turns of the same run or chat. pi loads it before any
+        // `-e` path and keeps the first tool of a name, so a leftover would
+        // shadow the MCP tools; it also still holds the token of its day.
+        // Whatever is there goes, and what cannot go never holds up the launch.
+        await RunHost.DeleteAsync([LegacyExtensionPath(settings.AgentDirectory)], ct);
 
-            if (!string.IsNullOrWhiteSpace(settings.ReadOnlyAuthJson))
-                await RunHost.WriteReadOnlyFileAsync(
-                    Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
+        if (!string.IsNullOrWhiteSpace(settings.ReadOnlyAuthJson))
+            await RunHost.WriteReadOnlyFileAsync(
+                Path.Combine(settings.AgentDirectory, "auth.json"), settings.ReadOnlyAuthJson, ct);
 
-            if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
-                await RunHost.WriteFileAsync(
-                    Path.Combine(settings.AgentDirectory, "models.json"), settings.ModelsJsonContent, ct);
-        }
+        if (!string.IsNullOrWhiteSpace(settings.ModelsJsonContent))
+            await RunHost.WritePrivateFileAsync(files[2], settings.ModelsJsonContent, ct);
 
         if (!string.IsNullOrWhiteSpace(settings.IldExtensionPath)
             && !string.IsNullOrWhiteSpace(settings.IldExtensionContent))
@@ -498,7 +664,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// Remove what pi keeps for a loop run or chat session (chat turns run under the
-    /// session id). The ILD extension holds the API token and lives where only the
+    /// session id). The ILD extension holds secrets (the API token among them) and lives where only the
     /// orchestrator can write, so failing to remove it throws, for the caller to keep
     /// its run or chat and retry. The agent and session directories are the agent's
     /// and may hold anything it planted; they are cleared without following links and never fail
@@ -559,17 +725,28 @@ public sealed class PiAdapter : CliAgentAdapterBase
         var binaryPath = config.BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Pi, environment));
         var apiKey = config.ApiKey ?? provider.ApiKey;
         var providerName = config.Provider;
-        var model = config.Model ?? provider.Model;
+        var model = provider.Model;
         var api = config.Api ?? "openai-completions";
         var hasAbsoluteBaseUrl = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out _);
         var enabledToolKeys = noTools ? [] : AiToolCatalog.NormalizeSelectedToolKeys(TypeTraits, selectedToolKeys);
-        // Pi reaches only the ild server, through its generated extension (ADR-0024): the custom servers of the set are not its to attach.
-        var ildServer = SelectMcpServers(TypeTraits, provider, selectedToolKeys, noTools, environment).Ild
+        // Pi is given its servers through a generated extension (ADR-0024).
+        var selected = SelectMcpServers(TypeTraits, provider, selectedToolKeys, noTools, environment);
+        var ildServer = selected.Ild
             ? ClaudeCodeAdapter.BuildIldMcpEntry(runContext, chatSessionId, environment)
             : null;
         // The DLL its tool names are read from, whether the entry starts it through dotnet or its apphost.
         var ildServerDll = ildServer is null ? null : IldMcpServer.ResolveServerDll(environment);
-        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll);
+        var servers = selected.Custom;
+        foreach (var (name, entry) in servers.ToList())
+            if (entry is JsonObject server)
+            {
+                if (CliSettingsJson.Flag(server["disabled"]) == true || CliSettingsJson.Flag(server["enabled"]) == false)
+                    servers.Remove(name);
+                // Without it pi offers a server's tools through a proxy tool, which --tools hides.
+                else if (!server.ContainsKey("exposure"))
+                    server["exposure"] = "direct";
+            }
+        var toolNames = BuildPiToolNames(enabledToolKeys, ildServerDll, servers.Select(server => server.Key).ToList());
 
         // Loaded with `-e` from its own directory rather than from the agent dir,
         // which only exists for an absolute BaseUrl: ILD tools must not depend on it.
@@ -589,7 +766,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             binaryPath = provider.BaseUrl;
         }
 
-        string? agentDirectory = null;
+        var agentDirectory = runAgentDirectory;
         string? modelsJsonContent = null;
         string? apiKeyEnvironmentVariableName = null;
         var passApiKeyViaCli = true;
@@ -599,26 +776,37 @@ public sealed class PiAdapter : CliAgentAdapterBase
             providerName ??= BuildSyntheticProviderName(provider);
             model = StripProviderPrefix(model, providerName);
 
-            agentDirectory = runAgentDirectory;
-            apiKeyEnvironmentVariableName = "ILD_PI_PROVIDER_API_KEY";
+            apiKeyEnvironmentVariableName = ProviderKeyVariable;
             var baseUrl = provider.BaseUrl;
             if (gateway is not null)
             {
                 baseUrl = gateway.UrlFor(GatewayRoutes.Upstream);
                 apiKey = gateway.Token;
             }
-            modelsJsonContent = BuildModelsJson(baseUrl, providerName!, model, api, apiKeyEnvironmentVariableName, apiKey);
+            modelsJsonContent = BuildModelsJson(baseUrl, providerName!, [model], api, apiKeyEnvironmentVariableName, apiKey);
             passApiKeyViaCli = false;
         }
 
+        // pi's own sign-in and model list are in ILD's home, which this launch's directory stands in for.
         string? readOnlyAuthJson = null;
-        if (!hasAbsoluteBaseUrl && gateway is not null && ReadStoredLogin(environment) is { } login)
+        if (!hasAbsoluteBaseUrl)
         {
-            agentDirectory = runAgentDirectory;
-            readOnlyAuthJson = login;
+            readOnlyAuthJson = ReadStoredLogin(environment);
+            modelsJsonContent = ReadUserAgentFile(environment, "models.json");
+            // On ILD's machine the agent can read the file itself; a run elsewhere is not handed the keys in it.
+            if (runHome is not null)
+                modelsJsonContent = WithoutKeys(modelsJsonContent);
         }
 
         model = StripProviderPrefix(model, providerName);
+
+        var user = LaunchSettings(provider);
+        var settings = CliSettingsJson.WithoutServers(provider.Type, user);
+        if (!string.IsNullOrWhiteSpace(providerName))
+        {
+            settings["defaultProvider"] = providerName;
+            if (!string.IsNullOrWhiteSpace(model)) settings["defaultModel"] = model;
+        }
 
         return new PiAdapterSettings(
             binaryPath,
@@ -633,10 +821,13 @@ public sealed class PiAdapter : CliAgentAdapterBase
             ildExtensionContent,
             toolNames,
             noTools,
+            settings.ToJsonString(),
+            new JsonObject { ["mcpServers"] = servers }.ToJsonString(),
             readOnlyAuthJson);
     }
 
-    private static IReadOnlyList<string> BuildPiToolNames(IReadOnlyList<string> enabledToolKeys, string? ildServerDll)
+    private static IReadOnlyList<string> BuildPiToolNames(
+        IReadOnlyList<string> enabledToolKeys, string? ildServerDll, IReadOnlyList<string> customServers)
     {
         var enabled = new HashSet<string>(enabledToolKeys, StringComparer.OrdinalIgnoreCase);
         var toolNames = new List<string>();
@@ -652,6 +843,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
         if (ildServerDll is not null)
             toolNames.AddRange(IldMcpToolNames.Read(ildServerDll).Select(name => IldMcpToolPrefix + name));
+
+        // --tools hides what it does not name, and what a custom server offers is only known once it runs.
+        // pi writes `-` as `_` in tool names. A name pi refuses is left out: a `,` or `*` in it would widen the allowlist.
+        // With no --tools at all, nothing is hidden.
+        if (toolNames.Count > 0)
+            toolNames.AddRange(customServers
+                .Where(name => name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+                .Select(name => $"mcp__{name.Replace('-', '_')}__*"));
 
         return toolNames
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -669,7 +868,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return model;
     }
 
-    private static string BuildSyntheticProviderName(AiProvider provider)
+    internal static string BuildSyntheticProviderName(AiProvider provider)
     {
         var seed = provider.Id != Guid.Empty ? provider.Id.ToString("N") : provider.Name;
         seed = string.IsNullOrWhiteSpace(seed) ? "provider" : seed;
@@ -687,10 +886,10 @@ public sealed class PiAdapter : CliAgentAdapterBase
         return sb.ToString().Trim('-');
     }
 
-    private static string BuildModelsJson(
+    internal static string BuildModelsJson(
         string baseUrl,
         string providerName,
-        string model,
+        IEnumerable<string> models,
         string api,
         string apiKeyEnvironmentVariableName,
         string? apiKey)
@@ -707,13 +906,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             // backend (e.g. vLLM) rejects it with 401. The "ild" literal mirrors
             // Pi's own "apiKey": "ollama" placeholder for keyless backends.
             ["apiKey"] = string.IsNullOrWhiteSpace(apiKey) ? "ild" : "$" + apiKeyEnvironmentVariableName,
-            ["models"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["id"] = model,
-                }
-            }
+            ["models"] = new JsonArray(models.Select(model => (JsonNode)new JsonObject { ["id"] = model }).ToArray()),
         };
 
         return new JsonObject
@@ -728,8 +921,8 @@ public sealed class PiAdapter : CliAgentAdapterBase
     /// <summary>
     /// Build the <c>ild.ts</c> pi extension: it registers the ILD MCP server's launch
     /// entry (<see cref="ClaudeCodeAdapter.BuildIldMcpEntry"/>) with pi's own MCP
-    /// client, which starts the server and exposes every tool it lists as
-    /// <c>mcp__ild__&lt;name&gt;</c> (ADR-0024).
+    /// client, which starts it and exposes every tool it lists as
+    /// <c>mcp__ild__&lt;name&gt;</c> (ADR-0024). The servers of the settings are in pi's <c>mcp.json</c>.
     /// </summary>
     private static string BuildIldExtensionContent(Dictionary<string, object?> ildServer)
     {
@@ -754,7 +947,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             """;
     }
 
-    // pi resolves MCP env values: `$NAME`/`${NAME}` expand and a leading `!` runs a
+    // pi resolves MCP env and header values: `$NAME`/`${NAME}` expand and a leading `!` runs a
     // shell command, while `$$` and `$!` read back as `$` and `!`. See
     // docs/adr/0024-pi-ild-tools-through-native-mcp.md (pi 1.0.4 dist/core/resolve-config-value.js).
     private static string PiLiteral(string value)
@@ -769,12 +962,14 @@ public sealed class PiAdapter : CliAgentAdapterBase
         string Model,
         string? ApiKey,
         bool PassApiKeyViaCli,
-        string? AgentDirectory,
+        string AgentDirectory,
         string? ModelsJsonContent,
         string? ApiKeyEnvironmentVariableName,
         string? IldExtensionPath,
         string? IldExtensionContent,
         IReadOnlyList<string> ToolNames,
         bool NoTools,
+        string SettingsJson,
+        string McpJson,
         string? ReadOnlyAuthJson = null);
 }

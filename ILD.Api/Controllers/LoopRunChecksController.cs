@@ -28,9 +28,9 @@ public class LoopRunChecksController(
         if (await runs.GetByIdAsync(runId) is null)
             return NotFound();
 
-        var executions = await checks.ListAsync(runId, ct: ct);
+        var executions = await executionStore.ListSummarizedAsync(runId, ct: ct);
         var byId = executions.ToDictionary(e => e.Id);
-        var results = await ResultsAsync(runId, executions, ct);
+        var results = Results(executions);
         var progress = await ProgressAsync(runId, executions, ct);
         var requested = await events.GetByRunIdAfterAsync(runId, 0, long.MaxValue, [EventType.ChecksRequested]);
 
@@ -38,7 +38,7 @@ public class LoopRunChecksController(
         // currentError says so, so that no warnings is never mistaken for nothing to warn about.
         IReadOnlyList<CheckNodeResult> current = [];
         string? currentError = null;
-        try { current = await CheckNodeResults.ReadAsync(checks, runId, ct: ct); }
+        try { current = await CheckNodeResults.ReadAsync(checks, runId, ct: ct, executions: executions); }
         catch (CheckUnavailableException ex) { currentError = ex.Message; }
 
         return Ok(new
@@ -46,7 +46,6 @@ public class LoopRunChecksController(
             executions = executions.OrderBy(e => e.StartedAt).Select(e =>
             {
                 var result = results.GetValueOrDefault((e.Check, e.TreeHash));
-                var tests = result?.Tests.GetValueOrDefault(e.Id) ?? [];
                 var (lineCount, lastLine) = progress.GetValueOrDefault(e.Id);
                 return new
                 {
@@ -62,13 +61,10 @@ public class LoopRunChecksController(
                     durationSeconds = e.EndedAt is { } end ? (int)Math.Max(0, (end - e.StartedAt).TotalSeconds) : (int?)null,
                     exitCode = e.ExitCode,
                     reportError = e.ReportError,
-                    testCounts = tests.Count == 0 ? null : new
-                    {
-                        passed = tests.Count(t => t.Outcome == CheckTestOutcome.Passed),
-                        failed = tests.Count(t => t.Outcome == CheckTestOutcome.Failed),
-                        skipped = tests.Count(t => t.Outcome == CheckTestOutcome.Skipped),
-                    },
-                    failedTests = tests.Where(t => t.Outcome == CheckTestOutcome.Failed)
+                    testCounts = e.PassedTests + e.FailedTests + e.SkippedTests > 0
+                        ? new { passed = e.PassedTests, failed = e.FailedTests, skipped = e.SkippedTests }
+                        : null,
+                    failedTests = e.TestResults.Where(t => t.Outcome == CheckTestOutcome.Failed)
                         .Select(t => new { name = t.Name, message = t.Message }),
                     attempts = result?.Summary is { Attempts: > 0 } summary ? summary.Description : null,
                     attemptCount = result?.Summary.Attempts ?? 0,
@@ -76,7 +72,7 @@ public class LoopRunChecksController(
                     {
                         name = t.Name,
                         description = t.Description,
-                        message = result.Tests.Values.SelectMany(r => r).FirstOrDefault(r => r.Name == t.Name && r.Outcome == CheckTestOutcome.Failed)?.Message,
+                        message = result.Rows.FirstOrDefault(r => r.Name == t.Name && r.Outcome == CheckTestOutcome.Failed)?.Message,
                     }),
                     warnings = result is null ? [] : CheckNodeResult.TestWarnings(CheckNodeResults.FlakyTests(result.Summary)),
                     lineCount = progress.ContainsKey(e.Id) ? lineCount : (int?)null,
@@ -143,26 +139,16 @@ public class LoopRunChecksController(
         }
     }
 
-    private sealed record TreeResults(CheckSummary Summary, Dictionary<Guid, List<CheckTestResult>> Tests);
+    private sealed record TreeResults(CheckSummary Summary, IReadOnlyList<CheckTestResult> Rows);
 
-    /// <summary>The tests of each finished execution, and how the attempts at its tree did, per check and tree.</summary>
-    private async Task<Dictionary<(string Check, string Tree), TreeResults>> ResultsAsync(
-        Guid runId, IReadOnlyList<CheckExecution> executions, CancellationToken ct)
-    {
-        var results = new Dictionary<(string, string), TreeResults>();
-        var keys = executions
+    /// <summary>How the attempts at each finished tree did, per check, with their stored results by definition then attempt.</summary>
+    private static Dictionary<(string Check, string Tree), TreeResults> Results(IReadOnlyList<CheckExecution> executions)
+        => executions
             .Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed)
-            .Select(e => (e.Check, e.TreeHash))
-            .Distinct();
-        foreach (var (check, tree) in keys)
-        {
-            var finished = await executionStore.ListWithResultsAsync(runId, check, tree, ct);
-            results[(check, tree)] = new TreeResults(
-                await checks.GetSummaryAsync(runId, check, tree, ct),
-                finished.ToDictionary(e => e.Id, e => e.TestResults));
-        }
-        return results;
-    }
+            .GroupBy(e => (e.Check, e.TreeHash))
+            .ToDictionary(g => g.Key, g => new TreeResults(
+                CheckResultAnalysis.SummarizeLatestDefinition(g),
+                g.OrderBy(e => e.DefinitionHash, StringComparer.Ordinal).ThenBy(e => e.Attempt).SelectMany(e => e.TestResults).ToList()));
 
     /// <summary>How far each running execution's log has got: its line count and its last line.</summary>
     private async Task<Dictionary<Guid, (int Lines, string? Last)>> ProgressAsync(

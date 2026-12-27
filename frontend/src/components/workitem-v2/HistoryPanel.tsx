@@ -4,6 +4,7 @@ import type { WorkItem, WorkItemActorKind, WorkItemHistoryEntry } from "../../ty
 import { workItemService } from "../../services/auth";
 import { ROUTES } from "../../utils/constants";
 import { formatRelativeTime } from "../../utils/relativeTime";
+import { UNKNOWN_REPOSITORY } from "../../utils/repositoryName";
 import { useChatInbox } from "../ChatInbox";
 import { DescriptionDiff, TagsChange } from "../FieldChanges";
 import "./HistoryPanel.css";
@@ -16,8 +17,11 @@ const FIELD_LABELS: Record<string, string> = {
   tags: "Tags",
   dependencies: "Dependencies",
   repository: "Repository",
-  aiProviderOverride: "AI provider override",
-  aiProviderOverrideId: "AI provider",
+  repositoryAddress: "Repository address",
+  loopName: "Loop",
+  agentName: "AI agent",
+  aiProviderOverride: "AI agent override",
+  aiProviderOverrideId: "AI agent",
   branchNameOverride: "Branch name",
   baseBranchOverride: "Base branch",
   useExistingBranch: "Continue existing branch",
@@ -151,6 +155,81 @@ function isUnset(entry: WorkItemHistoryEntry) {
   return entry.newValue === null || entry.newValue === "" || entry.newValue === "[]";
 }
 
+const ILD_NAMES = ["repositoryAddress", "loopName", "agentName"] as const;
+type IldName = (typeof ILD_NAMES)[number];
+
+/** The Ild block of an `ild` entry, the names in it apart from the rest; null when the value is not a block. */
+function parseIldBlock(
+  value: string | null,
+): { names: Partial<Record<IldName, string>>; rest: string | null } | null {
+  if (!value) return { names: {}, rest: null };
+  try {
+    const block: unknown = JSON.parse(value);
+    if (block === null || typeof block !== "object" || Array.isArray(block)) return null;
+    const { version: _version, ...fields } = block as Record<string, unknown>;
+    const names: Partial<Record<IldName, string>> = {};
+    for (const name of ILD_NAMES) {
+      const named = fields[name];
+      if (typeof named === "string") names[name] = named;
+      delete fields[name];
+    }
+    return { names, rest: Object.keys(fields).length > 0 ? JSON.stringify(fields) : null };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The entries of a save with the names taken out of the Ild block. A save that also records the
+ * repository or the AI agent by id says so once: a repository by its name here or else by its
+ * address, an agent by its name.
+ */
+function withIldNames(
+  entries: WorkItemHistoryEntry[],
+  repositoryName?: (id: string) => string | null,
+): WorkItemHistoryEntry[] {
+  const ild = entries.find((e) => e.field === "ild");
+  const before = ild && parseIldBlock(ild.oldValue);
+  const after = ild && parseIldBlock(ild.newValue);
+  if (!ild || !before || !after) return entries;
+
+  const named = (name: IldName) => ({
+    ...ild,
+    field: name,
+    oldValue: before.names[name] ?? null,
+    newValue: after.names[name] ?? null,
+  });
+  const changed = (name: IldName) => before.names[name] !== after.names[name];
+
+  const nameless = (id: string | null) => !!id && repositoryName?.(id) === UNKNOWN_REPOSITORY;
+  const repository = entries.find((e) => e.field === "repository");
+  const byAddress =
+    repository &&
+    (nameless(repository.oldValue) || nameless(repository.newValue)) &&
+    (repository.kind !== "Changed" || before.names.repositoryAddress) &&
+    after.names.repositoryAddress;
+  const agent = entries.find((e) => e.field === "aiProviderOverrideId");
+  const agentByName =
+    changed("agentName") &&
+    (!agent?.oldValue || agent.kind !== "Changed" || !!before.names.agentName) &&
+    (!agent?.newValue || !!after.names.agentName);
+
+  const split = entries.flatMap((entry) => {
+    if (entry === repository) return [byAddress ? named("repositoryAddress") : entry];
+    if (entry === agent) return [agentByName ? named("agentName") : entry];
+    if (entry !== ild) return [entry];
+    return [
+      ...(changed("repositoryAddress") && !repository ? [named("repositoryAddress")] : []),
+      ...(changed("loopName") ? [named("loopName")] : []),
+      ...(changed("agentName") && !agent ? [named("agentName")] : []),
+      ...(before.rest !== after.rest
+        ? [{ ...ild, oldValue: before.rest, newValue: after.rest }]
+        : []),
+    ];
+  });
+  return split.length > 0 ? split : entries;
+}
+
 interface Save {
   saveId: string;
   entries: WorkItemHistoryEntry[];
@@ -188,7 +267,8 @@ function SaveEvent({
   repositoryName?: (id: string) => string | null;
 }) {
   const first = save.entries[0];
-  const shown = first.kind === "Changed" ? save.entries : save.entries.filter((e) => !isUnset(e));
+  const entries = withIldNames(save.entries, repositoryName);
+  const shown = first.kind === "Changed" ? entries : entries.filter((e) => !isUnset(e));
   const what =
     first.kind === "Baseline"
       ? first.username

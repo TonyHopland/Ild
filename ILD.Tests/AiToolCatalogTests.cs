@@ -21,7 +21,6 @@ public class AiToolCatalogTests
     [Theory]
     [InlineData("unknown")]
     [InlineData(null)]
-    [InlineData("")]
     public void An_unknown_provider_has_no_tools(string? providerType)
     {
         Assert.Empty(DeclaredTraits.For(providerType).SupportedTools);
@@ -58,7 +57,7 @@ public class AiToolCatalogTests
     }
 
     /// <summary>Copilot, Codex and Antigravity: their only tool is ild, so an explicit list without it turns ILD off.</summary>
-    public static TheoryData<string> IldOnlyProviderTypes => new() { "copilot", "codex", " Codex ", "agy" };
+    public static TheoryData<string> IldOnlyProviderTypes => new() { "copilot", "codex", "agy" };
 
     [Theory]
     [MemberData(nameof(IldOnlyProviderTypes))]
@@ -104,7 +103,6 @@ public class AiToolCatalogTests
     [Theory]
     [InlineData("copilot", false)]
     [InlineData("codex", false)]
-    [InlineData("CODEX", false)]
     [InlineData("agy", false)]
     [InlineData("claude-code", true)]
     [InlineData("opencode", true)]

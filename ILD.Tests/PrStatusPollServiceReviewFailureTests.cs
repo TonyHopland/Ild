@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -81,6 +82,7 @@ public class PrStatusPollServiceReviewFailureTests
                     Run.PrCommentLedger = json;
                     return true;
                 });
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetRunNodeAsync(Run.Id, loopNodeId)).ReturnsAsync(runNode);
             Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new[]
             {
@@ -99,7 +101,7 @@ public class PrStatusPollServiceReviewFailureTests
 
         public Task PollAsync() => new PrStatusPollService(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance).PollOnceAsync();
+            NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync();
 
         public void Dispose() => Db.Dispose();
     }

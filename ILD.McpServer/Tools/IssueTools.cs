@@ -9,7 +9,7 @@ namespace ILD.McpServer.Tools;
 /// remote provider with credentials the agent never holds. The only way to write is to comment on the
 /// issue a work item is linked to, which a person approves in the work item's Action tab unless the permissions allow it.
 ///
-/// Drift warning: this shape must stay in lockstep with the agent-API endpoints (<c>AgentController</c>) it calls.
+/// Drift warning: this shape must stay in lockstep with the agent-API endpoints (<c>AgentIssuesController</c>) it calls.
 /// </summary>
 [McpServerToolType]
 public sealed class IssueTools
@@ -19,19 +19,19 @@ public sealed class IssueTools
     public IssueTools(IldClient ild) { _ild = ild; }
 
     [McpServerTool(Name = "get_issue")]
-    [Description("Read one issue from the provider the repository lives on (GitHub, Forgejo or Azure DevOps user stories and bugs): title, description, state, labels, author, and every comment with its author and time, so replies that arrived since you last looked are there. Give EITHER workItemId (reads the issue that work item is linked to; refused with a message when it has no linked issue) OR issueUrl together with repositoryId (reads that issue through the repository's provider, for example to turn a pasted link into a work item with create_workitem's issueUrl). The issue must be on the repository's provider. Read-only; the provider's credentials stay on the server.")]
+    [Description("Read one issue (GitHub, Forgejo or Azure DevOps user stories and bugs): title, description, state, labels, author, and every comment with its author and time, so replies that arrived since you last looked are there. Give EITHER workItemId (reads the issue that work item is linked to; refused with a message when it has no linked issue) OR issueUrl together with repositoryId (reads that issue, for example to turn a pasted link into a work item with create_workitem's issueUrl). An issueUrl must be on the repository's issue provider or code provider; a linked issue may also be on another configured provider, because a person linked it. A loop run reaches only the providers of its own repository, apart from its own item's linked issue. Read-only; the provider's credentials stay on the server.")]
     public Task<string> GetIssue(
         [Description("A work item GUID whose linked issue to read. Leave empty when passing issueUrl.")] string? workItemId = null,
         [Description("The issue's web address. Needs repositoryId. Leave empty when passing workItemId.")] string? issueUrl = null,
-        [Description("The repository GUID whose provider holds the issue (from list_repositories). Needed with issueUrl.")] string? repositoryId = null)
+        [Description("The repository GUID whose issue or code provider holds the issue (from list_repositories). Needed with issueUrl.")] string? repositoryId = null)
         => _ild.GetRawAsync(
             "api/v1/agent/issue"
             + Query(("workItemId", workItemId), ("issueUrl", issueUrl), ("repositoryId", repositoryId)));
 
     [McpServerTool(Name = "list_issues")]
-    [Description("List issues of a repository through its provider, as lightweight rows (number, title, state, labels, author, updatedAt, url, commentCount) — no bodies; use get_issue for one. By default the repository's own issues; pass scope to list another repository on the same provider (owner/repo on GitHub and Forgejo) or another project of the same organisation on Azure DevOps. Filters: state (open by default, closed or all), labels (an issue must carry every one), and simple text search. Paginated: hasMore says whether another page exists. Read-only.")]
+    [Description("List the issues of a repository from where it says they are (with its code unless it names another provider), as lightweight rows (number, title, state, labels, author, updatedAt, url, commentCount) — no bodies; use get_issue for one. By default the repository's own issue project; pass scope to list another repository on the same provider (owner/repo on GitHub and Forgejo) or another project of the same organisation on Azure DevOps. Filters: state (open by default, closed or all), labels (an issue must carry every one), and simple text search. Paginated: hasMore says whether another page exists. Read-only.")]
     public Task<string> ListIssues(
-        [Description("The repository GUID (from list_repositories) whose provider and, by default, issues are listed.")] string repositoryId,
+        [Description("The repository GUID (from list_repositories) whose issues are listed.")] string repositoryId,
         [Description("Optional other tracker on the same provider: owner/repo on GitHub and Forgejo, a project name on Azure DevOps.")] string? scope = null,
         [Description("open (default), closed or all.")] string state = "open",
         [Description("Optional labels (Azure DevOps: tags); an issue must carry all of them.")] string[]? labels = null,
@@ -48,7 +48,7 @@ public sealed class IssueTools
 
     [McpServerTool(Name = "comment_on_issue")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Comment on the issue a work item is linked to. What the call comes to depends on your permissions and the work item's Comment on issue permission (get_permissions tells you, for a work item): when they allow it the comment is posted at once and the answer carries its url; otherwise the answer says `request created` with the request id and NOTHING is posted until a person approves it in the work item's Action tab, exactly as written, or rejects it; when acting is off for you it is refused with the reason and no request is made. Follow a request with list_requests or get_request: it says approved, rejected or stale, and why. An approved comment appears as an ordinary comment the next time get_issue is read. Refused with a message when the work item has no linked issue; a loop run may comment only on its own work item. A new request for the same work item replaces this session's earlier pending one, and a pending request goes stale if the link is removed or changed to another issue.")]
+    [Description("Comment on the issue a work item is linked to. What the call comes to depends on your permissions and the work item's Comment on issue permission (get_permissions tells you, for a work item): when they allow it the comment is posted at once and the answer carries its url; otherwise the answer says `request created` with the request id and NOTHING is posted until a person approves it in the work item's Action tab, exactly as written, or rejects it; when acting is off for you it is refused with the reason and no request is made. Follow a request with list_requests or get_request: it says approved, rejected or stale, and why. An approved comment appears as an ordinary comment the next time get_issue is read. Refused with a message when the work item has no linked issue or ILD has no provider for its address; a loop run may comment only on its own work item. A new request for the same work item replaces this session's earlier pending one, and a pending request goes stale if the link is removed or changed to another issue.")]
     public Task<string> CommentOnIssue(
         [Description("The work item whose linked issue to comment on.")] string workItemId,
         [Description("The comment text (markdown, up to 8192 chars), posted exactly as written.")] string body)

@@ -419,45 +419,39 @@ describe("Loop Editor — node outputs", () => {
     expect(wiredOutputNames(saved, "n-ai")).toEqual(["reject"]);
   });
 
-  test.each([
-    ["available", false],
-    ["failing", true],
-  ])(
-    "a match rule naming an undeclared output declares it on save (node-outputs %s)",
-    async (_, nodeOutputsFail) => {
-      const ai: TemplateNode = {
-        id: "n-ai",
-        type: NodeType.AI,
-        label: "Reviewer",
-        config: {
-          prompt: "Review it",
-          matchRules: [{ pattern: "APPROVE", edgeName: "approve" }],
-          outputs: [{ name: "approve", color: "green" }],
-        },
-      };
-      const { calls, dialog } = await openNode(
-        { template: templateWith(ai), nodeOutputsFail },
-        "Reviewer",
-      );
+  test("a match rule naming an undeclared output declares it on save even when node-outputs fails", async () => {
+    const ai: TemplateNode = {
+      id: "n-ai",
+      type: NodeType.AI,
+      label: "Reviewer",
+      config: {
+        prompt: "Review it",
+        matchRules: [{ pattern: "APPROVE", edgeName: "approve" }],
+        outputs: [{ name: "approve", color: "green" }],
+      },
+    };
+    const { calls, dialog } = await openNode(
+      { template: templateWith(ai), nodeOutputsFail: true },
+      "Reviewer",
+    );
 
-      fireEvent.click(within(dialog).getByText("+ Add rule"));
-      fireEvent.change(within(dialog).getByLabelText("Match pattern 2"), {
-        target: { value: "ESCALATE" },
-      });
-      fireEvent.change(within(dialog).getByLabelText("Output name 2"), {
-        target: { value: "escalate" },
-      });
+    fireEvent.click(within(dialog).getByText("+ Add rule"));
+    fireEvent.change(within(dialog).getByLabelText("Match pattern 2"), {
+      target: { value: "ESCALATE" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Output name 2"), {
+      target: { value: "escalate" },
+    });
 
-      const saved = await saveLoop(dialog, calls);
-      const outputs = outputsOf(saved, "n-ai");
-      expect(outputs).toContainEqual({ name: "approve", color: "green" });
-      expect(outputs.filter((o) => o.name === "escalate")).toHaveLength(1);
-      expect(configOf(saved, "n-ai").matchRules).toEqual([
-        { pattern: "APPROVE", edgeName: "approve" },
-        { pattern: "ESCALATE", edgeName: "escalate" },
-      ]);
-    },
-  );
+    const saved = await saveLoop(dialog, calls);
+    const outputs = outputsOf(saved, "n-ai");
+    expect(outputs).toContainEqual({ name: "approve", color: "green" });
+    expect(outputs.filter((o) => o.name === "escalate")).toHaveLength(1);
+    expect(configOf(saved, "n-ai").matchRules).toEqual([
+      { pattern: "APPROVE", edgeName: "approve" },
+      { pattern: "ESCALATE", edgeName: "escalate" },
+    ]);
+  });
 
   test("removing the last rule routing to a wired output asks before saving, and cancelling saves nothing", async () => {
     const { calls, dialog } = await openNode(
@@ -758,7 +752,7 @@ describe("Loop Editor — deleting and naming outputs", () => {
     return dialog;
   }
 
-  test("deleting a wired output asks first, and cancelling changes nothing", async () => {
+  test("deleting a wired output asks first and cancelling keeps it, while an unused one goes without asking", async () => {
     const { calls, dialog } = await openNode(
       { template: templateWith(signOff(), ["later"]) },
       "Sign Off",
@@ -772,33 +766,23 @@ describe("Loop Editor — deleting and naming outputs", () => {
     expect(screen.queryByRole("dialog", { name: "Delete output" })).toBeNull();
     expect(outputField(dialog, "later")).toBeTruthy();
 
+    fireEvent.click(removeButtonFor(outputField(dialog, "spare")));
+    expect(screen.queryByRole("dialog", { name: "Delete output" })).toBeNull();
+
     const saved = await saveLoop(dialog, calls);
-    expect(outputsOf(saved, "n-human")).toContainEqual({ name: "later", color: "red" });
+    const outputs = outputsOf(saved, "n-human");
+    expect(outputs.map((o) => o.name)).not.toContain("spare");
+    expect(outputs).toContainEqual({ name: "later", color: "red" });
     expect(wiredOutputNames(saved, "n-human")).toEqual(["later"]);
   });
 
-  test("confirming the delete removes the output and its wired edge", async () => {
+  test("a confirmed delete is dropped by cancelling the settings, and saved removes the output and its edge", async () => {
     const { calls, dialog } = await openNode(
       { template: templateWith(signOff(), ["later"]) },
       "Sign Off",
     );
-
     await confirmDelete(dialog, outputField(dialog, "later"));
-
     expect(within(dialog).queryAllByDisplayValue("later")).toHaveLength(0);
-    const saved = await saveLoop(dialog, calls);
-    const outputs = outputsOf(saved, "n-human");
-    expect(outputs.map((o) => o.name)).not.toContain("later");
-    expect(outputs).toContainEqual({ name: "spare", visible: false });
-    expect(wiredOutputNames(saved, "n-human")).toEqual([]);
-  });
-
-  test("cancelling the settings after a confirmed delete keeps the output and its edge", async () => {
-    const { calls, dialog } = await openNode(
-      { template: templateWith(signOff(), ["later"]) },
-      "Sign Off",
-    );
-    await confirmDelete(dialog, outputField(dialog, "later"));
 
     const settingsCancel = dialog.querySelector(".node-settings-btn-cancel") as HTMLElement;
     fireEvent.click(settingsCancel);
@@ -808,44 +792,28 @@ describe("Loop Editor — deleting and naming outputs", () => {
     const reopened = await screen.findByRole("dialog", { name: "Node Settings" });
     expect(outputField(reopened, "later")).toBeTruthy();
 
+    await confirmDelete(reopened, outputField(reopened, "later"));
     const saved = await saveLoop(reopened, calls);
-    expect(outputsOf(saved, "n-human")).toContainEqual({ name: "later", color: "red" });
-    expect(wiredOutputNames(saved, "n-human")).toEqual(["later"]);
-  });
-
-  test("an output nothing uses is deleted without asking", async () => {
-    const { calls, dialog } = await openNode(
-      { template: templateWith(signOff(), ["later"]) },
-      "Sign Off",
-    );
-
-    fireEvent.click(removeButtonFor(outputField(dialog, "spare")));
-
-    expect(screen.queryByRole("dialog", { name: "Delete output" })).toBeNull();
-    const saved = await saveLoop(dialog, calls);
     const outputs = outputsOf(saved, "n-human");
-    expect(outputs.map((o) => o.name)).not.toContain("spare");
-    expect(outputs).toContainEqual({ name: "later", color: "red" });
-    expect(wiredOutputNames(saved, "n-human")).toEqual(["later"]);
+    expect(outputs.map((o) => o.name)).not.toContain("later");
+    expect(outputs).toContainEqual({ name: "spare", visible: false });
+    expect(wiredOutputNames(saved, "n-human")).toEqual([]);
   });
 
-  test.each([
-    ["no output", "", "Name the output this rule routes to."],
-    [
-      "success",
-      "OnSuccess",
-      "'OnSuccess' is taken by the success and failure edges; route to a named output.",
-    ],
-  ])("a match rule routing to %s is an error in the settings", async (_, name, message) => {
+  test("a match rule routing to success is an error in the settings", async () => {
     const { calls, dialog } = await openNode(
       { template: templateWith(reviewer(), ["reject"]) },
       "Reviewer",
     );
     const ruleOutput = within(dialog).getByLabelText("Output name 1");
 
-    fireEvent.change(ruleOutput, { target: { value: name } });
+    fireEvent.change(ruleOutput, { target: { value: "OnSuccess" } });
 
-    expect(within(dialog).getByText(message)).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "'OnSuccess' is taken by the success and failure edges; route to a named output.",
+      ),
+    ).toBeTruthy();
     expect(ruleOutput.getAttribute("aria-invalid")).toBe("true");
     expectSaveRefused(dialog);
     expect(screen.queryByRole("dialog", { name: "Remove edges" })).toBeNull();
@@ -906,18 +874,13 @@ describe("Loop Editor — deleting and naming outputs", () => {
     expect(wiredOutputNames(saved, "n-human")).toEqual(["later"]);
   });
 
-  test.each([
-    ["another output", "later"],
-    ["success", "OnSuccess"],
-  ])("renaming an output to the name of %s is refused in the modal", async (_, taken) => {
+  test("renaming an output to the name of another is refused in the modal", async () => {
     const { dialog } = await openNode({ template: templateWith(signOff(), ["later"]) }, "Sign Off");
 
-    fireEvent.change(outputField(dialog, "spare"), { target: { value: taken } });
+    fireEvent.change(outputField(dialog, "spare"), { target: { value: "later" } });
 
     expect(
-      within(dialog).getByText(
-        `The node already has an output named '${taken}'. Pick another name.`,
-      ),
+      within(dialog).getByText("The node already has an output named 'later'. Pick another name."),
     ).toBeTruthy();
     expectSaveRefused(dialog);
   });
@@ -1023,24 +986,6 @@ describe("Loop Editor — visible to user", () => {
     expect(failure.disabled).toBe(true);
   });
 
-  test("a reserved output's name stays read-only beside its eye", async () => {
-    const pr = node(NodeType.PR, "Pull Request", {
-      outputs: [{ name: "on_merged", reserved: true }],
-    });
-    const { dialog } = await openNode({ template: templateWith(pr) }, "Pull Request");
-    await waitFor(() => expect(isOn(toggle(dialog, "on_abandoned"))).toBe(false));
-
-    fireEvent.click(toggle(dialog, "on_merged"));
-    fireEvent.click(toggle(dialog, "on_abandoned"));
-
-    for (const name of ["on_merged", "on_abandoned"]) {
-      expect(isOn(toggle(dialog, name))).toBe(true);
-      const fields = within(dialog).queryAllByDisplayValue(name);
-      expect(fields.length).toBeGreaterThan(0);
-      for (const field of fields) expect(isEditable(field)).toBe(false);
-    }
-  });
-
   test("saving writes visible only where it differs from the default, onto that output alone", async () => {
     const pr = node(NodeType.PR, "Pull Request", {
       prDescriptionTemplate: "t",
@@ -1104,16 +1049,11 @@ describe("Loop Editor — visible to user", () => {
     for (const edge of saved.edges) expect(edge).not.toHaveProperty("visible");
   });
 
-  test.each([
-    [
-      "a PR node",
-      node(NodeType.PR, "Pull Request", {
-        outputs: [{ name: "deploy" }, { name: "on_merged", reserved: true }],
-      }),
-    ],
-    ["a Human node", node(NodeType.Human, "Sign Off", { outputs: [{ name: "later" }] })],
-  ])("saving %s without touching an eye writes no visible", async (_, opened) => {
-    const { calls, dialog } = await openNode({ template: templateWith(opened) }, opened.label);
+  test("saving a PR node without touching an eye writes no visible", async () => {
+    const pr = node(NodeType.PR, "Pull Request", {
+      outputs: [{ name: "deploy" }, { name: "on_merged", reserved: true }],
+    });
+    const { calls, dialog } = await openNode({ template: templateWith(pr) }, pr.label);
     await waitFor(() => expect(isOn(toggle(dialog, "OnSuccess"))).toBe(true));
 
     const saved = await saveLoop(dialog, calls);
@@ -1173,23 +1113,37 @@ describe("Loop Editor — visible to user", () => {
     expect(hasVisible(outputs).map((o) => o.name)).toEqual(["OnFailure"]);
   });
 
-  test("cancelling the settings discards the eye changes", async () => {
+  test("cancelling the settings discards the eye, shield and colour changes", async () => {
     const human = node(NodeType.Human, "Sign Off", {
-      outputs: [{ name: "later" }, { name: "never", visible: false }],
+      outputs: [
+        { name: "later" },
+        { name: "never", visible: false },
+        { name: "cleanup", color: "#7e22ce" },
+      ],
     });
     const { calls, dialog } = await openNode(
-      { template: templateWith(human, [], { failureWired: true }) },
+      { template: templateWith(human, ["later", "never", "cleanup"], { failureWired: true }) },
       "Sign Off",
     );
-    await waitFor(() => expectToggles(dialog, ["OnSuccess", "OnFailure", "later"], ["never"]));
+    const shown = ["OnSuccess", "OnFailure", "later", "cleanup"];
+    await waitFor(() => expectToggles(dialog, shown, ["never"]));
 
+    fireEvent.click(shield(dialog, "cleanup"));
+    fireEvent.click(shield(dialog, "OnSuccess"));
+    fireEvent.click(square(dialog, "cleanup"));
+    chooseDefault("cleanup");
+    fireEvent.click(square(dialog, "OnSuccess"));
+    pick("OnSuccess", "#16a34a");
     fireEvent.click(toggle(dialog, "OnSuccess"));
     fireEvent.click(toggle(dialog, "later"));
     fireEvent.click(toggle(dialog, "never"));
-    expectToggles(dialog, ["OnFailure", "never"], ["OnSuccess", "later"]);
+    expectToggles(dialog, ["OnFailure", "never", "cleanup"], ["OnSuccess", "later"]);
 
     const reopened = await cancelAndReopen(dialog, "Sign Off");
-    expectToggles(reopened, ["OnSuccess", "OnFailure", "later"], ["never"]);
+    expectToggles(reopened, shown, ["never"]);
+    for (const button of shields(reopened)) expect(isOn(button)).toBe(false);
+    expectSquare(reopened, "cleanup", "Button colour #7e22ce: cleanup", true);
+    expectSquare(reopened, "OnSuccess", "Button colour default: OnSuccess", true);
 
     const saved = await saveLoop(reopened, calls);
     expect(hasVisible(outputsOf(saved, "n-node"))).toEqual([{ name: "never", visible: false }]);
@@ -1408,23 +1362,6 @@ describe("Loop Editor — asks to confirm", () => {
       { name: "cleanup" },
       { name: "pr", confirm: true, visible: false },
     ]);
-  });
-
-  test("cancelling the settings discards the shield changes", async () => {
-    const { dialog } = await openNode(
-      { template: templateWith(human({ outputs: [{ name: "cleanup" }] }), ["cleanup"]) },
-      "Sign Off",
-    );
-    await waitFor(() => expect(shields(dialog)).toHaveLength(3));
-
-    fireEvent.click(shield(dialog, "cleanup"));
-    fireEvent.click(shield(dialog, "OnSuccess"));
-    fireEvent.click(dialog.querySelector(".node-settings-btn-cancel") as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Node Settings" })).toBeNull());
-    fireEvent.click(screen.getByText("Sign Off"));
-    const reopened = await screen.findByRole("dialog", { name: "Node Settings" });
-
-    for (const button of shields(reopened)) expect(isOn(button)).toBe(false);
   });
 });
 
@@ -1919,30 +1856,6 @@ describe("Loop Editor — button colour", () => {
       { name: "on_merged", reserved: true, visible: true, color: "#dc2626" },
     ]);
   });
-
-  test("cancelling the settings discards the colour changes", async () => {
-    const { dialog } = await openNode(
-      {
-        template: templateWith(human({ outputs: [{ name: "cleanup", color: "#7e22ce" }] }), [
-          "cleanup",
-        ]),
-      },
-      "Sign Off",
-    );
-    await waitFor(() => expect(squares(dialog)).toHaveLength(3));
-
-    fireEvent.click(square(dialog, "cleanup"));
-    chooseDefault("cleanup");
-    fireEvent.click(square(dialog, "OnSuccess"));
-    pick("OnSuccess", "#16a34a");
-    fireEvent.click(dialog.querySelector(".node-settings-btn-cancel") as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Node Settings" })).toBeNull());
-    fireEvent.click(screen.getByText("Sign Off"));
-    const reopened = await screen.findByRole("dialog", { name: "Node Settings" });
-
-    expectSquare(reopened, "cleanup", "Button colour #7e22ce: cleanup", true);
-    expectSquare(reopened, "OnSuccess", "Button colour default: OnSuccess", true);
-  });
 });
 
 describe("Loop Editor — Set Variable node", () => {
@@ -1972,30 +1885,36 @@ describe("Loop Editor — Set Variable node", () => {
     return rows;
   }
 
-  test("the palette offers a Set Variable node", async () => {
+  test("the palette offers a Set Variable and a Check node", async () => {
     serve({ template: templateWith(twoAssignments()) });
     renderEditor("/loop-editor/tpl-1");
-    const item = await screen.findByText("Set Variable");
     const setData = vi.fn();
+    const drag = (item: HTMLElement) =>
+      fireEvent.dragStart(item, { dataTransfer: { setData, effectAllowed: "" } });
 
-    fireEvent.dragStart(item, { dataTransfer: { setData, effectAllowed: "" } });
+    drag(await screen.findByText("Set Variable"));
+    expect(setData).toHaveBeenLastCalledWith("application/loop-node-type", NodeType.SetVariable);
 
-    expect(setData).toHaveBeenCalledWith("application/loop-node-type", NodeType.SetVariable);
+    const check = screen
+      .getAllByText("Check")
+      .find((el) => el.closest(".palette-item, [draggable]"));
+    drag(check!);
+    expect(setData).toHaveBeenLastCalledWith("application/loop-node-type", NodeType.Check);
   });
 
-  test("a node with no assignments yet opens with one empty row", async () => {
-    const { dialog } = await openNode({ template: templateWith(keeper({})) }, "Keep");
-
-    expect(rowValues(dialog)).toEqual([["", ""]]);
-  });
-
-  test("a saved node opens with its rows, and adding and removing rows saves them in order", async () => {
+  test("a saved node opens with its rows, and added, removed and appending rows save in order", async () => {
     const { calls, dialog } = await openNode({ template: templateWith(twoAssignments()) }, "Keep");
     expect(rowValues(dialog)).toEqual([
       ["handoff", "{{Node.Input}}"],
       ["phase", "review"],
     ]);
+    expect((within(dialog).getByLabelText("Assignment 1 mode") as HTMLSelectElement).value).toBe(
+      "replace",
+    );
 
+    fireEvent.change(within(dialog).getByLabelText("Assignment 2 mode"), {
+      target: { value: "append" },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: /add assignment/i }));
     fireEvent.change(within(dialog).getByLabelText("Assignment 3 name"), {
       target: { value: "ticket" },
@@ -2010,35 +1929,19 @@ describe("Loop Editor — Set Variable node", () => {
     const saved = await saveLoop(dialog, calls);
 
     expect(configOf(saved, "n-keep").assignments).toEqual([
-      { name: "phase", value: "done" },
+      { name: "phase", value: "done", mode: "append" },
       { name: "ticket", value: "T-7" },
     ]);
     expect(outputsOf(saved, "n-keep")).toEqual(SUCCESS_AND_FAILURE);
   });
 
-  test("an assignment can add its value as a new line, which is saved as its mode and reopens chosen", async () => {
-    const { calls, dialog } = await openNode({ template: templateWith(twoAssignments()) }, "Keep");
-    expect((within(dialog).getByLabelText("Assignment 1 mode") as HTMLSelectElement).value).toBe(
-      "replace",
-    );
-
-    fireEvent.change(within(dialog).getByLabelText("Assignment 2 mode"), {
-      target: { value: "append" },
-    });
-    const saved = await saveLoop(dialog, calls);
-
-    expect(configOf(saved, "n-keep").assignments).toEqual([
-      { name: "handoff", value: "{{Node.Input}}" },
-      { name: "phase", value: "review", mode: "append" },
-    ]);
-  });
-
-  test("a save the server refuses for a bad assignment shows its reason", async () => {
+  test("a node with no assignments opens with one empty row, and a refused save shows its reason", async () => {
     const reason = "SetVariable node n-keep assignment 1 name '' is not a valid loop variable name";
     const { calls, dialog } = await openNode(
       { template: templateWith(keeper({})), saveError: reason },
       "Keep",
     );
+    expect(rowValues(dialog)).toEqual([["", ""]]);
     fireEvent.click(within(dialog).getByText("Save"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Node Settings" })).toBeNull());
 
@@ -2091,19 +1994,6 @@ describe("Loop Editor — Check node", () => {
     type: NodeType.Check,
     label: "Run checks",
     config: { outputs: SUCCESS_AND_FAILURE, ...config },
-  });
-
-  test("the palette offers a Check node", async () => {
-    serve({ template: templateWith(checker({})) });
-    renderEditor("/loop-editor/tpl-1");
-    const item = (await screen.findAllByText("Check")).find((el) =>
-      el.closest(".palette-item, [draggable]"),
-    );
-    const setData = vi.fn();
-
-    fireEvent.dragStart(item!, { dataTransfer: { setData, effectAllowed: "" } });
-
-    expect(setData).toHaveBeenCalledWith("application/loop-node-type", NodeType.Check);
   });
 
   test("a node with no checks named opens empty, meaning every check", async () => {

@@ -61,30 +61,45 @@ public class RecoveryManager : IRecoveryManager
             return true;
         }
 
-        // Don't auto-resume runs waiting for human input. A shutdown-halted run
-        // is parked at its AI node, not at a node asking for a person — that
-        // park is the engine's own, and resuming it is the whole point.
-        if (!shutdownHalted && run.CurrentNodeId.HasValue)
+        var unprepared = false;
+        try
         {
-            var runNode = await _loopRunStore.GetRunNodeAsync(runId, run.CurrentNodeId.Value);
-            if (runNode?.Status == LoopRunNodeStatus.WaitingHuman)
+            await LostRunEnvironment.RestoreAsync(_host, _eventLog, _logger, run, run.CurrentNodeId, CancellationToken.None);
+        }
+        catch (RunEnvironmentUnpreparedException ex)
+        {
+            _logger.LogWarning(ex, "Run {RunId}: its environment could not be prepared", run.Id);
+            // A halted run waits on a person as it is, and takes a resume. A Running one parked for review would take no retry:
+            // it is resumed instead, where the node tries again and, failing, is parked as Node Failed.
+            if (shutdownHalted)
             {
-                var wi = await _workItems.GetWorkItemAsync(run.WorkItemId);
-                if (wi != null && wi.Status != RemoteWorkItemStatus.HumanFeedback)
-                {
-                    await _workItems.TransitionAsync(_actor, run.WorkItemId, RemoteWorkItemStatus.HumanFeedback);
-                }
+                await ParkForReviewAsync(run, $"{HumanFeedbackReasons.RecoveryRequiresReview}: {ex.Message}");
                 return true;
             }
+            unprepared = true;
         }
-
-        await LostRunEnvironment.RestoreAsync(_host, _eventLog, _logger, run, run.CurrentNodeId, CancellationToken.None);
-        if (!string.IsNullOrWhiteSpace(run.WorktreePath)
+        // An unprepared environment may hold no checkout yet, which says nothing of the run.
+        if (!unprepared && !string.IsNullOrWhiteSpace(run.WorktreePath)
             && !await _repo.ValidateWorktreeHealthAsync(run.WorktreePath))
         {
             await ParkForReviewAsync(run,
-                $"{HumanFeedbackReasons.RecoveryRequiresReview}: worktree is missing or unhealthy at '{run.WorktreePath}'");
+                $"{HumanFeedbackReasons.RecoveryRequiresReview}: worktree is missing or unhealthy at '{run.WorktreePath}'. Clean up the run and start the work item again.");
             return true;
+        }
+
+        // A run left Running at a waiting execution is resumed. With its answer
+        // stored the node takes it; without one the park never finished, so the
+        // node runs again, asks and parks. A shutdown-halted run is not Running.
+        if (await ParkedNode.UnfinishedWaitAsync(_loopRunStore, run) is { } waiting)
+        {
+            if (run.ExternalActionResult is null)
+            {
+                waiting.Status = LoopRunNodeStatus.Interrupted;
+                waiting.CompletedAt = DateTime.UtcNow;
+                await _loopRunStore.UpdateRunNodeAsync(waiting);
+            }
+            else
+                await MoveToRunningAsync(run);
         }
 
         // A shutdown-halted run resumes through the halt path, against the agent
@@ -97,6 +112,24 @@ public class RecoveryManager : IRecoveryManager
         else
             await _engine.ResumeRecoveredRunAsync(runId);
         return true;
+    }
+
+    private async Task MoveToRunningAsync(LoopRun run)
+    {
+        // Best-effort: the answer is used either way, and the item catches up on the run's next transition.
+        try
+        {
+            if ((await _workItems.GetWorkItemAsync(run.WorkItemId))?.Status != RemoteWorkItemStatus.Running
+                && !await _workItems.TransitionAsync(_actor, run.WorkItemId, RemoteWorkItemStatus.Running,
+                    reason: "Run resumed", currentLoopRunId: run.Id))
+                _logger.LogWarning("Run {RunId} resumed on a stored answer, but work item {WorkItemId} could not be moved to Running",
+                    run.Id, run.WorkItemId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Run {RunId} resumed on a stored answer, but work item {WorkItemId} could not be moved to Running",
+                run.Id, run.WorkItemId);
+        }
     }
 
     private async Task ParkForReviewAsync(LoopRun run, string reason)

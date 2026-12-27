@@ -33,6 +33,39 @@ public class LoopRunStore : ILoopRunStore
         _db = db;
     }
 
+    /// <summary>
+    /// Only the runs whose item is on the server in use: a run of another server has its item's number by chance. All
+    /// of them while no server has said which it is.
+    /// </summary>
+    private Task<IQueryable<LoopRun>> OfThisServerAsync(IQueryable<LoopRun> runs) => runs.OfThisServerAsync(_db);
+
+    public async Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null)
+    {
+        var unnamed = _db.LoopRuns.Where(r => r.ServerId == null);
+        if (runIds != null) unnamed = unnamed.Where(r => runIds.Contains(r.Id));
+        await unnamed.ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, serverId));
+        foreach (var run in _db.ChangeTracker.Entries<LoopRun>().Where(e => e.Entity.ServerId == null && (runIds?.Contains(e.Entity.Id) ?? true)).ToList())
+            SetUnchanged(run.Property(r => r.ServerId), serverId);
+        if (runIds is null) await _db.NameServerOfRecordsAsync(serverId);
+    }
+
+    public async Task<IReadOnlyList<LoopRun>> GetRunsWithItemToMoveAsync()
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(r => r.ItemToMove).ToListAsync();
+
+    public async Task SetServerWaitAsync(Guid runId, string? waitsFor)
+    {
+        await _db.LoopRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerWait, waitsFor));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+            SetUnchanged(tracked.Property(r => r.ServerWait), waitsFor);
+    }
+
+    public async Task SetItemToMoveAsync(Guid runId, bool toMove)
+    {
+        await _db.LoopRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ItemToMove, toMove));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+            SetUnchanged(tracked.Property(r => r.ItemToMove), toMove);
+    }
+
     public async Task<LoopRun?> GetByIdAsync(Guid id)
     {
         return await _db.LoopRuns
@@ -42,7 +75,7 @@ public class LoopRunStore : ILoopRunStore
     }
 
     public async Task<LoopRun?> GetByPrUrlAsync(string prUrl)
-        => await _db.LoopRuns.FirstOrDefaultAsync(r => r.PrUrl == prUrl);
+        => await (await OfThisServerAsync(_db.LoopRuns)).FirstOrDefaultAsync(r => r.PrUrl == prUrl);
 
     public async Task<LoopRun?> GetByWorktreePathAsync(string worktreePath)
         => await _db.LoopRuns
@@ -59,10 +92,10 @@ public class LoopRunStore : ILoopRunStore
             .FirstOrDefaultAsync();
 
     public async Task<LoopRun?> GetByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns.FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
+        => await (await OfThisServerAsync(_db.LoopRuns)).FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -70,12 +103,12 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states)
-        => await _db.LoopRuns.AsNoTracking()
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(r => r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemsAsync(IReadOnlyCollection<string> workItemIds)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
             .Where(r => workItemIds.Contains(r.WorkItemId))
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -83,7 +116,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetByWorkItemPagedAsync(string workItemId, int skip, int take)
-        => await _db.LoopRuns.AsNoTracking()
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt)
             .ThenByDescending(r => r.Id)
@@ -91,7 +124,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<LoopRun?> GetActiveByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.WorkItemId == workItemId)
             .Where(IsAlive)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
@@ -99,15 +132,79 @@ public class LoopRunStore : ILoopRunStore
             .FirstOrDefaultAsync();
 
     public async Task<LoopRun?> GetLatestByWorkItemAsync(string workItemId)
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.WorkItemId == workItemId)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync();
 
+    public async Task RecordAgentTerminalUsageAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<(string SessionId, TokenUsage Used)> sessions,
+        DateTime now, CancellationToken ct = default)
+    {
+        var day = now.Date;
+        var rows = await TerminalRowsAsync(terminalId, ct);
+        foreach (var (sessionId, used) in sessions)
+        {
+            var earlier = rows.Where(u => u.SessionId == sessionId && u.Day < day).ToList();
+            var input = Math.Max(0, used.InputTokens - earlier.Sum(u => u.InputTokens));
+            var output = Math.Max(0, used.OutputTokens - earlier.Sum(u => u.OutputTokens));
+            var cost = used.CostUsd is { } total ? Math.Max(0m, total - earlier.Sum(u => u.CostUsd ?? 0m)) : (decimal?)null;
+
+            var row = rows.FirstOrDefault(u => u.SessionId == sessionId && u.Day == day);
+            if (row is null)
+            {
+                if (input == 0 && output == 0 && (cost ?? 0m) == 0m) continue;
+                row = AddTerminalRow(runId, terminalId, sessionId, now);
+            }
+            row.AgentName = agentName;
+            row.InputTokens = input;
+            row.OutputTokens = output;
+            row.CacheReadTokens = Math.Max(0, (used.CacheReadTokens ?? 0) - earlier.Sum(u => u.CacheReadTokens));
+            row.CacheWriteTokens = Math.Max(0, (used.CacheWriteTokens ?? 0) - earlier.Sum(u => u.CacheWriteTokens));
+            row.CostUsd = cost;
+            row.Model = used.Model;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task RecordAgentTerminalSessionsAsync(
+        Guid runId, Guid terminalId, string agentName, IReadOnlyList<string> sessionIds, DateTime now, CancellationToken ct = default)
+    {
+        var rows = await TerminalRowsAsync(terminalId, ct);
+        foreach (var sessionId in sessionIds)
+        {
+            if (rows.Any(u => u.SessionId == sessionId && u.Day == now.Date)) continue;
+            AddTerminalRow(runId, terminalId, sessionId, now).AgentName = agentName;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private Task<List<AgentTerminalUsage>> TerminalRowsAsync(Guid terminalId, CancellationToken ct)
+        => _db.AgentTerminalUsages.IgnoreQueryFilters().Where(u => u.TerminalId == terminalId).ToListAsync(ct);
+
+    private AgentTerminalUsage AddTerminalRow(Guid runId, Guid terminalId, string sessionId, DateTime now)
+    {
+        var row = new AgentTerminalUsage
+        {
+            Id = Guid.NewGuid(), LoopRunId = runId, TerminalId = terminalId, SessionId = sessionId, Day = now.Date, RecordedAt = now,
+        };
+        _db.AgentTerminalUsages.Add(row);
+        return row;
+    }
+
+    public async Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalUsageAsync(Guid runId)
+        => await _db.AgentTerminalUsages.AsNoTracking().Where(u => u.LoopRunId == runId).ToListAsync();
+
+    public async Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId)
+        => await _db.AgentTerminalUsages.IgnoreQueryFilters().AsNoTracking().Where(u => u.LoopRunId == runId).ToListAsync();
+
     public async Task<IReadOnlyList<LoopRun>> GetAllAsync(int skip = 0, int take = 100)
         => await _db.LoopRuns
             .Include(r => r.RunNodes).ThenInclude(rn => rn.LoopNode)
+            .Include(r => r.TerminalUsage)
+            // A second collection in one query would repeat every node, output and all, for each usage row.
+            .AsSplitQuery()
             .Include(r => r.LoopTemplateVersion)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)
@@ -115,10 +212,10 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetRunningRunsAsync()
-        => await _db.LoopRuns.Where(r => r.Status == LoopRunStatus.Running).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(r => r.Status == LoopRunStatus.Running).ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetActiveRunsAsync()
-        => await _db.LoopRuns.Where(IsAlive).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(IsAlive).ToListAsync();
 
     // The two sweeps below run on a timer for the life of the process, so they
     // ask the database for the runs they act on rather than for every live run
@@ -127,10 +224,22 @@ public class LoopRunStore : ILoopRunStore
     // AsNoTracking keeps a pass that touches nothing from filling the change
     // tracker — the same reasoning as GetActiveWorkItemIdsAsync.
     public async Task<IReadOnlyList<LoopRun>> GetRecoverableRunsAsync()
-        => await _db.LoopRuns.AsNoTracking().Where(LoopRun.Recoverable).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking().Where(LoopRun.Recoverable).ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetThrottleParkedRunsAsync()
-        => await _db.LoopRuns.AsNoTracking().Where(LoopRun.ThrottleParked).ToListAsync();
+        => await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking().Where(LoopRun.ThrottleParked).ToListAsync();
+
+    public async Task<IReadOnlyDictionary<string, Guid>> GetActiveRunRepositoriesAsync()
+    {
+        var runs = await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
+            .Where(IsAlive)
+            .Where(r => r.RepositoryId != null)
+            .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .Select(r => new { r.WorkItemId, RepositoryId = r.RepositoryId!.Value })
+            .ToListAsync();
+        return runs.DistinctBy(r => r.WorkItemId, StringComparer.Ordinal).ToDictionary(r => r.WorkItemId, r => r.RepositoryId, StringComparer.Ordinal);
+    }
 
     public async Task<IReadOnlyList<string>> GetActiveWorkItemIdsAsync()
     {
@@ -138,7 +247,7 @@ public class LoopRunStore : ILoopRunStore
         // rows out of the scope's change tracker — EF tracks entities in a
         // result, not scalars. AsNoTracking states the intent and holds the line
         // if the projection ever grows back into an entity.
-        var ids = await _db.LoopRuns.AsNoTracking()
+        var ids = await (await OfThisServerAsync(_db.LoopRuns)).AsNoTracking()
             .Where(IsAlive)
             .Select(r => r.WorkItemId)
             .ToListAsync();
@@ -184,7 +293,7 @@ public class LoopRunStore : ILoopRunStore
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetPrAwaitingMergeRunsAsync()
-        => await _db.LoopRuns
+        => await (await OfThisServerAsync(_db.LoopRuns))
             .Where(r => r.Status == LoopRunStatus.WaitingHuman
                 && r.PrUrl != null
                 && r.HumanFeedbackReason == HumanFeedbackReasons.PrAwaitingMerge)
@@ -271,6 +380,9 @@ public class LoopRunStore : ILoopRunStore
         => _db.LoopRunNodes
             .AsNoTracking()
             .Where(rn => rn.Id == runNodeId && rn.LoopRunId == runId && rn.Status == LoopRunNodeStatus.WaitingHuman)
+            // Not one a retry left behind: the node has not been visited since.
+            .Where(rn => !_db.LoopRunNodes.Any(later =>
+                later.LoopRunId == runId && later.LoopNodeId == rn.LoopNodeId && later.StartedAt > rn.StartedAt))
             .Select(rn => (Guid?)rn.LoopNodeId)
             .FirstOrDefaultAsync();
 
@@ -472,6 +584,7 @@ public class LoopRunStore : ILoopRunStore
 
     public async Task CreateRunAsync(LoopRun run)
     {
+        run.ServerId ??= await _db.WorkItemServerIdAsync();
         _db.LoopRuns.Add(run);
         try
         {
@@ -659,6 +772,20 @@ public class LoopRunStore : ILoopRunStore
         return true;
     }
 
+    public async Task<bool> TryChangeRunAsync(LoopRun run, Func<LoopRun, bool> stillValid, Action<LoopRun> change)
+    {
+        var changed = false;
+        await UnderRunLockAsync(run.Id, async () =>
+        {
+            await ReloadAsync(run);
+            if (!stillValid(run)) return;
+            change(run);
+            await _db.SaveChangesAsync();
+            changed = true;
+        });
+        return changed;
+    }
+
     private static void SetUnchanged<T>(PropertyEntry<LoopRun, T> property, T value)
     {
         property.CurrentValue = value;
@@ -670,11 +797,6 @@ public class LoopRunStore : ILoopRunStore
         => await _db.LoopRuns
             .Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.PrCommentLedger, json));
-
-    public async Task SetPrReviewCountedAtAsync(Guid runId, DateTime at)
-        => await _db.LoopRuns
-            .Where(r => r.Id == runId)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.PrReviewCountedAt, at));
 
     public async Task<string?> GetPrCommentLedgerAsync(Guid runId)
         => await _db.LoopRuns
@@ -868,11 +990,13 @@ public class LoopRunStore : ILoopRunStore
             .Select(r => r.Id)
             .ToListAsync();
 
+    private Task<IQueryable<WorkItemStatusReason>> StatusReasonsAsync() => _db.WorkItemStatusReasons.OfThisServerAsync(_db);
+
     public async Task<WorkItemStatusReason?> GetWorkItemStatusReasonAsync(string workItemId)
-        => await _db.WorkItemStatusReasons.AsNoTracking().FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
+        => await (await StatusReasonsAsync()).AsNoTracking().FirstOrDefaultAsync(r => r.WorkItemId == workItemId);
 
     public async Task<IReadOnlyDictionary<string, WorkItemStatusReason>> GetWorkItemStatusReasonsAsync(IReadOnlyCollection<string> workItemIds)
-        => await _db.WorkItemStatusReasons.AsNoTracking()
+        => await (await StatusReasonsAsync()).AsNoTracking()
             .Where(r => workItemIds.Contains(r.WorkItemId))
             .ToDictionaryAsync(r => r.WorkItemId, StringComparer.Ordinal);
 
@@ -882,7 +1006,7 @@ public class LoopRunStore : ILoopRunStore
         var at = DateTime.UtcNow;
         if (await UpdateWorkItemStatusReasonAsync(workItemId, text, at)) return;
 
-        var row = new WorkItemStatusReason { WorkItemId = workItemId, Text = text, At = at };
+        var row = new WorkItemStatusReason { Id = Guid.NewGuid(), WorkItemId = workItemId, Text = text, At = at };
         _db.WorkItemStatusReasons.Add(row);
         try
         {
@@ -900,12 +1024,12 @@ public class LoopRunStore : ILoopRunStore
     }
 
     private async Task<bool> UpdateWorkItemStatusReasonAsync(string workItemId, string text, DateTime at)
-        => await _db.WorkItemStatusReasons
+        => await (await StatusReasonsAsync())
             .Where(r => r.WorkItemId == workItemId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Text, text).SetProperty(r => r.At, at)) > 0;
 
     public async Task ClearWorkItemStatusReasonAsync(string workItemId)
-        => await _db.WorkItemStatusReasons.Where(r => r.WorkItemId == workItemId).ExecuteDeleteAsync();
+        => await (await StatusReasonsAsync()).Where(r => r.WorkItemId == workItemId).ExecuteDeleteAsync();
 
     public async Task<bool> DeleteAsync(Guid runId)
     {
@@ -945,7 +1069,9 @@ public class LoopRunStore : ILoopRunStore
 
     /// <summary>
     /// Fold a soon-to-be-deleted run's metrics into the daily analytics rollup
-    /// keyed by (date, template, primary provider). Queued on the context and
+    /// keyed by (date, template, provider): the run's own figures under its start day
+    /// and primary provider, what its agent terminals used under the day it was spent
+    /// and the opened agent. Queued on the context and
     /// committed by the caller's <c>SaveChanges</c> alongside the deletion.
     /// </summary>
     private async Task ArchiveRunAnalyticsAsync(LoopRun run, IReadOnlyList<EventLog> eventLogs)
@@ -983,6 +1109,26 @@ public class LoopRunStore : ILoopRunStore
             edges,
             feedback);
 
+        var terminal = await _db.AgentTerminalUsages
+            .Where(u => u.LoopRunId == run.Id)
+            .Select(u => new TerminalFact(u.Day, u.AgentName, u.InputTokens, u.OutputTokens, u.CostUsd ?? 0m))
+            .ToListAsync();
+
+        // Grouped first: a bucket added here is not found by a query until it is saved.
+        var contributions = RunAnalyticsAggregator
+            .BuildTerminalContributions(contribution.TemplateId, contribution.TemplateName, terminal)
+            .Prepend(contribution)
+            .GroupBy(c => (c.BucketDate, c.AiProvider));
+        foreach (var group in contributions)
+        {
+            var metrics = new AnalyticsMetrics();
+            foreach (var part in group) metrics.Add(part.Metrics);
+            await AddToBucketAsync(group.First() with { Metrics = metrics });
+        }
+    }
+
+    private async Task AddToBucketAsync(RunContribution contribution)
+    {
         var bucket = await _db.LoopRunAnalyticsBuckets.FirstOrDefaultAsync(b =>
             b.BucketDate == contribution.BucketDate
             && b.LoopTemplateId == contribution.TemplateId

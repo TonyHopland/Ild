@@ -7,17 +7,17 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>What a chat's settings panel shows of the work items it lists: the selected list and the followed items.</summary>
 internal static class ChatItemViews
 {
-    public static async Task<IReadOnlyList<ChatItemView>> ForAsync(IWorkItemManager? workItems, IReadOnlyList<string> ids, ILogger log)
+    public static async Task<IReadOnlyList<ChatItemView>> ForAsync(IWorkItemManager workItems, IReadOnlyList<string> ids, ILogger log)
     {
         var views = new List<ChatItemView>(ids.Count);
         foreach (var id in ids)
         {
             try
             {
-                var workItem = workItems is null ? null : await workItems.GetWorkItemAsync(id);
-                views.Add(workItem is null && workItems is not null
+                var workItem = await workItems.GetWorkItemAsync(id);
+                views.Add(workItem is null
                     ? new(id, null, null, Gone: true)
-                    : new(id, workItem?.Title, workItem?.Status.ToString(), Gone: false));
+                    : new(id, workItem.Title, workItem.Status.ToString(), Gone: false));
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
             {

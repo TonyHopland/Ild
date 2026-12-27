@@ -46,6 +46,7 @@ internal sealed class PreviewLifecycleContext : IDisposable
         Ports = ports ?? new PreviewPorts();
         Responses = responses ?? new PreviewResponses(PreviewProxyBase.Disabled);
         Claims = claims ?? new PreviewDataClaims();
+        Hostnames = new PreviewHostnames(Responses.ProxyEnabled);
         EgressPolicy = egressPolicy;
         Config = new PreviewConfigLoader(host);
         _configuration = configuration ?? new ConfigurationBuilder().Build();
@@ -57,6 +58,7 @@ internal sealed class PreviewLifecycleContext : IDisposable
     public PreviewPorts Ports { get; }
     public PreviewResponses Responses { get; }
     public PreviewDataClaims Claims { get; }
+    public PreviewHostnames Hostnames { get; }
     public PreviewNotifier Notifier { get; }
     public PreviewTimings Timings { get; }
     public PreviewConfigLoader Config { get; }

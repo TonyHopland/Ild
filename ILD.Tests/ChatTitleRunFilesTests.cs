@@ -1,3 +1,4 @@
+using ILD.Data.Enums;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -62,17 +63,16 @@ public sealed class ChatTitleRunFilesTests : IDisposable
     private async Task SeedAsync()
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.ChatSmartTitles, "true");
-        await _db.Providers.CreateAiProviderAsync(new AiProvider
+        await _db.Providers.CreateWithAgentAsync(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "Main",
             Type = "claude-code",
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
-        }, []);
+        }, [], isDefault: true);
 
         Directory.CreateDirectory(_scratch);
         using var ctx = _db.Fresh();
@@ -81,7 +81,7 @@ public sealed class ChatTitleRunFilesTests : IDisposable
             Id = _chatId,
             UserId = "alice",
             Name = "Can you look at why the login page breaks?",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "read",
             ScratchPath = _scratch,
@@ -120,11 +120,13 @@ public sealed class ChatTitleRunFilesTests : IDisposable
         services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddSingleton(EgressPolicies.Reporting(NetworkMode.Monitor));
         services.AddScoped<ChatTitleGenerator>();
         using var provider = services.BuildServiceProvider();
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(provider);
 
-        await scheduler.Schedule(_chatId, null, replySequence: 1).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await scheduler.Schedule(_chatId, null, replySequence: 1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
         var runId = Assert.Single(_runIds);
         Assert.NotEqual(_chatId, runId);

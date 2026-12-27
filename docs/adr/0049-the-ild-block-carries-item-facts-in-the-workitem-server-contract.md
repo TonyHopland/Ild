@@ -1,5 +1,9 @@
 # ADR-0049: Item facts that are Ild's own travel in a versioned Ild block of the WorkItem Server contract
 
+> **Amended by [ADR-0057](0057-a-work-item-names-its-repository-by-address.md).** Block version 3 adds `repositoryAddress`. A default write now fills in only what an item's block lacks, the permissions or the address, where it used to skip every item that had a block; it still never overwrites. An ILD writes no default permissions for an item whose repository it does not have.
+
+> **Amended by [ADR-0058](0058-a-work-item-stores-the-name-of-its-loop.md).** Block version 4 adds `loopName` and `agentName`. A default write fills them in too where they are absent. Unlike the address, a block that replaces another may leave them out.
+
 Supersedes the rule of [ADR-0025](0025-workitem-server-contract-is-tracker-mappable.md) that all Ild-specific data lives on the Ild instance; generalises [ADR-0046](0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md)'s `linkedIssueUrl`. Model: [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md).
 
 Work item permissions are facts about the item: they have to be read with it, change with it and show in its history. Keeping them on Ild keyed by id (ADR-0025) would mean a second store for every item read, an approval spanning two stores (the reason ADR-0046 moved the issue link onto the server) and no history.
@@ -18,7 +22,7 @@ Work item permissions are facts about the item: they have to be read with it, ch
 
 - `permissions` holds every key its block version defines or none; a block that lacks one of them is refused. A later version may add a key, and a block written before it reads that permission as the repository default.
 - Default write on discovery is a conditional write (expected block absent), so a race with a person's write loses cleanly.
-- A repository change does not rewrite items; an item moved to another repository keeps its block.
+- A repository change does not rewrite items; an item moved to another repository keeps its block, except the address, which becomes the new repository's (ADR-0057).
 - Deleting an item deletes its block; history keeps the changes.
 
 ## Considered options

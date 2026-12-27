@@ -94,6 +94,8 @@ public sealed class WorkItemScheduler : BackgroundService, IWorkItemScheduler
     private readonly TimeProvider _time;
     private readonly IShutdownState _shutdown;
     private readonly RepositoryParallelismHolds? _repositoryHolds;
+    private readonly BranchHolds? _branchHolds;
+    private readonly ConcurrencyLimitHolds? _concurrencyHolds;
     private readonly IMaintenanceState _maintenance;
     private readonly SemaphoreSlim _pulse = new(0, 1);
 
@@ -104,7 +106,9 @@ public sealed class WorkItemScheduler : BackgroundService, IWorkItemScheduler
         TimeProvider time,
         IShutdownState? shutdown = null,
         RepositoryParallelismHolds? repositoryHolds = null,
-        IMaintenanceState? maintenance = null)
+        IMaintenanceState? maintenance = null,
+        BranchHolds? branchHolds = null,
+        ConcurrencyLimitHolds? concurrencyHolds = null)
     {
         _scopes = scopes;
         _options = options;
@@ -112,6 +116,8 @@ public sealed class WorkItemScheduler : BackgroundService, IWorkItemScheduler
         _time = time;
         _shutdown = shutdown ?? ShutdownState.NeverStopping;
         _repositoryHolds = repositoryHolds;
+        _branchHolds = branchHolds;
+        _concurrencyHolds = concurrencyHolds;
         _maintenance = maintenance ?? MaintenanceState.Never;
     }
 
@@ -133,9 +139,11 @@ public sealed class WorkItemScheduler : BackgroundService, IWorkItemScheduler
             if (!opts.Enabled || string.IsNullOrWhiteSpace(opts.BaseUrl))
             {
                 // Switched off: whatever we last saw about the cap or the
-                // repository limits is no longer something we are watching.
+                // limits is no longer something we are watching.
                 capStalls.Reset();
                 _repositoryHolds?.Clear();
+                _concurrencyHolds?.Clear();
+                _branchHolds?.Clear();
                 await WaitForNextPassAsync(opts.PollInterval, stoppingToken);
                 continue;
             }

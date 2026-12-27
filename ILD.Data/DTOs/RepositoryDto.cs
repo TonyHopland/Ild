@@ -47,6 +47,13 @@ public class RepositoryDto
     [Required]
     public string RemoteProviderId { get; set; } = string.Empty;
 
+    /// <summary>The provider the issues are on when not with the code. Null on update keeps the stored value; empty means with the code.</summary>
+    public string? IssueProviderId { get; set; }
+
+    /// <summary><c>owner/repo</c>, or organisation and project, on <see cref="IssueProviderId"/>. Null on update keeps the stored value.</summary>
+    [StringLength(512)]
+    public string? IssueProject { get; set; }
+
     public ILD.Data.Enums.WorkItemStatus DefaultIntakeStatus { get; set; }
     public DateTime CreatedAt { get; set; }
 }

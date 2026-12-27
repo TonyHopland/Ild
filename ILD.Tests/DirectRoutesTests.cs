@@ -127,7 +127,7 @@ public class DirectRoutesTests
         };
 
         var launch = routes.OpenForProcessAsync(RunA, Ct);
-        await opening.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await opening.Task.WaitAsync(TestLimits.Wait, Ct);
         var proxied = routes.CloseIfUnusedAsync(RunA, Ct);
         await Task.Delay(50, Ct);
         Assert.False(proxied.IsCompleted);

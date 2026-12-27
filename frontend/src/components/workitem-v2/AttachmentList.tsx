@@ -3,10 +3,14 @@ import { WorkItem, WorkItemAttachment } from "../../types";
 import { workItemService } from "../../services/auth";
 import { formatBytes } from "../../utils/attachments";
 import { saveBlob } from "../../utils/saveBlob";
+import Icon from "../Icon";
 import ImageLightbox from "../ImageLightbox";
+import FoldedList from "../FoldedList";
 
 interface AttachmentListProps {
   workItem: WorkItem;
+  /** Lists the files without a way to remove them. */
+  readOnly?: boolean;
   /**
    * A file has left the work item: the list needs rereading so the removal shows
    * without a page reload, and the edit form's staging rows have to let go of it.
@@ -20,7 +24,11 @@ interface AttachmentListProps {
  * name, or, for an image, shown in a lightbox: the token travels in a header, so a bare href would fetch them signed
  * out, and a blob URL opened in a tab would run on ILD's own origin.
  */
-export default function AttachmentList({ workItem, onRemoved }: AttachmentListProps) {
+export default function AttachmentList({
+  workItem,
+  readOnly = false,
+  onRemoved,
+}: AttachmentListProps) {
   // Each row answers for itself. The rows act independently — a download on one
   // while another is being removed — so a single "busy" or a single error would
   // let one row's request re-enable another's controls and wipe its message.
@@ -107,53 +115,72 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   }
 
   return (
-    <ul className="wiv2-attach-list">
-      {attachments.map((attachment) => (
-        <li key={attachment.id} className="wiv2-attach-list-entry">
-          <span className="wiv2-attach-name">{attachment.fileName}</span>
-          {agentUploaded.has(attachment.id) && (
-            <span className="wiv2-attach-agent" title="Uploaded by an agent">
-              agent
-            </span>
+    <FoldedList items={attachments} buttonClassName="wiv2-meta-btn">
+      {(shown) => (
+        <ul className="wiv2-attach-list">
+          {shown.map((attachment) => (
+            <li key={attachment.id} className="wiv2-attach-list-entry">
+              <div className="wiv2-attach-info">
+                <span className="wiv2-attach-name" title={attachment.fileName}>
+                  {attachment.fileName}
+                </span>
+                <span className="wiv2-attach-meta">
+                  <span className="wiv2-attach-size">{formatBytes(attachment.sizeBytes)}</span>
+                  {agentUploaded.has(attachment.id) && (
+                    <span className="wiv2-attach-agent" title="Uploaded by an agent">
+                      agent
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="wiv2-attach-actions">
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm btn-secondary"
+                  aria-label={`Download ${attachment.fileName}`}
+                  title="Download"
+                  onClick={() => void download(attachment)}
+                  disabled={busy.has(attachment.id)}
+                >
+                  <Icon name="download" />
+                </button>
+                {attachment.contentType.startsWith("image/") && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-sm btn-secondary"
+                    aria-label={`Preview ${attachment.fileName}`}
+                    title="Preview"
+                    onClick={() => void showPreview(attachment)}
+                    disabled={busy.has(attachment.id)}
+                  >
+                    <Icon name="eye" />
+                  </button>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-sm btn-secondary"
+                    aria-label={`Remove attachment ${attachment.fileName}`}
+                    title="Remove"
+                    onClick={() => void remove(attachment)}
+                    disabled={busy.has(attachment.id)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                )}
+              </div>
+              {errors.get(attachment.id) && (
+                <span className="preview-message preview-error wiv2-attach-row-error">
+                  {errors.get(attachment.id)}
+                </span>
+              )}
+            </li>
+          ))}
+          {preview && (
+            <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />
           )}
-          <span className="wiv2-attach-size">{formatBytes(attachment.sizeBytes)}</span>
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            aria-label={`Download ${attachment.fileName}`}
-            onClick={() => void download(attachment)}
-            disabled={busy.has(attachment.id)}
-          >
-            Download
-          </button>
-          {attachment.contentType.startsWith("image/") && (
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              aria-label={`Preview ${attachment.fileName}`}
-              onClick={() => void showPreview(attachment)}
-              disabled={busy.has(attachment.id)}
-            >
-              Preview
-            </button>
-          )}
-          <button
-            type="button"
-            className="wiv2-attach-remove"
-            aria-label={`Remove attachment ${attachment.fileName}`}
-            onClick={() => void remove(attachment)}
-            disabled={busy.has(attachment.id)}
-          >
-            ×
-          </button>
-          {errors.get(attachment.id) && (
-            <span className="preview-message preview-error wiv2-attach-row-error">
-              {errors.get(attachment.id)}
-            </span>
-          )}
-        </li>
-      ))}
-      {preview && <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />}
-    </ul>
+        </ul>
+      )}
+    </FoldedList>
   );
 }

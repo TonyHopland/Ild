@@ -188,7 +188,16 @@ export function useSignalR(hubUrl: string | null) {
   }, [hubUrl, token, ensureDispatcher]);
 
   const invoke = useCallback((method: string, ...args: unknown[]) => {
-    return connectionRef.current?.invoke(method, ...args);
+    const connection = connectionRef.current;
+    // The server forgets a closed connection's groups, so there is nothing to leave.
+    if (
+      method.startsWith("Unsubscribe") &&
+      connection &&
+      connection.state !== signalR.HubConnectionState.Connected
+    ) {
+      return Promise.resolve();
+    }
+    return connection?.invoke(method, ...args);
   }, []);
 
   // One object per connection state, so a context that hands it down (the

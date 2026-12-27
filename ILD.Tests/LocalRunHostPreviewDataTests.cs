@@ -46,7 +46,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
 
     private LoopRun Run(string worktree) => new() { Id = _runs[worktree], WorkItemId = "wi-a", WorktreePath = worktree, RepositoryId = _repository };
 
-    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, new Mock<IProviderStore>().Object, host);
+    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, new Mock<IProviderStore>().Object, host, new AgentTerminalHolds());
 
     private async Task<string> RunAsync(LocalRunHost host, string name, bool keep = true)
     {
@@ -148,7 +148,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
         archive.Position = 0;
         var store = new PreviewDataStore(PreviewVolumes.Root(Configuration));
 
-        Assert.True(await store.ReplaceAsync(_repository, archive, Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.True(await store.ReplaceAsync(_repository, archive, Ct).WaitAsync(TestLimits.Wait, Ct));
 
         Assert.Equal("new", File.ReadAllText(Path.Combine(StoredFolder, "seed")));
     }
@@ -260,5 +260,28 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
         foreach (var worktree in _runs.Keys)
             try { Directory.Delete(Copy(worktree), recursive: true); } catch { /* best effort */ }
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
+    }
+
+    [Fact]
+    public async Task The_startup_sweep_removes_the_settings_left_in_agent_homes_and_never_follows_a_link()
+    {
+        var scratch = Path.Combine(_root, "scratch");
+        var home = Directory.CreateDirectory(Path.Combine(scratch, "ild-pi-agent", "run")).FullName;
+        var session = Path.Combine(home, "session.jsonl");
+        File.WriteAllText(session, "kept");
+        File.WriteAllText(Path.Combine(home, "mcp.json"), "{}");
+        var users = Directory.CreateDirectory(Path.Combine(_root, "users-own")).FullName;
+        File.WriteAllText(Path.Combine(users, "mcp_config.json"), "{}");
+        var agy = Directory.CreateDirectory(Path.Combine(scratch, "ild-agy-home", "run", ".gemini")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(agy, "config"), users);
+
+        var leftover = Assert.Single(LocalRunHost.ListLeftovers(
+                new HashSet<Guid>(), Path.Combine(_root, "agent-read"), scratch, DateTime.UtcNow.AddMinutes(1), null)
+            .Leftovers, l => l.Kind == LocalRunHost.AgentSettingsKind);
+
+        Assert.Equal(Path.Combine(home, "mcp.json"), leftover.Location);
+        Assert.True(await Host().DeleteLeftoverAsync(leftover, Ct));
+        Assert.False(File.Exists(leftover.Location));
+        Assert.True(File.Exists(session));
     }
 }

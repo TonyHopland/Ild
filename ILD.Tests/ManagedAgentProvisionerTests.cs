@@ -43,7 +43,7 @@ public class ManagedAgentProvisionerTests
         using var sp = (ServiceProvider)BuildProvider(svc.Object);
         Create(sp).EnsureInstalledForProviderType("pi");
 
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await done.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(["pi"], ensured.ToArray());
     }
 
@@ -65,6 +65,31 @@ public class ManagedAgentProvisionerTests
         svc.Verify(
             s => s.EnsureInstalledAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task An_install_is_under_way_from_the_start_until_it_ends()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var installing = new TaskCompletionSource<ManagedAgentStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var svc = new Mock<IManagedAgentService>();
+        svc.Setup(s => s.EnsureInstalledAsync("pi", It.IsAny<CancellationToken>())).Returns(installing.Task);
+        var providers = new TaskCompletionSource<IReadOnlyList<AiProvider>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAllAiProvidersAsync()).Returns(providers.Task);
+        using var sp = (ServiceProvider)BuildProvider(svc.Object, store.Object);
+        var installs = new AgentInstallsUnderWay();
+
+        await new ManagedAgentProvisioner(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<ManagedAgentProvisioner>.Instance, installs)
+            .StartAsync(ct);
+
+        // Which agents are needed is not yet known.
+        Assert.True(installs.Covers("codex"));
+        providers.SetResult([new() { Type = "pi" }]);
+        await installs.WaitAsync("codex", ct).WaitAsync(TestLimits.Wait, ct);
+        Assert.True(installs.Covers("pi"));
+        installing.SetResult(Status("pi"));
+        await installs.WaitAsync("pi", ct).WaitAsync(TestLimits.Wait, ct);
     }
 
     [Fact]
@@ -93,7 +118,7 @@ public class ManagedAgentProvisionerTests
         using var sp = (ServiceProvider)BuildProvider(svc.Object, store.Object);
         await Create(sp).StartAsync(CancellationToken.None);
 
-        await bothSeen.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await bothSeen.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         Assert.Equal(["opencode", "pi"], ensured.OrderBy(k => k).ToArray());
     }
 }

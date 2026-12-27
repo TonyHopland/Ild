@@ -71,7 +71,8 @@ public sealed class EgressForwarder : BackgroundService, IEgressForwarderState
         ILogger<EgressForwarder> logger,
         Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null,
         Func<IPAddress[], int, CancellationToken, Task<TcpClient>>? dial = null,
-        EgressLimits? limits = null)
+        EgressLimits? limits = null,
+        TimeProvider? time = null)
     {
         limits ??= new EgressLimits();
         _resolve = resolve ?? EgressDestinationGuard.ResolveAsync;
@@ -81,7 +82,7 @@ public sealed class EgressForwarder : BackgroundService, IEgressForwarderState
         _log = log;
         _notifier = notifier;
         _logger = logger;
-        _relay = new EgressRelay(policy, log, logger, limits.IdleTimeout);
+        _relay = new EgressRelay(policy, log, logger, limits.IdleTimeout, time);
         _limiter = new ConnectionLimiter(limits);
     }
 

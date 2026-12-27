@@ -40,11 +40,44 @@ public class LoopRunsControllerTests
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(true);
 
         var controller = BuildController(store, reclaimer);
-        var result = await controller.Delete(run.Id.ToString(), TestContext.Current.CancellationToken);
+        var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
 
         Assert.IsType<NoContentResult>(result);
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(run), Times.Once);
         store.Verify(s => s.DeleteAsync(run.Id), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_parked_run_holds_back_what_waited_for_its_terminal_until_the_removal_is_over(bool removed)
+    {
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.WaitingHuman, WorktreePath = "/tmp/wt/run-a" };
+        var holds = new AgentTerminalHolds();
+        var terminal = holds.TryOpen(run.Id)!;
+        terminal.Ending.Register(terminal.Dispose);
+        var waited = 0;
+        holds.WhenClosed(run.Id, () => waited++);
+        void StillHeld()
+        {
+            Assert.False(holds.IsOpen(run.Id));
+            Assert.Null(holds.TryAdvance(run.Id));
+            // Not the refusal of an open terminal: the run is going away, so an answer to it has nowhere to go.
+            Assert.Throws<RunBeingRemovedException>(() => holds.AdvanceOrRefuse(run.Id));
+            Assert.Null(holds.TryOpen(run.Id));
+            Assert.Equal(0, waited);
+        }
+        var store = new Mock<ILoopRunStore>();
+        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+        store.Setup(s => s.DeleteAsync(run.Id)).Callback(StillHeld).ReturnsAsync(true);
+        var reclaimer = new Mock<IRunReclaimer>();
+        reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).Callback(StillHeld).ReturnsAsync(removed);
+
+        await BuildController(store, reclaimer).Delete(run.Id.ToString(), holds, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, waited);
+        using var advancing = holds.TryAdvance(run.Id);
+        Assert.NotNull(advancing);
     }
 
     [Fact]
@@ -63,7 +96,7 @@ public class LoopRunsControllerTests
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(false);
 
         var controller = BuildController(store, reclaimer);
-        var result = await controller.Delete(run.Id.ToString(), TestContext.Current.CancellationToken);
+        var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
 
         // The row must survive a failed reclaim — deleting it would leave the
         // worktree/branch orphaned with nothing pointing at them.
@@ -88,7 +121,7 @@ public class LoopRunsControllerTests
         store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
         var reclaimer = new Mock<IRunReclaimer>();
 
-        var result = await BuildController(store, reclaimer).Cleanup(run.Id.ToString());
+        var result = await BuildController(store, reclaimer).Cleanup(run.Id.ToString(), new AgentTerminalHolds());
 
         Assert.IsType<BadRequestObjectResult>(result);
         reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
@@ -124,6 +157,19 @@ public class LoopRunsControllerTests
     private static IRunPodRestorer NotLost => Mock.Of<IRunPodRestorer>();
 
     [Fact]
+    public async Task AgentTerminalOptions_of_an_executing_run_succeed_with_the_reason_and_no_agents()
+    {
+        var run = ContainerRun(LoopRunStatus.Running);
+
+        var result = await EditorController(run, EditorHost(RunHostKind.Container)).AgentTerminalOptions(run.Id.ToString(), null!);
+
+        var options = Assert.IsType<AgentTerminalOptions>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Empty(options.Agents);
+        Assert.Null(options.PreselectedAgentId);
+        Assert.Contains("waiting for you or has failed", options.UnavailableReason);
+    }
+
+    [Fact]
     public async Task ContainerStats_without_figures_answer_run_pod_lost_when_the_runs_pod_no_longer_exists()
     {
         var run = ContainerRun();
@@ -133,7 +179,7 @@ public class LoopRunsControllerTests
         var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), conflict.Value);
+        Assert.Equal(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod")), RunPodLostException.Code), conflict.Value);
     }
 
     [Fact]
@@ -146,7 +192,7 @@ public class LoopRunsControllerTests
 
         var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
-        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
+        Assert.Equal(new RunPodLostResponse(RunTermination.InTab(RunTermination.LostText("pod")), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
         pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         host.As<IRunHostOperator>().Verify(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -334,6 +380,7 @@ public class LoopRunsControllerTests
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(store.Object.DeleteAsync);
+        store.Setup(s => s.GetAgentTerminalUsageAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         return TestActors.SignedIn(new LoopRunsController(new Mock<ILoopEngine>().Object, new Mock<IEventLogService>().Object, store.Object,
             snapshots ?? new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
@@ -442,7 +489,8 @@ public class LoopRunsControllerTests
             new LoopRunSessionBinding
             {
                 LoopRunId = runId,
-                AdapterName = "OpenCode",
+                // A binding stores the node type, a snapshot the CLI's adapter name.
+                AdapterName = "AI",
                 PlaceholderId = "research",
                 SessionId = "ses_current",
             },
@@ -461,7 +509,7 @@ public class LoopRunsControllerTests
         var currentItem = items[1];
         Assert.Equal("OpenCode", Field(currentItem, "adapterName"));
         Assert.Equal(true, Field(currentItem, "isCurrent"));
-        Assert.Equal("research", Assert.Single(((System.Collections.IEnumerable)Field(currentItem, "placeholders")!).Cast<object>()));
+        Assert.Equal("research", Field(currentItem, "name"));
         Assert.NotNull(Field(currentItem, "createdAt"));
         Assert.NotNull(Field(currentItem, "updatedAt"));
         Assert.Equal("opencode-json", Field(currentItem, "format"));
@@ -535,6 +583,31 @@ public class LoopRunsControllerTests
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal(expected, payload.GetType().GetProperty("haltReason")!.GetValue(payload));
+    }
+
+    [Fact]
+    public async Task GetById_counts_what_Open_agent_used_in_the_totals_and_says_that_part()
+    {
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.WaitingHuman };
+        var store = new Mock<ILoopRunStore>();
+        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+        store.Setup(s => s.GetRunNodesWithNodeAsync(run.Id))
+            .ReturnsAsync([new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, InputTokens = 100, OutputTokens = 10, CostUsd = 1m }]);
+        store.Setup(s => s.GetSessionBindingsAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunSessionBinding>());
+        store.Setup(s => s.GetVariablesAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunVariable>());
+        using var db = new TestDb();
+        var controller = BuildController(store, new Mock<IRunReclaimer>(), new AdapterSessionSnapshotStore(db.Context));
+        // After the controller, whose setup says no terminal used anything.
+        store.Setup(s => s.GetAgentTerminalUsageAsync(run.Id))
+            .ReturnsAsync([new AgentTerminalUsage { AgentName = "a", InputTokens = 5, OutputTokens = 7, CostUsd = 0.5m }]);
+
+        var payload = Assert.IsType<OkObjectResult>(await controller.GetById(run.Id.ToString())).Value!;
+
+        object? Value(string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
+        Assert.Equal((105L, 17L, 1.5m), ((long)Value("totalInputTokens")!, (long)Value("totalOutputTokens")!, (decimal)Value("totalCostUsd")!));
+        Assert.Equal(
+            [new AgentTerminalUsageTotals("a", 5, 7, 0.5m)],
+            (IReadOnlyList<AgentTerminalUsageTotals>)Value("agentTerminalUsage")!);
     }
 
     [Fact]

@@ -130,19 +130,6 @@
   border-bottom: 1px solid #2d2d44;
 }
 
-.modal-header-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.15rem;
-}
-
-.modal-header-title-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .modal-work-item-id {
   font-size: 0.72rem;
   color: #808090;
@@ -170,6 +157,10 @@
 
 .modal-body {
   padding: 1rem;
+}
+
+.confirm-modal-content .modal-body ul {
+  padding-left: 1.25rem;
 }
 
 /* The × that closes a dialog. */
@@ -238,12 +229,6 @@
   color: #fbbf24;
 }
 
-.form-row {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.5rem;
-}
-
 .modal-footer {
   display: flex;
   justify-content: flex-end;
@@ -252,17 +237,18 @@
   border-top: 1px solid #2d2d44;
 }
 
-.modal-content-detail {
-  max-width: 900px;
-  width: 95vw;
+/* Keeps a long dialog's buttons, and the refusal above them, in view while the rest scrolls. */
+.modal-footer--sticky {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  background-color: #1e1e30;
 }
 
-.detail-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid #2d2d44;
+.modal-footer--sticky .form-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail-label {
@@ -310,12 +296,6 @@
 .status-humanfeedback {
   background-color: #9333ea;
   color: #fff;
-}
-
-.detail-section {
-  margin-top: 0.5rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid #2d2d44;
 }
 
 .dependency-list {
@@ -409,14 +389,6 @@
 .link-pr-actions {
   display: flex;
   gap: 0.375rem;
-}
-
-.human-feedback-section {
-  margin-top: 0.5rem;
-  padding: 0.75rem;
-  background-color: #1e1e30;
-  border: 2px solid #f59e0b;
-  border-radius: 0.375rem;
 }
 
 .feedback-textarea {
@@ -626,11 +598,6 @@
   white-space: normal;
 }
 
-.detail-description {
-  max-height: 20rem;
-  overflow: auto;
-}
-
 .markdown-container .markdown-body {
   white-space: normal;
 }
@@ -833,12 +800,6 @@
   align-items: center;
 }
 
-.detail-actions-row {
-  display: flex;
-  gap: 0.375rem;
-  padding-top: 0.5rem;
-}
-
 /* Pills: a status or reason in one of the tones from utils/labels.ts. */
 .pill {
   display: inline-flex;
@@ -854,6 +815,7 @@
 
 .pill-dot::before {
   content: "";
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -906,6 +868,7 @@
   position: absolute;
   z-index: var(--z-menu);
   min-width: 220px;
+  max-width: calc(100vw - 32px);
   padding: 6px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -953,6 +916,24 @@
   color: var(--danger-text);
 }
 
+.menu-separator {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A section or route that crashed: shown in its place, the rest of the app stays. */
+.route-error {
+  padding: 2rem;
+  color: var(--danger-text, #f87171);
+}
+
+.route-error pre {
+  white-space: pre-wrap;
+  font-size: 0.875rem;
+}
+
 /* Text for screen readers only. */
 .sr-only {
   position: absolute;
@@ -966,9 +947,40 @@
   border: 0;
 }
 
-/* Phone: form fields stack one per row. */
-@media (max-width: 767px) {
-  .form-row {
-    grid-template-columns: 1fr;
-  }
+/* A button that says where the run goes: the answer, and under it the next step. */
+.feedback-answer-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.feedback-answer-destination {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.feedback-shortcut-mark {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* A dropdown that narrows a list: dark like the page, not the browser's white box. */
+.filter-select {
+  background-color: #2a2a40;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.375rem;
+  color: #e0e0e0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.filter-select:focus-visible {
+  outline: 2px solid var(--focus-color, #3b82f6);
+  outline-offset: 1px;
 }

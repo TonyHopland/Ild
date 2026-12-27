@@ -30,12 +30,13 @@ public class RunPodWatchdogTests
         return run;
     }
 
-    private static (RunPodWatchdog Watchdog, Mock<ILoopEngine> Engine) Build(TestDb db, Func<Guid, RunTermination?> termination, bool predates = false)
+    private static (RunPodWatchdog Watchdog, Mock<ILoopEngine> Engine) Build(TestDb db, Func<Guid, RunTermination?> termination, bool predates = false, bool beingMade = false)
     {
         var host = new Mock<IRunHost>();
         host.Setup(h => h.GetTerminationAsync(It.IsAny<Guid>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, DateTimeOffset? _, CancellationToken _) => termination(id));
         host.Setup(h => h.PredatesContainers(It.IsAny<string?>())).Returns(predates);
+        host.Setup(h => h.IsBeingMade(It.IsAny<Guid>())).Returns(beingMade);
         var engine = new Mock<ILoopEngine>();
         var provider = new ServiceCollection().AddSingleton(db.LoopRuns).BuildServiceProvider();
         return (new RunPodWatchdog(provider.GetRequiredService<IServiceScopeFactory>(), host.Object, engine.Object, NullLogger<RunPodWatchdog>.Instance), engine);
@@ -73,14 +74,15 @@ public class RunPodWatchdogTests
     }
 
     [Theory]
-    [InlineData(null, false, false)]
-    [InlineData("/ild-run/x/repo", true, false)]
-    [InlineData("/ild-run/x/repo", false, true)]
-    public async Task A_run_with_no_environment_yet_or_one_on_ILDs_own_disk_or_paused_is_not_checked(string? worktree, bool predates, bool paused)
+    [InlineData(null, false, false, false)]
+    [InlineData("/ild-run/x/repo", true, false, false)]
+    [InlineData("/ild-run/x/repo", false, true, false)]
+    [InlineData("/ild-run/x/repo", false, false, true)]
+    public async Task A_run_with_no_environment_yet_or_one_on_ILDs_own_disk_or_paused_or_being_made_is_not_parked(string? worktree, bool predates, bool paused, bool beingMade)
     {
         using var db = new TestDb();
         SeedRun(db, worktree, paused);
-        var (watchdog, engine) = Build(db, _ => new RunTermination(RunTerminationKind.PodLost), predates);
+        var (watchdog, engine) = Build(db, _ => new RunTermination(RunTerminationKind.PodLost), predates, beingMade);
 
         await watchdog.SweepOnceAsync(Ct);
         await watchdog.SweepOnceAsync(Ct);

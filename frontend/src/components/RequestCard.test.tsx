@@ -68,6 +68,15 @@ describe("a pending request", () => {
 
     renderCard({
       ...base,
+      requester: { ...base.requester, workItemId: null, onAnotherServer: true },
+    });
+    expect(screen.getByTestId("request-source").textContent).toContain(
+      "A run on another WorkItem Server",
+    );
+    cleanup();
+
+    renderCard({
+      ...base,
       requester: {
         ...base.requester,
         kind: "grant",
@@ -433,7 +442,6 @@ describe("what each kind puts in the card", () => {
           tags: ["b"],
           branchNameOverride: "feature/x",
           baseBranchOverride: "",
-          useExistingBranch: true,
           linkedIssueUrl: "",
           addDependencies: ["wi-5"],
           removeDependencies: ["wi-6"],
@@ -445,7 +453,6 @@ describe("what each kind puts in the card", () => {
           tags: ["a"],
           branchNameOverride: null,
           baseBranchOverride: "develop",
-          useExistingBranch: false,
           linkedIssueUrl: "https://example.test/i/1",
           dependencies: ["wi-6"],
         },
@@ -460,7 +467,6 @@ describe("what each kind puts in the card", () => {
       "Tags",
       "Custom branch",
       "Base branch",
-      "Continue existing branch",
       "Linked issue",
       "Dependencies",
     ])
@@ -543,7 +549,6 @@ describe("a request to create a work item or control a run", () => {
           dependencies: ["wi-4"],
           branchNameOverride: "feature/report",
           baseBranchOverride: "main",
-          useExistingBranch: false,
           rationale: "Asked for it.",
         },
       }),

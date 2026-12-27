@@ -20,7 +20,7 @@ ILD is composed of:
 The product should let a developer:
 
 1. Create, categorize, and prioritize work items in a shared queue.
-2. Resolve those work items through reusable loop templates made of `Start`, `Cmd`, `AI`, `Human`, `Prompt`, `PR`, and `Cleanup` nodes.
+2. Resolve those work items through reusable loop templates made of [nodes](./domain-model.md#node-types).
 3. Run work either manually from the UI or automatically through background polling.
 4. Use different AI execution backends through adapters instead of a single hard-coded LLM path.
 5. Pause for review, feed back context, inspect run history, and recover safely after restarts.
@@ -31,8 +31,12 @@ The product should let a developer:
 
 - The WorkItem Server is authoritative for work-item state. Its API must stay implementable over an external tracker such as GitHub Issues or Azure DevOps Boards, so Ild-specific state about a work item lives on the ILD instance ([ADR-0025](./adr/0025-workitem-server-contract-is-tracker-mappable.md)).
 - Work items carry title, description, status, priority, tags, dependencies, linked pull requests, and repository ID. Repository ID and the existing optional creating loop-run ID and human-feedback actions do not fit that contract and are left for the audit ADR-0025 calls for.
-- `Transition(Running)` must remain the only validated claim operation on the shared server.
-- Heartbeats must refresh active items so stale work can be reclaimed back to `Ready`.
+- A work item names its repository by address, so that every ILD on a board finds its own copy of it. Only the address decides: an ILD that has no single repository with that address does not start the item ([ADR-0057](./adr/0057-a-work-item-names-its-repository-by-address.md)). The repository ID is local to the ILD that wrote it.
+- A work item stores the name of its loop, chosen by its tags when it is queued. An ILD runs only its own loop of that name; one that lacks it leaves the item `Ready` for another ILD and says why ([ADR-0058](./adr/0058-a-work-item-stores-the-name-of-its-loop.md)).
+- `Transition(Running)` of a `Ready` item must remain the only way to claim an item that others may take. The ILD that held an item may take it back while nobody has claimed or moved it.
+- A claim belongs to one ILD, and only that ILD's heartbeats keep it. Without them it ends after 15 minutes in any status: a running item returns to `Ready`, or goes to `HumanFeedback` when it has a pull request. Nobody can break a live claim ([ADR-0059](./adr/0059-a-claim-on-a-work-item-belongs-to-one-ild.md)).
+- An item another ILD holds must be visible, name its holder, and be read-only for people, chats and external agents alike.
+- ILD must confirm its claim before it changes a run, a branch, a pull request or an issue.
 - Human responses go only to the item's active run while it waits on a person, and move the item from `HumanFeedback` to `Running` as that run resumes; `WaitingForIld` is only for ILD-internal waits.
 
 ### Local ILD Execution
@@ -40,8 +44,8 @@ The product should let a developer:
 - ILD owns loop templates, loop runs, worktrees, PR state, previews, and AI session snapshots.
 - A Ready item can be started manually from the UI.
 - A Ready item can also be claimed automatically by the remote poller when concurrency allows.
-- Tag-based template resolution must happen before a remote claim is finalized; unresolved or ambiguous matches must escalate to human feedback.
-- Startup reconciliation must re-check tracked remote items and either resume, re-track, or clean up local state.
+- An item's loop, repository and pinned AI agent must be found on this ILD before it claims the item. An item that lacks one of them stays `Ready` and is not sent to a person.
+- Startup reconciliation must re-check tracked remote items and either resume, re-track, or clean up local state, and must not undo what a person or another ILD did meanwhile.
 
 ### Loop Templates and Execution
 

@@ -25,6 +25,7 @@ import {
 import { requestOfLoopTemplate } from "../../test-support.requests";
 import type { LoopTemplateProposal } from "../../types";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { chooseFromLoopMenu } from "../../test-support";
 
 const devLoop = {
   id: "tpl-1",
@@ -482,6 +483,42 @@ describe("saving a listed proposal", () => {
     await waitFor(() => expect(onCanvas("Run Linter")).toBe(true));
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
   });
+
+  test("an old version being viewed stays", async () => {
+    server.listed = [proposalView()];
+    answer = (call) => {
+      if (call.method === "GET" && call.path === "/api/v1/looptemplates/tpl-1/versions")
+        return reply(200, [
+          { id: "v-2", loopTemplateId: "tpl-1", versionNumber: 2, createdAt: devLoop.createdAt },
+        ]);
+      if (call.method === "GET" && call.path === "/api/v1/looptemplates/tpl-1/versions/2")
+        return reply(200, {
+          nodes: [{ id: "n-start", type: NodeType.Start, label: "Old Start", config: {} }],
+          edges: [],
+        });
+      if (call.method === "POST" && call.path.endsWith("/requests/lp-1/approve")) {
+        server.templates = [{ ...devLoop, version: 4 }];
+        server.listed = [];
+        server.proposal = { ...server.proposal, status: "Applied", appliedVersion: 4 };
+        return reply(200, requestOfLoopTemplate(server.proposal));
+      }
+      return answerAsServer(call);
+    };
+    renderEditor("/loop-editor/tpl-1");
+    await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
+    chooseFromLoopMenu("Dev Loop", "Versions");
+    fireEvent.click(await screen.findByText("v2", { selector: ".version-number" }));
+    await screen.findByText(/read-only/i);
+    const listed = requestCardAround(await screen.findByText(RATIONALE));
+
+    fireEvent.click(within(listed).getByRole("button", { name: "Approve and save" }));
+
+    const row = () => document.querySelector(".loop-list-item")!;
+    await waitFor(() => expect(row().textContent).toContain("v4"));
+    expect(screen.getByText(/Viewing v2 \(read-only\)/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Dev Loop" })).toBeTruthy();
+    expect(onCanvas("Old Start")).toBe(true);
+  });
 });
 
 describe("leaving a review while its proposal is re-read", () => {
@@ -548,14 +585,14 @@ describe("a review opened while a save is in flight", () => {
   });
 });
 
-describe("a Review link to the template that is still open", () => {
-  test("opens the review once the route has opened its template again", async () => {
+describe("a Review link to the template that was just closed", () => {
+  test("opens the review once the route has opened the template again", async () => {
     renderEditor("/loop-editor/tpl-1");
     await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
     await act(async () => {
       await navigateTo?.("/loop-editor");
     });
-    expect(onCanvas("Initialize")).toBe(true);
+    expect(screen.getByText("Select a template to view its graph")).toBeTruthy();
 
     await act(async () => {
       await navigateTo?.("/loop-editor/tpl-1?request=lp-1");
@@ -619,7 +656,7 @@ describe("closing a review", () => {
   test("viewing an old version ends the review and shows that version", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Dev Loop")).getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
     await screen.findByText("Version History");
     fireEvent.click(screen.getByText("v2"));
 
@@ -631,7 +668,7 @@ describe("closing a review", () => {
   test("archiving the open template ends the review and empties the canvas", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Dev Loop")).getByText("Archive"));
+    chooseFromLoopMenu("Dev Loop", "Archive");
 
     await waitFor(() => expect(discardButton()).toBeNull());
     await waitFor(() =>
@@ -644,7 +681,7 @@ describe("closing a review", () => {
   test("archiving another template leaves the review open", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Docs Loop")).getByText("Archive"));
+    chooseFromLoopMenu("Docs Loop", "Archive");
 
     await waitFor(() => expect(document.querySelectorAll(".loop-list-item").length).toBe(1));
     expect(discardButton()).not.toBeNull();

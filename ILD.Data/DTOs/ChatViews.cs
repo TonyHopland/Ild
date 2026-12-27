@@ -25,6 +25,8 @@ public sealed record ChatSettingChangeView(Guid Id, string Setting, string OldVa
 /// <paramref name="ActiveTurnId"/> is the turn the server has in flight for this
 /// chat, or null when it is idle — turn liveness belongs to the turn runner
 /// rather than to the stored session, so it is filled in by the controller.
+/// <paramref name="AgentMissing"/> is whether the chat's agent has been deleted, and
+/// <paramref name="AgentReplaceable"/> whether another agent of its type can then carry it on.
 /// </summary>
 public sealed record ChatSessionView(
     Guid Id,
@@ -41,7 +43,9 @@ public sealed record ChatSessionView(
     IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
     IReadOnlyList<ChatItemView>? FollowedItems = null,
     ActorPermissions? Permissions = null,
-    bool OverrideWorkItemPermissions = false);
+    bool OverrideWorkItemPermissions = false,
+    bool AgentMissing = false,
+    bool AgentReplaceable = false);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat

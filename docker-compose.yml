@@ -94,6 +94,10 @@ services:
       # anything that can only write the database. Required rather than optional:
       # unset, the hash is the token's public SHA-256 and the row is forgeable.
       - "ILD_SESSION_TOKEN_PEPPER=${ILD_SESSION_TOKEN_PEPPER:?Set ILD_SESSION_TOKEN_PEPPER in your .env (generate one with: openssl rand -hex 32)}"
+      # The name other ILDs on the same board show for this one, and the address
+      # people reach it at. Empty counts as not set; see docs/configuration.md.
+      - ILD_INSTANCE_NAME=${ILD_INSTANCE_NAME:-}
+      - ILD_PUBLIC_URL=${ILD_PUBLIC_URL:-}
       - ILD_ALLOWED_ORIGINS=${ILD_ALLOWED_ORIGINS:-}
       # The reverse proxies whose X-Forwarded-For ILD believes, as addresses or CIDR
       # ranges; see docs/configuration.md.
@@ -138,10 +142,10 @@ services:
       # "do not track"; that one needs this line removed. See
       # docs/configuration.md.
       - DO_NOT_TRACK=${DO_NOT_TRACK-1}
-      # The identity of agent commits: ILD passes these to every run and chat
-      # container, which has no .gitconfig of its own. Set them in your .env.
-      # The bare keys pass through only when present in your .env / host
-      # environment.
+      # The identity of agent commits, which ILD passes to every run and chat
+      # container. Optional: the author defaults to ILD Developer <ild@localhost>
+      # and the committer to the author. The bare keys pass through only when
+      # present in your .env / host environment.
       - GIT_AUTHOR_NAME
       - GIT_AUTHOR_EMAIL
       - GIT_COMMITTER_NAME
@@ -175,10 +179,6 @@ services:
       # across image rebuilds. The entrypoint symlinks each name listed in
       # AGENT_CONFIG_DIRS from ILD's home into it.
       - ild-config:/home/ild/.agent-config
-      # Host .gitconfig, for git in ILD's own container. Agents commit in run
-      # containers, which do not get it: their identity is the
-      # GIT_AUTHOR_*/GIT_COMMITTER_* env vars above.
-      - ${GIT_CONFIG:-~/.gitconfig}:/home/ild/.gitconfig:ro
     depends_on:
       postgres:
         condition: service_healthy

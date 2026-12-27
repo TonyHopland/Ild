@@ -50,7 +50,7 @@ public class AiProvidersControllerTests : IDisposable
             _db,
             new ProviderStore(_db),
             new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-            _provisioner);
+            _provisioner, new AiUsageLeases());
 
     /// <summary>Captures the provider types the controller asks to provision.</summary>
     private sealed class RecordingProvisioner : IManagedAgentProvisioner
@@ -133,66 +133,6 @@ public class AiProvidersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAll_includes_supported_tools_from_backend_catalog()
-    {
-        _db.AiProviders.Add(new AiProvider
-        {
-            Id = Guid.NewGuid(),
-            Name = "pi-default",
-            Type = "pi",
-            BaseUrl = "https://x",
-            Model = "m",
-        });
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var controller = CreateController();
-        var result = await controller.GetAll() as OkObjectResult;
-
-        Assert.NotNull(result);
-        var json = System.Text.Json.JsonSerializer.Serialize(result!.Value);
-        Assert.Contains("supportedTools", json);
-        Assert.Contains("\"Key\":\"read\"", json);
-        Assert.Contains("\"Key\":\"write\"", json);
-        Assert.Contains("\"Key\":\"execute\"", json);
-        Assert.Contains("\"Key\":\"ild\"", json);
-    }
-
-    [Fact]
-    public async Task Every_provider_response_carries_what_its_type_declares_about_tools_and_its_display_name()
-    {
-        foreach (var (name, type) in new[] { ("Gh", "copilot"), ("Pi", "pi"), ("Other", "OpenAI") })
-            _db.AiProviders.Add(new AiProvider { Id = Guid.NewGuid(), Name = name, Type = type, BaseUrl = "https://x", Model = "m" });
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var controller = CreateController();
-
-        var listed = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(
-                Assert.IsType<OkObjectResult>(await controller.GetAll()).Value))!.AsArray()
-            .ToDictionary(p => p!["name"]!.GetValue<string>(), p => p!);
-        var created = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(
-            Assert.IsType<CreatedAtActionResult>(await controller.Create(new AiProviderDto
-            {
-                Name = "Cx",
-                Type = "Codex",
-                BaseUrl = string.Empty,
-                Model = string.Empty,
-            })).Value))!;
-
-        foreach (var (provider, displayName, emptyMeansNone, noTools, tools) in new[]
-                 {
-                     (listed["Gh"], "Copilot", true, false, new[] { "ild" }),
-                     (created, "Codex", true, false, new[] { "ild" }),
-                     (listed["Pi"], "Pi", false, true, new[] { "read", "write", "execute", "ild" }),
-                     (listed["Other"], "", false, true, Array.Empty<string>()),
-                 })
-        {
-            Assert.Equal(displayName, provider["typeDisplayName"]!.GetValue<string>());
-            Assert.Equal(emptyMeansNone, provider["emptyToolSelectionMeansNone"]!.GetValue<bool>());
-            Assert.Equal(noTools, provider["supportsNoTools"]!.GetValue<bool>());
-            Assert.Equal(tools, provider["supportedTools"]!.AsArray().Select(t => t!["Key"]!.GetValue<string>()));
-        }
-    }
-
-    [Fact]
     public async Task Create_accepts_claude_code_with_empty_url_and_model()
     {
         var controller = CreateController();
@@ -202,7 +142,6 @@ public class AiProvidersControllerTests : IDisposable
             Name = "claude-max",
             Type = "claude-code",
             BaseUrl = string.Empty,
-            Model = string.Empty,
         });
 
         var created = Assert.IsType<CreatedAtActionResult>(result);
@@ -220,7 +159,6 @@ public class AiProvidersControllerTests : IDisposable
             Name = "copilot-sub",
             Type = "copilot",
             BaseUrl = string.Empty,
-            Model = string.Empty,
         });
 
         var created = Assert.IsType<CreatedAtActionResult>(result);
@@ -238,23 +176,17 @@ public class AiProvidersControllerTests : IDisposable
             Name = "pi-default",
             Type = "pi",
             BaseUrl = string.Empty,
-            Model = "gpt-4",
         });
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
         var json = System.Text.Json.JsonSerializer.Serialize(badRequest.Value);
-        Assert.Contains("BaseUrl", json);
+        Assert.Contains("Base URL", json);
     }
 
     [Theory]
     [InlineData("pi")]
     [InlineData("opencode")]
-    // The API accepts a type in any case, so a mixed-case one still has to be
-    // held to its adapter's Required declaration rather than slipping through.
-    [InlineData("Pi")]
-    [InlineData("OpenCode")]
-    [InlineData("OPENCODE")]
-    public async Task Create_rejects_a_required_model_adapter_without_a_model(string type)
+    public async Task Create_accepts_a_required_model_adapter_without_a_model_so_it_can_be_picked_in_the_CLI(string type)
     {
         var controller = CreateController();
 
@@ -263,20 +195,14 @@ public class AiProvidersControllerTests : IDisposable
             Name = $"{type}-no-model",
             Type = type,
             BaseUrl = "https://api.example.com",
-            Model = string.Empty,
         });
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Contains("Model is required", System.Text.Json.JsonSerializer.Serialize(badRequest.Value));
+        Assert.IsType<CreatedAtActionResult>(result);
     }
 
     [Theory]
     [InlineData("ExtraArgs", "extraArgs", "  ")]
     [InlineData("EXTRAARGS", "extraArgs", "--effort low")]
-    [InlineData("CustomMcpServersJson", "customMcpServersJson", "")]
-    [InlineData("CUSTOMMCPSERVERSJSON", "customMcpServersJson", "{}")]
-    [InlineData("OpencodeConfigJson", "opencodeConfigJson", "")]
-    [InlineData("OPENCODECONFIGJSON", "opencodeConfigJson", "{\"instructions\":[]}")]
     public async Task A_managed_field_replaces_the_key_whatever_its_casing_in_the_stored_config(
         string storedKey, string key, string sent)
     {
@@ -286,7 +212,6 @@ public class AiProvidersControllerTests : IDisposable
             Name = "claude",
             Type = "claude-code",
             BaseUrl = string.Empty,
-            Model = string.Empty,
             Config = $"{{\"apiKey\":\"sk-test\",\"{storedKey}\":\"old\"}}",
         }));
         var id = (Guid)created.Value!.GetType().GetProperty("id")!.GetValue(created.Value)!;
@@ -294,12 +219,10 @@ public class AiProvidersControllerTests : IDisposable
         Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), new AiProviderDto
         {
             Name = "claude",
+            IsDefault = true,
             Type = "claude-code",
             BaseUrl = string.Empty,
-            Model = string.Empty,
-            ExtraArgs = key == "extraArgs" ? sent : null,
-            CustomMcpServersJson = key == "customMcpServersJson" ? sent : null,
-            OpencodeConfigJson = key == "opencodeConfigJson" ? sent : null,
+            ExtraArgs = sent,
         }));
 
         var stored = System.Text.Json.Nodes.JsonNode.Parse(
@@ -318,60 +241,24 @@ public class AiProvidersControllerTests : IDisposable
         Assert.Equal("sk-test", stored["apiKey"]!.GetValue<string>());
     }
 
-    [Fact]
-    public async Task Create_then_Update_keeps_a_claude_code_providers_model()
-    {
-        var controller = CreateController();
-
-        var created = Assert.IsType<CreatedAtActionResult>(await controller.Create(new AiProviderDto
-        {
-            Name = "claude-opus",
-            Type = "claude-code",
-            BaseUrl = string.Empty,
-            Model = "opus",
-        }));
-        var id = (Guid)created.Value!.GetType().GetProperty("id")!.GetValue(created.Value)!;
-
-        await controller.Update(id.ToString(), new AiProviderDto
-        {
-            Name = "claude-opus renamed",
-            Type = "claude-code",
-            BaseUrl = string.Empty,
-            Model = "sonnet",
-        });
-
-        Assert.Equal("sonnet", (await _db.AiProviders.FindAsync([id], TestContext.Current.CancellationToken))!.Model);
-    }
-
     [Theory]
-    [InlineData("codex", "")]
-    [InlineData("Codex", "gpt-5.5")]
-    public async Task A_codex_provider_is_saved_without_url_key_or_model_and_keeps_a_model_and_its_mcp_servers(string type, string model)
+    [InlineData("claude-code", """{"model":"opus"}""")]
+    [InlineData("Codex", """{"model":"gpt-5.5","mcp_servers":{"docs":{"command":"docs-mcp"}}}""")]
+    public async Task A_providers_settings_are_saved_kept_when_left_out_and_cleared_when_blank(string type, string settings)
     {
-        const string servers = """{ "docs": { "command": ["npx", "docs-mcp"] } }""";
         var controller = CreateController();
+        AiProviderDto Dto(string? sent) => new() { Name = "p", IsDefault = true, Type = type, BaseUrl = string.Empty, Settings = sent };
 
-        var created = Assert.IsType<CreatedAtActionResult>(await controller.Create(new AiProviderDto
-        {
-            Name = "codex",
-            Type = type,
-            BaseUrl = string.Empty,
-            ApiKey = string.Empty,
-            Model = model,
-            CustomMcpServersJson = servers,
-        }));
+        var created = Assert.IsType<CreatedAtActionResult>(await controller.Create(Dto(settings)));
         var id = (Guid)created.Value!.GetType().GetProperty("id")!.GetValue(created.Value)!;
-        Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), new AiProviderDto
-        {
-            Name = "codex renamed",
-            Type = type,
-            BaseUrl = string.Empty,
-            Model = model,
-        }));
+        async Task<string?> StoredAsync() => (await _db.AiProviders.FindAsync([id], TestContext.Current.CancellationToken))!.Settings;
 
-        var stored = (await _db.AiProviders.FindAsync([id], TestContext.Current.CancellationToken))!;
-        Assert.Equal(model, stored.Model);
-        Assert.Equal(servers, System.Text.Json.Nodes.JsonNode.Parse(stored.Config!)!["customMcpServersJson"]!.GetValue<string>());
+        Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), Dto(null)));
+        Assert.Equal(settings, await StoredAsync());
+        Assert.IsType<BadRequestObjectResult>(await controller.Update(id.ToString(), Dto("[1]")));
+        Assert.Equal(settings, await StoredAsync());
+        Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), Dto(" ")));
+        Assert.Null(await StoredAsync());
     }
 
     [Fact]
@@ -384,64 +271,11 @@ public class AiProvidersControllerTests : IDisposable
             Name = "legacy-openai",
             Type = "openai",
             BaseUrl = "https://api.example.com",
-            Model = "gpt-4",
         });
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
         var json = System.Text.Json.JsonSerializer.Serialize(badRequest.Value);
         Assert.Contains("Unsupported AI provider type", json);
-    }
-
-    [Fact]
-    public async Task SetDefault_promotes_provider_and_demotes_previous_default()
-    {
-        var firstId = Guid.NewGuid();
-        var secondId = Guid.NewGuid();
-        _db.AiProviders.Add(new AiProvider
-        {
-            Id = firstId,
-            Name = "first",
-            Type = "pi",
-            BaseUrl = "https://a",
-            Model = "m",
-            IsDefault = true,
-        });
-        _db.AiProviders.Add(new AiProvider
-        {
-            Id = secondId,
-            Name = "second",
-            Type = "pi",
-            BaseUrl = "https://b",
-            Model = "m",
-            IsDefault = false,
-        });
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var controller = CreateController();
-        var result = await controller.SetDefault(secondId.ToString()) as OkObjectResult;
-
-        Assert.NotNull(result);
-        _db.ChangeTracker.Clear();
-        var reloadedFirst = await _db.AiProviders.FindAsync([firstId], TestContext.Current.CancellationToken);
-        var reloadedSecond = await _db.AiProviders.FindAsync([secondId], TestContext.Current.CancellationToken);
-        Assert.False(reloadedFirst!.IsDefault);
-        Assert.True(reloadedSecond!.IsDefault);
-    }
-
-    [Fact]
-    public async Task SetDefault_unknown_id_returns_NotFound()
-    {
-        var controller = CreateController();
-        var result = await controller.SetDefault(Guid.NewGuid().ToString());
-        Assert.IsType<NotFoundResult>(result);
-    }
-
-    [Fact]
-    public async Task SetDefault_invalid_id_returns_BadRequest()
-    {
-        var controller = CreateController();
-        var result = await controller.SetDefault("not-a-guid");
-        Assert.IsType<BadRequestResult>(result);
     }
 
     [Fact]
@@ -466,7 +300,6 @@ public class AiProvidersControllerTests : IDisposable
             Name = "legacy-openai",
             Type = "openai",
             BaseUrl = "https://api.example.com",
-            Model = "gpt-4",
         });
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
@@ -486,12 +319,26 @@ public class AiProvidersControllerTests : IDisposable
         return CreateController();
     }
 
+    private AiAgentsController Agents()
+    {
+        _db.ChangeTracker.Clear();
+        return new(_registry.Object, _db, new ProviderStore(_db), new AiUsageLeases(), Moq.Mock.Of<ILD.Core.Services.Interfaces.ILocalNameChanges>());
+    }
+
+    // Marked as the default throughout: an update may not take the mark off the only default.
+    private static AiAgentDto AgentDto(string name, IEnumerable<string>? tags) => new()
+    {
+        Name = name,
+        IsDefault = true,
+        Tags = tags?.ToList(),
+    };
+
     private static AiProviderDto TagDto(string name, IEnumerable<string>? tags) => new()
     {
         Name = name,
+        IsDefault = true,
         Type = "claude-code",
         BaseUrl = string.Empty,
-        Model = string.Empty,
         Tags = tags?.ToList(),
     };
 
@@ -517,27 +364,20 @@ public class AiProvidersControllerTests : IDisposable
     }
 
     private async Task<string[]> StoredTagsAsync(Guid id)
-        => TagsOf(await Request().GetById(id.ToString()));
+        => TagsOf(await Agents().GetById(id));
 
     [Fact]
-    public async Task Every_provider_response_carries_its_tags_in_case_insensitive_order()
+    public async Task The_first_agent_carries_the_tags_in_case_insensitive_order_and_the_provider_none()
     {
-        var created = await Request().Create(TagDto("tagged", ["Zeta", "alpha", "beta"]));
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(created));
-        var id = Body(created).GetProperty("id").GetGuid();
+        var id = await CreateTaggedAsync("tagged", "Zeta", "alpha", "beta");
+        var untagged = await CreateTaggedAsync("untagged");
 
-        var untagged = await Request().Create(TagDto("untagged", null));
-        Assert.Empty(TagsOf(untagged));
-
-        var all = Body(await Request().GetAll()).EnumerateArray().ToList();
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(all.Single(p => p.GetProperty("name").GetString() == "tagged")));
-        Assert.Empty(TagsOf(all.Single(p => p.GetProperty("name").GetString() == "untagged")));
-
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(await Request().GetById(id.ToString())));
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(await Request().SetDefault(id.ToString())));
+        Assert.Equal(["alpha", "beta", "Zeta"], await StoredTagsAsync(id));
+        Assert.Empty(await StoredTagsAsync(untagged));
+        Assert.False(Body(await Request().GetById(id.ToString())).TryGetProperty("tags", out _));
 
         // Omitting tags on update leaves them as they were.
-        var updated = await Request().Update(id.ToString(), TagDto("tagged renamed", null));
+        var updated = await Agents().Update(id, AgentDto("tagged renamed", null));
         Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(updated));
         Assert.Equal(["alpha", "beta", "Zeta"], await StoredTagsAsync(id));
     }
@@ -547,7 +387,6 @@ public class AiProvidersControllerTests : IDisposable
     {
         var created = await Request().Create(TagDto("p", [" QA ", "", "   ", "qa", "Fast", "FAST"]));
 
-        Assert.Equal(["Fast", "QA"], TagsOf(created));
         Assert.Equal(["Fast", "QA"], await StoredTagsAsync(Body(created).GetProperty("id").GetGuid()));
     }
 
@@ -589,13 +428,13 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("before", "keep");
 
-        var result = await Request().Update(id.ToString(), TagDto("after", tags));
+        var result = await Agents().Update(id, AgentDto("after", tags));
 
         var error = ErrorOf(result);
         if (named is not null) Assert.Contains(named, error);
         Assert.Equal(["keep"], await StoredTagsAsync(id));
         _db.ChangeTracker.Clear();
-        Assert.Equal("before", (await _db.AiProviders.FindAsync([id], TestContext.Current.CancellationToken))!.Name);
+        Assert.Equal("before", (await _db.AiAgents.FindAsync([id], TestContext.Current.CancellationToken))!.Name);
     }
 
     [Fact]
@@ -603,11 +442,11 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("p", "one", "two");
 
-        var replaced = await Request().Update(id.ToString(), TagDto("p", ["two", "three"]));
+        var replaced = await Agents().Update(id, AgentDto("p", ["two", "three"]));
         Assert.Equal(["three", "two"], TagsOf(replaced));
         Assert.Equal(["three", "two"], await StoredTagsAsync(id));
 
-        var cleared = await Request().Update(id.ToString(), TagDto("p", []));
+        var cleared = await Agents().Update(id, AgentDto("p", []));
         Assert.Empty(TagsOf(cleared));
         Assert.Empty(await StoredTagsAsync(id));
     }
@@ -623,7 +462,7 @@ public class AiProvidersControllerTests : IDisposable
         Assert.Equal(["Fast", "Thinking"], await StoredTagsAsync(a));
 
         // On update.
-        var moved = await Request().Update(b.ToString(), TagDto("B", ["qa", "FAST"]));
+        var moved = await Agents().Update(b, AgentDto("B", ["qa", "FAST"]));
         Assert.Equal(["FAST", "qa"], TagsOf(moved));
         Assert.Equal(["Thinking"], await StoredTagsAsync(a));
     }
@@ -633,7 +472,7 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("p", "qa", "fast");
 
-        var updated = await Request().Update(id.ToString(), TagDto("p", ["QA", "fast"]));
+        var updated = await Agents().Update(id, AgentDto("p", ["QA", "fast"]));
 
         Assert.Equal(["fast", "QA"], TagsOf(updated));
         Assert.Equal(["fast", "QA"], await StoredTagsAsync(id));

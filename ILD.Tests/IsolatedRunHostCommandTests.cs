@@ -57,7 +57,7 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow + TestLimits.Wait;
         while (!condition() && DateTime.UtcNow < until) await Task.Delay(10, Ct);
     }
 
@@ -322,7 +322,7 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
         await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
             RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct)
-            .WaitAsync(TimeSpan.FromSeconds(10), Ct));
+            .WaitAsync(TestLimits.Wait, Ct));
     }
 
     [Fact]
@@ -394,7 +394,8 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
         await CopilotLaunch.RunAsync(host, _run, WorkingDirectory, readRoot, ca, "http://ild.example:8080");
 
-        var launch = host.Execs.Last().Env;
+        // Not the last exec: the settings written for the launch are removed after it.
+        var launch = host.Execs.Last(exec => exec.Env.Count > 0).Env;
         Assert.Contains("GH_HOST=ild.example:8442", launch);
         var staged = Assert.Single(launch, c => c.StartsWith("NODE_EXTRA_CA_CERTS=", StringComparison.Ordinal))["NODE_EXTRA_CA_CERTS=".Length..];
         Assert.StartsWith(RunPaths.AgentReadDirectory + "/", staged);

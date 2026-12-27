@@ -77,13 +77,13 @@ public sealed class StorageService : IStorageService
         scan.Add(_chatRoot, chats.Entry("all", chats.Label), chats.Shared);
         scan.Add(Path.Combine(_dataRoot, ManagedAgentInstall.InstallsDirectory), agents.Entry("all", agents.Label), agents.Shared);
 
-        scan.Add(AgentIsolation.PrivateRoot, temp.Entry("private", "Orchestrator private"), temp.Shared);
+        scan.Add(AgentIsolation.PrivateRoot, temp.Entry("private", "ILD private files"), temp.Shared);
         scan.Add(AgentIsolation.AgentReadRoot, temp.Entry("agent-read", "Agent read-only"), temp.Shared);
         // Unset, the scratch root is the process temp directory, which is not ILD's alone.
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AgentIsolation.ScratchRootEnvVar)))
-            scan.Add(AgentIsolation.ScratchRoot, temp.Entry("scratch", "Agent scratch"), temp.Shared);
+            scan.Add(AgentIsolation.ScratchRoot, temp.Entry("scratch", "Agent temporary files"), temp.Shared);
         else
-            temp.NotMeasured("scratch", "Agent scratch");
+            temp.NotMeasured("scratch", "Agent temporary files");
 
         scan.Add(BackupDirectory.RootOf(_config), backups.Entry("all", backups.Label), backups.Shared);
 

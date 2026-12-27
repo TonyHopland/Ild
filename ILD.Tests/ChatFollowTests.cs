@@ -1,8 +1,8 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -54,9 +54,15 @@ public sealed class ChatFollowTests : IDisposable
         var ctx = context ?? _db.Context;
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => null!)).WithDeclaredTraits();
-        return new ChatService(ctx, _db.Providers, registry, _notifier.Object,
-            new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
-            claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, workItems: WorkItems().Object, follows: Follows(ctx));
+        return new ChatServiceBuilder(_db)
+        {
+            Context = ctx,
+            Registry = registry,
+            Notifier = _notifier.Object,
+            Options = new ChatOptions { ScratchRoot = _scratchRoot },
+            WorkItems = WorkItems().Object,
+            Follows = Follows(ctx),
+        }.Build();
     }
 
     private static ActorPermissions With(ActorScope scope)
@@ -79,7 +85,7 @@ public sealed class ChatFollowTests : IDisposable
             Id = Guid.NewGuid(), Name = "p1", Type = "claude-code", BaseUrl = "http://localhost", Model = "m",
             Parallelism = 1, CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync(Ct);
         foreach (var id in listed) Item(id);
         return (await Chats().StartAsync("alice", provider.Id, false, With(scope), listed, false, Ct)).Id;
@@ -99,6 +105,22 @@ public sealed class ChatFollowTests : IDisposable
 
     private static WorkItemChange Parked(string id, string node = "Review", string prompt = "Is the plan right?")
         => new(id, Guid.NewGuid(), WorkItemChangeKind.Parked, "Human input needed", node, "Human", prompt, ["Approve", "Rework"]);
+
+    [Fact]
+    public async Task A_run_of_another_server_ending_leaves_the_follow_of_the_item_with_its_number_here()
+    {
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, Guid.NewGuid().ToString(), Ct);
+        var chat = await SeedChatAsync(ActorScope.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var run = await TestRuns.SeedAsync(_db);
+        await _db.Context.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, Guid.NewGuid()), Ct);
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", run, WorkItemChangeKind.Completed, "Run completed"), Ct);
+
+        Assert.Equal(["WI-1"], Followed(chat));
+        Assert.Empty(WakeUps(chat));
+    }
 
     // ---- Requests ---------------------------------------------------------------------------------------------------------------
 
@@ -482,8 +504,10 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Empty(Followed(actor));
     }
 
-    [Fact]
-    public async Task A_deleted_item_leaves_the_selected_list_of_a_chat_and_a_grant_and_no_other()
+    [Theory]
+    [InlineData(WorkItemChangeKind.Deleted, null)]
+    [InlineData(WorkItemChangeKind.StatusChanged, RemoteWorkItemStatus.Done)]
+    public async Task A_deleted_or_done_item_leaves_the_selected_list_of_a_chat_and_a_grant_and_no_other(WorkItemChangeKind kind, RemoteWorkItemStatus? status)
     {
         var chat = await SeedChatAsync(ActorScope.Selected, "WI-1", "WI-2");
         var grant = Guid.NewGuid();
@@ -493,12 +517,36 @@ public sealed class ChatFollowTests : IDisposable
         });
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ExternalAgentGrantId = grant, WorkItemId = "WI-1", AddedAt = DateTime.UtcNow });
         await _db.Context.SaveChangesAsync(Ct);
-        var service = new ChatFollowService(_db.Context, new Mock<IWorkItemManager>().Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        if (status is { } reached) Item("WI-1", reached);
+        _notifier.Invocations.Clear();
 
-        await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted"), Ct);
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, kind, Status: status), Ct);
 
-        Assert.Equal(["WI-2"], _db.Context.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).ToList());
+        Assert.Equal(["WI-2"], Selected());
+        Assert.Equal(chat, Assert.Single(WakeUps()).ChatSessionId);
+        Assert.Empty(Followed(chat));
+        _notifier.Verify(n => n.SettingsChangedAsync("alice", chat), Times.Once);
     }
+
+    [Fact]
+    public async Task The_sweep_takes_done_items_off_the_selected_lists_and_keeps_running_and_unreadable_ones()
+    {
+        await SeedChatAsync(ActorScope.Selected, "WI-done", "WI-running", "WI-unreadable");
+        Item("WI-done", RemoteWorkItemStatus.Done);
+        Item("WI-running");
+        var workItems = WorkItems();
+        workItems.Setup(w => w.GetWorkItemAsync("WI-unreadable")).ThrowsAsync(new HttpRequestException("unreachable"));
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.DropDoneSelectedAsync(Ct);
+
+        Assert.Equal(["WI-running", "WI-unreadable"], Selected());
+    }
+
+    private List<string> Selected()
+        => _db.Context.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).OrderBy(i => i).ToList();
 
     [Fact]
     public async Task A_timeout_reading_an_item_keeps_its_follow_and_an_item_taken_off_the_list_loses_its_follow()
@@ -761,7 +809,7 @@ public sealed class ChatFollowTests : IDisposable
 
     private static async Task WaitForAsync(Func<bool> done)
     {
-        var until = DateTime.UtcNow.AddSeconds(15);
+        var until = DateTime.UtcNow + TestLimits.Wait;
         while (!done() && DateTime.UtcNow < until)
             await Task.Delay(50, Ct);
         Assert.True(done(), "timed out waiting");
@@ -859,7 +907,7 @@ public sealed class ChatFollowTests : IDisposable
         Assert.NotNull(first);
         Assert.Null(second);
         release.SetResult();
-        Assert.False(await ended.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.False(await ended.Task.WaitAsync(TestLimits.Wait, Ct));
         Assert.Equal(["first"], executed);
         chat.Verify(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }

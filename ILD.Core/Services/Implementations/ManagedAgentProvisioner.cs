@@ -28,12 +28,14 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
     // ManagedAgentService's own static per-agent lock still serializes the npm work.
     private readonly ConcurrentDictionary<string, byte> _inFlight = new();
     private readonly CancellationTokenSource _stopping = new();
+    private readonly AgentInstallsUnderWay? _installs;
 
     /// <summary>Whether an ensure is queued or running, recorded as soon as it is queued.</summary>
     internal bool AnyEnsureInFlight => !_inFlight.IsEmpty;
 
-    public ManagedAgentProvisioner(IServiceScopeFactory scopes, ILogger<ManagedAgentProvisioner> log)
+    public ManagedAgentProvisioner(IServiceScopeFactory scopes, ILogger<ManagedAgentProvisioner> log, AgentInstallsUnderWay? installs = null)
     {
+        _installs = installs;
         _scopes = scopes;
         _log = log;
     }
@@ -42,7 +44,12 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
     {
         // npm installs are minutes-long and network-bound — never block host
         // startup on them. Enumerate providers and kick off the ensures detached.
-        _ = Task.Run(EnsureForExistingProvidersAsync);
+        // Under way from here on: until the providers are read, any agent may be about to be installed.
+        var scan = _installs?.Begin(null);
+        _ = Task.Run(async () =>
+        {
+            using (scan) await EnsureForExistingProvidersAsync();
+        });
         return Task.CompletedTask;
     }
 
@@ -92,6 +99,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
         // An ensure for this agent is already pending/running — let it cover us.
         if (!_inFlight.TryAdd(agentKey, 0)) return;
 
+        var underWay = _installs?.Begin(agentKey);
         _ = Task.Run(async () =>
         {
             try
@@ -105,7 +113,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
                         "Managed agent {Agent} is installed ({Version})", agentKey, status.InstalledVersion);
                 else
                     _log.LogWarning(
-                        "Managed agent {Agent} could not be auto-installed ({Error}); install it from the AI Provider page",
+                        "Managed agent {Agent} could not be auto-installed ({Error}); install it from Settings → AI Providers",
                         agentKey, status.Error ?? "unknown error");
             }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
@@ -120,6 +128,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
             finally
             {
                 _inFlight.TryRemove(agentKey, out _);
+                underWay?.Dispose();
             }
         });
     }

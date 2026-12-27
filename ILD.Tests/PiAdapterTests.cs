@@ -454,9 +454,11 @@ public class PiAdapterTests
             Assert.DoesNotContain("registerTool", ildTs);
             Assert.DoesNotContain("child_process", ildTs);
 
-            // The agent dir (and its models.json) stays tied to an absolute BaseUrl.
-            Assert.Equal(string.Empty, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
-            Assert.False(Directory.Exists(Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"))));
+            // The run has an agent dir of its own for its settings; only an absolute BaseUrl puts a models.json there.
+            var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
+            Assert.Equal(agentDir, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "settings.json")));
         }
         finally
         {
@@ -494,6 +496,48 @@ public class PiAdapterTests
         finally
         {
             CleanUpRunScratch(chatSessionId);
+            Directory.Delete(worktreeDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_custom_server_reaches_pi_beside_ild_with_the_agents_value_over_the_providers()
+    {
+        var runId = Guid.NewGuid();
+        var worktreeDir = NewWorktree("ild-pi-mcp-custom");
+        var provider = new AiProvider
+        {
+            Id = Guid.NewGuid(),
+            Name = "pi-test",
+            Type = "pi",
+            BaseUrl = string.Empty,
+            Settings = """{ "defaultModel": "model", "mcpServers": { "my-docs": { "command": "docs-mcp", "env": { "TOKEN": "providers" } }, ",bash,": { "command": "x" } } }""",
+            Config = JsonSerializer.Serialize(new { binaryPath = WriteRecordingPi(worktreeDir) }),
+        };
+        var agent = new AiAgent
+        {
+            AiProvider = provider,
+            Settings = """{ "mcpServers": { "my-docs": { "env": { "TOKEN": "$!agent$$HOME" } } } }""",
+        };
+
+        try
+        {
+            var settings = PiAdapter.ResolveSettings(
+                AiAgentSettings.Merge(agent, PiAdapter.TypeTraits.ExtraCliArgs),
+                new LoopRunContext(runId, "wi", "t", "d", worktreeDir, "main", new List<string>(), null),
+                ["ild", "read"], null, ProcessEnvironment.Current, noTools: false);
+
+            Assert.DoesNotContain(settings.ToolNames, name => name.Contains(','));
+            var ildTs = settings.IldExtensionContent!;
+            Assert.Contains("pi.registerMcpServer(\"ild\", SERVER);", ildTs);
+            Assert.DoesNotContain("docs-mcp", ildTs);
+            Assert.Contains("""{"command":"docs-mcp","env":{"TOKEN":"$!agent$$HOME"},"exposure":"direct"}""", settings.McpJson);
+            Assert.Contains("mcp__my_docs__*", settings.ToolNames);
+            Assert.Contains("mcp__ild__get_workitem", settings.ToolNames);
+        }
+        finally
+        {
+            await PiAdapter.DeleteRunFilesAsync(runId, TestContext.Current.CancellationToken);
             Directory.Delete(worktreeDir, true);
         }
     }
@@ -553,7 +597,7 @@ public class PiAdapterTests
             Assert.True(result.Success, result.Error);
             var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
             Assert.Equal(agentDir, File.ReadAllText(Path.Combine(worktreeDir, "agent-dir.txt")));
-            Assert.True(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.True(File.Exists(Path.Combine(worktreeDir, "models-at-launch.json")));
             Assert.False(File.Exists(Path.Combine(agentDir, "extensions", "ild.ts")));
 
             Assert.Equal(
@@ -590,8 +634,9 @@ public class PiAdapterTests
 
             Assert.True(result.Success);
 
-            var agentDir = Path.Combine(Path.GetTempPath(), "ild-pi-agent", runId.ToString("N"));
-            Assert.False(Directory.Exists(agentDir));
+            var agentDir = Path.Combine(AgentIsolation.ScratchRoot, "ild-pi-agent", runId.ToString("N"));
+            Assert.False(File.Exists(Path.Combine(agentDir, "models.json")));
+            Assert.False(File.Exists(Path.Combine(agentDir, "settings.json")));
         }
         finally
         {
@@ -611,6 +656,7 @@ public class PiAdapterTests
         var scriptPath = Path.Combine(worktreeDir, "pi.sh");
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json'\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-modelskey\",\"cwd\":\"$PWD\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");
@@ -644,8 +690,7 @@ public class PiAdapterTests
 
             Assert.True(result.Success);
 
-            var modelsJsonPath = Path.Combine(
-                Path.GetTempPath(), "ild-pi-agent", runId.ToString("N"), "models.json");
+            var modelsJsonPath = Path.Combine(worktreeDir, "models-at-launch.json");
             Assert.True(File.Exists(modelsJsonPath));
             var modelsJson = await File.ReadAllTextAsync(modelsJsonPath, TestContext.Current.CancellationToken);
 
@@ -704,10 +749,8 @@ public class PiAdapterTests
         }
     }
 
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("gpt-5", true)]
-    public async Task ExecuteAsync_passes_provider_only_together_with_a_model(string model, bool expectProvider)
+    [Fact]
+    public async Task ExecuteAsync_passes_the_provider_together_with_the_model()
     {
         var runId = Guid.NewGuid();
         var worktreeDir = NewWorktree("ild-pi-provider");
@@ -719,27 +762,40 @@ public class PiAdapterTests
                 binaryPath: scriptPath,
                 worktreePath: worktreeDir,
                 runId: runId,
-                model: model,
+                model: "gpt-5",
                 config: JsonSerializer.Serialize(new { provider = "openai" }),
                 executionCount: 1));
 
             Assert.True(result.Success, result.Error);
             var argv = File.ReadAllLines(Path.Combine(worktreeDir, "argv.txt"));
-            if (expectProvider)
-            {
-                Assert.Equal("openai", argv[Array.IndexOf(argv, "--provider") + 1]);
-                Assert.Equal(model, argv[Array.IndexOf(argv, "--model") + 1]);
-            }
-            else
-            {
-                Assert.DoesNotContain("--provider", argv);
-                Assert.DoesNotContain("--model", argv);
-            }
+            Assert.Equal("openai", argv[Array.IndexOf(argv, "--provider") + 1]);
+            Assert.Equal("gpt-5", argv[Array.IndexOf(argv, "--model") + 1]);
         }
         finally
         {
             CleanUpRunScratch(runId);
             Directory.Delete(worktreeDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_without_a_model_says_what_is_missing_instead_of_launching()
+    {
+        var worktreeDir = NewWorktree("ild-pi-no-model");
+        var scriptPath = WriteRecordingPi(worktreeDir);
+
+        try
+        {
+            var result = await new PiAdapter().ExecuteAsync(BuildContext(
+                binaryPath: scriptPath, worktreePath: worktreeDir, runId: Guid.NewGuid(), model: "", executionCount: 1));
+
+            Assert.False(result.Success);
+            Assert.Contains("has no model set", result.Error);
+            Assert.False(File.Exists(Path.Combine(worktreeDir, "argv.txt")));
+        }
+        finally
+        {
+            Directory.Delete(worktreeDir, recursive: true);
         }
     }
 
@@ -852,6 +908,7 @@ public class PiAdapterTests
             "#!/bin/sh\n" +
             $"printf '%s\\n' \"$@\" > '{worktreeDir}/argv.txt'\n" +
             $"printf '%s' \"$PI_CODING_AGENT_DIR\" > '{worktreeDir}/agent-dir.txt'\n" +
+            $"cp \"$PI_CODING_AGENT_DIR/models.json\" '{worktreeDir}/models-at-launch.json' 2>/dev/null\n" +
             "cat >/dev/null\n" +
             "echo '{\"type\":\"session\",\"version\":3,\"id\":\"pi-session-ild\",\"cwd\":\"/w\"}'\n" +
             "echo '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"text\":\"ok\"}]}}'\n");

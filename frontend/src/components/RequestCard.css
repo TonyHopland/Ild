@@ -9,6 +9,29 @@
   color: #e0e0e0;
 }
 
+/* The card a link or the chat list's mark has just scrolled to. Neither property moves anything. */
+.proposal-card[data-revealed] {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+  animation: proposal-revealed 2s ease-out;
+}
+
+@keyframes proposal-revealed {
+  0%,
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proposal-card[data-revealed] {
+    animation: none;
+  }
+}
+
 .proposal-card--approved,
 .proposal-card--applied {
   border-left-color: #059669;

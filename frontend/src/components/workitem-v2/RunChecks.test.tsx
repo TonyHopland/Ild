@@ -496,7 +496,7 @@ describe("a test run card", () => {
     expect(screen.getByLabelText("Test run").classList).toContain("wiv2-check-card-failed");
   });
 
-  test("with several attempts counts a flaky test as flaky, as the check summary does, and adds up their time", () => {
+  test("with several attempts shows the latest counts and the flaky tests beside them, and adds up their time", () => {
     const flakyTests = [{ name: "probe", description: "failed 2/3", message: null }];
     card(
       [
@@ -534,7 +534,7 @@ describe("a test run card", () => {
       request([{ check: "unit", executionIds: ["exec-1", "exec-2", "exec-3"] }]),
     );
 
-    expect(screen.getByText("98 passed · 1 failed · 1 flaky")).toBeTruthy();
+    expect(screen.getByText("98 passed · 2 failed · 1 flaky")).toBeTruthy();
     expect(screen.getByText("12s")).toBeTruthy();
   });
 
@@ -685,8 +685,31 @@ describe("a test run card", () => {
   });
 });
 
+function Shown() {
+  const read = useRunChecks("run-1");
+  return <div>{read && "view" in read ? read.view.executions[0]?.state : "unread"}</div>;
+}
+
+describe("the views of one run", () => {
+  test("send one request and show the same answer", async () => {
+    const getChecks = vi
+      .spyOn(loopRunService, "getChecks")
+      .mockResolvedValue(view({ executions: [execution()] }));
+
+    render(
+      <>
+        <Shown />
+        <Shown />
+      </>,
+    );
+
+    expect(await screen.findAllByText("passed")).toHaveLength(2);
+    expect(getChecks).toHaveBeenCalledTimes(1);
+  });
+});
+
 function Live({ live }: { live: boolean }) {
-  const read = useRunChecks("run-1", "", live);
+  const read = useRunChecks("run-1", {}, live);
   return <div>{read && "view" in read ? read.view.executions[0]?.state : "unread"}</div>;
 }
 

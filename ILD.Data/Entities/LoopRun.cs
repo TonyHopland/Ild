@@ -5,7 +5,7 @@ using ILD.Data.Enums;
 
 namespace ILD.Data.Entities;
 
-public class LoopRun : IHasUpdatedAt
+public class LoopRun : IHasUpdatedAt, IOfWorkItemServer
 {
     [Key]
     public Guid Id { get; set; }
@@ -102,12 +102,12 @@ public class LoopRun : IHasUpdatedAt
 
     /// <summary>
     /// Parked on a failure rather than at a question or by a halt: a node failed
-    /// with nowhere to go, or the run loop crashed. Only a person's retry moves
+    /// with nowhere to go, out of memory or otherwise, or the run loop crashed. Only a person's retry moves
     /// it on.
     /// </summary>
     [NotMapped]
     public bool IsParkedOnFailure => Status == LoopRunStatus.WaitingHuman && !IsHalted
-        && HumanFeedbackReason is HumanFeedbackReasons.NodeFailed or HumanFeedbackReasons.RunCrashed;
+        && HumanFeedbackReason is HumanFeedbackReasons.NodeFailed or HumanFeedbackReasons.RunCrashed or HumanFeedbackReasons.OutOfMemory;
 
     /// <summary>
     /// The live AI session id captured mid-stream by the active adapter, so a
@@ -131,6 +131,32 @@ public class LoopRun : IHasUpdatedAt
     /// mark. See ADR-0008.
     /// </summary>
     public bool Retain { get; set; }
+
+    /// <summary>
+    /// True when the run was ended because it lost its work item, or cancelled while its item is on another server.
+    /// Nobody decided about its work, which may exist nowhere
+    /// else, so its worktree, branch and sessions stay for as long as finished runs are kept, or until a person cleans up.
+    /// </summary>
+    public bool WorkKept { get; set; }
+
+    /// <summary>The app setting that holds the id of the WorkItem server this ILD uses.</summary>
+    public const string ServerIdSetting = "workItemServer.serverId";
+
+    /// <summary>
+    /// The WorkItem server the run's item is on. Item numbers are each server's own, so on another server the run is left
+    /// alone. Null until a server has said which it is.
+    /// </summary>
+    public Guid? ServerId { get; set; }
+
+    /// <summary>
+    /// The run was cancelled and its item is still to be moved to Needs you: the server did not answer then. The item's
+    /// claim is kept until the move is made.
+    /// </summary>
+    public bool ItemToMove { get; set; }
+
+    /// <summary>Why the run waits for the WorkItem server, for a person to read; null when it does not.</summary>
+    [MaxLength(512)]
+    public string? ServerWait { get; set; }
 
     public int NodeExecutionCount { get; set; }
 
@@ -206,10 +232,8 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    // The work item's "use existing branch" flag as it stood when this run was
-    // created: BranchName is then a branch that already exists on origin, which
-    // the run checks out and pushes to instead of creating it. Pinned for the
-    // same reason as BaseBranchOverride.
+    // Decided when this run was created: BranchName was already on origin, so
+    // the run checks it out and pushes to it instead of creating it.
     public bool UseExistingBranch { get; set; }
 
     [MaxLength(2048)]
@@ -218,6 +242,12 @@ public class LoopRun : IHasUpdatedAt
     public bool IsPrMerged { get; set; }
 
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>
+    /// The number of the claim on the work item this run was started under. The run may go on only while that is still
+    /// the item's number. Null on a run from before claims, which the server knows as 0.
+    /// </summary>
+    public long? ClaimNumber { get; set; }
 
     public Guid? CreatedByLoopRunId { get; set; }
 
@@ -253,7 +283,9 @@ public class LoopRun : IHasUpdatedAt
     // Comma-separated set of PR edge-state names (on_*) that were true at the
     // previous poll, used to fire custom edges only on state transitions. Reset
     // to null when the run (re)parks at a PR node so an already-true state
-    // counts as a transition on the first poll after parking. It also carries one
+    // counts as a transition on the first poll after parking. A newly true state
+    // with a wired edge is left out, so it is signalled again until the run has
+    // left the node on it. It also carries one
     // "checks:<head>:<standing>" entry: the last CI standing announced to the chats
     // following the item, so the same standing of a head is announced once. It is
     // cleared with the edge states on a re-park.
@@ -282,7 +314,7 @@ public class LoopRun : IHasUpdatedAt
     // The commit the PR node last pushed to a pull request that already existed,
     // while the heartbeat has yet to read the pull request with that commit as its
     // head. Set together with clearing PrSnapshot, cleared by the heartbeat once the
-    // forge reports this head. Targeted-only like the columns above.
+    // forge reports this head or one past it. Targeted-only like the columns above.
     [MaxLength(64)]
     public string? PrPushedCommit { get; set; }
 
@@ -305,6 +337,8 @@ public class LoopRun : IHasUpdatedAt
 
     [InverseProperty("LoopRun")]
     public ICollection<LoopRunNode> RunNodes { get; set; } = new List<LoopRunNode>();
+
+    public ICollection<AgentTerminalUsage> TerminalUsage { get; set; } = new List<AgentTerminalUsage>();
 
     [InverseProperty("LoopRun")]
     public ICollection<EventLog> EventLogs { get; set; } = new List<EventLog>();

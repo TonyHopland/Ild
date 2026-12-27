@@ -2,9 +2,12 @@ import { useState, useEffect, useCallback } from "react";
 import "./workitem-v2.css";
 import { type ApiError, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
 import { loopRunService, workItemService } from "../../services/auth";
-import useRenderedPrompt from "../../hooks/useRenderedPrompt";
+import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import ConfirmModal from "../ConfirmModal";
+import AgentTerminal from "../AgentTerminal";
 import LoopRunTerminal from "../LoopRunTerminal";
+import OpenAgentPicker, { type AgentChoice } from "./OpenAgentPicker";
+import DialogFooter from "./DialogFooter";
 import { useWorkItemDetail } from "./useWorkItemDetail";
 import { PreviewPanel, MetaPanel, DescriptionPanel } from "./panels";
 import RunsPanel from "./RunsPanel";
@@ -13,20 +16,30 @@ import EditPanel from "./EditPanel";
 import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
 import HistoryPanel from "./HistoryPanel";
+import StartBlockNotice from "./StartBlockNotice";
+import { HeldNotice, LapseNotice } from "./ClaimNotice";
 import Icon from "../Icon";
 import ContainerStats from "./ContainerStats";
 import { errorMessage } from "../../utils/errorMessage";
+import { holderElsewhere, lapseOf, runIsOn } from "../../utils/claim";
 import {
+  branchHoldLabel,
+  branchHoldOf,
   feedbackReasonLabel,
   feedbackReasonTone,
   pillClass,
   repositoryHoldLabel,
+  concurrencyHoldLabel,
+  startBlockLabel,
+  startBlockOf,
+  startBlockTone,
   workItemStatusLabel,
   workItemStatusTone,
 } from "../../utils/labels";
+import { useLatest } from "../../hooks/useLatest";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { OPEN_PR_AWAITING_APPROVAL, repositoryHoldOf, startOfferOf } from "./offers";
+import { concurrencyHoldOf, repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -49,11 +62,19 @@ const OVERVIEW_STATUSES: ReadonlySet<WorkItemStatus> = new Set([
 /**
  * Items at rest open on Overview; every other status, including any added later,
  * has work in flight and opens on Action. A link to a suggestion opens Action,
- * where its card is.
+ * where its card is, and a link can ask for Files or Preview. An item another ILD
+ * works on has nothing to do here, so it opens on Overview too.
  */
-function openingTab(workItem: WorkItem | null, revealGlobalProposalId?: string | null): TabId {
+function openingTab(
+  workItem: WorkItem | null,
+  revealGlobalProposalId?: string | null,
+  requestedTab?: string | null,
+): TabId {
+  if (workItem && (requestedTab === "files" || requestedTab === "preview")) return requestedTab;
   if (workItem && revealGlobalProposalId) return "action";
-  return !workItem || OVERVIEW_STATUSES.has(workItem.status) ? "overview" : "action";
+  return !workItem || OVERVIEW_STATUSES.has(workItem.status) || holderElsewhere(workItem)
+    ? "overview"
+    : "action";
 }
 
 interface WorkItemModalV2Props {
@@ -66,6 +87,8 @@ interface WorkItemModalV2Props {
   revealGlobalProposalId?: string | null;
   /** Whether the scheduler is paused; undefined until it has been read. */
   schedulerPaused?: boolean;
+  /** The tab a link asked to open on: "files" or "preview"; anything else opens as usual. */
+  requestedTab?: string | null;
 }
 
 /**
@@ -89,11 +112,14 @@ export default function WorkItemModalV2({
   onDelete,
   revealGlobalProposalId,
   schedulerPaused,
+  requestedTab,
 }: WorkItemModalV2Props) {
   const detail = useWorkItemDetail(workItem, onSave);
   // Chosen from the item's status, regardless of which tab was last viewed on a
   // previously-opened item.
-  const [activeTab, setActiveTab] = useState<TabId>(openingTab(workItem, revealGlobalProposalId));
+  const [activeTab, setActiveTab] = useState<TabId>(
+    openingTab(workItem, revealGlobalProposalId, requestedTab),
+  );
   // A link to another suggestion while the dialog is open goes to its card too.
   const [linkedProposal, setLinkedProposal] = useState(revealGlobalProposalId);
   if (revealGlobalProposalId !== linkedProposal) {
@@ -105,12 +131,24 @@ export default function WorkItemModalV2({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [showTerminal, setShowTerminal] = useState(false);
+  // What fills the Container tab: the launcher (null), a shell, the agent picker or an agent.
+  const [terminal, setTerminal] = useState<"shell" | "pick-agent" | AgentChoice | null>(null);
+  const agentOpen = typeof terminal === "object" && terminal !== null;
   // VS Code attaches to the run's container on the engine's machine; where runs have none, the button goes.
   const [editorUnavailable, setEditorUnavailable] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [openingEditor, setOpeningEditor] = useState(false);
   useEffect(() => setEditorError(null), [workItem?.id, workItem?.status]);
+
+  // An agent and its picker belong to the run they were opened on, and go with that run's worktree. Reset while rendering,
+  // so that a later run of the item never renders them: an agent terminal would connect to that run and hold it. A shell
+  // stays, and reconnects to the item's next run.
+  const terminalRunId = workItem?.worktreePath ? workItem.currentLoopRunId : null;
+  const [terminalOfRun, setTerminalOfRun] = useState(terminalRunId);
+  if (terminalOfRun !== terminalRunId) {
+    setTerminalOfRun(terminalRunId);
+    setTerminal((open) => (open === "shell" ? open : null));
+  }
   const openInEditor = async (loopRunId: string) => {
     setOpeningEditor(true);
     setEditorError(null);
@@ -131,9 +169,14 @@ export default function WorkItemModalV2({
   // and a Ready item its repository's limit or a paused scheduler holds back started anyway.
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
+  const holder = workItem ? holderElsewhere(workItem) : null;
+  const lapse = workItem ? lapseOf(workItem) : null;
   // A refusal was about the item as it was: once it has moved or changed state,
-  // the message no longer applies.
-  useEffect(() => setMoveError(null), [workItem?.id, workItem?.status]);
+  // the message no longer applies, unless it moved because another ILD took it.
+  const taken = useLatest(holder !== null);
+  useEffect(() => {
+    if (!taken.current) setMoveError(null);
+  }, [workItem?.id, workItem?.status, taken]);
   const moveToWorkQueue = async () => {
     setMoving(true);
     setMoveError(null);
@@ -146,6 +189,9 @@ export default function WorkItemModalV2({
     }
   };
   const repositoryHold = workItem ? repositoryHoldOf(workItem) : null;
+  const concurrencyHold = workItem ? concurrencyHoldOf(workItem, schedulerPaused) : null;
+  const branchHold = workItem ? branchHoldOf(workItem) : null;
+  const startBlock = workItem ? startBlockOf(workItem) : null;
   const startOffer = workItem ? startOfferOf(workItem, schedulerPaused) : null;
   const startAnyway = async () => {
     setMoving(true);
@@ -156,6 +202,15 @@ export default function WorkItemModalV2({
       setMoveError((error as ApiError | Error | undefined)?.message || "Could not start it.");
     } finally {
       setMoving(false);
+    }
+  };
+
+  const cleanUp = async (cleanup: () => Promise<unknown>) => {
+    setMoveError(null);
+    try {
+      await detail.runLock.hold(workItem!.currentLoopRunId, "abandon", cleanup);
+    } catch (error) {
+      setMoveError(errorMessage(error, "Could not clean it up."));
     }
   };
 
@@ -175,6 +230,7 @@ export default function WorkItemModalV2({
   const hasUnsavedChanges =
     ((editMode || isCreate) && editDirty) ||
     detail.replyFor(workItem?.latestLoopRunId ?? null).input.trim().length > 0 ||
+    (!!detail.movedOn?.claimedBy && detail.movedOn.text.trim().length > 0) ||
     detail.editAttachments.staged.length > 0;
 
   const requestClose = useCallback(() => {
@@ -205,10 +261,10 @@ export default function WorkItemModalV2({
   useEffect(() => {
     setEditMode(false);
     setEditDirty(false);
-    setActiveTab(openingTab(workItem, revealGlobalProposalId));
+    setActiveTab(openingTab(workItem, revealGlobalProposalId, requestedTab));
     // A terminal session belongs to the item it was opened on; switching items
     // must tear it down rather than leak the previous worktree's shell.
-    setShowTerminal(false);
+    setTerminal(null);
     setEditorUnavailable(false);
     // Only reset when switching to a different item — status changes on the
     // same item must not yank the user away from the tab they are reading.
@@ -218,7 +274,7 @@ export default function WorkItemModalV2({
   // The terminal connects to the run's worktree, so the tab only exists once a
   // run has created one. Gating on the worktree (not the status) keeps the tab —
   // and any live session — stable as the item moves between statuses.
-  const canUseContainer = Boolean(workItem?.currentLoopRunId && workItem?.worktreePath);
+  const canUseContainer = Boolean(!holder && workItem?.currentLoopRunId && workItem?.worktreePath);
 
   // If the worktree is reclaimed while the Container tab is open, the tab (and its
   // panel) disappear — fall back to Overview so the content area is never blank.
@@ -231,30 +287,13 @@ export default function WorkItemModalV2({
 
   // Files and Preview are disabled without a worktree; one reclaimed while either
   // is open sends the dialog back to Overview the same way.
-  const worktreeGone = !workItem?.worktreePath;
+  const worktreeGone = !!holder || !workItem?.worktreePath;
   useEffect(() => {
     if (worktreeGone && (activeTab === "files" || activeTab === "preview"))
       setActiveTab((tab) => (tab === "files" || tab === "preview" ? "overview" : tab));
   }, [activeTab, worktreeGone]);
 
-  // Rendered prompt for the currently-suspended Human/PR node, same as classic.
-  const runId = workItem?.currentLoopRunId ?? undefined;
-  const humanPrompt = useRenderedPrompt(
-    workItem?.status === WorkItemStatus.HumanFeedback &&
-      workItem?.humanFeedbackReason === "Human Input Needed"
-      ? runId
-      : undefined,
-    "NodeStarted",
-  );
-  const prPrompt = useRenderedPrompt(
-    workItem?.status === WorkItemStatus.HumanFeedback &&
-      workItem?.humanFeedbackReason === "PR Awaiting Merge"
-      ? runId
-      : undefined,
-    "NodeStarted",
-  );
-  const feedbackPrompt =
-    workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
+  const feedbackPrompt = useFeedbackPrompt(workItem);
 
   const handleDeleteConfirm = async () => {
     if (!workItem) return;
@@ -277,7 +316,7 @@ export default function WorkItemModalV2({
       <>
         <div className="modal-overlay" onMouseDown={requestClose}>
           <div
-            className="wiv2-dialog wiv2-dialog-form"
+            className="wiv2-dialog"
             onMouseDown={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -300,7 +339,7 @@ export default function WorkItemModalV2({
                 </button>
               </div>
             </div>
-            <div className="wiv2-body wiv2-body-edit">
+            <div className="wiv2-body">
               <EditPanel
                 workItem={null}
                 detail={detail}
@@ -329,20 +368,22 @@ export default function WorkItemModalV2({
   // "Action required" mirrors the FeedbackBanner's render condition: the item is
   // waiting on a human. The Action tab flags this with the same ● indicator the
   // Preview tab uses for a running preview.
-  const actionRequired = awaitingHumanAction(workItem);
-  const pendingRequests = workItem.pendingRequestCount ?? 0;
+  const actionRequired = !holder && awaitingHumanAction(workItem);
+  const pendingRequests = holder ? 0 : (workItem.pendingRequestCount ?? 0);
 
   // Files and Preview read the run's worktree; without one they stay in the
   // strip, disabled with a reason, instead of opening onto an empty panel.
-  const hasWorktree = Boolean(workItem.worktreePath);
+  const hasWorktree = !worktreeGone;
   const currentRunStatus = detail.runs.find((r) => r.id === workItem.currentLoopRunId)?.status;
   const currentRunFinished =
     currentRunStatus === LoopRunStatus.Completed ||
     currentRunStatus === LoopRunStatus.Cancelled ||
     currentRunStatus === LoopRunStatus.Failed;
-  const noWorktree = currentRunFinished
-    ? "No worktree: the item's run has finished"
-    : "No worktree yet: available once a run has started";
+  const noWorktree = holder
+    ? runIsOn(holder.name)
+    : currentRunFinished
+      ? "No worktree: the item's run has finished"
+      : "No worktree yet: available once a run has started";
   // A tab's dot says what is going on there; screen readers hear it in words.
   const tabs: { id: TabId; label: string; dot?: string | false; disabledReason?: string }[] = [
     { id: "overview", label: "Overview" },
@@ -356,24 +397,37 @@ export default function WorkItemModalV2({
       disabledReason: hasWorktree ? undefined : noWorktree,
     },
     ...(canUseContainer
-      ? [{ id: "container" as TabId, label: "Container", dot: showTerminal && "open" }]
+      ? [
+          {
+            id: "container" as TabId,
+            label: "Container",
+            dot: terminal !== null && terminal !== "pick-agent" && "open",
+          },
+        ]
       : []),
     { id: "history", label: "History" },
   ];
   const enabledTabs = tabs.filter((t) => !t.disabledReason);
 
+  const currentRunDetail =
+    detail.currentRun?.id === workItem.currentLoopRunId ? detail.currentRun : null;
   // A run that has ended (cancelled, say) answers nothing any more, whatever the
   // item was waiting for when it ended: cleaning up is all that is left to do.
   const showCleanupButtons =
+    !holder &&
+    !lapse &&
     workItem.status === WorkItemStatus.HumanFeedback &&
-    (currentRunFinished ||
-      (workItem.humanFeedbackReason !== "Human Input Needed" &&
-        workItem.humanFeedbackReason !== "PR Awaiting Merge" &&
-        workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
+    (currentRunFinished || !waitsForAnswer(workItem, currentRunDetail));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;
-
+  const showFooter =
+    !!moveError ||
+    (!holder &&
+      (activeTab === "overview" ||
+        showCleanupButtons ||
+        workItem.status === WorkItemStatus.Backlog ||
+        !!startOffer));
   // Arrow keys move between the tabs that can be opened, skipping disabled ones.
   const handleTabKeyDown = (e: React.KeyboardEvent, id: TabId) => {
     const index = enabledTabs.findIndex((t) => t.id === id);
@@ -442,6 +496,7 @@ export default function WorkItemModalV2({
         <RunsPanel
           workItem={workItem}
           runs={detail.runs}
+          runsUnknown={detail.runsUnknown}
           progressText={detail.progressText}
           backgroundTasks={detail.backgroundTasks}
           onRunsChanged={detail.refreshRuns}
@@ -495,16 +550,30 @@ export default function WorkItemModalV2({
             active={activeTab === "container"}
           />
           <div className="wiv2-container-body">
-            {showTerminal ? (
+            {terminal === "shell" ? (
               <LoopRunTerminal
                 loopRunId={workItem.currentLoopRunId}
                 title={`#${workItem.id} — ${workItem.title}`}
                 embedded
-                onClose={() => setShowTerminal(false)}
+                onClose={() => setTerminal(null)}
+              />
+            ) : terminal === "pick-agent" ? (
+              <OpenAgentPicker
+                loopRunId={workItem.currentLoopRunId}
+                onOpen={setTerminal}
+                onCancel={() => setTerminal(null)}
+              />
+            ) : terminal ? (
+              <AgentTerminal
+                loopRunId={workItem.currentLoopRunId}
+                agentId={terminal.agent.id}
+                sessionId={terminal.sessionId}
+                title={`${terminal.agent.name} — #${workItem.id}`}
+                onClose={() => setTerminal(null)}
               />
             ) : (
               <div className="wiv2-terminal-empty">
-                <p>Open a shell in this worktree</p>
+                <p>Open a shell or an agent in this worktree</p>
                 <div className="wiv2-terminal-path">
                   <code title={workItem.worktreePath ?? undefined}>{workItem.worktreePath}</code>
                   <button
@@ -519,9 +588,16 @@ export default function WorkItemModalV2({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => setShowTerminal(true)}
+                  onClick={() => setTerminal("shell")}
                 >
                   Open Terminal
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setTerminal("pick-agent")}
+                >
+                  Open agent
                 </button>
                 {!editorUnavailable && (
                   <>
@@ -623,10 +699,41 @@ export default function WorkItemModalV2({
                     {feedbackReasonLabel(workItem.humanFeedbackReason)}
                   </span>
                 )}
+                {startBlock && (
+                  <span
+                    className={`${pillClass(startBlockTone(startBlock))} wiv2-start-block-pill`}
+                  >
+                    {startBlockLabel(startBlock)}
+                  </span>
+                )}
+                {branchHold && (
+                  <span className={`${pillClass("info")} wiv2-start-block-pill`}>
+                    {branchHoldLabel(workItem)}
+                  </span>
+                )}
                 {repositoryHold && (
                   <span className={pillClass("info")}>{repositoryHoldLabel(repositoryHold)}</span>
                 )}
+                {concurrencyHold && (
+                  <span className={`${pillClass("info")} wiv2-start-block-pill`}>
+                    {concurrencyHoldLabel(concurrencyHold)}
+                  </span>
+                )}
               </div>
+              {startBlock && <StartBlockNotice block={startBlock} />}
+              {branchHold && <p className="wiv2-start-block">{branchHold.reason}</p>}
+              {holder && <HeldNotice holder={holder} itemId={workItem.id} />}
+              {lapse && (
+                <LapseNotice
+                  item={workItem}
+                  lapse={lapse}
+                  onMove={(status) =>
+                    detail.whileBusy(async () =>
+                      onSave(await workItemService.moveTo(workItem.id, status)),
+                    )
+                  }
+                />
+              )}
             </div>
             <div className="wiv2-header-actions">
               <button
@@ -641,7 +748,7 @@ export default function WorkItemModalV2({
           </div>
 
           {editMode ? (
-            <div className="wiv2-body wiv2-body-edit">
+            <div className="wiv2-body">
               <EditPanel
                 workItem={workItem}
                 detail={detail}
@@ -657,80 +764,75 @@ export default function WorkItemModalV2({
                 {tabBar}
                 <div className="wiv2-content">{renderPanels()}</div>
               </div>
-              <div className="wiv2-footer">
-                {showCleanupButtons && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-warning"
-                      title="End the run and mark the work item Done. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-                      disabled={currentRunBlocked}
-                      onClick={() =>
-                        void detail.runLock.hold(
-                          workItem.currentLoopRunId,
-                          "abandon",
-                          detail.handleCleanupDone,
-                        )
-                      }
-                    >
-                      Clean up → Done
-                    </button>
+              {showFooter && (
+                <DialogFooter>
+                  {showCleanupButtons && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-warning"
+                        title="End the run and mark the work item Done. Unless the run is pinned, its worktree, local branch and AI session data are removed."
+                        disabled={currentRunBlocked}
+                        onClick={() => void cleanUp(detail.handleCleanupDone)}
+                      >
+                        Clean up → Done
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        title="End the run and send the work item to Backlog. Unless the run is pinned, its worktree, local branch and AI session data are removed."
+                        disabled={currentRunBlocked}
+                        onClick={() => void cleanUp(detail.handleCleanupBacklog)}
+                      >
+                        Clean up → Backlog
+                      </button>
+                    </>
+                  )}
+                  {moveError && (
+                    <span className="wiv2-footer-error" role="alert">
+                      {moveError}
+                    </span>
+                  )}
+                  <span className="wiv2-footer-spacer" />
+                  {activeTab === "overview" && !holder && (
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-                      disabled={currentRunBlocked}
-                      onClick={() =>
-                        void detail.runLock.hold(
-                          workItem.currentLoopRunId,
-                          "abandon",
-                          detail.handleCleanupBacklog,
-                        )
-                      }
+                      onClick={() => setEditMode(true)}
+                      // Leaving an edit discards its staged files; an edit started
+                      // on top of another write could discard them mid-upload. An
+                      // edit also unmounts the Container tab, which would end the
+                      // agent and start another on the way back.
+                      disabled={detail.busy || agentOpen}
+                      title={agentOpen ? "Close the agent in the Container tab to edit" : undefined}
                     >
-                      Clean up → Backlog
+                      Edit
                     </button>
-                  </>
-                )}
-                {moveError && (
-                  <span className="wiv2-footer-error" role="alert">
-                    {moveError}
-                  </span>
-                )}
-                <span className="wiv2-footer-spacer" />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditMode(true)}
-                  // Leaving an edit discards its staged files; an edit started
-                  // on top of another write could discard them mid-upload.
-                  disabled={detail.busy}
-                >
-                  Edit
-                </button>
-                {workItem.status === WorkItemStatus.Backlog && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void moveToWorkQueue()}
-                    disabled={moving || detail.busy}
-                  >
-                    Move to Work queue
-                  </button>
-                )}
-                {startOffer && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void startAnyway()}
-                    disabled={moving || detail.busy}
-                  >
-                    {startOffer === "anyway"
-                      ? "Start anyway (ignore repository limit)"
-                      : "Start now (scheduler paused)"}
-                  </button>
-                )}
-              </div>
+                  )}
+                  {workItem.status === WorkItemStatus.Backlog && !holder && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void moveToWorkQueue()}
+                      disabled={moving || detail.busy}
+                    >
+                      Move to Work queue
+                    </button>
+                  )}
+                  {startOffer && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void startAnyway()}
+                      disabled={moving || detail.busy}
+                    >
+                      {startOffer === "anyway"
+                        ? "Start anyway (ignore repository limit)"
+                        : "Start now (scheduler paused)"}
+                    </button>
+                  )}
+                </DialogFooter>
+              )}
             </>
           )}
         </div>

@@ -15,8 +15,8 @@ public class AgentWorkItemEditRequest
     public string? Description { get; set; }
 
     /// <summary>
-    /// Replacement list of tags. Not checked against loop template names: loop
-    /// logic may read other tags too.
+    /// Replacement list of tags. Different tags choose the item's loop again (ADR-0058);
+    /// a tag that names no loop is a label.
     /// </summary>
     public List<string>? Tags { get; set; }
 
@@ -26,11 +26,6 @@ public class AgentWorkItemEditRequest
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>
-    /// Null = not changed.
-    /// </summary>
-    public bool? UseExistingBranch { get; set; }
-
     /// <summary>Ids of work items the item should start depending on.</summary>
     public List<string>? AddDependencies { get; set; }
 
@@ -38,7 +33,7 @@ public class AgentWorkItemEditRequest
     public List<string>? RemoveDependencies { get; set; }
 
     /// <summary>
-    /// The issue URL the item should be linked to, on the provider of its repository. Omit (null) to leave the link
+    /// The issue URL the item should be linked to, on a provider of its repository. Omit (null) to leave the link
     /// out of the change; an empty string removes it.
     /// </summary>
     [StringLength(2048)]

@@ -32,7 +32,7 @@ public class WorkItemRunEventsTests
         public Guid RepoId { get; }
         public Guid VersionId { get; }
 
-        public Rig(TestDb? db = null, IEventLogService? events = null, ILoopEngine? engine = null, bool noEngine = false)
+        public Rig(TestDb? db = null, IEventLogService? events = null, ILoopEngine? engine = null)
         {
             Db = db ?? new TestDb();
             Events = events ?? RunTimeline.EventLog(Db);
@@ -43,7 +43,7 @@ public class WorkItemRunEventsTests
             Db.Context.SaveChanges();
             RepoId = repo.Id;
             VersionId = RunTimeline.SeedVersion(Db);
-            Manager = RunTimeline.Manager(Db, noEngine ? null : engine ?? Engine.Object, Events);
+            Manager = RunTimeline.Manager(Db, engine ?? Engine.Object, Events);
         }
 
         public Task<string> WorkItemAsync() => Manager.CreateWorkItemAsync(TestActors.Human, "item", "body", RepoId);
@@ -207,7 +207,6 @@ public class WorkItemRunEventsTests
         WaitingWithNoWaitingNode,
         StaleRunId,
         ConversationEnded,
-        NoEngine,
         EarlierRunWhileTheNextIsRunning,
         EarlierRunWhileTheNextIsWaiting,
         HaltedWithAnOldQuestionOpen,
@@ -253,8 +252,6 @@ public class WorkItemRunEventsTests
                 await rig.Events.AppendAsync(run.Id, EventType.LoopRunFailed, "The run failed while the question was open");
                 return run.Id;
             }
-            case Refusal.NoEngine:
-                return Parked(rig.Db, id, versionId, human).Run.Id;
             case Refusal.EarlierRunWhileTheNextIsRunning:
             {
                 var earlier = Parked(rig.Db, id, versionId, human, LoopRunStatus.Cancelled, DateTime.UtcNow.AddHours(-1)).Run;
@@ -298,24 +295,22 @@ public class WorkItemRunEventsTests
 
     private static async Task AssertRefusedAsync(Refusal refusal, Answer answer)
     {
-        using var h = refusal == Refusal.NoEngine ? null : new LoopEngineHarness();
-        using var rig = h is null
-            ? new Rig(noEngine: true)
-            : new Rig(h.Db, h.Services.GetRequiredService<IEventLogService>(), h.Engine);
-        var versionId = h?.TemplateVersionId ?? rig.VersionId;
-        var human = h is null ? RunTimeline.SeedNode(rig.Db, versionId, NodeType.Human, "Plan check") : RoutedHumanNode(h);
+        using var h = new LoopEngineHarness();
+        using var rig = new Rig(h.Db, h.Services.GetRequiredService<IEventLogService>(), h.Engine);
+        var versionId = h.TemplateVersionId;
+        var human = RoutedHumanNode(h);
         var id = await WaitingItemAsync(rig);
         var runId = await SeedRefusalAsync(rig, id, versionId, human, refusal);
         var before = RunState(rig.Db, id);
 
         var result = await AnswerAsync(Controller(rig), id, answer, runId, "late");
-        if (h is not null) await DrainAsync(h);
+        await DrainAsync(h);
 
         AssertErrorFor(result, 409);
         AssertNoAnswerRecorded(rig.Db);
         Assert.Equal(before, RunState(rig.Db, id));
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, (await rig.Manager.GetWorkItemAsync(id))!.Status);
-        h?.WorkItemsMock.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
+        h.WorkItemsMock.Verify(m => m.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
@@ -384,9 +379,11 @@ public class WorkItemRunEventsTests
     }
 
     [Fact]
-    public async Task Without_an_engine_marking_an_item_Done_still_records_the_run_it_ends_as_cancelled()
+    public async Task A_run_the_engine_fails_to_stop_is_still_recorded_as_cancelled_when_its_item_is_marked_Done()
     {
-        using var rig = new Rig(noEngine: true);
+        using var rig = new Rig();
+        rig.Engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()))
+            .ThrowsAsync(new InvalidOperationException("The run could not be stopped"));
         var id = await rig.WorkItemAsync();
         var (run, _) = ParkedAtHuman(rig, id);
 
@@ -461,6 +458,7 @@ public class WorkItemRunEventsTests
         Assert.Contains(rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason,
             new[] { "Node Failed", null });
 
+        await rig.Db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.HumanFeedback);
         await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, "About this run",
             humanFeedbackReason: "About this run", currentLoopRunId: previous.Id);
 
@@ -469,13 +467,12 @@ public class WorkItemRunEventsTests
 
     private static readonly WorkItemServerOptions Opts = new() { BaseUrl = "http://workitems.example.test", ApiKey = "k" };
 
-    [Theory]
-    [InlineData(false, "Failed to start run: Matched template t has a broken graph")]
-    [InlineData(true, "No loop found for existing tags")]
-    public async Task The_poll_cycle_gives_an_item_it_could_not_start_a_reason_of_its_own(bool noTemplate, string reason)
+    [Fact]
+    public async Task The_poll_cycle_gives_an_item_it_could_not_start_a_reason_of_its_own()
     {
         using var rig = new Rig();
         var id = await rig.WorkItemAsync();
+        await rig.Manager.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Ready);
         var previous = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, LoopRunStatus.Failed, humanFeedbackReason: "Node Failed");
 
         var client = new Mock<IWorkItemServerClient>();
@@ -485,28 +482,22 @@ public class WorkItemRunEventsTests
                 ReadyItems = new[] { new RemoteWorkItem { Id = id, Title = "item", Status = RemoteWorkItemStatus.Ready, Tags = new[] { "build" } } },
             });
         client.Setup(c => c.TransitionAsync(Opts, id, It.IsAny<RemoteTransitionRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkItemServerOptions _, string _, RemoteTransitionRequest r, WorkItemActor _, CancellationToken _) =>
-                new RemoteTransitionResponse { Success = true, ActualStatus = r.TargetStatus });
-        var resolver = new Mock<ILoopTemplateResolver>();
-        resolver.Setup(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
-            .Returns(noTemplate
-                ? new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>())
-                : new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), new[] { "t" }));
-        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<CancellationToken>()))
+            .Returns(rig.Db.ServerClient.TransitionAsync);
+        rig.Engine.Setup(e => e.StartRunAsync(id, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Matched template t has a broken graph"));
 
-        await new RemoteWorkItemCoordinator(client.Object, resolver.Object, rig.Engine.Object, rig.Db.LoopRuns, TestActors.Instance)
+        await new RemoteWorkItemCoordinator(client.Object, rig.Engine.Object, rig.Db.LoopRuns, TestActors.Instance)
             .RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
 
         var view = await rig.Manager.GetWorkItemAsync(id);
-        Assert.Contains(reason, view!.StatusReason);
+        Assert.Contains("Failed to start run: Matched template t has a broken graph", view!.StatusReason);
         Assert.NotNull(view.StatusReasonAt);
         Assert.Equal("Node Failed", rig.Db.Fresh().LoopRuns.Single(r => r.Id == previous.Id).HumanFeedbackReason);
     }
 
     [Theory]
     [InlineData(RecoveryPolicy.NeedsReview, null, "Recovery requires review")]
-    [InlineData(RecoveryPolicy.AutoResume, "/srv/ild/worktrees/wi-9-run-2", "worktree is missing or unhealthy at '/srv/ild/worktrees/wi-9-run-2'")]
+    [InlineData(RecoveryPolicy.AutoResume, "/srv/ild/worktrees/wi-9-run-2", "worktree is missing or unhealthy at '/srv/ild/worktrees/wi-9-run-2'. Clean up the run and start the work item again.")]
     public async Task Recovery_that_needs_a_person_records_why_on_the_run(RecoveryPolicy policy, string? worktree, string expected)
     {
         using var rig = new Rig();

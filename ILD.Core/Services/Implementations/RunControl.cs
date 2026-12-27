@@ -19,20 +19,29 @@ public sealed class RunControl(
     ISchedulerSettingsService schedulerSettings,
     IWorkItemServerOptionsResolver serverOptions,
     IWorkItemScheduler scheduler,
+    BranchHolds branchHolds,
     ILogger<RunControl> logger) : IRunControl
 {
     public async Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
     {
         var opts = await serverOptions.ResolveForWorkItemAsync(workItemId, ct);
         var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(ct);
-        switch (await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct))
+        var start = await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct);
+        switch (start.Result)
         {
             case HandStartResult.NotFound:
                 return RunControlOutcome.WorkItemNotFound;
             case HandStartResult.NotReady:
-                return RunControlOutcome.Refused("Only a Ready item can be started.");
+                return RunControlOutcome.Refused(start.Refusal ?? "Only a Ready item can be started.");
+            case HandStartResult.Blocked:
+                return RunControlOutcome.Refused(start.StartBlock!.Reason);
+            case HandStartResult.ServerTooOld:
+                return RunControlOutcome.Refused(WorkItemClaims.ServerTooOld);
+            case HandStartResult.BranchInUse:
+                return RunControlOutcome.Refused(branchHolds.Get(workItemId)?.Reason ?? "The branch of this item is in use by another item.");
             case HandStartResult.AtConcurrencyLimit:
-                return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
+                return RunControlOutcome.Refused($"No free slot: {start.SlotsInUse} of {start.SlotLimit} are in use. "
+                    + "Wait for one, or change \"Max concurrent running work items\" in Settings → General.");
             case HandStartResult.ShuttingDown:
                 return RunControlOutcome.Refused("ILD is shutting down.");
         }
@@ -48,7 +57,7 @@ public sealed class RunControl(
             {
                 await engine.PauseRunAsync(run.Id);
                 await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {NameOf(actor)}", logger);
-            });
+            }, needsTheServer: false);
 
     public Task<RunControlOutcome> ResumeAsync(WorkItemActor actor, string workItemId, Guid runId)
         => OnCurrentRunAsync(workItemId, runId,
@@ -65,7 +74,10 @@ public sealed class RunControl(
             });
 
     public Task<RunControlOutcome> StopAsync(WorkItemActor actor, string workItemId, Guid runId)
-        => OnCurrentRunAsync(workItemId, runId, StepLimitRefusal, _ => workItems.CleanupToBacklogAsync(actor, workItemId));
+        => OnCurrentRunAsync(workItemId, runId, StepLimitRefusal, async _ =>
+            await workItems.CleanupToBacklogAsync(actor, workItemId)
+                ? RunControlOutcome.Done
+                : RunControlOutcome.Refused("The run was stopped, but the work item could not be moved to Backlog."));
 
     private static RunControlOutcome? StepLimitRefusal(LoopRun run)
         => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals }
@@ -75,10 +87,26 @@ public sealed class RunControl(
     private static string NameOf(WorkItemActor actor) => actor.Detail ?? actor.Username;
 
     private async Task<RunControlOutcome> OnCurrentRunAsync(
-        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task> act)
+        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task> act, bool needsTheServer = true)
+        => await OnCurrentRunAsync(workItemId, runId, refuse, async run =>
+        {
+            await act(run);
+            return RunControlOutcome.Done;
+        }, needsTheServer);
+
+    private async Task<RunControlOutcome> OnCurrentRunAsync(
+        string workItemId, Guid runId, Func<LoopRun, RunControlOutcome?> refuse, Func<LoopRun, Task<RunControlOutcome>> act,
+        bool needsTheServer = true)
     {
-        if (await workItems.GetWorkItemAsync(workItemId) is null)
-            return RunControlOutcome.WorkItemNotFound;
+        try
+        {
+            if (await workItems.GetWorkItemAsync(workItemId) is null)
+                return RunControlOutcome.WorkItemNotFound;
+        }
+        catch (Exception ex) when (!needsTheServer && WorkItemClaims.IsNoAnswer(ex, CancellationToken.None))
+        {
+            logger.LogWarning(ex, "Work item {WorkItemId} could not be read; its run {RunId} is stopped all the same", workItemId, runId);
+        }
         var run = await runs.GetLatestByWorkItemAsync(workItemId);
         if (run is null || run.Id != runId)
             return RunControlOutcome.Refused("That is not the item's current run.");
@@ -87,7 +115,6 @@ public sealed class RunControl(
         if (refuse(run) is { } refusal)
             return refusal;
 
-        await act(run);
-        return RunControlOutcome.Done;
+        return await act(run);
     }
 }

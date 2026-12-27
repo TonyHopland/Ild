@@ -287,6 +287,25 @@ describe("loopTemplateExport", () => {
   });
 
   describe("round-trip", () => {
+    test("export → parseImportFile keeps the group a node is in", () => {
+      const group = { id: "g1", name: "Cleanup stage", collapsed: true };
+      const grouped: LoopTemplate = {
+        ...sampleTemplate,
+        nodes: sampleTemplate.nodes.map((node) => ({
+          ...node,
+          config: { ...node.config, __group: group },
+        })),
+      };
+      const result = parseImportFile(JSON.stringify(serializeForExport(grouped)));
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        const loopNodes = exportNodesToLoopNodes(result.data.nodes);
+        expect(loopNodes.map((node) => node.config.__group)).toEqual([group, group]);
+        expect(loopNodes[0].config.__pos).toEqual({ x: 100, y: 80 });
+      }
+    });
+
     test("export → parseImportFile → exportNodesToLoopNodes preserves positions", () => {
       const exportData = serializeForExport(sampleTemplate);
       const json = JSON.stringify(exportData);

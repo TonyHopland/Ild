@@ -64,7 +64,7 @@ function fab() {
 }
 
 function fabDot() {
-  return within(fab()).queryByRole("img", { name: "New messages" });
+  return within(fab()).queryByRole("img", { name: "Unread reply" });
 }
 
 function row(name: string) {
@@ -72,7 +72,7 @@ function row(name: string) {
 }
 
 function rowDot(name: string) {
-  return within(row(name)).queryByRole("img", { name: "New messages" });
+  return within(row(name)).queryByRole("img", { name: "Unread reply" });
 }
 
 function closePanel() {

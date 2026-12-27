@@ -5,11 +5,12 @@ using ILD.Data.Entities;
 namespace ILD.Api.Contracts;
 
 /// <summary>Where a request came from while that still exists, for the person reading it.</summary>
-/// <param name="WorkItemId">The work item of the requesting run.</param>
+/// <param name="WorkItemId">The work item of the requesting run; null when that run is on another WorkItem Server.</param>
 /// <param name="OwnerName">The user who owns the requesting chat.</param>
 /// <param name="GrantName">The name of the requesting grant.</param>
 /// <param name="Linkable">Whether the reader can open the requester: a run, or a chat of their own.</param>
-public sealed record RequesterInfo(string? WorkItemId, string? OwnerName, string? GrantName, bool Linkable);
+/// <param name="OnAnotherServer">The requesting run is on another WorkItem Server than the one in use.</param>
+public sealed record RequesterInfo(string? WorkItemId, string? OwnerName, string? GrantName, bool Linkable, bool OnAnotherServer = false);
 
 /// <summary>A request as the operator API and the agent read routes show it.</summary>
 public static class RequestView
@@ -17,12 +18,13 @@ public static class RequestView
     /// <param name="includeDocument">A loop template request's whole proposed document, which lists leave out.</param>
     /// <param name="repositoryId">The repository of the work item it concerns; null for a request that has none.</param>
     /// <param name="workItemTitle">The current title of that work item; null when it has none or could not be read.</param>
-    public static object Of(Request r, RequesterInfo? requester = null, object? details = null, bool includeDocument = false, Guid? repositoryId = null, string? workItemTitle = null) => new
+    public static object Of(Request r, RequesterInfo? requester = null, object? details = null, bool includeDocument = false, Guid? repositoryId = null, string? workItemTitle = null, Guid? unconfirmedRepositoryId = null) => new
     {
         id = r.Id,
         kind = r.Kind,
         workItemId = r.WorkItemId,
         repositoryId,
+        unconfirmedRepositoryId,
         workItemTitle,
         requester = new
         {
@@ -35,6 +37,7 @@ public static class RequestView
             ownerName = requester?.OwnerName,
             grantName = requester?.GrantName,
             linkable = requester?.Linkable ?? false,
+            onAnotherServer = requester?.OnAnotherServer ?? false,
         },
         payload = ParsePayload(r, includeDocument),
         approvedPayload = r.ApprovedPayload is null ? null : Parse(r.ApprovedPayload),

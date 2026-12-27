@@ -66,7 +66,7 @@ public sealed class InteractiveProviderSessionService
         if (string.IsNullOrWhiteSpace(binaryPath))
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(
-                socket, "Provider has no binaryPath configured.", cancellationToken);
+                socket, LaunchRefusal.CustomCliPath(provider.Name), cancellationToken);
             return;
         }
 
@@ -148,7 +148,7 @@ public sealed class InteractiveProviderSessionService
         if (AiProviderConfig.Parse(provider.Config).BinaryPath is not null)
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(
-                socket, $"{provider.Name} has a custom binary path, which does not exist in the sign-in container or pod; clear the binary path to sign in with the managed CLI.", cancellationToken);
+                socket, LaunchRefusal.CustomCliPath(provider.Name), cancellationToken);
             return;
         }
 
@@ -239,7 +239,7 @@ public sealed class InteractiveProviderSessionService
             _logger.LogWarning(
                 "Opening the terminal of AI provider {ProviderName} ({ProviderId}) without its extra CLI arguments: {Error}",
                 provider.Name, provider.Id, error);
-            return (tokens, $"Extra CLI arguments ignored: {error} Fix them on the AI Providers page.");
+            return (tokens, $"Extra CLI arguments ignored: {error} Fix them under Settings → AI Providers.");
         }
         return (tokens, tokens.Count == 0 ? null : "Launched with: " + ExtraCliArgs.Format(tokens));
     }
@@ -269,7 +269,7 @@ public sealed class InteractiveProviderSessionService
     /// back to the bare command on PATH — exactly as the loop adapters resolve
     /// it via <see cref="ManagedAgentInstall.ResolveCommand(ManagedAgent, string)"/>.
     /// Without this the terminal would ignore the install the user just made on
-    /// the AI Provider page and try a binary that is no longer baked into the image.
+    /// Settings → AI Providers and try a binary that is no longer baked into the image.
     /// </summary>
     public static string ResolveLaunchCommand(AiProvider provider, string dataRoot)
     {
@@ -285,19 +285,19 @@ public sealed class InteractiveProviderSessionService
 
     /// <summary>
     /// Actionable message shown in the terminal when the resolved CLI can't be
-    /// launched: for a managed agent point the user at this page's Install
-    /// button; otherwise flag the misconfigured <c>binaryPath</c>.
+    /// launched: for a managed agent without a custom CLI path point the user at
+    /// "Installed agent CLIs" under Settings → AI Providers; otherwise flag the path.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
-        => ManagedAgentCatalog.Find(provider.Type) is { } managed
-            ? $"{managed.DisplayName} isn't installed. Use this provider's \"Install\" button on the AI Provider page, then reopen the terminal."
-            : $"'{binaryPath}' was not found. Configure a valid binaryPath for this provider.";
+        => ManagedAgentCatalog.Find(provider.Type) is { } managed && AiProviderConfig.Parse(provider.Config).BinaryPath is null
+            ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" under Settings → AI Providers, then try again."
+            : $"'{binaryPath}' was not found. {LaunchRefusal.CustomCliPath(provider.Name)}";
 
     /// <summary>
     /// True when <paramref name="command"/> can actually be launched: an explicit
     /// path must exist, a bare command must be found on <c>PATH</c>.
     /// </summary>
-    private static bool CommandResolves(string command)
+    internal static bool CommandResolves(string command)
     {
         if (string.IsNullOrWhiteSpace(command))
             return false;

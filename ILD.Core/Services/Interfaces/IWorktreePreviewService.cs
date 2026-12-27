@@ -95,7 +95,8 @@ public enum PreviewTargetOutcome
 
     /// <summary>
     /// The hostname sits under the preview base but its label is not
-    /// <c>wi-{workItemId}</c> or <c>wi-{workItemId}-{serviceName}</c>.
+    /// <c>wi-{workItemId}</c>, <c>wi-{workItemId}-{serviceName}</c> or a service's
+    /// <c>hostname</c> somebody has.
     /// </summary>
     NotAPreviewHost,
 
@@ -313,7 +314,8 @@ public interface IWorktreePreviewService
     /// <c>"public": true</c> service, and <c>wi-{workItemId}-{serviceName}</c>
     /// addresses one service by name (service names may contain hyphens — the work
     /// item id is the digits immediately after <c>wi-</c>, so the split is
-    /// unambiguous).
+    /// unambiguous). Any other label addresses the running service that has it
+    /// as its <c>hostname</c>.
     /// <para>
     /// The whole chain lives here — label to work item to worktree to runtime to
     /// port — because every step has its own way of coming up empty and the caller

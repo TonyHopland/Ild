@@ -1,7 +1,10 @@
+using ILD.Data.DTOs;
+using ILD.Data.Stores.Interfaces;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -308,55 +311,21 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task CreateWorkItem_refuses_use_existing_branch_without_a_branch_name()
+    public async Task CreateWorkItem_refuses_the_default_branch_as_the_branch_name()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
 
         var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
         {
-            title = "no name",
+            title = "straight to main",
             description = "",
             repositoryId = repoId.ToString(),
-            useExistingBranch = true,
+            branchNameOverride = "main",
         }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-        Assert.Contains("useExistingBranch needs a branchNameOverride", await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task UpdateWorkItem_sets_and_leaves_use_existing_branch_alone()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = await SeedRunAsync(factory);
-
-        var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
-        {
-            Content = JsonContent.Create(new
-            {
-                title = "owned",
-                description = "",
-                repositoryId = repoId.ToString(),
-                branchNameOverride = "Planning",
-                useExistingBranch = true,
-            }),
-        };
-        create.ActAsRun(factory.Services, runId);
-        var createResp = await client.SendAsync(create, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
-        var itemId = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .RootElement.GetProperty("id").GetString();
-
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
-        Assert.True(detail.GetProperty("useExistingBranch").GetBoolean());
-
-        var titleOnly = await PutAsync(client, itemId!, runId, new { title = "renamed", description = "" });
-        Assert.True(titleOnly.GetProperty("useExistingBranch").GetBoolean());
-
-        var off = await PutAsync(client, itemId!, runId, new { title = "renamed", description = "", useExistingBranch = false });
-        Assert.False(off.GetProperty("useExistingBranch").GetBoolean());
+        Assert.Contains("default branch", await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     private async Task<JsonElement> PutAsync(HttpClient client, string itemId, Guid runId, object body)
@@ -406,6 +375,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
             });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
+        await factory.PutFromBeforeClaimsAsync(itemId, ILD.Core.Services.Remote.RemoteWorkItemStatus.Running);
 
         var put = await client.PutAsJsonAsync($"/api/v1/workitems/{itemId}", new
         {
@@ -841,6 +811,10 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         var client = await factory.CreateAuthenticatedClientAsync();
 
         var (runId, workItemId) = await SeedRunWithUsageAsync(factory);
+        // What an agent terminal used is part of the run's totals.
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().RecordAgentTerminalUsageAsync(
+                runId, Guid.NewGuid(), "a", [("s", new TokenUsage(5, 7, 0.5m))], DateTime.UtcNow, TestContext.Current.CancellationToken);
 
         var resp = await client.GetAsync($"/api/v1/agent/loop-runs?workItemId={workItemId}", TestContext.Current.CancellationToken);
         resp.EnsureSuccessStatusCode();
@@ -849,10 +823,10 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         Assert.Equal(1, arr.GetArrayLength());
         var run = arr[0];
         Assert.Equal(runId.ToString(), run.GetProperty("id").GetString());
-        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens.
-        Assert.Equal(1.0m, run.GetProperty("costUsd").GetDecimal());
-        Assert.Equal(100, run.GetProperty("inputTokens").GetInt64());
-        Assert.Equal(200, run.GetProperty("outputTokens").GetInt64());
+        // Two nodes contributed 0.25 + 0.75 USD and 30 + 70 = 100 input / 200 output tokens, the terminal 0.5 USD and 5 / 7.
+        Assert.Equal(1.5m, run.GetProperty("costUsd").GetDecimal());
+        Assert.Equal(105, run.GetProperty("inputTokens").GetInt64());
+        Assert.Equal(207, run.GetProperty("outputTokens").GetInt64());
     }
 
     [Fact]
@@ -1242,18 +1216,18 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         // 51 dependencies — one over the 50-id cap — so the array is bounded while
         // blockedByCount still reports the true total.
         const int depCount = 51;
+        var server = factory.Services.GetRequiredService<IWorkItemServerClient>();
+        var options = await factory.Services.GetRequiredService<IWorkItemServerOptionsResolver>()
+            .ResolveForRepositoryAsync(repoId, TestContext.Current.CancellationToken);
+        async Task<string> SeedAsync(string title, IReadOnlyList<string>? dependencies = null)
+            => (await server.CreateAsync(options,
+                new RemoteCreateWorkItemRequest { Title = title, RepositoryId = repoId, Dependencies = dependencies },
+                TestActors.Human, TestContext.Current.CancellationToken)).Id;
+
         var depIds = new List<string>();
         for (var i = 0; i < depCount; i++)
-            depIds.Add(await CreateAsync(client, $"dep-{i}-{repoId:N}", null, repoId));
-
-        var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
-        {
-            title = $"hub {repoId:N}",
-            description = "",
-            repositoryId = repoId.ToString(),
-            dependencies = depIds,
-        }, cancellationToken: TestContext.Current.CancellationToken);
-        create.EnsureSuccessStatusCode();
+            depIds.Add(await SeedAsync($"dep-{i}-{repoId:N}"));
+        await SeedAsync($"hub {repoId:N}", depIds);
 
         var arr = JsonDocument.Parse(await (await client.GetAsync("/api/v1/agent/workitems", TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
         var hub = arr.EnumerateArray().Single(e => e.GetProperty("title").GetString() == $"hub {repoId:N}");
@@ -1463,7 +1437,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         {
             Id = Guid.NewGuid(),
             UserId = "loop-editor-tester",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session",
@@ -1545,7 +1519,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
             {
                 Id = Guid.NewGuid(),
                 Name = "secret-repo",
-                CloneUrl = "https://example.invalid/repo.git",
+                CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
                 RemoteProviderId = provider.Id,
                 PreviewEnv = secret,
                 CreatedAt = DateTime.UtcNow,
@@ -1591,7 +1565,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         {
             Id = Guid.NewGuid(),
             Name = "repo",
-            CloneUrl = "https://example.invalid/repo.git",
+            CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
             DefaultIntakeStatus = intake,
             CreatedAt = DateTime.UtcNow,

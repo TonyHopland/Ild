@@ -1,5 +1,5 @@
 import { useCallback, useState, type CSSProperties } from "react";
-import { NavLink, useLocation } from "react-router";
+import { Link, NavLink, useLocation } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import { useNeedsYouCount } from "../hooks/useNeedsYou";
 import { NAV_ITEMS, ROUTES } from "../utils/constants";
@@ -13,7 +13,7 @@ import "./MobileNav.css";
 const TABS = NAV_ITEMS.flatMap((item) => (item.tab ? [{ ...item, label: item.tab }] : []));
 const MORE = NAV_ITEMS.filter((item) => !item.tab);
 
-/** The app menu as a sheet: the pages not on the tab bar, who is signed in, and Log out. */
+/** The app menu as a sheet: the pages not on the tab bar, the user's settings, and Log out. */
 export function MenuSheet({ onClose }: { onClose: () => void }) {
   const { user, logout } = useAuth();
   return (
@@ -28,10 +28,10 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
       </nav>
       <hr className="sheet-rule" />
       {user?.username && (
-        <div className="sheet-row sheet-row-static">
+        <Link to={ROUTES.USER_SETTINGS} className="sheet-row" onClick={onClose}>
           <Icon name="user" size={18} />
           {user.username}
-        </div>
+        </Link>
       )}
       <button
         type="button"

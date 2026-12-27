@@ -5,34 +5,86 @@ import {
   WorkItemPermissionState,
   WorkItemStatus,
 } from "../../types";
+import { holderElsewhere } from "../../utils/claim";
+import { branchHoldOf, startBlockOf } from "../../utils/labels";
 
 // Whether the footer offers to start a Ready item early, and whether a pull
 // request asks to be merged by hand. Plain rules the modal and the action
 // thread share, kept out of the components.
 
-/** Why an item waits on a person to merge its pull request. */
-export const PR_AWAITING_MERGE = "PR Awaiting Merge";
-
 /** Why an item waits on a person to say whether its pull request is opened (Open PR = Ask). */
 export const OPEN_PR_AWAITING_APPROVAL = "PR Awaiting Approval";
 
-/** The repository limit holding a Ready item back, or null when it is not held. */
+/**
+ * Whether a parked item waits for an answer: its run has an execution waiting on
+ * a person, whatever reason the server parked it for, so a reason added later
+ * keeps its answer buttons. Until the run's detail is read (`run` null, or still
+ * the one from before the run stopped), an item that lists answers is taken to
+ * wait for one.
+ */
+export function waitsForAnswer(
+  workItem: Pick<WorkItem, "humanFeedbackActions">,
+  run: Pick<LoopRun, "status" | "waitingRunNodeId"> | null,
+): boolean {
+  // The item is moved to Needs you before its run is parked.
+  return run && run.status !== LoopRunStatus.Running
+    ? !!run.waitingRunNodeId
+    : !!workItem.humanFeedbackActions;
+}
+
+/** Whether a person can still say which repository the item belongs to, queued or not. */
+export function asksWhichRepository(
+  workItem: Pick<WorkItem, "status" | "startBlock" | "claim">,
+): boolean {
+  return (
+    (workItem.startBlock?.kind === "noRepositoryAddress" ||
+      workItem.startBlock?.kind === "missingRepository") &&
+    workItem.status !== WorkItemStatus.Done &&
+    !holderElsewhere(workItem)
+  );
+}
+
+/** The repository limit holding a Ready item back, or null when it is not held or could not start anyway. */
 export function repositoryHoldOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold" | "startBlock" | "branchHold">,
 ): WorkItem["repositoryParallelismHold"] {
-  return workItem.status === WorkItemStatus.Ready
+  return workItem.status === WorkItemStatus.Ready &&
+    !startBlockOf(workItem) &&
+    !branchHoldOf(workItem)
     ? (workItem.repositoryParallelismHold ?? null)
+    : null;
+}
+
+/** The wait for a free slot, or null when the item is not held by it or something else is named first. */
+export function concurrencyHoldOf(
+  workItem: Pick<
+    WorkItem,
+    "status" | "concurrencyLimitHold" | "repositoryParallelismHold" | "startBlock" | "branchHold"
+  >,
+  schedulerPaused: boolean | undefined,
+): WorkItem["concurrencyLimitHold"] {
+  return workItem.status === WorkItemStatus.Ready &&
+    !startBlockOf(workItem) &&
+    !branchHoldOf(workItem) &&
+    !repositoryHoldOf(workItem) &&
+    !schedulerPaused
+    ? (workItem.concurrencyLimitHold ?? null)
     : null;
 }
 
 /**
  * The start the footer offers a Ready item: "anyway" past a repository limit
- * that holds it, "now" when only a paused scheduler does, otherwise none.
+ * that holds it, "now" when only a paused scheduler does, otherwise none. An
+ * item this ILD cannot start, or whose branch is in use, is offered none.
  */
 export function startOfferOf(
-  workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,
+  workItem: Pick<
+    WorkItem,
+    "status" | "repositoryParallelismHold" | "startBlock" | "branchHold" | "claim"
+  >,
   schedulerPaused: boolean | undefined,
 ): "anyway" | "now" | null {
+  if (startBlockOf(workItem) || branchHoldOf(workItem) || holderElsewhere(workItem)) return null;
   if (repositoryHoldOf(workItem)) return "anyway";
   return workItem.status === WorkItemStatus.Ready && schedulerPaused === true ? "now" : null;
 }

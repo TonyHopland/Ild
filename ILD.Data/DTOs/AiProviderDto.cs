@@ -2,6 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ILD.Data.DTOs;
 
+/// <summary>Unsaved settings, to see which entries no launch would be given.</summary>
+public class AiProviderNotUsedDto
+{
+    /// <summary>The stored provider they are for; null for a new one.</summary>
+    public Guid? Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Type { get; set; } = string.Empty;
+
+    public string? BaseUrl { get; set; }
+
+    public string? Settings { get; set; }
+}
+
 public class AiProviderDto
 {
     public string Id { get; set; } = string.Empty;
@@ -16,17 +31,14 @@ public class AiProviderDto
 
     // Optional at the DTO level. Some provider types (e.g. claude-code, which
     // authenticates via the locally-installed CLI's stored credentials) don't
-    // need a base URL or model. The controller enforces them for the types
-    // that do require them.
+    // need a base URL. The controller enforces it for the types that require it.
     [StringLength(512)]
     public string BaseUrl { get; set; } = string.Empty;
-
-    [StringLength(128)]
-    public string Model { get; set; } = string.Empty;
 
     [StringLength(4096)]
     public string? ApiKey { get; set; }
 
+    /// <summary>Of the first agent; only read on create.</summary>
     public bool IsDefault { get; set; }
 
     /// <summary>0 = unlimited.</summary>
@@ -36,25 +48,23 @@ public class AiProviderDto
     public string? Config { get; set; }
 
     /// <summary>
-    /// The UI-managed "Custom MCP servers (JSON)" value. Non-secret, so it is
-    /// surfaced to and accepted from the AI Providers form, as is
-    /// <see cref="ExtraArgs"/>; the rest of <see cref="Config"/> is not. The
-    /// controller folds it into <see cref="Config"/> on create/update, preserving
-    /// any other keys already stored there.
+    /// The CLI's own settings as one JSON object, under its own names, the model and MCP servers among them.
+    /// Null on update leaves them unchanged; blank clears them.
     /// </summary>
-    public string? CustomMcpServersJson { get; set; }
+    public string? Settings { get; set; }
 
     /// <summary>
-    /// The UI-managed "Extra CLI arguments" value, folded into <see cref="Config"/>
-    /// like <see cref="CustomMcpServersJson"/>. Null leaves it unchanged; blank clears it.
+    /// The UI-managed "Extra CLI arguments" value, folded into <see cref="Config"/>, which the controller keeps
+    /// any other keys of. Null leaves it unchanged; blank clears it.
     /// </summary>
     public string? ExtraArgs { get; set; }
 
-    /// <summary>The UI-managed "Custom OpenCode config (JSON)" value, folded into <see cref="Config"/> like <see cref="ExtraArgs"/>.</summary>
-    public string? OpencodeConfigJson { get; set; }
-
-    /// <summary>The provider's tags. Null on update leaves them unchanged.</summary>
+    /// <summary>Of the first agent; only read on create.</summary>
     public List<string>? Tags { get; set; }
+
+    /// <summary>The first agent's name; blank means the provider's. Only read on create.</summary>
+    [StringLength(128)]
+    public string? AgentName { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

@@ -183,10 +183,6 @@ public static class AgentIsolation
     /// credential <paramref name="credentials"/> signed for <paramref name="scope"/>, which the proxy requires and takes the launch's
     /// scope (its provider's list entries, its installer zone) from.
     /// </summary>
-    public static string? EgressProxyUrl(EgressCredentials credentials, LaunchScope scope)
-        => ResolveEgressProxyUrl(credentials, Environment.GetEnvironmentVariable(EgressProxyPortEnvVar), scope);
-
-    /// <inheritdoc cref="EgressProxyUrl"/>
     /// <param name="configuredPort">The configured port, or null/blank for no proxy. Explicit form for tests.</param>
     public static string? ResolveEgressProxyUrl(EgressCredentials credentials, string? configuredPort, LaunchScope scope)
         => ILD.Core.Services.Implementations.Network.EgressProxyOptions.Parse(configuredPort).ClientUrl(credentials, scope);

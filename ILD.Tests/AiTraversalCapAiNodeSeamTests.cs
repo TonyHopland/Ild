@@ -29,16 +29,15 @@ public class AiTraversalCapAiNodeSeamTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
 
         return new LoopEngineHarness(configure: services =>
         {
-            services.AddSingleton(providerStore.Object);
+            services.AddAgentLaunch(providerStore.Object);
             services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
             services.AddSingleton<IPromptRenderingService>(sp => new PromptRenderingService(
                 new PromptTemplateResolver(host: LocalRunHost.Shared), sp.GetRequiredService<IEventLogStore>(),

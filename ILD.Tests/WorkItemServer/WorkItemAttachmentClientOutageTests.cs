@@ -1,5 +1,6 @@
 using System.Net;
 using ILD.Core.Services.Remote;
+using ILD.Tests.Fakes;
 
 namespace ILD.Tests.WorkItemServer;
 
@@ -14,7 +15,7 @@ public sealed class WorkItemAttachmentClientOutageTests
     private static readonly Guid AttachmentId = Guid.NewGuid();
 
     private static (WorkItemServerClient Client, WorkItemServerOptions Options) Answering(HttpStatusCode status)
-        => (new WorkItemServerClient(new HttpClient(new FixedResponseHandler(status)) { BaseAddress = new Uri("http://workitem-server:8081") }),
+        => (WorkItemServerClients.Over(new HttpClient(new FixedResponseHandler(status)) { BaseAddress = new Uri("http://workitem-server:8081") }),
             new WorkItemServerOptions { BaseUrl = "http://workitem-server:8081", ApiKey = "k" });
 
     [Theory]
@@ -32,7 +33,8 @@ public sealed class WorkItemAttachmentClientOutageTests
     [Fact]
     public async Task A_delete_of_something_that_is_not_there_is_reported_as_not_found()
     {
-        var (client, options) = Answering(HttpStatusCode.NotFound);
+        var (_, options) = Answering(HttpStatusCode.NotFound);
+        var client = WorkItemServerClients.Over(new HttpClient(new NotFoundHandler(ofTheServer: true)));
 
         Assert.False(await client.DeleteAttachmentAsync(options, "42", AttachmentId, TestActors.Human, TestContext.Current.CancellationToken));
     }

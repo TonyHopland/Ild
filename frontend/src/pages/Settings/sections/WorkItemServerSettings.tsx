@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useSchedulerState } from "../../../hooks/useSchedulerState";
 import { workItemServerService } from "../../../services/auth";
+import { errorMessage } from "../../../utils/errorMessage";
 import { SettingRow } from "../controls";
 
 /** The one app-wide WorkItem Server connection the poller claims work from. */
@@ -14,6 +16,7 @@ export default function WorkItemServerSettings() {
   const [hasApiKey, setHasApiKey] = useState(false);
   const [pollIntervalSeconds, setPollIntervalSeconds] = useState(60);
   const [graceIntervalSeconds, setGraceIntervalSeconds] = useState(5);
+  const { serverProblem } = useSchedulerState();
 
   useEffect(() => {
     void loadConfig();
@@ -27,7 +30,7 @@ export default function WorkItemServerSettings() {
       setPollIntervalSeconds(config.pollIntervalSeconds ?? 60);
       setGraceIntervalSeconds(config.graceIntervalSeconds ?? 5);
     } catch (err) {
-      console.error("Failed to load WorkItem server config:", err);
+      console.error("Failed to load WorkItem Server config:", err);
     } finally {
       setIsLoading(false);
     }
@@ -51,7 +54,7 @@ export default function WorkItemServerSettings() {
       setApiKey("");
       setSavedMessage("Settings saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save settings.");
+      setError(errorMessage(err, "Failed to save settings."));
     } finally {
       setIsSaving(false);
     }
@@ -62,7 +65,7 @@ export default function WorkItemServerSettings() {
       <div className="settings-pane-header">
         <h2>WorkItem Server</h2>
         <p>
-          The standalone WorkItem server that ILD polls for work items. This is a single app-wide
+          The standalone WorkItem Server that ILD polls for work items. This is a single app-wide
           connection shared across all remote providers.
         </p>
       </div>
@@ -82,6 +85,11 @@ export default function WorkItemServerSettings() {
               {isSaving ? "Saving..." : "Save"}
             </button>
           </div>
+          {serverProblem && (
+            <p className="settings-error" role="alert">
+              Nothing new starts here. {serverProblem}
+            </p>
+          )}
           {error && <div className="settings-error">{error}</div>}
           {savedMessage && <div className="settings-success">{savedMessage}</div>}
           <SettingRow label="WorkItem Server URL" htmlFor="wiUrl">
@@ -104,7 +112,11 @@ export default function WorkItemServerSettings() {
               onChange={(e) => setApiKey(e.target.value)}
             />
           </SettingRow>
-          <SettingRow label="Poll Interval (seconds)" htmlFor="wiPoll">
+          <SettingRow
+            label="Check for new work every (seconds)"
+            help="How often ILD asks the WorkItem Server for Ready items."
+            htmlFor="wiPoll"
+          >
             <input
               id="wiPoll"
               type="number"
@@ -116,7 +128,11 @@ export default function WorkItemServerSettings() {
               style={{ width: "5rem" }}
             />
           </SettingRow>
-          <SettingRow label="Grace Interval (seconds)" htmlFor="wiGrace">
+          <SettingRow
+            label="Check while waiting for you every (seconds)"
+            help="Used instead while an item is Waiting for you."
+            htmlFor="wiGrace"
+          >
             <input
               id="wiGrace"
               type="number"

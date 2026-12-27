@@ -20,7 +20,7 @@ public static class AiToolCatalog
     public static readonly IReadOnlyList<string> ChatTools = [Read, Write, Execute, Ild];
 
     private static readonly AiToolDefinition IldTool =
-        new(Ild, "Ild", "Use ILD-specific tools such as work item and loop APIs.");
+        new(Ild, "ILD", "Use ILD-specific tools such as work item and loop APIs.");
 
     /// <summary>Workspace read/write/execute plus ILD's own tools, all on by default.</summary>
     public static readonly IReadOnlyList<AiToolDefinition> DefaultTools =

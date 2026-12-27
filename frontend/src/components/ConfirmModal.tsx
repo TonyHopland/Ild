@@ -6,6 +6,10 @@ interface ConfirmModalProps {
   message: string;
   /** What the action will affect, listed under the message. */
   items?: string[];
+  /** What else to know, under the list. */
+  notes?: string[];
+  /** Set while what the confirmation says is still being fetched. */
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   /** Label for the confirm button. Defaults to "Delete". */
@@ -19,6 +23,8 @@ export default function ConfirmModal({
   onConfirm,
   onCancel,
   items = [],
+  notes = [],
+  busy = false,
   confirmText = "Delete",
 }: ConfirmModalProps) {
   useEffect(() => {
@@ -44,7 +50,7 @@ export default function ConfirmModal({
         <div className="modal-header">
           <h2>{title}</h2>
         </div>
-        <div className="modal-body">
+        <div className="modal-body" aria-busy={busy}>
           <p>{message}</p>
           {items.length > 0 && (
             <ul>
@@ -53,12 +59,15 @@ export default function ConfirmModal({
               ))}
             </ul>
           )}
+          {notes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm}>
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={onConfirm}>
             {confirmText}
           </button>
         </div>

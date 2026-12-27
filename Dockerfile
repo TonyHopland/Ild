@@ -109,7 +109,7 @@ RUN existing_group="$(getent group "${ILD_GID}" | cut -d: -f1 || true)" && \
 
 # Coding agents (Pi, OpenCode, Claude Code) are intentionally NOT baked into
 # the image. They are installed on demand onto the persistent /data volume
-# from the AI Provider page (npm-based), so they can be updated without
+# from Settings → AI Providers (npm-based), so they can be updated without
 # rebuilding the image and survive redeploys; a run gets the same versions in
 # its container (docs/adr/0035-run-toolchains.md).
 #
@@ -230,9 +230,10 @@ ARG RUNNER_UID=10001
 # Pinned like Node and npm, so a new mise release cannot change the image without a commit. mise's apt repository
 # lists only its newest version, so apt cannot hold a pin: the .deb for the pinned version is downloaded from the
 # repository's pool and checked against the SHA-256 below, one per architecture. To bump, change the version and both sums.
-ARG MISE_VERSION=2026.12.6
-ARG MISE_SHA256_AMD64=f5cfc944a19267fee4470a042e4bb04cb61216e279485d1c36cb41b9c977f485
-ARG MISE_SHA256_ARM64=faaba60d553dc79e68a916ab2b2879b54bbf13ef0a63674597a89f4a28d1afff
+# Do not go back below 2026.12.15: older mise cannot install npm: tools when the toolchain store is on NFS.
+ARG MISE_VERSION=2026.12.15
+ARG MISE_SHA256_AMD64=c1ec0caaa8cb90e9786635d03b3e6142cda0f7535ba5e6cb324ecde67de8acd4
+ARG MISE_SHA256_ARM64=319aad30a4c41947e33b8847b00c25fb86ee240988f64f29822403e213c12539
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \
@@ -254,17 +255,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     mkdir -p /app /ild-run /ild-chat /opt/ild-tools /opt/ild-toolchains /opt/ild-repo-tools && chown ${RUNNER_UID}:${RUNNER_UID} /ild-run /ild-chat /opt/ild-tools /opt/ild-toolchains /opt/ild-repo-tools && chmod 0755 /ild-run /ild-chat
 # Chrome, for the chrome-devtools MCP server agents drive a browser with: it needs system libraries the store cannot
 # provide, so it is part of the image, at /opt/google/chrome/chrome where Puppeteer's stable channel looks. Google publishes
-# google-chrome-stable for amd64 and arm64 only. Its recommends are left out and fonts-liberation added back.
-# RUNNER_WITH_CHROME=0 builds the image without it.
+# google-chrome-stable for amd64 and arm64 only. Its recommends are left out, so the fonts are named here: text
+# (Liberation), emoji and symbols. runner-fonts.conf is the default for each generic family, which the added fonts
+# would otherwise leave to chance. RUNNER_WITH_CHROME=0 builds the image without Chrome or any of these.
 ARG RUNNER_WITH_CHROME=1
-RUN if [ "$RUNNER_WITH_CHROME" = "1" ]; then \
+RUN --mount=type=bind,source=runner-fonts.conf,target=/tmp/runner-fonts.conf \
+    if [ "$RUNNER_WITH_CHROME" = "1" ]; then \
       arch="$(dpkg --print-architecture)"; \
       case "$arch" in \
         amd64|arm64) \
           apt-get update && \
           wget -q -O /tmp/google-chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_${arch}.deb" && \
-          apt-get install -y --no-install-recommends /tmp/google-chrome.deb fonts-liberation && \
-          rm -f /tmp/google-chrome.deb && rm -rf /var/lib/apt/lists/* ;; \
+          apt-get install -y --no-install-recommends /tmp/google-chrome.deb fontconfig fonts-liberation fonts-noto-color-emoji fonts-symbola && \
+          rm -f /tmp/google-chrome.deb && rm -rf /var/lib/apt/lists/* && \
+          install -m 0644 /tmp/runner-fonts.conf /etc/fonts/local.conf && \
+          for font in 'sans\-serif=Liberation Sans' 'system\-ui=Liberation Sans' 'serif=Liberation Serif' 'monospace=Liberation Mono' 'emoji=Noto Color Emoji'; do \
+            got="$(fc-match -f '%{family}' "${font%%=*}")"; \
+            [ "$got" = "${font#*=}" ] || { echo "fc-match ${font%%=*} gives '$got', not '${font#*=}'" >&2; exit 1; }; \
+          done ;; \
         *) echo "Skipping Chrome: no upstream package for $arch" >&2 ;; \
       esac; \
     fi

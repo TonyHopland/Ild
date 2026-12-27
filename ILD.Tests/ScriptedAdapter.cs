@@ -14,7 +14,7 @@ internal sealed class CountingGateway : IModelGatewayRegistry
     public int Opened { get; private set; }
     public int Ended { get; private set; }
 
-    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
+    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, bool chat = false)
     {
         Opened++;
         return new ModelGatewayLease("token", apiUrl, () => Ended++);
@@ -25,8 +25,6 @@ internal sealed class CountingGateway : IModelGatewayRegistry
         grant = null;
         return GatewayTokenState.Unknown;
     }
-
-    public bool BlocksHost(Guid? providerId, string host) => false;
 }
 
 /// <summary>
@@ -95,6 +93,11 @@ internal sealed class ScriptedAdapter(IServiceScopeFactory scopes, CountingGatew
             Steps.Add(step);
             adapter.Journal.Add(step);
         }
+
+        protected override Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<string, long?>>(new Dictionary<string, long?>());
+
+        protected override Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct) => Task.FromResult(true);
 
         public override Task PrepareAsync()
         {

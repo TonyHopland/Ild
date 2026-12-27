@@ -123,11 +123,11 @@ public class CmdNodeExecutorTests : IDisposable
             });
 
         var run = RunAsync(ctx);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var grandchild = int.Parse(File.ReadAllText(pidFile).Trim());
         cancel.Cancel();
 
-        var outcomes = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var outcomes = await run.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         var fail = Assert.IsType<NodeOutcome.Fail>(Assert.Single(outcomes, o => o is NodeOutcome.Fail));
 
         // The node does not report finished until the shell has actually exited,
@@ -163,7 +163,7 @@ public class CmdNodeExecutorTests : IDisposable
     // until it is gone or a zombie. The deadline is only the failure path.
     private static async Task<bool> HasExitedAsync(int pid)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (DateTime.UtcNow < deadline)
         {
             string stat;

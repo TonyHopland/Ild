@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using ILD.Core.Services.Implementations;
@@ -380,8 +381,14 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
     private async Task DeleteChatAsync(Guid chatId, string scratch)
     {
         await using var db = _db.OnOwnConnection();
-        var chats = new ChatService(db, new ProviderStore(db), Mock.Of<IAgentAdapterRegistry>(), Mock.Of<IChatNotifier>(),
-            new ChatOptions { ScratchRoot = _dir }, new LoopRunStore(db), new ChatLoopScratchpad(), _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var chats = new ChatServiceBuilder(_db)
+        {
+            Context = db,
+            Providers = new ProviderStore(db),
+            Options = new ChatOptions { ScratchRoot = _dir },
+            LoopRuns = new LoopRunStore(db),
+            ChatClones = _chatClones,
+        }.Build();
 
         Assert.True(await chats.DeleteAsync("scheduler", chatId, Ct).WaitAsync(Ct));
         Assert.False(Directory.Exists(scratch));
@@ -405,7 +412,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
         };
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "scheduler", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            Id = Guid.NewGuid(), UserId = "scheduler", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
             ToolAllowlistCsv = "ild", ScratchPath = Path.Combine(_dir, "scratch"), ScheduleId = schedule.Id, CreatedAt = DateTime.UtcNow,
         };
         Directory.CreateDirectory(chat.ScratchPath);
@@ -462,7 +469,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
         }
     }
 
-    private static void CopyDirectory(string from, string to)
+    internal static void CopyDirectory(string from, string to)
     {
         foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
             Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));

@@ -2,6 +2,7 @@ using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -35,23 +36,28 @@ public sealed class RequestViewer
         var runIds = requests.Where(r => r.RequesterKind == RequesterKinds.Run).Select(r => r.RequesterId).Distinct().ToList();
         var chatIds = requests.Where(r => r.RequesterKind == RequesterKinds.Chat).Select(r => r.RequesterId).Distinct().ToList();
         var grantIds = requests.Where(r => r.RequesterKind == RequesterKinds.Grant).Select(r => r.RequesterId).Distinct().ToList();
-        var runs = await _db.LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.WorkItemId, ct);
+        var server = await _db.WorkItemServerIdAsync(ct);
+        var asking = _db.LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id));
+        var runs = await asking.OfServer(server).ToDictionaryAsync(r => r.Id, r => r.WorkItemId, ct);
+        var runsElsewhere = (await asking.Select(r => r.Id).ToListAsync(ct)).Where(id => !runs.ContainsKey(id)).ToHashSet();
         var chats = await _db.ChatSessions.AsNoTracking().Where(c => chatIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.UserId, ct);
         var grants = await _db.ExternalAgentGrants.AsNoTracking().Where(g => grantIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
-        var briefs = await BriefsAsync(WorkItemIdsOf(requests));
+        // A request of another server is shown without what the item with its number is called here.
+        var briefs = await BriefsAsync(WorkItemIdsOf([.. requests.Where(r => !r.IsOfAnotherServer(server))]));
         var templates = new TemplateReads(_templates);
         var views = new List<object>(requests.Count);
         foreach (var request in requests)
         {
             var requester = request.RequesterKind switch
             {
-                RequesterKinds.Run => new RequesterInfo(runs.GetValueOrDefault(request.RequesterId), null, null, runs.ContainsKey(request.RequesterId)),
+                RequesterKinds.Run => new RequesterInfo(runs.GetValueOrDefault(request.RequesterId), null, null, runs.ContainsKey(request.RequesterId), runsElsewhere.Contains(request.RequesterId)),
                 RequesterKinds.Chat => new RequesterInfo(null, chats.GetValueOrDefault(request.RequesterId), null, chats.GetValueOrDefault(request.RequesterId) == reader && reader is not null),
                 _ => new RequesterInfo(null, null, grants.GetValueOrDefault(request.RequesterId), false),
             };
-            var brief = request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
-            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title));
+            var here = !request.IsOfAnotherServer(server);
+            var brief = here && request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
+            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, here ? briefs : new Dictionary<string, WorkItemBrief>()), includeDocument, brief?.RepositoryId, brief?.Title, brief?.UnconfirmedRepositoryId));
         }
         return views;
     }

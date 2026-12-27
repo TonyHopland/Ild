@@ -14,8 +14,8 @@ public enum AnalyticsGranularity
 /// <summary>
 /// Filters for an analytics query. <see cref="From"/>/<see cref="To"/> bound the
 /// run start date, or the day a chat's usage was recorded (inclusive, UTC days);
-/// null means unbounded. <see cref="Provider"/> restricts to one agent provider
-/// (matched against the run's primary provider, or the provider of the chat's
+/// null means unbounded. <see cref="Provider"/> restricts to one agent
+/// (matched against the run's primary agent, or the agent of the chat's
 /// call); null means all. <see cref="Granularity"/> controls the time-series bucket size.
 /// </summary>
 public sealed record AnalyticsQuery(
@@ -97,8 +97,8 @@ public sealed record TemplateAnalyticsDetail(
     IReadOnlyList<TemplateNodeAnalytics> Nodes);
 
 /// <summary>
-/// Per-agent-provider cost/token/run rollup, chats' usage included; <c>TotalRuns</c>
-/// counts loop runs only. Provider is "(none)" for runs with no AI node.
+/// Per-agent cost/token/run rollup, chats' usage included; <c>TotalRuns</c>
+/// counts loop runs only. Provider, the agent's name, is "(none)" for runs with no AI node.
 /// </summary>
 public sealed record ProviderAnalytics(
     string Provider,

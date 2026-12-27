@@ -99,6 +99,26 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
     }
 
+    [Fact]
+    public async Task Dependents_answers_the_ids_and_titles_of_the_items_that_depend_on_one()
+    {
+        var c = AuthedClient();
+        async Task<string> CreateAsync(string title, params string[] dependencies)
+        {
+            var created = await c.PostAsJsonAsync("/workitems", new { title, dependencies }, TestContext.Current.CancellationToken);
+            return (await created.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("id").GetString()!;
+        }
+        var blocker = await CreateAsync("blocker");
+        var waiting = await CreateAsync("waiting", blocker);
+        await CreateAsync("unrelated", waiting);
+
+        var dependents = await c.GetFromJsonAsync<JsonElement>($"/workitems/{blocker}/dependents", TestContext.Current.CancellationToken);
+
+        var dependent = Assert.Single(dependents.EnumerateArray());
+        Assert.Equal(waiting, dependent.GetProperty("id").GetString());
+        Assert.Equal("waiting", dependent.GetProperty("title").GetString());
+    }
+
     private const string AllAsk = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""";
     private const string Mixed = """{"version":1,"permissions":{"openPr":"allow","merge":"ask","prComments":"allow","issueComments":"ask","createWorkItems":"allow"}}""";
 

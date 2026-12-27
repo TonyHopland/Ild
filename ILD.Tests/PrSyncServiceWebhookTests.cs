@@ -1,3 +1,5 @@
+using ILD.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -59,6 +61,7 @@ public class PrSyncServiceWebhookTests
                 LoopNodeId = loopNodeId,
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
+            Engine.RunsSignalSources(Runs.Object, Run);
             Runs.Setup(s => s.GetByPrUrlAsync(PrUrl)).ReturnsAsync(Run);
             Runs.Setup(s => s.GetActiveByWorkItemAsync(Run.WorkItemId)).ReturnsAsync(Run);
             Runs.Setup(s => s.GetRunNodeAsync(Run.Id, loopNodeId)).ReturnsAsync(RunNode);
@@ -88,7 +91,12 @@ public class PrSyncServiceWebhookTests
         }
 
         public PrSyncService Build() => new(
-            Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance);
+            Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance, Holds,
+            new ServiceCollection().AddScoped<IPrSyncService>(_ => Build()).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), claims: Claims);
+
+        public FakeClaims Claims { get; } = new();
+
+        public AgentTerminalHolds Holds { get; } = new();
 
         public Task HandleAsync(string eventName, string? comment = null, string? state = null)
             => Build().HandleWebhookAsync(new WebhookPayload(eventName, "repo-1", "7", PrUrl, comment, state));
@@ -99,6 +107,24 @@ public class PrSyncServiceWebhookTests
 
         public void VerifyNothingSignalled()
             => Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_merge_is_recorded_without_the_claim_but_does_not_finish_the_item(bool refused)
+    {
+        var h = new Harness { Run = { Status = LoopRunStatus.WaitingHuman, HumanFeedbackReason = HumanFeedbackReasons.NodeFailed } };
+        h.Runs.Setup(s => s.GetLatestByWorkItemAsync(h.Run.WorkItemId)).ReturnsAsync(h.Run);
+        h.Claims.Answer = FakeClaims.Not(refused);
+
+        var handled = await Record.ExceptionAsync(() => h.HandleAsync("pull_request.merged"));
+
+        // The sender of the webhook is told that it was not handled, so that it can be sent again.
+        Assert.Equal(refused ? null : typeof(WorkItemServerNoAnswerException), handled?.GetType());
+        h.WorkItems.Verify(m => m.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, PrUrl, It.IsAny<WorkItemActor>(), It.IsAny<DateTime?>()), Times.Once);
+        h.WorkItems.VerifyNoOtherCalls();
+        h.Engine.Verify(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Theory]
@@ -123,7 +149,7 @@ public class PrSyncServiceWebhookTests
         await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id, It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnRejected), true), Times.Once);
-        h.Runs.Verify(s => s.SetPrReviewCountedAtAsync(h.Run.Id, at), Times.Once);
+        Assert.Equal(at, h.Run.PrReviewCountedAt);
     }
 
     [Fact]
@@ -224,7 +250,7 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.VerifySignalled(LoopOutputs.OnMerged);
     }
 
@@ -238,7 +264,7 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.VerifyNothingSignalled();
         h.Poller.Verify(p => p.Pulse(), Times.Never);
     }
@@ -258,8 +284,8 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
-        h.Runs.Verify(s => s.SetPrMergedAsync(currentRun.Id), Times.Never);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(It.IsAny<string>(), currentRun.Id, It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Never);
         h.WorkItems.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
         Assert.False(currentRun.IsPrMerged);
@@ -278,8 +304,24 @@ public class PrSyncServiceWebhookTests
 
         await h.HandleAsync("pull_request.merged", state: "merged");
 
-        h.Runs.Verify(s => s.SetPrMergedAsync(h.Run.Id), Times.Once);
+        h.WorkItems.Verify(s => s.RecordMergeAsync(h.Run.WorkItemId, h.Run.Id, h.Run.PrUrl!, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()), Times.Once);
         h.WorkItems.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), "wi-1", RemoteWorkItemStatus.Done,
             It.IsAny<string?>(), It.IsAny<string?>(), h.Run.Id, It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_webhook_that_arrives_while_an_agent_terminal_is_open_is_handled_once_it_closes()
+    {
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", DateTime.UtcNow);
+        var pulsed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Poller.Setup(p => p.Pulse()).Callback(() => pulsed.TrySetResult());
+        var terminal = h.Holds.TryOpen(h.Run.Id)!;
+
+        await h.HandleAsync("pull_request.rejected", "rename the flag", "changes_requested");
+        h.Engine.VerifyNoOtherCalls();
+        terminal.Dispose();
+
+        await pulsed.Task.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        h.VerifySignalled(LoopOutputs.OnRejected);
     }
 }

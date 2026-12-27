@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 
@@ -21,11 +22,23 @@ public sealed class WorkItemView
     public string? HumanFeedbackActions { get; set; }
 
     /// <summary>
-    /// How this work item overrides the AI provider its AI nodes run against,
-    /// and which provider the override targets. Read by the AI node executor.
+    /// How this work item overrides the AI agent its AI nodes run against,
+    /// and which agent the override targets. Read by the AI node executor.
     /// </summary>
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }
+
+    /// <summary>The name of the agent the override targets, which is what says which one it is (ADR-0058): <see cref="AiProviderOverrideId"/> is null when this ILD lacks it.</summary>
+    public string? AgentName { get; set; }
+
+    /// <summary>The override targets an agent this ILD lacks or, on an item from before names, cannot name.</summary>
+    public bool AgentIsMissing { get; set; }
+
+    [JsonIgnore]
+    public AiAgentOverride AgentOverride => new(AiProviderOverride, AiProviderOverrideId, AgentIsMissing);
+
+    /// <summary>The name of the loop the item runs (ADR-0058); null until the item is queued or its tags change.</summary>
+    public string? LoopName { get; set; }
 
     /// <summary>
     /// The branch every run of this item checks out, used verbatim with no
@@ -45,14 +58,7 @@ public sealed class WorkItemView
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// When true, <see cref="BranchNameOverride"/> names a branch that already
-    /// exists on origin, and the item's runs check it out and push to it rather
-    /// than refusing the name as taken. Pinned onto each run at creation.
-    /// </summary>
-    public bool UseExistingBranch { get; set; }
-
-    /// <summary>
-    /// The issue this work item is linked to, on the provider of its repository, or null. Stored with the work item on the WorkItem server
+    /// The issue this work item is linked to, or null. Stored with the work item on the WorkItem server
     /// (ADR-0046).
     /// </summary>
     public string? IssueUrl { get; set; }
@@ -65,6 +71,15 @@ public sealed class WorkItemView
     /// branch overrides never retroactive: see <see cref="RunRepositoryId"/>.
     /// </summary>
     public Guid? RepositoryId { get; set; }
+
+    /// <summary>The repository an item from before addresses names by id, until a person confirms it; only filters go by it.</summary>
+    public Guid? UnconfirmedRepositoryId { get; set; }
+
+    /// <summary>The address of the item's repository, which is what says which one it is (ADR-0057); null when it has none.</summary>
+    public string? RepositoryAddress { get; set; }
+
+    /// <summary>Why this ILD cannot start the item, or null: it cannot tell the item's repository, which leaves <see cref="RepositoryId"/> null, or lacks its loop or AI agent.</summary>
+    public WorkItemStartBlock? StartBlock { get; set; }
 
     // Engine-only fields (from LoopRun)
 
@@ -82,6 +97,10 @@ public sealed class WorkItemView
         set => _runRepositoryId = value;
     }
     private Guid? _runRepositoryId;
+
+    /// <summary>The repository whose providers the linked issue is matched against first: the item's, or its run's while this ILD cannot tell the item's.</summary>
+    [JsonIgnore]
+    public Guid? IssueRepositoryId => RepositoryId ?? RunRepositoryId;
 
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }
@@ -105,12 +124,20 @@ public sealed class WorkItemView
     public string? HumanFeedbackReason { get; set; }
 
     /// <summary>
-    /// Why the item waits on a person when no run says so: a start that failed
-    /// before its run existed, or a manual move to HumanFeedback with no live
-    /// run. Null once a run starts. Kept on this ILD instance, not the server.
+    /// Why the item waits on a person when no run here says so: a start that failed
+    /// before its run existed, a manual move to HumanFeedback with no live run, or what
+    /// another ILD's run waits for. Null once a run starts here.
     /// </summary>
     public string? StatusReason { get; set; }
+
+    /// <summary>When this ILD gave <see cref="StatusReason"/>; null when another did.</summary>
     public DateTime? StatusReasonAt { get; set; }
+
+    /// <summary>
+    /// Which ILD works on the item; null from a server without claims. While another one holds it, and after it stopped
+    /// answering, everything this view takes from a run of this ILD is left out.
+    /// </summary>
+    public WorkItemClaimView? Claim { get; set; }
 
     public Guid? CurrentLoopRunId { get; set; }
 
@@ -172,6 +199,15 @@ public sealed class WorkItemView
     public RepositoryParallelismHold? RepositoryParallelismHold { get; set; }
 
     /// <summary>
+    /// Set on a Ready item the latest scheduler pass left in Ready because this
+    /// instance had no free slot; null for every other item.
+    /// </summary>
+    public ConcurrencyLimitHold? ConcurrencyLimitHold { get; set; }
+
+    /// <summary>Set on a Ready item that could not be claimed because another claimed item works on its branch; null for every other item.</summary>
+    public BranchHold? BranchHold { get; set; }
+
+    /// <summary>
     /// True while the run host is making the run's container or pod, before the
     /// first command can run in it. A display state derived on this instance; it
     /// is not a work item status and never reaches the WorkItem Server.
@@ -207,9 +243,9 @@ public sealed record WorkItemPullRequest(
     DateTime? CreatedAt);
 
 /// <summary>
-/// Badge-relevant subset of a <see cref="RemotePrSnapshot"/>, projected onto a
-/// work item so the taskboard card can show a PR's CI verdict, review decision,
-/// and mergeability without carrying the full snapshot (body, conversation).
+/// What a list needs of a <see cref="RemotePrSnapshot"/>, projected onto a work item without
+/// the full snapshot (body, conversation): the CI verdict, review decision and mergeability a
+/// badge shows, and why <see cref="PrMergeGate"/> would refuse a merge, which Needs you labels by.
 /// </summary>
 public sealed record WorkItemPrStatus(
     string State,
@@ -218,9 +254,10 @@ public sealed record WorkItemPrStatus(
     string? MergeableState,
     RemotePrCiStatus Ci,
     bool Approved,
-    bool ChangesRequested)
+    bool ChangesRequested,
+    string? MergeRefusal)
 {
-    /// <summary>The badge subset of <paramref name="snapshot"/>; null when there is no snapshot.</summary>
+    /// <summary>The status of <paramref name="snapshot"/>; null when there is no snapshot.</summary>
     public static WorkItemPrStatus? From(RemotePrSnapshot? snapshot)
         => snapshot is null
             ? null
@@ -231,5 +268,6 @@ public sealed record WorkItemPrStatus(
                 snapshot.MergeableState,
                 snapshot.Ci,
                 snapshot.Approved,
-                snapshot.ChangesRequested);
+                snapshot.ChangesRequested,
+                PrMergeGate.Refusal(snapshot));
 }

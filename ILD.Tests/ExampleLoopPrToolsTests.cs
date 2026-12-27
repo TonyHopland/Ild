@@ -164,24 +164,58 @@ public class ExampleLoopPrToolsTests
     /// <summary>The most room a node takes in the editor, measured from its position.</summary>
     private const int NodeWidth = 170, NodeHeight = 70;
 
+    /// <summary>The size of a collapsed group's box (COLLAPSED_GROUP_SIZE in the editor).</summary>
+    private const int BoxWidth = 240, BoxHeight = 108;
+
     [Theory]
     [InlineData("Develop.json")]
     [InlineData("Prototype.json")]
     [InlineData("Q&A.json")]
-    public void No_two_nodes_of_a_shipped_loop_overlap(string file)
+    public void No_two_nodes_or_collapsed_boxes_of_a_shipped_loop_overlap(string file)
     {
         using var doc = Loop(file);
+        // A collapsed group is one box standing where its members were, so the
+        // loop is laid out around the boxes. Its members are never shown beside
+        // another group's, and opening a group makes room around it; what must
+        // hold is that the members of one group, and the nodes in none, are apart.
         var placed = doc.RootElement.GetProperty("nodes").EnumerateArray()
-            .Select(n => (Label: n.GetProperty("label").GetString(), Pos: n.GetProperty("config").GetProperty("__pos")))
-            .Select(n => (n.Label, X: n.Pos.GetProperty("x").GetDouble(), Y: n.Pos.GetProperty("y").GetDouble()))
+            .Select(n => (
+                Label: n.GetProperty("label").GetString()!,
+                Group: n.GetProperty("config").TryGetProperty("__group", out var g) ? g.GetProperty("id").GetString() : null,
+                Collapsed: n.GetProperty("config").TryGetProperty("__group", out var c) && c.GetProperty("collapsed").GetBoolean(),
+                Pos: n.GetProperty("config").GetProperty("__pos")))
+            .Select(n => (n.Label, n.Group, n.Collapsed, X: n.Pos.GetProperty("x").GetDouble(), Y: n.Pos.GetProperty("y").GetDouble()))
             .ToList();
 
         var overlapping = placed.SelectMany((a, i) => placed.Skip(i + 1)
+                .Where(b => a.Group == b.Group)
                 .Where(b => Math.Abs(a.X - b.X) < NodeWidth && Math.Abs(a.Y - b.Y) < NodeHeight)
                 .Select(b => $"{a.Label} and {b.Label}"))
             .ToList();
 
         Assert.Empty(overlapping);
+
+        // What is drawn while groups are collapsed: one box per collapsed group,
+        // centred on its members, beside the nodes that are in no group.
+        var shown = placed.Where(n => n.Group is null)
+            .Select(n => (Name: n.Label, Left: n.X, Top: n.Y, Right: n.X + NodeWidth, Bottom: n.Y + NodeHeight))
+            .Concat(placed.Where(n => n.Group is not null && n.Collapsed).GroupBy(n => n.Group).Select(members =>
+            {
+                var left = members.Min(m => m.X);
+                var top = members.Min(m => m.Y);
+                var centreX = (left + members.Max(m => m.X + NodeWidth)) / 2;
+                var centreY = (top + members.Max(m => m.Y + NodeHeight)) / 2;
+                return (Name: $"group {members.Key}", Left: centreX - BoxWidth / 2, Top: centreY - BoxHeight / 2,
+                    Right: centreX + BoxWidth / 2, Bottom: centreY + BoxHeight / 2);
+            }))
+            .ToList();
+
+        var colliding = shown.SelectMany((a, i) => shown.Skip(i + 1)
+                .Where(b => a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom)
+                .Select(b => $"{a.Name} and {b.Name}"))
+            .ToList();
+
+        Assert.Empty(colliding);
     }
 
     [Fact]

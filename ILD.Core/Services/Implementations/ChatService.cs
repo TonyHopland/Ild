@@ -10,6 +10,7 @@ using ILD.Data.Analytics;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -48,17 +49,18 @@ public sealed class ChatService : IChatService
     private readonly ILoopRunStore _runs;
     private readonly IChatLoopScratchpad _loopScratchpad;
     private readonly ChatCloneCoordinator _chatClones;
-    private readonly IWorkItemManager? _workItems;
+    private readonly IWorkItemManager _workItems;
     private readonly ILogger<ChatService> _log;
-    private readonly IChatTitleScheduler? _titles;
-    private readonly IChatScheduleNotifier? _schedules;
+    private readonly IChatTitleScheduler _titles;
+    private readonly IChatScheduleNotifier _schedules;
     private readonly ClaudeProjectFolders _claudeProjects;
-    private readonly IEgressPolicy? _egressPolicy;
+    private readonly IEgressPolicy _egressPolicy;
 
     private readonly IRunChatFolders _runHost;
-    private readonly IAgentTokenService? _agentTokens;
+    private readonly IAgentTokenService _agentTokens;
     private readonly ChatPreparations _preparations;
-    private readonly IChatFollowService? _follows;
+    private readonly IChatFollowService _follows;
+    private readonly IAiUsageLeases _leases;
 
     public ChatService(
         AppDbContext db,
@@ -70,18 +72,21 @@ public sealed class ChatService : IChatService
         IChatLoopScratchpad loopScratchpad,
         ChatCloneCoordinator chatClones,
         IRunChatFolders runHost,
-        IWorkItemManager? workItems = null,
-        ILogger<ChatService>? log = null,
-        IChatTitleScheduler? titles = null,
-        IChatScheduleNotifier? schedules = null,
-        ClaudeProjectFolders? claudeProjects = null,
-        IEgressPolicy? egressPolicy = null,
-        IAgentTokenService? agentTokens = null,
-        ChatPreparations? preparations = null,
-        IChatFollowService? follows = null)
+        IWorkItemManager workItems,
+        IChatTitleScheduler titles,
+        IChatScheduleNotifier schedules,
+        ClaudeProjectFolders claudeProjects,
+        IEgressPolicy egressPolicy,
+        IAgentTokenService agentTokens,
+        ChatPreparations preparations,
+        IChatFollowService follows,
+        IAiUsageLeases leases,
+        // Optional: diagnostics only, no rule depends on it.
+        ILogger<ChatService>? log = null)
     {
+        _leases = leases;
         _follows = follows;
-        _preparations = preparations ?? new ChatPreparations(notifier);
+        _preparations = preparations;
         _runHost = runHost;
         _agentTokens = agentTokens;
         _db = db;
@@ -96,7 +101,7 @@ public sealed class ChatService : IChatService
         _log = log ?? NullLogger<ChatService>.Instance;
         _titles = titles;
         _schedules = schedules;
-        _claudeProjects = claudeProjects ?? ClaudeProjectFolders.ForProcess();
+        _claudeProjects = claudeProjects;
         _egressPolicy = egressPolicy;
     }
 
@@ -104,6 +109,9 @@ public sealed class ChatService : IChatService
     {
         // Lightweight history rows only — no transcripts. Newest activity first so
         // the most recently used chats top the list.
+        var server = await _db.WorkItemServerIdAsync(ct);
+        var requests = _db.Requests.OfServer(server);
+        var follows = _db.ChatFollowedWorkItems.OfServer(server);
         return await _db.ChatSessions.AsNoTracking()
             .Where(c => c.UserId == userId)
             .OrderByDescending(c => c.UpdatedAt ?? c.CreatedAt)
@@ -119,9 +127,9 @@ public sealed class ChatService : IChatService
                 c.Schedule != null ? c.Schedule.Name : null,
                 IsBusy: false,
                 Permissions: c.Permissions,
-                NeedsYou: _db.Requests.Any(r =>
+                NeedsYou: requests.Any(r =>
                     r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending),
-                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id),
+                FollowedCount: follows.Count(f => f.ChatSessionId == c.Id),
                 OverrideWorkItemPermissions: c.OverrideWorkItemPermissions))
             .ToListAsync(ct);
     }
@@ -256,7 +264,7 @@ public sealed class ChatService : IChatService
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         // A narrower scope, or an item taken off the list, may leave follows the chat can no longer hold (ADR-0043).
-        if (_follows is not null && (newPermissions is not null || remove.Count > 0))
+        if (newPermissions is not null || remove.Count > 0)
             await _follows.DropUncoveredAsync(sessionId, ct);
         await _notifier.SettingsChangedAsync(userId, sessionId);
         return true;
@@ -291,7 +299,7 @@ public sealed class ChatService : IChatService
             .ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
 
-        var selected = await _db.ActorSelectedWorkItems.AsNoTracking()
+        var selected = await (await _db.ActorSelectedWorkItems.AsNoTracking().OfThisServerAsync(_db, ct))
             .Where(i => i.ChatSessionId == session.Id)
             .OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
             .ToListAsync(ct);
@@ -300,10 +308,13 @@ public sealed class ChatService : IChatService
             .OrderBy(c => c.At)
             .ToListAsync(ct);
 
+        var agentMissing = !await _db.AiAgents.AnyAsync(a => a.Id == session.AiAgentId, ct);
         return ToView(session, messages) with
         {
+            AgentMissing = agentMissing,
+            AgentReplaceable = agentMissing && _registry.GetTraits(session.ProviderType).SupportsSessionResume,
             SelectedItems = await ItemViewsAsync(selected.Select(i => i.WorkItemId).ToList()),
-            FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
+            FollowedItems = await _follows.ListAsync(session.Id, ct),
             SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
         };
     }
@@ -314,6 +325,43 @@ public sealed class ChatService : IChatService
     public Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default)
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
+    // Only a provider type that resumes a session can carry a chat on with another agent.
+    private string AgentDeletedMessage(string providerType)
+        => _registry.GetTraits(providerType).SupportsSessionResume
+            ? "This chat's agent has been deleted. Pick another agent to carry on, or start a new chat."
+            : "This chat's agent has been deleted. Start a new chat.";
+
+    public async Task<string?> AgentMissingMessageAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var type = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && !_db.AiAgents.Any(a => a.Id == c.AiAgentId))
+            .Select(c => c.ProviderType)
+            .FirstOrDefaultAsync(ct);
+        return type is null ? null : AgentDeletedMessage(type);
+    }
+
+    public async Task<bool> ReplaceAgentAsync(string userId, Guid sessionId, Guid agentId, CancellationToken ct = default)
+    {
+        var session = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && c.UserId == userId)
+            .Select(c => new { c.AiAgentId, c.ProviderType })
+            .FirstOrDefaultAsync(ct);
+        if (session is null) return false;
+        if (await AgentMissingMessageAsync(sessionId, ct) is null)
+            throw new InvalidOperationException("A chat keeps its agent for as long as the agent exists.");
+        var agent = await _providers.ReadAiAgentAsync(agentId)
+            ?? throw new InvalidOperationException("That agent no longer exists.");
+        if (!string.Equals(agent.AiProvider!.Type, session.ProviderType, StringComparison.OrdinalIgnoreCase)
+            || !_registry.GetTraits(session.ProviderType).SupportsSessionResume)
+            throw new InvalidOperationException("This chat cannot continue on that agent. Start a new chat.");
+
+        await _db.ChatSessions
+            .Where(c => c.Id == sessionId && c.AiAgentId == session.AiAgentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.AiAgentId, agentId), ct);
+        await _notifier.SettingsChangedAsync(userId, sessionId);
+        return true;
+    }
+
     public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, CancellationToken ct = default)
         => StartAsync(userId, aiProviderId, repositories, ActorPermissions.ForNewChat(), null, false, ct);
 
@@ -323,8 +371,9 @@ public sealed class ChatService : IChatService
     {
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
-        var provider = await _providers.GetAiProviderByIdAsync(aiProviderId)
-            ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
+        var agent = await _providers.GetAiAgentByIdAsync(aiProviderId)
+            ?? throw new InvalidOperationException($"AI agent {aiProviderId} not found");
+        var provider = agent.AiProvider!;
 
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
@@ -341,7 +390,7 @@ public sealed class ChatService : IChatService
         {
             Id = id,
             UserId = userId,
-            AiProviderId = provider.Id,
+            AiAgentId = agent.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
             Permissions = permissions.Copy(),
@@ -417,9 +466,31 @@ public sealed class ChatService : IChatService
         // Whoever sends has seen the chat up to their own message, so only a reply
         // landing after it can make the chat unread. That can clear a dot another of
         // the owner's windows is showing, so a raise hints like a mark-read does.
-        if (await RaiseReadMarkerAsync(session.UserId, chatSessionId, userEntry.Sequence, ct))
+        if (await RaiseReadMarkerAsync(session.UserId, chatSessionId, userEntry.Sequence, CancellationToken.None))
             await _notifier.UnreadChangedAsync(session.UserId, chatSessionId);
         await _notifier.MessageAppendedAsync(chatSessionId, turnId, ToView(userEntry));
+
+        // Claimed before the wait, so that the agent of an accepted turn is not deleted under it.
+        AiAgentLaunch? begun;
+        try
+        {
+            begun = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
+                ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
+                : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, string.Empty, interrupted: true, session.CurrentSessionId, ct);
+            return;
+        }
+        catch (Exception ex)
+        {
+            var reason = $"The chat's agent could not be started: {ex.Message}";
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, reason, interrupted: false, session.CurrentSessionId, ct);
+            await EndScheduledFiringAsync(session, turnId, reason);
+            return;
+        }
+        using var launch = begun;
 
         try
         {
@@ -433,26 +504,28 @@ public sealed class ChatService : IChatService
         catch (IOException ex)
         {
             var reason = $"The chat's container could not be prepared: {ex.Message}";
-            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {reason}", interrupted: false, newSessionId: null, ct);
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, reason, interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, reason);
             return;
         }
 
         if (PredatesContainersException.Applies(_runHost, session.ScratchPath))
         {
-            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, $"[chat-error] {PredatesContainersException.Text}", interrupted: false, newSessionId: null, ct);
+            await FinalizeAssistantAsync(session, turnId, nextSeq + 1, PredatesContainersException.Text, interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, PredatesContainersException.Text);
             return;
         }
 
-        var provider = await _providers.GetAiProviderByIdAsync(session.AiProviderId);
-        if (provider is null)
+        if (launch is null)
         {
+            var deleted = AgentDeletedMessage(session.ProviderType);
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] AI provider {session.AiProviderId} is no longer configured.", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, $"AI provider {session.AiProviderId} is no longer configured.");
+                deleted, interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, deleted);
             return;
         }
+        var agent = launch.Agent;
+        var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
 
         IAgentAdapter adapter;
         try
@@ -462,7 +535,7 @@ public sealed class ChatService : IChatService
         catch (Exception ex)
         {
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] no adapter for provider type '{provider.Type}': {ex.Message}", interrupted: false, newSessionId: null, ct);
+                $"No adapter for provider type '{provider.Type}': {ex.Message}", interrupted: false, newSessionId: null, ct);
             await EndScheduledFiringAsync(session, turnId, $"No adapter for provider type '{provider.Type}': {ex.Message}");
             return;
         }
@@ -491,7 +564,7 @@ public sealed class ChatService : IChatService
             await BuildChatContextAsync(openWorkItemId, loopEditor, tools, session.ScratchPath);
 
         WorkItemView? openItem = null;
-        if (!string.IsNullOrWhiteSpace(openWorkItemId) && _workItems is not null)
+        if (!string.IsNullOrWhiteSpace(openWorkItemId))
         {
             try { openItem = await _workItems.GetWorkItemAsync(openWorkItemId); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _log.LogWarning(ex, "The open work item {WorkItemId} could not be read for the permissions block", openWorkItemId); }
@@ -538,14 +611,14 @@ public sealed class ChatService : IChatService
             ForkFromSessionId: null,
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
-            NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
+            NetworkMode: await _egressPolicy.LaunchModeAsync(CancellationToken.None),
             ToolGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;
         try
         {
-            agentToken = _agentTokens is null ? null : await _agentTokens.IssueAsync(AgentTokenSource.Chat, session.Id, ct: ct);
+            agentToken = await _agentTokens.IssueAsync(AgentTokenSource.Chat, session.Id, ct: ct);
             result = await adapter.ExecuteAsync(agentCtx with { AgentApiToken = agentToken?.Token });
         }
         catch (OperationCanceledException)
@@ -554,12 +627,12 @@ public sealed class ChatService : IChatService
         }
         catch (Exception ex)
         {
-            result = NodeExecutionResult.Fail($"[chat-error] {ex.Message}");
+            result = NodeExecutionResult.Fail(ex.Message);
         }
         finally
         {
             if (agentToken is not null)
-                await _agentTokens!.RevokeAsync(agentToken.TokenId, CancellationToken.None);
+                await _agentTokens.RevokeAsync(agentToken.TokenId, CancellationToken.None);
         }
 
         var interrupted = ct.IsCancellationRequested;
@@ -569,7 +642,7 @@ public sealed class ChatService : IChatService
         else if (result.Success)
             content = string.IsNullOrEmpty(result.Output) ? streamed.ToString() : result.Output!;
         else
-            content = !string.IsNullOrWhiteSpace(result.Output) ? result.Output! : $"[chat-error] {result.Error}";
+            content = AdapterFailureText.WithoutCliTag(!string.IsNullOrWhiteSpace(result.Output) ? result.Output : result.Error) ?? string.Empty;
 
         // This turn's OWN binding, which is not the same thing as the session the
         // turn ends on: newSessionId below falls back to the binding we were already
@@ -589,18 +662,18 @@ public sealed class ChatService : IChatService
             session.DeliveredBriefings = SessionBriefings.Record(
                 session.DeliveredBriefings, SessionBriefings.LoopAuthoring, boundThisTurn);
 
-        // An interrupted turn's usage still counts: the provider billed what it ran.
-        (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, provider.Name) : null;
+        // An interrupted or failed turn's usage still counts: the provider billed what it ran.
+        (TokenUsage, string)? spent = result.Usage is { HasData: true } usage ? (usage, agent.Name) : null;
         await FinalizeAssistantAsync(session, turnId, nextSeq + 1, content, interrupted, newSessionId, ct, spent);
 
         // A stopped turn is recorded by whoever started it, which the runner tells.
         if (!interrupted)
-            await EndScheduledFiringAsync(session, turnId, result.Success ? null : result.Error ?? "The agent failed.");
+            await EndScheduledFiringAsync(session, turnId, result.Success ? null : AdapterFailureText.WithoutCliTag(result.Error) ?? "The agent failed.");
 
         // Whether the turn succeeded is known only here: a failed turn's reply may be
         // stored as the CLI's output, indistinguishable from an answer. Not awaited: a
         // title model never holds up the turn.
-        if (_titles is not null && !interrupted && result.Success && await MayTitleAsync(session.Id))
+        if (!interrupted && result.Success && await MayTitleAsync(session.Id))
             _ = _titles.Schedule(session.Id, openWorkItemId, nextSeq + 1);
     }
 
@@ -791,8 +864,7 @@ public sealed class ChatService : IChatService
         // is cleared too, but never holds the delete up.
         await _preparations.SettleAsync(session.Id);
         await AgentRunFiles.DeleteAsync(session.Id, ct);
-        if (_agentTokens is not null)
-            await _agentTokens.RevokeAllForAsync(AgentTokenSource.Chat, session.Id, ct);
+        await _agentTokens.RevokeAllForAsync(AgentTokenSource.Chat, session.Id, ct);
 
         // Messages and adapter snapshots cascade-delete and schedule firings unlink
         // via their FKs; the usage moves into the analytics archive in the same
@@ -901,7 +973,7 @@ public sealed class ChatService : IChatService
         var ended = await running.ExecuteUpdateAsync(s => s
             .SetProperty(f => f.Outcome, outcome)
             .SetProperty(f => f.Reason, reason), CancellationToken.None);
-        if (ended > 0 && _schedules is not null)
+        if (ended > 0)
             await _schedules.SchedulesChangedAsync(session.UserId, scheduleId.Value);
     }
 
@@ -940,7 +1012,7 @@ public sealed class ChatService : IChatService
         => new(
             session.Id,
             session.Name,
-            session.AiProviderId,
+            session.AiAgentId,
             session.ProviderType,
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,

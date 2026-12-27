@@ -1,5 +1,4 @@
 using ILD.Tests.Fakes;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -375,14 +374,11 @@ public class WorkItemsControllerDiffBaseTests
             .ReturnsAsync((string _, string path, string content, string? __, WorktreeDiffRange? ___) => WorktreeFileWriteResult.Saved(
                 new WorktreeFileContentResponse { Path = path, ChangeStatus = "modified", Content = content }));
 
-        var mgr = new WorkItemManager(
-            repoManager.Object,
-            db.Providers,
-            eventLog.Object,
-            db.LoopRuns,
-            db.ServerClient,
-            db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        var mgr = new WorkItemManagerBuilder(db)
+        {
+            RepoManager = repoManager.Object,
+            EventLog = eventLog.Object,
+        }.Build();
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id);
         // Editing is only offered while the item waits on a human, so that is
@@ -407,7 +403,7 @@ public class WorkItemsControllerDiffBaseTests
         db.Context.SaveChanges();
 
         var branchNames = new Mock<IBranchNameOverrideService>();
-        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BranchNameVerdict.Usable);
 
         var controller = TestActors.SignedIn(new WorkItemsController(

@@ -40,7 +40,6 @@ const workItem: WorkItem = {
   currentLoopRunId: null,
   latestLoopRunId: null,
   dependencyIds: [],
-  dependentIds: [],
 };
 
 function entry(overrides: Partial<WorkItemHistoryEntry>): WorkItemHistoryEntry {

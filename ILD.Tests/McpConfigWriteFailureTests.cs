@@ -64,7 +64,6 @@ public sealed class McpConfigWriteFailureTests : IDisposable
     private static bool CanStageWriteFailure => OperatingSystem.IsLinux() && Environment.UserName != "root";
 
     [Theory]
-    [InlineData("copilot")]
     [InlineData("claude-code")]
     public void A_failed_write_of_custom_servers_is_logged_once_with_the_path_and_the_reason(string type)
     {
@@ -124,7 +123,8 @@ public sealed class McpConfigWriteFailureTests : IDisposable
             using var doc = JsonDocument.Parse(File.ReadAllText(path!));
             var servers = doc.RootElement.GetProperty("mcpServers");
             Assert.True(servers.TryGetProperty("ild", out _));
-            Assert.True(servers.TryGetProperty("docs", out _));
+            // Copilot's own servers are in its settings home, not in this file.
+            if (type == "claude-code") Assert.True(servers.TryGetProperty("docs", out _));
             Assert.Empty(logger.Warnings);
         }
         finally
@@ -256,13 +256,13 @@ public sealed class McpConfigWriteFailureTests : IDisposable
     {
         var config = new Dictionary<string, object?>();
         if (binaryPath is not null) config["binaryPath"] = binaryPath;
-        if (withCustomServer) config["customMcpServersJson"] = """{ "docs": { "command": "npx" } }""";
         return new AiProvider
         {
             Name = $"{type}-test",
             Type = type,
             BaseUrl = string.Empty,
             Model = string.Empty,
+            Settings = withCustomServer ? """{ "mcpServers": { "docs": { "command": "npx" } } }""" : null,
             Config = config.Count == 0 ? null : JsonSerializer.Serialize(config),
         };
     }

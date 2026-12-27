@@ -3,20 +3,20 @@ import { render, screen, waitFor, cleanup, fireEvent, within, act } from "@testi
 import { MemoryRouter, Routes, Route } from "react-router";
 import { AuthContext } from "../../hooks/useAuth";
 import { EdgeType, NodeType, RecoveryPolicy } from "../../types";
-import type { AiProvider } from "../../types";
+import type { AiAgent } from "../../types";
 
 // An AI node picks its provider by tag: the provider holding the tag
 // (case-insensitively, after trimming), else the default provider, else none.
 // The editor must show and act on exactly that rule.
 
-const { loopTemplateService, aiProviderService } = vi.hoisted(() => ({
+const { loopTemplateService, aiAgentService } = vi.hoisted(() => ({
   loopTemplateService: {
     getAll: vi.fn(),
     validate: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
 }));
 
 vi.mock("../../hooks/useSignalR", () => ({
@@ -30,46 +30,35 @@ vi.mock("../../hooks/useSignalR", () => ({
 
 vi.mock("../../services/auth", () => ({
   loopTemplateService,
-  aiProviderService,
+  aiAgentService,
 }));
 
 import LoopEditor from "./index";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
-const alpha: AiProvider = {
+const alpha = makeAgent({
   id: "p-alpha",
   name: "Alpha",
-  type: "pi",
-  baseUrl: "https://alpha.local",
-  apiKey: "",
-  model: "m",
   isDefault: true,
-  parallelism: 0,
   tags: ["Fast"],
   supportedTools: [
     { key: "read", label: "Read files", description: "", defaultEnabled: true },
     { key: "write", label: "Write files", description: "", defaultEnabled: true },
     { key: "execute", label: "Run commands", description: "", defaultEnabled: false },
   ],
-  createdAt: "2025-01-01T00:00:00Z",
-};
+});
 
-const beta: AiProvider = {
+const beta = makeAgent({
   id: "p-beta",
   name: "Beta",
-  type: "claude-code",
-  baseUrl: "",
-  apiKey: "",
-  model: "",
   isDefault: false,
-  parallelism: 0,
   tags: ["QA", "Thinking"],
   supportedTools: [
     { key: "read", label: "Read files", description: "", defaultEnabled: true },
     { key: "ild", label: "ILD tools", description: "", defaultEnabled: true },
   ],
-  createdAt: "2025-01-02T00:00:00Z",
-};
+});
 
 function templateWithAiNode(aiConfig: Record<string, unknown>) {
   return {
@@ -108,11 +97,11 @@ const authValue = {
   logout: vi.fn(),
 };
 
-async function openAiNode(aiConfig: Record<string, unknown>, providers: AiProvider[]) {
+async function openAiNode(aiConfig: Record<string, unknown>, providers: AiAgent[]) {
   loopTemplateService.getAll.mockResolvedValue([templateWithAiNode(aiConfig)]);
   loopTemplateService.validate.mockResolvedValue({ valid: true, errors: [] });
   loopTemplateService.update.mockResolvedValue({ id: "tpl-1" });
-  aiProviderService.getAll.mockResolvedValue(providers);
+  aiAgentService.getAll.mockResolvedValue(providers);
 
   render(
     <MemoryRouter initialEntries={["/loop-editor/tpl-1"]}>
@@ -128,7 +117,7 @@ async function openAiNode(aiConfig: Record<string, unknown>, providers: AiProvid
 
   await waitFor(() => expect(screen.getByText("Reviewer")).toBeTruthy());
   // Providers load independently of the template; wait so the node opens against them.
-  await waitFor(() => expect(aiProviderService.getAll).toHaveBeenCalled());
+  await waitFor(() => expect(aiAgentService.getAll).toHaveBeenCalled());
   await act(async () => {});
   fireEvent.click(screen.getByText("Reviewer"));
   const dialog = await screen.findByRole("dialog", { name: "Node Settings" });
@@ -136,7 +125,7 @@ async function openAiNode(aiConfig: Record<string, unknown>, providers: AiProvid
 }
 
 function tagField(dialog: HTMLElement) {
-  return within(dialog).getByLabelText("Provider tag") as HTMLInputElement;
+  return within(dialog).getByLabelText("Agent tag") as HTMLInputElement;
 }
 
 /** The element stating `statement`, whatever markup splits its text. */
@@ -192,7 +181,7 @@ describe("Loop Editor — AI node provider tag", () => {
     const dialog = await openAiNode({ prompt: "p", aiProviderId: beta.id }, [alpha, beta]);
 
     expect(tagField(dialog).value).toBe("");
-    expect(statement(dialog, "Runs on the default provider (Alpha)")).toBeTruthy();
+    expect(statement(dialog, "Runs on the default agent (Alpha)")).toBeTruthy();
 
     const config = await saveAndReadAiConfig(dialog);
     expect(config.aiProviderId).toBeUndefined();
@@ -210,12 +199,12 @@ describe("Loop Editor — AI node provider tag", () => {
   });
 
   test.each([
-    ["", "Runs on the default provider (Alpha)"],
-    ["  ", "Runs on the default provider (Alpha)"],
+    ["", "Runs on the default agent (Alpha)"],
+    ["  ", "Runs on the default agent (Alpha)"],
     ["thinking", "Runs on Beta"],
     [" QA ", "Runs on Beta"],
     ["fast", "Runs on Alpha"],
-    ["Nightly", "No provider has this tag — runs on the default provider (Alpha)"],
+    ["Nightly", "No agent has this tag — runs on the default agent (Alpha)"],
   ])("tag %j states: %s", async (tag, expected) => {
     const dialog = await openAiNode({ prompt: "p" }, [alpha, beta]);
 
@@ -224,11 +213,11 @@ describe("Loop Editor — AI node provider tag", () => {
     expect(statement(dialog, expected)).toBeTruthy();
   });
 
-  test("a tag nobody holds with no default provider says so and offers no tools", async () => {
+  test("a tag nobody holds with no default agent says so and offers no tools", async () => {
     const noDefault = { ...alpha, isDefault: false };
     const dialog = await openAiNode({ prompt: "p", aiProviderTag: "Nightly" }, [noDefault, beta]);
 
-    expect(statement(dialog, /no default provider/i)).toBeTruthy();
+    expect(statement(dialog, /no default agent/i)).toBeTruthy();
     expect(within(dialog).queryByLabelText("Read files")).toBeNull();
 
     // A tag that resolves brings its provider's tools back.
@@ -245,7 +234,7 @@ describe("Loop Editor — AI node provider tag", () => {
     expect(within(dialog).queryByLabelText("Run commands")).toBeNull();
   });
 
-  test("typing a tag that still resolves to the same provider keeps the allowlist", async () => {
+  test("typing a tag that still resolves to the same agent keeps the allowlist", async () => {
     const dialog = await openAiNode(customisedOnDefault, [alpha, beta]);
     expect(toolIsChecked(dialog, "Run commands")).toBe(true);
     expect(toolIsChecked(dialog, "Read files")).toBe(false);
@@ -265,7 +254,7 @@ describe("Loop Editor — AI node provider tag", () => {
     expect(config.toolAllowlist).toEqual(["execute"]);
   });
 
-  test("a tag that resolves to a different provider resets to that provider's defaults", async () => {
+  test("a tag that resolves to a different agent resets to that agent's defaults", async () => {
     const dialog = await openAiNode(customisedOnDefault, [alpha, beta]);
 
     // "Q" still falls back to Alpha; "QA" is Beta's.

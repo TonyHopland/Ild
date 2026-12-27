@@ -4,7 +4,6 @@ using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -58,9 +57,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     private WorkItemManager ManagerWith(IWorkItemDefaultsWriter writer, DateTime cutoff)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, cutoff));
+        => new WorkItemManagerBuilder(_db)
+        {
+            DefaultsWriter = writer,
+            CarryOverCutoff = TestPermissionCutoff.At(_db, cutoff),
+        }.Build();
 
     public void Dispose() => _db.Dispose();
 
@@ -220,6 +221,17 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_ILD_installed_on_an_empty_database_gives_nothing_for_tags_on_items_from_before_it()
+    {
+        var id = await OldItemAsync("AutoMerge");
+        using var empty = new TestDb();
+        var cutoff = TestPermissionCutoff.At(empty, DateTime.UtcNow.AddDays(1));
+        var secondIld = new WorkItemManagerBuilder(_db) { CarryOverCutoff = cutoff }.Build();
+
+        AssertDefaults((await secondIld.GetWorkItemAsync(id))!.Permissions);
+    }
+
+    [Fact]
     public async Task An_old_item_tagged_HIL_gets_OpenPr_ask_and_keeps_its_tag()
     {
         var id = await OldItemAsync("HIL");
@@ -361,13 +373,15 @@ public sealed class WorkItemPermissionsTests : IDisposable
     // ── Races and an unreachable server ─────────────────────────────────
 
     private WorkItemManager ManagerWith(Mock<IWorkItemServerClient> server, IWorkItemDefaultsWriter writer)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, DateTime.UtcNow.AddDays(1)));
+        => new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            DefaultsWriter = writer,
+            CarryOverCutoff = TestPermissionCutoff.At(_db, DateTime.UtcNow.AddDays(1)),
+        }.Build();
 
     private WorkItemManager ManagerOver(Mock<IWorkItemServerClient> server)
-        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        => new WorkItemManagerBuilder(_db) { Server = server.Object }.Build();
 
     private static RemoteWorkItem ItemWithoutBlock(string id, Guid repositoryId, params string[] tags)
         => new() { Id = id, Title = "old", Tags = tags, RepositoryId = repositoryId, Status = RemoteWorkItemStatus.Backlog };
@@ -457,8 +471,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
         server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new WorkItemIldConflictException("w"));
         var notifier = new Mock<IWorkItemNotifier>();
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Server = server.Object,
+            Notifier = notifier.Object,
+        }.Build();
         var humans = TestActors.SignedIn(new WorkItemsController(
             manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
             _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
@@ -473,8 +490,10 @@ public sealed class WorkItemPermissionsTests : IDisposable
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
         var notifier = new Mock<IWorkItemNotifier>();
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            Notifier = notifier.Object,
+        }.Build();
 
         await manager.SetPermissionsAsync(TestActors.Human, id, AllAllow());
 
@@ -512,9 +531,10 @@ public sealed class WorkItemPermissionsTests : IDisposable
         });
         await _db.Context.SaveChangesAsync(Ct);
         var remote = new Mock<IRemoteProvider>(MockBehavior.Strict);
-        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            remoteProvider: remote.Object);
+        var manager = new WorkItemManagerBuilder(_db)
+        {
+            RemoteProvider = remote.Object,
+        }.Build();
 
         foreach (var merge in new[] { RemoteWorkItemPermissionState.Allow, RemoteWorkItemPermissionState.Ask, RemoteWorkItemPermissionState.Allow })
         {
@@ -528,11 +548,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
     // ── Agents ──────────────────────────────────────────────────────────
 
-    private AgentController Agent()
+    private AgentControllers Agent()
     {
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager), AgentSessions.Actors(_db, _manager));
+            AgentSessions.Resolver(_db, _manager), AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
@@ -551,7 +571,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var request = JsonSerializer.Deserialize<AgentWorkItemCreateRequest>(
             $$"""{"title":"mine","repositoryId":"{{_repository.Id}}",{{Smuggled}} }""", Web)!;
 
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(request, Mock.Of<IRequestAsker>()));
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(request, Mock.Of<IRequestAsker>(), NoIssueLinks.Instance));
 
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
@@ -560,12 +580,12 @@ public sealed class WorkItemPermissionsTests : IDisposable
     [Fact]
     public async Task An_agent_that_sends_permissions_on_update_leaves_its_own_items_permissions_alone()
     {
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, Mock.Of<IRequestAsker>()));
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, Mock.Of<IRequestAsker>(), NoIssueLinks.Instance));
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"renamed",{{Smuggled}} }""", Web)!;
 
-        Assert.IsNotType<ForbidResult>(await Agent().UpdateWorkItem(id, request, new Mock<IWorkItemEditRequestService>().Object, Ct));
+        Assert.IsNotType<ForbidResult>(await Agent().WorkItems.UpdateWorkItem(id, request, new Mock<IWorkItemEditRequestService>().Object, Ct));
 
         Assert.Equal("renamed", (await _manager.GetWorkItemAsync(id))!.Title);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
@@ -580,9 +600,9 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var requests = new RequestService(
             store, new RequestEvents(store, new Mock<IWorkItemNotifier>().Object), _manager, new Mock<IIssueTracker>().Object,
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
-        var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance);
+        var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance, _db.Providers);
 
-        await Agent().UpdateWorkItem(id, request, asking, Ct);
+        await Agent().WorkItems.UpdateWorkItem(id, request, asking, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
 
         var pending = Assert.Single(await store.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
@@ -597,7 +617,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
 
-        var ok = Assert.IsType<OkObjectResult>(await Agent().GetWorkItem(id, new Mock<IRunConversationService>().Object));
+        var ok = Assert.IsType<OkObjectResult>(await Agent().WorkItems.GetWorkItem(id, new Mock<IRunConversationService>().Object));
 
         var permissions = JsonSerializer.SerializeToElement(ok.Value, Web).GetProperty("permissions");
         Assert.Equal("allow", permissions.GetProperty("openPr").GetString());

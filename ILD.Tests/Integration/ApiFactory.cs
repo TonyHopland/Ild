@@ -93,6 +93,10 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ILD_DB_CONNECTION_STRING", null);
     }
 
+    /// <inheritdoc cref="FakeWorkItemServerHarness.PutFromBeforeClaimsAsync"/>
+    public Task PutFromBeforeClaimsAsync(string id, ILD.Core.Services.Remote.RemoteWorkItemStatus status)
+        => _serverHarness.PutFromBeforeClaimsAsync(id, status);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -133,12 +137,14 @@ public class ApiFactory : WebApplicationFactory<Program>
 
             services.RemoveHostedService<ILD.Core.Services.Remote.RemoteWorkItemStartupReconciler>();
             services.RemoveHostedService<ILD.Core.Services.Remote.WorkItemScheduler>();
+            services.RemoveHostedService<ILD.Core.Services.Remote.WorkItemClaimKeeper>();
             // Its passes would use the one shared connection beside every request.
             services.RemoveForwardedHostedService<ILD.Core.Services.Implementations.ChatScheduleScheduler>();
             // Its one-second pass reads the database on the one shared connection beside every request; tests that need it run a pass themselves.
             services.RemoveHostedService<ILD.Core.Services.Implementations.ChatWakeUpDispatcher>();
             // Subscribed to the change feed, it opens its own database scope in the middle of whatever request changed an item, on the one shared connection.
             services.RemoveHostedService<ILD.Core.Services.Implementations.ChatFollowRecorder>();
+            services.RemoveHostedService<ILD.Core.Services.Implementations.SelectedListSweeper>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.SessionSnapshotMigrationService>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.ClaudeProjectFolderSweeper>();
             // Its startup read of the AI providers runs detached, on the one shared connection, beside the first request.

@@ -10,7 +10,7 @@ namespace ILD.McpServer.Tools;
 /// never reach the clone (ADR-0014).
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentChatController</c>) they call.
 /// </summary>
 [McpServerToolType]
 [RunOrChatScoped]

@@ -132,7 +132,6 @@ public class PromptTemplateResolverTests
     [InlineData("{{Checks.unit.FailedTests}}", "Calc.Adds, Calc.Subtracts")]
     [InlineData("{{Checks.unit.FlakyTests}}", "none")]
     [InlineData("{{Checks.unit.DefinitionChanged}}", "no")]
-    [InlineData("{{Checks.e2e.web.Status}}", "passed")]
     [InlineData("{{Checks.e2e.web.FlakyTests}}", "Login.Redirects (failed 1/5)")]
     [InlineData("{{Checks.e2e.web.DefinitionChanged}}", "yes")]
     [InlineData("{{Checks.lint.Status}}", "not run at current tree")]

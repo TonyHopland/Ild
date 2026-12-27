@@ -42,11 +42,29 @@ public class WorkItemsControllerHumanAnswerTests
         var (controller, mgr, db) = Build();
         using var _ = db;
         var run = Guid.NewGuid();
-        mgr.Setup(m => m.SubmitHumanFeedbackRespondAsync("w", run, blank, null)).ReturnsAsync(true);
-        mgr.Setup(m => m.SubmitHumanFeedbackEdgeAsync("w", run, "Respond", blank, null)).ReturnsAsync(true);
+        mgr.Setup(m => m.SubmitHumanFeedbackRespondAsync("w", run, blank, null, It.IsAny<Guid?>())).ReturnsAsync(true);
+        mgr.Setup(m => m.SubmitHumanFeedbackEdgeAsync("w", run, "Respond", blank, null, It.IsAny<Guid?>())).ReturnsAsync(true);
 
         Assert.IsType<OkResult>(await controller.HumanFeedbackRespond("w", new HumanFeedbackInputRequest { RunId = run, Input = blank }));
         Assert.IsType<OkResult>(await controller.HumanFeedbackEdge("w", new HumanFeedbackEdgeRequest { RunId = run, Name = "Respond", Input = blank }));
+    }
+
+    [Fact]
+    public async Task The_run_node_being_answered_is_passed_on_by_every_operator_route()
+    {
+        var (controller, mgr, db) = Build();
+        using var _ = db;
+        var run = Guid.NewGuid();
+        var node = Guid.NewGuid();
+        mgr.Setup(m => m.SubmitHumanFeedbackInputAsync("w", run, "a", null, node)).ReturnsAsync(true);
+        mgr.Setup(m => m.RejectHumanFeedbackAsync("w", run, "b", null, node)).ReturnsAsync(true);
+        mgr.Setup(m => m.SubmitHumanFeedbackRespondAsync("w", run, "c", null, node)).ReturnsAsync(true);
+        mgr.Setup(m => m.SubmitHumanFeedbackEdgeAsync("w", run, "Rework", "d", null, node)).ReturnsAsync(true);
+
+        Assert.IsType<OkResult>(await controller.HumanFeedbackInput("w", new HumanFeedbackInputRequest { RunId = run, RunNodeId = node, Input = "a" }));
+        Assert.IsType<OkResult>(await controller.HumanFeedbackReject("w", new HumanFeedbackRejectRequest { RunId = run, RunNodeId = node, Input = "b" }));
+        Assert.IsType<OkResult>(await controller.HumanFeedbackRespond("w", new HumanFeedbackInputRequest { RunId = run, RunNodeId = node, Input = "c" }));
+        Assert.IsType<OkResult>(await controller.HumanFeedbackEdge("w", new HumanFeedbackEdgeRequest { RunId = run, RunNodeId = node, Name = "Rework", Input = "d" }));
     }
 
     [Fact]
@@ -54,7 +72,7 @@ public class WorkItemsControllerHumanAnswerTests
     {
         var (controller, mgr, db) = Build();
         using var _ = db;
-        mgr.Setup(m => m.SubmitHumanFeedbackRespondAsync("w", It.IsAny<Guid>(), "again", null))
+        mgr.Setup(m => m.SubmitHumanFeedbackRespondAsync("w", It.IsAny<Guid>(), "again", null, It.IsAny<Guid?>()))
             .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
 
         var result = await controller.HumanFeedbackRespond("w", new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "again" });

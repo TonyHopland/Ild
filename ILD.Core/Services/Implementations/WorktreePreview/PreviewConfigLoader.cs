@@ -47,6 +47,22 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
     }
 
     /// <summary>
+    /// As <see cref="LoadAsync"/>, for showing and stopping a preview, which a half-edited file must not prevent: one that is
+    /// not valid JSON reads as configured with no config, and says why.
+    /// </summary>
+    public async Task<LoadedPreviewConfig> LoadForStatusAsync(string worktreePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await LoadAsync(worktreePath, cancellationToken);
+        }
+        catch (JsonException ex)
+        {
+            return new LoadedPreviewConfig(true, worktreePath, Path.Combine(worktreePath, ConfigFileName), null, $"{ConfigFileName} is not valid: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// The worktree's checks, validated; empty when it has no config file or no <c>checks</c> section. Unlike <see cref="LoadAsync"/>
     /// this does not need a preview profile, and an invalid check is an error naming it rather than a missing config.
     /// </summary>
@@ -170,7 +186,11 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
 
         ValidateService(resolvedProfileName, edited);
         if (loaded.Config!.Preview!.Profiles.TryGetValue(resolvedProfileName, out var editedProfile) && editedProfile != null)
+        {
+            RejectSharedHostname(resolvedProfileName, edited, editedProfile.Services.Where(other =>
+                other != null && !string.Equals(other.Name, serviceName, StringComparison.OrdinalIgnoreCase)));
             PreviewVolumes.Validate(resolvedProfileName, editedProfile.Volumes, PreviewTemplates.Tokens(PreviewTemplates.Templates(edited)));
+        }
 
         var node = await LoadNodeAsync(loaded.ConfigPath, cancellationToken);
         if (node?["preview"]?["profiles"]?[resolvedProfileName]?["services"] is not JsonArray services)
@@ -223,14 +243,21 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview profile '{profileName}' does not define any services.");
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var service in profile.Services)
+        foreach (var (index, service) in profile.Services.Index())
         {
             ValidateService(profileName, service);
+            RejectSharedHostname(profileName, service, profile.Services.Take(index));
             if (!seenNames.Add(service.Name))
                 throw new InvalidOperationException($"Preview profile '{profileName}' defines duplicate service name '{service.Name}'.");
         }
 
         ValidateVolumes(profileName, profile);
+    }
+
+    private static void RejectSharedHostname(string profileName, PreviewServiceConfig service, IEnumerable<PreviewServiceConfig> others)
+    {
+        if (service.Hostname is { } name && others.FirstOrDefault(other => string.Equals(other.Hostname, name, StringComparison.OrdinalIgnoreCase)) is { } sharing)
+            throw new InvalidOperationException($"Preview service '{service.Name}' has the hostname '{name}', which '{sharing.Name}' in profile '{profileName}' already has.");
     }
 
     public static void ValidateVolumes(string profileName, PreviewProfileConfig profile)
@@ -296,6 +323,13 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid suggestedPort '{service.SuggestedPort}'.");
         if (service.HealthTimeoutSeconds is { } healthTimeout and (< 1 or > MaxHealthTimeoutSeconds))
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid healthTimeoutSeconds '{healthTimeout}': it must be between 1 and {MaxHealthTimeoutSeconds}.");
+        if (service.Hostname is { } hostname)
+        {
+            if (hostname.Length > 63 || !PreviewUrls.IsDnsLabelSegment(hostname))
+                throw new InvalidOperationException($"Preview service '{service.Name}' has invalid hostname '{hostname}': it must be one DNS label, 1 to 63 letters, digits and '-', with no '-' at either end.");
+            if (hostname.StartsWith("wi-", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Preview service '{service.Name}' has invalid hostname '{hostname}': it must not start with 'wi-', which names a work item's preview.");
+        }
     }
 
     internal static readonly string[] ReportFormats = ["junit", "trx"];

@@ -25,7 +25,7 @@ public static class AgentTokenTestExtensions
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var session = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "acting-tester", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+            Id = Guid.NewGuid(), UserId = "acting-tester", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session", CreatedAt = DateTime.UtcNow,
             Permissions = new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All },
         };

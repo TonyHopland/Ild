@@ -93,6 +93,9 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
             .OrderBy(e => e.Id)
             .Select(e => new { e.Id, e.EventType, e.Data, e.RunNodeId, e.NodeId, e.EdgeName, e.Timestamp })
             .ToListAsync(cancellationToken);
+        var terminalUsage = await _db.AgentTerminalUsages.AsNoTracking()
+            .Where(u => u.LoopRunId == runId)
+            .ToListAsync(cancellationToken);
         await snapshot.CommitAsync(cancellationToken);
 
         var successors = visits.Where(v => v.PreviousNodeId.HasValue).ToLookup(v => v.PreviousNodeId!.Value);
@@ -141,7 +144,8 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
             run.CreatedAt, run.StartedAt, run.CompletedAt,
             run.AiTraversalCount, run.ThrottleAutoResumeCount, run.NodeExecutionCount, run.ThrottleResetAt,
             nodes, feedbackDigest,
-            run.PrUrl is null ? null : BuildPr(run.PrUrl, run.IsPrMerged, PrSnapshotJson.TryParse(run.PrSnapshot)));
+            run.PrUrl is null ? null : BuildPr(run.PrUrl, run.IsPrMerged, PrSnapshotJson.TryParse(run.PrSnapshot)),
+            AgentTerminalUsageTotals.PerAgent(terminalUsage));
     }
 
     private static LoopRunPrDigest BuildPr(string url, bool merged, RemotePrSnapshot? snapshot)

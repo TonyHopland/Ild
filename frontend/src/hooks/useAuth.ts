@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, createContext, useContext } from "react";
-import { User, AuthState } from "../types";
+import { ApiError, User, AuthState } from "../types";
 import { authService } from "../services/auth";
 import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
+
+const AUTH_RETRY_MS = 3000;
 
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -9,6 +11,7 @@ export function useProvideAuth(): AuthState {
   const [user, setUser] = useState<User | null>(authService.getUser());
   const [token, setToken] = useState<string | null>(authService.getToken());
   const [isLoading, setIsLoading] = useState(true);
+  const [notAnswering, setNotAnswering] = useState(false);
 
   const clear = useCallback(() => {
     authService.clearAuth();
@@ -16,9 +19,11 @@ export function useProvideAuth(): AuthState {
     setToken(null);
   }, []);
 
-  // Validate any persisted token against the backend on mount.
+  // Validate any persisted token against the backend on mount. Only a 401 says
+  // the session is over: any other failure is asked again until it is answered.
   useEffect(() => {
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const init = async () => {
       const storedToken = authService.getToken();
       if (!storedToken) {
@@ -27,19 +32,24 @@ export function useProvideAuth(): AuthState {
       }
       try {
         const me = await authService.getMe();
-        if (!cancelled) {
-          setUser(me);
-          setToken(storedToken);
+        if (cancelled) return;
+        setUser(me);
+        setToken(storedToken);
+      } catch (error) {
+        if (cancelled) return;
+        if ((error as Partial<ApiError> | null)?.status !== 401) {
+          setNotAnswering(true);
+          retry = setTimeout(() => void init(), AUTH_RETRY_MS);
+          return;
         }
-      } catch {
-        if (!cancelled) clear();
-      } finally {
-        if (!cancelled) setIsLoading(false);
+        clear();
       }
+      setIsLoading(false);
     };
     void init();
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [clear]);
 
@@ -71,6 +81,7 @@ export function useProvideAuth(): AuthState {
     token,
     isAuthenticated: !!user && !!token,
     isLoading,
+    notAnswering,
     login,
     logout,
   };

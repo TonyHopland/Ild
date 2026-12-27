@@ -1,3 +1,4 @@
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -21,6 +22,7 @@ public class AppDbContext : DbContext
 
     public DbSet<LoopRun> LoopRuns => Set<LoopRun>();
     public DbSet<LoopRunNode> LoopRunNodes => Set<LoopRunNode>();
+    public DbSet<AgentTerminalUsage> AgentTerminalUsages => Set<AgentTerminalUsage>();
     public DbSet<LoopRunAnalyticsBucket> LoopRunAnalyticsBuckets => Set<LoopRunAnalyticsBucket>();
     public DbSet<AdapterSessionSnapshot> AdapterSessionSnapshots => Set<AdapterSessionSnapshot>();
     public DbSet<AdapterSessionSnapshotChunk> AdapterSessionSnapshotChunks => Set<AdapterSessionSnapshotChunk>();
@@ -30,7 +32,8 @@ public class AppDbContext : DbContext
     public DbSet<EventLog> EventLogs => Set<EventLog>();
     public DbSet<WorkItemStatusReason> WorkItemStatusReasons => Set<WorkItemStatusReason>();
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
-    public DbSet<AiProviderTag> AiProviderTags => Set<AiProviderTag>();
+    public DbSet<AiAgent> AiAgents => Set<AiAgent>();
+    public DbSet<AiAgentTag> AiAgentTags => Set<AiAgentTag>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
@@ -143,6 +146,11 @@ public class AppDbContext : DbContext
         var converter = new ValueConverter<string?, string?>(
             v => SecretProtector.Protect(v),
             v => SecretProtector.Unprotect(v));
+        // For a provider or agent, so one value that cannot be decrypted does not take its row out: it says so, and
+        // nothing is started with it (LaunchRefusal).
+        var keeping = new ValueConverter<string?, string?>(
+            v => SecretProtector.Protect(v),
+            v => SecretProtector.UnprotectOrKeep(v));
 
         modelBuilder.Entity<RemoteProvider>(e =>
         {
@@ -152,7 +160,19 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<AiProvider>(e =>
         {
-            e.Property(a => a.ApiKey).HasConversion(converter).HasMaxLength(2048);
+            e.Property(a => a.ApiKey).HasConversion(keeping).HasMaxLength(2048);
+            // Settings holds MCP servers, whose environment and headers can be secrets; Config an API key.
+            e.Property(a => a.Config).HasConversion(keeping);
+            e.Property(a => a.Settings).HasConversion(keeping);
+            e.Property(a => a.Unconverted).HasConversion(keeping);
+        });
+
+        modelBuilder.Entity<AiAgent>(e =>
+        {
+            e.Property(a => a.Settings).HasConversion(keeping);
+            e.Property(a => a.Unconverted).HasConversion(keeping);
+            e.Property(a => a.LegacyMcpServersJson).HasConversion(keeping);
+            e.Property(a => a.LegacyOpencodeConfigJson).HasConversion(keeping);
         });
 
         modelBuilder.Entity<Repository>(e =>
@@ -226,6 +246,9 @@ public class AppDbContext : DbContext
             .HasPrecision(18, 6);
         modelBuilder.Entity<LoopRunAnalyticsBucket>()
             .Property(b => b.TotalCostUsd)
+            .HasPrecision(18, 6);
+        modelBuilder.Entity<AgentTerminalUsage>()
+            .Property(u => u.CostUsd)
             .HasPrecision(18, 6);
         modelBuilder.Entity<ChatUsage>()
             .Property(u => u.CostUsd)
@@ -312,10 +335,14 @@ public class AppDbContext : DbContext
             e.HasIndex(l => l.PrUrl);
             // One live run per work item, enforced where the race is: two starts
             // that both pass the engine's "is one active?" check must not both insert.
+            // Each server numbers its own items, and a run from before runs named their server has none.
             // The filter is LoopRunStatus.Running (0) and WaitingHuman (4).
             e.HasIndex(l => l.WorkItemId, "IX_LoopRuns_WorkItemId_Active")
                 .IsUnique()
-                .HasFilter("\"Status\" IN (0, 4)");
+                .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NULL");
+            e.HasIndex(l => new { l.WorkItemId, l.ServerId }, "IX_LoopRuns_WorkItemId_Server_Active")
+                .IsUnique()
+                .HasFilter("\"Status\" IN (0, 4) AND \"ServerId\" IS NOT NULL");
         });
 
         modelBuilder.Entity<LoopRunNode>(e =>
@@ -323,6 +350,15 @@ public class AppDbContext : DbContext
             e.HasIndex(l => l.LoopRunId);
             e.HasIndex(l => l.LoopNodeId);
             e.HasIndex(l => l.Status);
+        });
+
+        modelBuilder.Entity<AgentTerminalUsage>(e =>
+        {
+            e.HasOne(u => u.LoopRun).WithMany(r => r.TerminalUsage).HasForeignKey(u => u.LoopRunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(u => new { u.TerminalId, u.SessionId, u.Day }).IsUnique();
+            e.HasIndex(u => u.LoopRunId);
+            e.HasIndex(u => u.Day);
+            e.HasQueryFilter(u => u.InputTokens != 0 || u.OutputTokens != 0 || (u.CostUsd ?? 0m) != 0m);
         });
 
         modelBuilder.Entity<LoopRunAnalyticsBucket>(e =>
@@ -371,17 +407,20 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<ActorSelectedWorkItem>(e =>
         {
-            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
-            e.HasIndex(i => new { i.ExternalAgentGrantId, i.WorkItemId }).IsUnique();
+            UniqueOnEachServer(e, "IX_ActorSelectedWorkItems_Chat", nameof(ActorSelectedWorkItem.ChatSessionId), nameof(ActorSelectedWorkItem.WorkItemId));
+            UniqueOnEachServer(e, "IX_ActorSelectedWorkItems_Grant", nameof(ActorSelectedWorkItem.ExternalAgentGrantId), nameof(ActorSelectedWorkItem.WorkItemId));
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ExternalAgentGrant>().WithMany().HasForeignKey(i => i.ExternalAgentGrantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AgentAttachment>(e => e.HasIndex(a => a.WorkItemId));
 
+        modelBuilder.Entity<WorkItemStatusReason>(e =>
+            UniqueOnEachServer(e, "IX_WorkItemStatusReasons_WorkItem", nameof(WorkItemStatusReason.WorkItemId)));
+
         modelBuilder.Entity<ChatFollowedWorkItem>(e =>
         {
-            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            UniqueOnEachServer(e, "IX_ChatFollowedWorkItems_Chat", nameof(ChatFollowedWorkItem.ChatSessionId), nameof(ChatFollowedWorkItem.WorkItemId));
             e.HasIndex(i => i.WorkItemId);
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -464,9 +503,17 @@ public class AppDbContext : DbContext
             e.HasIndex(a => a.Name);
         });
 
-        modelBuilder.Entity<AiProviderTag>(e =>
+        modelBuilder.Entity<AiAgent>(e =>
         {
-            // One holder per tag, enforced where the race is: two providers
+            // Exactly one default agent: the store moves it, and this refuses a second.
+            e.HasIndex(a => a.IsDefault).IsUnique().HasFilter("\"IsDefault\"");
+            // Only a move changes it: a save that read the agent before a move must not undo it.
+            e.Property(a => a.AiProviderId).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<AiAgentTag>(e =>
+        {
+            // One holder per tag, enforced where the race is: two agents
             // saved at once with the same tag must not both keep it.
             e.HasIndex(t => t.NormalizedName).IsUnique();
         });
@@ -566,10 +613,21 @@ public class AppDbContext : DbContext
             e.HasIndex(r => new { r.RequesterKind, r.RequesterId });
             e.HasIndex(r => r.State);
             // One pending request per requester per target, enforced where the race is.
-            e.HasIndex(r => new { r.RequesterKind, r.RequesterId, r.TargetKey }, "IX_Requests_Requester_Target_Pending")
-                .IsUnique()
-                .HasFilter("\"State\" = 'pending'");
+            UniqueOnEachServer(e, "IX_Requests_Requester_Target_Pending",
+                [nameof(Request.RequesterKind), nameof(Request.RequesterId), nameof(Request.TargetKey)], "\"State\" = 'pending' AND ");
         });
+    }
+
+    private static void UniqueOnEachServer<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string name, params string[] columns)
+        where T : class, IOfWorkItemServer
+        => UniqueOnEachServer(e, name, columns, string.Empty);
+
+    // PostgreSQL holds nulls distinct, so the rows that name no server need an index of their own.
+    private static void UniqueOnEachServer<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string name, string[] columns, string filter)
+        where T : class, IOfWorkItemServer
+    {
+        e.HasIndex(columns, name).IsUnique().HasFilter(filter + "\"ServerId\" IS NULL");
+        e.HasIndex([.. columns, nameof(IOfWorkItemServer.ServerId)], name + "_Server").IsUnique().HasFilter(filter + "\"ServerId\" IS NOT NULL");
     }
 
     private void ConfigureTimestamps(ModelBuilder modelBuilder)
@@ -629,7 +687,12 @@ public class AppDbContext : DbContext
             e.Property(a => a.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         });
 
-        modelBuilder.Entity<AiProviderTag>(e =>
+        modelBuilder.Entity<AiAgent>(e =>
+        {
+            e.Property(a => a.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        });
+
+        modelBuilder.Entity<AiAgentTag>(e =>
         {
             e.Property(t => t.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         });
@@ -779,16 +842,29 @@ public class AppDbContext : DbContext
             .HasForeignKey(p => p.AiProviderId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // A provider that repositories keep their issues on is not deleted from under them.
+        modelBuilder.Entity<Repository>()
+            .HasOne<RemoteProvider>()
+            .WithMany()
+            .HasForeignKey(r => r.IssueProviderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<Repository>()
             .HasMany(r => r.PackageFeeds)
             .WithOne(s => s.Repository)
             .HasForeignKey(s => s.RepositoryId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        modelBuilder.Entity<AiProvider>()
-            .HasMany(p => p.Tags)
-            .WithOne(t => t.AiProvider)
-            .HasForeignKey(t => t.AiProviderId)
+        modelBuilder.Entity<AiAgent>()
+            .HasOne(a => a.AiProvider)
+            .WithMany()
+            .HasForeignKey(a => a.AiProviderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<AiAgent>()
+            .HasMany(a => a.Tags)
+            .WithOne(t => t.AiAgent)
+            .HasForeignKey(t => t.AiAgentId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 
@@ -856,6 +932,40 @@ public class AppDbContext : DbContext
         }
     }
 
+    private void StampServer()
+    {
+        var rows = WithoutServer();
+        if (rows.Count == 0) return;
+        var runIds = RunsOf(rows);
+        Stamp(rows, this.ServerIdValue().FirstOrDefault(),
+            runIds.Count == 0 ? [] : LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionary(r => r.Id, r => r.ServerId));
+    }
+
+    private async Task StampServerAsync(CancellationToken ct)
+    {
+        var rows = WithoutServer();
+        if (rows.Count == 0) return;
+        var runIds = RunsOf(rows);
+        Stamp(rows, await this.ServerIdValue().FirstOrDefaultAsync(ct),
+            runIds.Count == 0 ? [] : await LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.ServerId, ct));
+    }
+
+    private List<IWorkItemRecord> WithoutServer()
+        => ChangeTracker.Entries<IWorkItemRecord>()
+            .Where(e => e.State == EntityState.Added && e.Entity is { ServerId: null, IsAboutAnItem: true })
+            .Select(e => e.Entity)
+            .ToList();
+
+    private static List<Guid> RunsOf(IReadOnlyList<IWorkItemRecord> rows)
+        => rows.Select(r => r.MadeForRun).OfType<Guid>().Distinct().ToList();
+
+    private static void Stamp(IReadOnlyList<IWorkItemRecord> rows, string? serverInUse, Dictionary<Guid, Guid?> runs)
+    {
+        Guid? inUse = Guid.TryParse(serverInUse, out var id) ? id : null;
+        foreach (var row in rows)
+            row.ServerId = (row.MadeForRun is { } run ? runs.GetValueOrDefault(run) : null) ?? inUse;
+    }
+
     public override int SaveChanges()
     {
         TouchUpdatedAt();
@@ -869,6 +979,7 @@ public class AppDbContext : DbContext
         TouchUpdatedAt();
         ScrubNullChars();
         EnforceLoopRunInvariants();
+        StampServer();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -880,11 +991,12 @@ public class AppDbContext : DbContext
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         TouchUpdatedAt();
         ScrubNullChars();
         EnforceLoopRunInvariants();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await StampServerAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

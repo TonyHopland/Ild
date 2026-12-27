@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useConnectionStore, useEdgesStore, useNodesStore, useOptionsStore } from "@xyflow/react";
 import {
   createLoopHighlightStore,
+  type HighlightPath,
   LoopHighlightContext,
   useLoopHighlightStore,
 } from "./loopHighlight";
@@ -15,10 +16,10 @@ export function LoopHighlightProvider({ children }: { children: ReactNode }) {
 
 /**
  * Renders inside `<ReactFlow>` (and nothing itself): feeds the canvas's edges, selection, keyboard focus, drags and
- * line drawing into the highlight state, marks the canvas while something is highlighted so CSS
+ * line drawing into the highlight state (and `path`, the route a run took, shown while nothing else is), marks the canvas while something is highlighted so CSS
  * can dim the rest, and provides the layer highlighted lines are drawn on, above the others.
  */
-export function LoopHighlightLayer() {
+export function LoopHighlightLayer({ path = null }: { path?: HighlightPath | null }) {
   const store = useLoopHighlightStore();
   const canvas = useOptionsStore((state) => state.domNode);
 
@@ -32,6 +33,7 @@ export function LoopHighlightLayer() {
   useEffect(() => store.setEdges(edges), [store, edges]);
   useEffect(() => store.setSelectedNode(selectedNode), [store, selectedNode]);
   useEffect(() => store.setSuppressed(dragging || drawing), [store, dragging, drawing]);
+  useEffect(() => store.setPath(path), [store, path]);
 
   useEffect(() => {
     if (!canvas) return;

@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
 import { AiProviderTagField } from "../../../components/AiProviderTagField";
-import { aiProviderService, ChatTitleSettingKeys, settingsService } from "../../../services/auth";
-import type { AiProvider } from "../../../types";
-import { resolveProviderForTag } from "../../../utils/providerTags";
+import { aiAgentService, ChatTitleSettingKeys, settingsService } from "../../../services/auth";
+import type { AiAgent } from "../../../types";
+import { agentLabel } from "../../../utils/agentLabel";
+import { resolveAgentForTag } from "../../../utils/providerTags";
 import { NumericSettingField, SettingRow, Switch, useToggleSetting } from "../controls";
 
-const SmartTitlesLabel = "Smart session titles";
+const SmartTitlesLabel = "Smart chat titles";
 
-// The backend never asks a provider whose type cannot run without tools for a
-// title. A provider that does not report it is not assumed to be one.
-const cannotTitle = (provider: AiProvider) => provider.supportsNoTools === false;
+// The backend never asks an agent whose provider type cannot run without tools
+// for a title. An agent that does not report it is not assumed to be one.
+const cannotTitle = (agent: AiAgent) => agent.supportsNoTools === false;
 
-/** The smart chat titles switch and the provider tag its titles run on. */
+/** The smart chat titles switch and the agent tag its titles run on. */
 export default function ChatTitlesSettings() {
   const smartTitles = useToggleSetting(ChatTitleSettingKeys.SmartTitles);
-  // Null until read: the field states which provider a tag runs on, and edits the
+  // Null until read: the field states which agent a tag runs on, and edits the
   // stored tag, only once it knows both.
-  const [providers, setProviders] = useState<AiProvider[] | null>(null);
+  const [agents, setAgents] = useState<AiAgent[] | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
@@ -30,12 +31,12 @@ export default function ChatTitlesSettings() {
       const reason = err instanceof Error ? err.message : "request failed";
       setLoadErrors((current) => [...current, `Could not load ${what}: ${reason}`]);
     };
-    void aiProviderService
+    void aiAgentService
       .getAll()
       .then((loaded) => {
-        if (!cancelled) setProviders(loaded);
+        if (!cancelled) setAgents(loaded);
       })
-      .catch(failed("the AI providers"));
+      .catch(failed("the AI agents"));
     void settingsService
       .get(ChatTitleSettingKeys.TitleProviderTag)
       .then((s) => {
@@ -43,7 +44,7 @@ export default function ChatTitlesSettings() {
         setSaved(s.value);
         setDraft(s.value);
       })
-      .catch(failed("the stored provider tag"));
+      .catch(failed("the stored agent tag"));
     return () => {
       cancelled = true;
     };
@@ -66,11 +67,11 @@ export default function ChatTitlesSettings() {
   };
 
   const off = !smartTitles.checked;
-  const loaded = providers !== null && saved !== null;
+  const loaded = agents !== null && saved !== null;
   // An unread tag is not the empty tag: until both reads are back, the card says
   // nothing about where titles run.
-  const known = loaded ? providers : null;
-  const resolved = known ? resolveProviderForTag(known, draft).provider : null;
+  const known = loaded ? agents : null;
+  const resolved = known ? resolveAgentForTag(known, draft).agent : null;
 
   return (
     <section className="settings-card">
@@ -81,10 +82,8 @@ export default function ChatTitlesSettings() {
         label={SmartTitlesLabel}
         help={
           <>
-            After a chat&apos;s first reply, ask a model for a short title that says what the chat
-            is about. While this is off, a chat is titled with the start of its first message and no
-            model is asked. Titles already made stay when it is turned off, and a chat you renamed
-            is never retitled.
+            A model writes a short title after a chat&apos;s first reply. Off, the title is the
+            start of the first message and no model is asked. Chats you renamed are never retitled.
             {smartTitles.error && (
               <span className="settings-error" role="alert">
                 {" "}
@@ -106,15 +105,15 @@ export default function ChatTitlesSettings() {
           <AiProviderTagField
             id="chat-title-provider-tag"
             tag={draft}
-            providers={known}
+            agents={known}
             onChange={setDraft}
             disabled={off || !loaded}
             cannotRun="no title can be generated"
           />
           {resolved && cannotTitle(resolved) && (
             <span className="settings-error">
-              {resolved.name} is a {resolved.typeDisplayName} provider, which cannot run without its
-              tools, so it makes no titles: chats keep the start of their first message.
+              {agentLabel(resolved)} runs on {resolved.typeDisplayName}, which cannot run without
+              its tools, so it makes no titles: chats keep the start of their first message.
             </span>
           )}
           {loadErrors.map((message) => (
@@ -141,13 +140,13 @@ export default function ChatTitlesSettings() {
       </div>
       <NumericSettingField
         settingKey={ChatTitleSettingKeys.TitleMaxAttempts}
-        label="Title attempts"
+        label="Stop trying after (messages)"
         min={1}
         max={10}
         fallback={3}
         disabled={off}
       >
-        Try again after each reply until the chat has this many messages.
+        A title is tried after each reply until you have sent this many messages.
       </NumericSettingField>
     </section>
   );

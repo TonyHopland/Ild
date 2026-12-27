@@ -332,7 +332,7 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
                 return Task.CompletedTask;
             });
 
-        var outcomes = await RunCmdAsync(ctx).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var outcomes = await RunCmdAsync(ctx).WaitAsync(TestLimits.Wait, Ct);
 
         Assert.Single(outcomes, o => o is NodeOutcome.Fail);
         Assert.False(string.IsNullOrEmpty(path), "the command got no npm user config");
@@ -402,12 +402,11 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync(It.IsAny<string>()))
             .ReturnsAsync(new WorkItemView { Id = "WI-1", Title = "T", RepositoryId = workItemRepositoryId });
@@ -415,10 +414,11 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             m.GetByIdAsync(It.IsAny<Guid>()) == Task.FromResult<LoopRun?>(null) &&
             m.GetRunNodesAsync(It.IsAny<Guid>()) == Task.FromResult<IReadOnlyList<LoopRunNode>>(Array.Empty<LoopRunNode>()));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
 
         var services = new ServiceCollection();
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton(runs);
         services.AddSingleton(workItems.Object);
         services.AddSingleton(registry);

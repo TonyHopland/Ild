@@ -12,6 +12,11 @@ const components: Components = {
     ) : (
       <a {...props} />
     ),
+  table: ({ node: _node, ...props }) => (
+    <div className="markdown-table">
+      <table {...props} />
+    </div>
+  ),
   img: ({ node: _node, ...props }) => {
     const attachment = typeof props.src === "string" ? attachmentOfSrc(props.src) : null;
     return attachment ? <AttachmentImage {...attachment} alt={props.alt} /> : <img {...props} />;

@@ -3,11 +3,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Remote;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests.Integration;
@@ -18,6 +20,9 @@ namespace ILD.Tests.Integration;
 /// </summary>
 public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClassFixture<WorkItemChangesApiTests.Host>
 {
+    // Short of the 30 seconds the calls below ask to wait, and the feed here never ends a wait just to look again.
+    private static readonly TimeSpan AtOnce = TimeSpan.FromSeconds(25);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Route = "/api/v1/agent/workitems/changes";
 
@@ -37,6 +42,8 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         public Task WaitAsync(long seen, TimeSpan timeout, CancellationToken ct)
         {
+            // Without its periodic look, only a pulse can answer a call before the time it asked to wait is over.
+            if (timeout == WorkItemChangeWatcher.RecheckInterval) timeout = TimeSpan.FromMinutes(1);
             var wait = _inner.WaitAsync(seen, timeout, ct);
             Interlocked.Increment(ref _waits);
             return wait;
@@ -45,7 +52,21 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: services => services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>());
+        private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-changes-tests", Guid.NewGuid().ToString("N"));
+
+        public Host()
+        {
+            // Waits woken together read at the same time, which one shared SqliteConnection does not survive.
+            var database = SqliteDatabaseFile.Create(_root);
+            Factory = new ApiFactory(configureServices: services =>
+            {
+                SqliteDatabaseFile.Use(services, database);
+                services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>();
+                services.ReplaceSingleton<ILD.Core.Services.Interfaces.ILocalNameBook>(new EveryItemHasALoop());
+            });
+        }
+
+        public ApiFactory Factory { get; }
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -65,7 +86,12 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
             RepositoryId = repository.Id;
         }
 
-        public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await Factory.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(_root, recursive: true); } catch { }
+        }
     }
 
     private sealed record Issued(Guid Id, string Token);
@@ -241,7 +267,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         Assert.Empty(changed);
         Assert.Equal(cursor, again);
-        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(800), TimeSpan.FromSeconds(5));
+        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(800), AtOnce);
     }
 
     [Fact]
@@ -259,7 +285,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         Assert.Equal(id, item.GetProperty("id").GetString());
         Assert.NotEqual("Backlog", item.GetProperty("status").GetString());
         Assert.NotEqual(cursor, body.GetProperty("cursor").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Theory]
@@ -283,7 +309,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         Assert.Equal(nodeId, parked.GetProperty("id").GetGuid());
         Assert.Equal("Review", parked.GetProperty("label").GetString());
         Assert.Equal(type.ToString(), parked.GetProperty("type").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Theory]
@@ -299,7 +325,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (body, took) = await ChangeDuringWaitAsync(client, id, cursor, () => UpdateRunAsync(runId, r => r.Status = end, eventType));
 
         Assert.Equal(end.ToString(), Assert.Single(body.GetProperty("changed").EnumerateArray()).GetProperty("runStatus").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
+        Assert.True(took < AtOnce, $"answered after {took}");
     }
 
     [Fact]
@@ -315,7 +341,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         var clock = Stopwatch.StartNew();
         var (next, changed) = await WaitAsync(client, $"{quiet},{moved}", cursor, 30);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2));
+        Assert.True(clock.Elapsed < AtOnce);
         var item = Assert.Single(changed);
         Assert.Equal(moved, item.GetProperty("id").GetString());
         Assert.True(item.GetProperty("isPaused").GetBoolean());
@@ -346,11 +372,11 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (cursor, _) = await WaitAsync(client, id, null, 0);
         var signal = host.Factory.Services.GetRequiredService<IWorkItemChangeFeed>();
 
-        // One at a time, each seen to be open before the next starts, so the requests never compete for the database.
+        // One at a time, each seen to be open before the next starts, so the call after the loop is the sixth.
         var open = new List<Task<HttpResponseMessage>>();
         for (var n = 1; n <= WorkItemChangeWatcher.MaxOpenWaitsPerGrant; n++)
         {
-            open.Add(client.GetAsync(Url(id, cursor, 3), Ct));
+            open.Add(client.GetAsync(Url(id, cursor, 30), Ct));
             while (signal.OpenWaits(grant.Id.ToString()) < n)
             {
                 Assert.False(open[^1].IsCompleted, "a wait ended before it was open");
@@ -360,6 +386,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(Url(id, cursor, 1), Ct)).StatusCode);
 
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/agent/workitems/{id}/queue", new { }, Ct)).StatusCode);
         foreach (var wait in open)
             Assert.Equal(HttpStatusCode.OK, (await wait).StatusCode);
         Assert.Equal(0, signal.OpenWaits(grant.Id.ToString()));

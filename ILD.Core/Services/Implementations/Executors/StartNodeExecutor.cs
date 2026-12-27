@@ -96,7 +96,7 @@ public sealed class StartNodeExecutor : INodeExecutor
             var (installError, warning) = await RunInstallAsync(preview, worktreePath, repo.PreviewEnv, feeds.Feeds, volumes, ctx.CancellationToken);
             if (installError is not null)
             {
-                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"ild.config install failed: {installError}");
+                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"ild.config.json install failed: {installError}");
                 yield break;
             }
             if (warning is not null)
@@ -119,7 +119,7 @@ public sealed class StartNodeExecutor : INodeExecutor
             // warning rather than failing the run on it.
             return result.Installed
                 ? (null, null)
-                : (null, $"ild.config install skipped: {result.Message}");
+                : (null, $"ild.config.json install skipped: {result.Message}");
         }
         catch (Exception ex)
         {
@@ -230,12 +230,12 @@ public sealed class StartNodeExecutor : INodeExecutor
         var basePath = path!;
 
         // A continued branch is the starting point, so it has to be there. Never
-        // fall back to creating it: the human asked to continue work that exists.
+        // fall back to creating it: the run was started to continue work that exists.
         if (run.UseExistingBranch && run.BranchName is { } existing
             && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, existing))
             return (false, null,
                 $"branch 'origin/{existing}' does not exist on the remote — "
-                + "push it or clear 'use existing branch' on the work item, then re-run");
+                + "push it again or start a new run, which creates it from the base branch");
 
         // A base the human typed can simply not be there. Say so once, plainly,
         // instead of letting it surface as a reset or rebase failure — and never
@@ -247,8 +247,8 @@ public sealed class StartNodeExecutor : INodeExecutor
             && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, baseBranch))
         {
             return (false, null,
-                $"base branch 'origin/{baseBranch}' does not exist on the remote — "
-                + "fix the work item's base branch or push it, then re-run");
+                $"The base branch '{baseBranch}' does not exist on the remote. Push it and retry this node, "
+                + "or send the item back to Backlog, change its base branch and start it again.");
         }
 
         // Unconditional: a fresh clone sits on the remote's default branch, so

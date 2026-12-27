@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -54,8 +55,10 @@ public class PrSyncServiceTests
             .ReturnsAsync(new[] { CustomEdge(runNode.LoopNodeId, LoopOutputs.OnRejected) });
 
         var engine = new Mock<ILoopEngine>();
+        engine.RunsSignalSources(loopRuns.Object, run);
         var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
-            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
             "pull_request.rejected", "repo-1", "7", run.PrUrl, "rename the flag", "changes_requested"));
@@ -93,7 +96,8 @@ public class PrSyncServiceTests
 
         var engine = new Mock<ILoopEngine>();
         var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
-            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
+            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
             "pull_request.closed", "repo-1", "7", run.PrUrl, null, "closed"));
@@ -106,7 +110,7 @@ public class PrSyncServiceTests
 
     private static PrSyncService PrSync(LoopEngineHarness h)
         => new(h.Db.LoopRuns, h.Services.GetRequiredService<IEventLogService>(), h.WorkItemsMock.Object, h.Engine,
-            Mock.Of<IPrStatusPoller>(), TestActors.Instance);
+            Mock.Of<IPrStatusPoller>(), TestActors.Instance, new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
     private static void GivePr(LoopEngineHarness h)
     {
@@ -150,13 +154,15 @@ public class PrSyncServiceTests
         VerifyItemFinished(h, Times.Once);
     }
 
-    [Fact]
-    public async Task A_merge_of_a_run_parked_on_a_crash_ends_the_run_and_finishes_the_item()
+    [Theory]
+    [InlineData(HumanFeedbackReasons.RunCrashed)]
+    [InlineData(HumanFeedbackReasons.OutOfMemory)]
+    public async Task A_merge_of_a_run_parked_on_a_crash_ends_the_run_and_finishes_the_item(string reason)
     {
         using var h = new LoopEngineHarness();
         h.AddNode("a", NodeType.AI, "Agent");
         h.SeedRun("a", LoopRunStatus.WaitingHuman);
-        ParkAs(h, HumanFeedbackReasons.RunCrashed);
+        ParkAs(h, reason);
         GivePr(h);
 
         await MergeAsync(h);

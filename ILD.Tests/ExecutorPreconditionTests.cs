@@ -48,15 +48,14 @@ public class ExecutorPreconditionTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.SetupDefaultAgent(provider.Agent(isDefault: true));
         using var h = new LoopEngineHarness(configure: services =>
         {
-            services.AddSingleton(providerStore.Object);
+            services.AddAgentLaunch(providerStore.Object);
             services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
             services.AddSingleton<IAiProviderConcurrencyTracker>(new AlwaysFullTracker());
         });

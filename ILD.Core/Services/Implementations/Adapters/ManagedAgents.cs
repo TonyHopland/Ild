@@ -2,7 +2,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>
 /// A coding agent CLI that ILD can install onto the persistent <c>/data</c>
-/// volume and update on demand (see the AI Provider page "Update agent" flow).
+/// volume and update on demand (see the "Update agent" flow under Settings → AI Providers).
 /// </summary>
 /// <param name="Key">Stable url-safe identifier used in API routes and on-disk paths.</param>
 /// <param name="DisplayName">Human-facing name shown in the UI.</param>
@@ -12,7 +12,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// Fallback command used to launch the agent when no <c>/data</c> install is
 /// present — the bare name, resolved against <c>PATH</c>. Agents are no longer
 /// baked into the image, so this resolves only if one was installed separately;
-/// otherwise the launch fails until the user installs it from the AI Provider page.
+/// otherwise the launch fails until the user installs it from Settings → AI Providers.
 /// </param>
 /// <param name="Release">Where a downloaded binary comes from, for an agent that is not an npm package.</param>
 /// <param name="MinimumVersion">The oldest version ILD can launch. An install below it (OpenCode 1.x left on <c>/data</c>, say) counts as not installed, so it is replaced instead of launched with arguments it does not know.</param>
@@ -39,7 +39,7 @@ public sealed record AgentRelease(string ManifestUrl, string ArchiveEntry, strin
 /// Codex are each installed from an npm package; the Antigravity CLI is a binary downloaded
 /// from its release manifest. They are not baked
 /// into the image: installs land on <c>/data</c> and are launched from there, so
-/// a fresh deployment installs them once from the AI Provider page.
+/// a fresh deployment installs them once from Settings → AI Providers.
 /// </summary>
 public static class ManagedAgentCatalog
 {

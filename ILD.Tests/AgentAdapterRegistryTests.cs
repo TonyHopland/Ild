@@ -55,6 +55,33 @@ public class AgentAdapterRegistryTests
     }
 
     [Fact]
+    public async Task The_wrapper_of_a_managed_agent_still_says_the_provider_is_not_signed_in()
+    {
+        var sp = BuildServiceProvider(s =>
+        {
+            s.AddSingleton<IManagedAgentUsage, ManagedAgentUsage>();
+            s.AddSingleton<IAgentAdapter, TestSignedOutAdapter>();
+        });
+        var provider = new AiProvider { Type = "signed-out" };
+
+        var adapter = sp.GetRequiredService<IAgentAdapterRegistry>().ResolveForProvider(provider)();
+
+        Assert.Equal("not signed in", await adapter.NotSignedInMessageAsync(provider, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class TestSignedOutAdapter : IAgentAdapter
+    {
+        public string Name => "TestSignedOut";
+        public string[] SupportedProviderTypes => ["signed-out"];
+        public ConfigFieldDescriptor[] ConfigSchema => [];
+        public AdapterModelSupport ModelSupport => AdapterModelSupport.Unsupported;
+        public AgentAdapterTraits Traits => AgentAdapterTraits.None;
+        public Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct) => Task.FromResult<string?>("not signed in");
+        public Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext ctx)
+            => Task.FromResult(NodeExecutionResult.Ok("signed-out"));
+    }
+
+    [Fact]
     public void ResolveForProvider_picks_correct_adapter_when_multiple_registered()
     {
         var sp = BuildServiceProvider(s =>

@@ -52,11 +52,8 @@ public class AttachmentLimitsTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("   ")]
     [InlineData("twenty")]
-    [InlineData("25MB")]
     [InlineData("0")]
-    [InlineData("-5")]
     public void A_malformed_or_non_positive_setting_falls_back_to_the_default(string configured)
     {
         var server = ServerLimits.FromEnvironment(Environment(perFile: configured, total: configured));

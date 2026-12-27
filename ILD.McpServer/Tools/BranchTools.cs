@@ -11,7 +11,7 @@ namespace ILD.McpServer.Tools;
 /// orchestrator to do the remote half instead.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints
-/// (<c>AgentController</c>) they call.
+/// (<c>AgentWorktreeController</c>) they call.
 /// </summary>
 [McpServerToolType]
 public sealed class BranchTools

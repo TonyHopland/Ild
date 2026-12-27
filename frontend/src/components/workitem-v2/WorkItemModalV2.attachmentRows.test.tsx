@@ -42,7 +42,6 @@ function makeWorkItem(): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     attachments: [attachment("att-1", "first.png"), attachment("att-2", "second.png")],
   };
 }
@@ -56,7 +55,7 @@ function mockServices() {
   } as unknown as ReturnType<typeof signalRHook.useSignalR>);
   vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
@@ -138,6 +137,7 @@ describe("each attachment row answers for itself", () => {
     await click(button("Remove attachment first.png"));
 
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(remove).toHaveBeenCalledWith("wi-1", "att-1");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Remove attachment first.png" })).toBeNull(),
     );

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -120,8 +121,9 @@ public class PRNodeExecutorPrCommentTests
                     Head, null));
 
             var engine = new Mock<ILoopEngine>();
+            engine.RunsSignalSources(runs.Object, run);
             await new PrStatusPollService(runs.Object, remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
-                NullLogger<PrStatusPollService>.Instance).PollOnceAsync();
+                NullLogger<PrStatusPollService>.Instance, new AgentTerminalHolds()).PollOnceAsync();
             return engine;
         }
 

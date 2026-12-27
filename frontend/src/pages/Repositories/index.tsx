@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
 import {
   ApiError,
   PackageFeed,
@@ -11,10 +12,13 @@ import {
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
+import { repeatsCloneUrl } from "./repeatsCloneUrl";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
+import { workItemStatusLabel } from "../../utils/labels";
+import "../../components/providerCards.css";
 
 export default function Repositories() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -27,16 +31,28 @@ export default function Repositories() {
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
   const [remoteProviderId, setRemoteProviderId] = useState("");
+  const [issueProviderId, setIssueProviderId] = useState("");
+  const [issueProject, setIssueProject] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
   const [defaultIntakeStatus, setDefaultIntakeStatus] = useState<WorkItemStatus>(
     WorkItemStatus.Backlog,
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
+  // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
+  // ?new=repository opens the add-repository form once the providers are in, when there is one provider to add under.
+  const [searchParams, setSearchParams] = useSearchParams();
   const [providerDialog, setProviderDialog] = useState<{ provider: RemoteProvider | null } | null>(
-    null,
+    searchParams.get("new") === "provider" ? { provider: null } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
+  // Moves when a lookup starts and when the form is opened or closed, so a late
+  // answer is dropped unless it is still the one the form on screen asked for.
+  const lookup = useRef(0);
+  const branchTyped = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
   const [packageFeeds, setPackageFeeds] = useState<PackageFeed[]>([]);
   const [packageFeedsError, setPackageFeedsError] = useState<string | null>(null);
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
@@ -80,12 +96,35 @@ export default function Repositories() {
     }
   };
 
+  useEffect(() => {
+    if (isLoading || searchParams.get("new") !== "repository") return;
+    if (providers.length === 1) openCreate(providers[0].id);
+    setSearchParams({}, { replace: true });
+    // Only the load finishing matters: later changes to the providers must not reopen the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading]);
+
+  const dropLookup = () => {
+    lookup.current++;
+    setIsInspecting(false);
+  };
+
+  const closeForm = () => {
+    if (saving.current) return;
+    dropLookup();
+    setShowModal(false);
+    setEditingRepo(null);
+  };
+
   const openEdit = (repo: Repository) => {
+    dropLookup();
     setShowModal(true);
     setEditingRepo(repo);
     setName(repo.name);
     setCloneUrl(repo.cloneUrl);
     setRemoteProviderId(repo.remoteProviderId);
+    setIssueProviderId(repo.issueProviderId ?? "");
+    setIssueProject(repo.issueProject ?? "");
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
     setDefaultIntakeStatus(repo.defaultIntakeStatus);
@@ -101,11 +140,15 @@ export default function Repositories() {
   };
 
   const openCreate = (providerId: string) => {
+    dropLookup();
+    branchTyped.current = false;
     setShowModal(true);
     setEditingRepo(null);
     setName("");
     setCloneUrl("");
     setRemoteProviderId(providerId);
+    setIssueProviderId("");
+    setIssueProject("");
     setDefaultBranch("main");
     setWorktreesPath("");
     setDefaultIntakeStatus(WorkItemStatus.Backlog);
@@ -123,26 +166,31 @@ export default function Repositories() {
   // on is correct. Both stay editable; an unfetchable remote is a silent no-op.
   const inspectRemote = async () => {
     if (editingRepo || !cloneUrl.trim()) return;
+    const asked = ++lookup.current;
     setIsInspecting(true);
     try {
       const info = await repositoryService.inspectRemote(
         cloneUrl.trim(),
         remoteProviderId || undefined,
       );
-      if (info.name && !name.trim()) setName(info.name);
-      if (info.defaultBranch) setDefaultBranch(info.defaultBranch);
+      if (asked !== lookup.current) return;
+      if (info.name) setName((current) => (current.trim() ? current : info.name!));
+      if (info.defaultBranch && !branchTyped.current) setDefaultBranch(info.defaultBranch);
     } catch (error) {
       console.error("Failed to inspect remote:", error);
     } finally {
-      setIsInspecting(false);
+      if (asked === lookup.current) setIsInspecting(false);
     }
   };
 
   const handleSave = async () => {
+    if (saving.current) return;
     const data: RepositoryInput = {
       name,
       cloneUrl,
       remoteProviderId,
+      issueProviderId,
+      issueProject,
       defaultBranch,
       worktreesPath: worktreesPath || null,
       defaultIntakeStatus,
@@ -157,6 +205,8 @@ export default function Repositories() {
       ...previewEnv.pendingWrite,
     };
 
+    saving.current = true;
+    setIsSaving(true);
     try {
       setSaveError(null);
       if (editingRepo) {
@@ -166,20 +216,28 @@ export default function Repositories() {
       }
       await previewEnv.commit();
       await loadData();
+      dropLookup();
       setShowModal(false);
       setEditingRepo(null);
     } catch (error) {
       console.error("Failed to save repository:", error);
       setSaveError((error as ApiError | Error).message || "The repository could not be saved.");
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
+    setDeleteError(null);
     try {
       await repositoryService.delete(id);
       await loadData();
     } catch (error) {
-      console.error("Failed to delete repository:", error);
+      setDeleteError({
+        id,
+        message: (error as ApiError | Error).message || "The repository could not be deleted.",
+      });
     }
     setConfirmDelete(null);
   };
@@ -216,11 +274,7 @@ export default function Repositories() {
     );
 
   if (isLoading) {
-    return (
-      <div className="page-container">
-        <p>Loading...</p>
-      </div>
-    );
+    return <p className="settings-card-note">Loading...</p>;
   }
 
   const renderRepo = (repo: Repository) => (
@@ -234,6 +288,18 @@ export default function Repositories() {
             <div className="repo-id">
               <span className="repo-name">{repo.name}</span>
               <span className="repo-url">{repo.cloneUrl}</span>
+              {repo.address && !repeatsCloneUrl(repo.cloneUrl, repo.address) && (
+                <span className="repo-address">
+                  <span className="repo-label">Address</span>
+                  <span className="repo-value">{repo.address}</span>
+                </span>
+              )}
+              {repo.address === null && (
+                <span className="repo-url-warning" role="alert">
+                  This clone URL gives no address, so work items cannot name this repository and do
+                  not start. Edit it and correct the clone URL.
+                </span>
+              )}
               {repo.cloneUrlHasCredentials && (
                 <span className="repo-url-warning" role="alert">
                   This clone URL contains a credential. Move it to the remote provider's API key and
@@ -242,7 +308,7 @@ export default function Repositories() {
               )}
             </div>
             <span className={`repo-status-badge status-${repo.defaultIntakeStatus}`}>
-              {repo.defaultIntakeStatus}
+              New items start in: {workItemStatusLabel(repo.defaultIntakeStatus)}
             </span>
             <div className="repo-actions">
               {button}
@@ -272,15 +338,24 @@ export default function Repositories() {
             </div>
           </div>
           {outcome && <div className="repo-outcome">{outcome}</div>}
+          {deleteError?.id === repo.id && (
+            <div className="repo-outcome">
+              <p role="alert" className="form-hint is-problem">
+                {deleteError.message}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </ConnectionTest>
   );
 
   return (
-    <div className="page-container">
+    <>
       <div className="repo-header">
-        <h1 className="page-title">Repositories</h1>
+        <div className="settings-pane-header">
+          <h2>Repositories</h2>
+        </div>
         {(providers.length > 0 || orphans.length > 0) && (
           <button className="btn btn-primary" onClick={() => setProviderDialog({ provider: null })}>
             + New provider
@@ -389,29 +464,26 @@ export default function Repositories() {
       {providerDialog && (
         <ProviderDialog
           provider={providerDialog.provider}
-          onClose={() => setProviderDialog(null)}
+          onClose={() => {
+            setProviderDialog(null);
+            if (searchParams.has("new")) setSearchParams({}, { replace: true });
+          }}
           onSaved={loadData}
         />
       )}
 
       {showModal && (
-        <div
-          className="modal-overlay"
-          onMouseDown={() => {
-            setShowModal(false);
-            setEditingRepo(null);
-          }}
-        >
-          <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" onMouseDown={closeForm}>
+          <div
+            className="modal-content"
+            onMouseDown={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingRepo ? "Edit Repository" : "New Repository"}
+          >
             <div className="modal-header">
               <h2>{editingRepo ? "Edit Repository" : "New Repository"}</h2>
-              <button
-                className="btn-close"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingRepo(null);
-                }}
-              >
+              <button className="btn-close" disabled={isSaving} onClick={closeForm}>
                 &times;
               </button>
             </div>
@@ -443,7 +515,13 @@ export default function Repositories() {
                 <select
                   id="repoProvider"
                   value={remoteProviderId}
-                  onChange={(e) => setRemoteProviderId(e.target.value)}
+                  onChange={(e) => {
+                    setRemoteProviderId(e.target.value);
+                    if (e.target.value === issueProviderId) {
+                      setIssueProviderId("");
+                      setIssueProject("");
+                    }
+                  }}
                   required
                 >
                   <option value="">Select provider...</option>
@@ -455,12 +533,52 @@ export default function Repositories() {
                 </select>
               </div>
               <div className="form-group">
+                <label htmlFor="repoIssues">Issues</label>
+                <select
+                  id="repoIssues"
+                  value={issueProviderId}
+                  onChange={(e) => {
+                    setIssueProviderId(e.target.value);
+                    setIssueProject("");
+                  }}
+                >
+                  <option value="">With the code</option>
+                  {providers
+                    .filter((p) => p.id !== remoteProviderId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.type})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {issueProviderId && (
+                <div className="form-group">
+                  <label htmlFor="repoIssueProject">Issue project</label>
+                  <input
+                    id="repoIssueProject"
+                    type="text"
+                    value={issueProject}
+                    onChange={(e) => setIssueProject(e.target.value)}
+                    placeholder={
+                      providers.find((p) => p.id === issueProviderId)?.type === "AzureDevOps"
+                        ? "organisation/project"
+                        : "owner/repo"
+                    }
+                    required
+                  />
+                </div>
+              )}
+              <div className="form-group">
                 <label htmlFor="repoDefaultBranch">Default Branch</label>
                 <input
                   id="repoDefaultBranch"
                   type="text"
                   value={defaultBranch}
-                  onChange={(e) => setDefaultBranch(e.target.value)}
+                  onChange={(e) => {
+                    branchTyped.current = true;
+                    setDefaultBranch(e.target.value);
+                  }}
                 />
               </div>
               <div className="form-group">
@@ -496,10 +614,9 @@ export default function Repositories() {
                   </span>
                 )}
                 <span className="repo-hint">
-                  Stored encrypted in ILD and injected as environment variables into preview install
-                  steps and services on start — never written to a file in the worktree, so it can't
-                  be committed. These override the per-service ild.config.json env, so a name left
-                  here wins over the committed config. Clearing the field removes the stored .env.
+                  Stored encrypted. Set as environment variables when a preview installs and starts,
+                  never written into the worktree. Overrides the env in ild.config.json. Clear the
+                  field to remove it.
                 </span>
               </div>
               <div className="form-group">
@@ -576,21 +693,24 @@ export default function Repositories() {
                   {feedOptions.length === 0 && !packageFeedsError
                     ? "No package feeds yet — add them under Settings → Package feeds. "
                     : ""}
-                  The selected feeds&apos; credentials reach every process of this repository&apos;s
-                  runs and previews; its own .npmrc and nuget.config still decide where packages
-                  come from.
+                  Their credentials reach every process of this repository&apos;s runs and previews;
+                  .npmrc and nuget.config still decide where packages come from.
                 </span>
               </div>
               <div className="form-group">
-                <label htmlFor="repoGating">Default Intake Status</label>
+                <label htmlFor="repoGating">New items start in</label>
                 <select
                   id="repoGating"
                   value={defaultIntakeStatus}
                   onChange={(e) => setDefaultIntakeStatus(e.target.value as WorkItemStatus)}
                 >
                   <option value={WorkItemStatus.Backlog}>Backlog</option>
-                  <option value={WorkItemStatus.WorkQueue}>Work Queue</option>
+                  <option value={WorkItemStatus.WorkQueue}>Work queue</option>
                 </select>
+                <span className="repo-hint">
+                  For items created through the API. Items created by agents, and items no tag gives
+                  a loop, start in the Backlog.
+                </span>
               </div>
               <div className="form-group">
                 <span className="detail-label">Default permissions for new work items</span>
@@ -607,22 +727,16 @@ export default function Repositories() {
                 </span>
               </div>
             </div>
-            <div className="modal-footer">
+            <div className="modal-footer modal-footer--sticky">
               {saveError && (
                 <p role="alert" className="form-hint is-problem">
                   {saveError}
                 </p>
               )}
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingRepo(null);
-                }}
-              >
+              <button className="btn btn-secondary" disabled={isSaving} onClick={closeForm}>
                 Cancel
               </button>
-              <button className="btn btn-primary" onClick={handleSave}>
+              <button className="btn btn-primary" disabled={isSaving} onClick={handleSave}>
                 {editingRepo ? "Update" : "Create"}
               </button>
             </div>
@@ -636,134 +750,6 @@ export default function Repositories() {
           justify-content: space-between;
           align-items: center;
           margin-bottom: 1.5rem;
-        }
-
-        .repo-header .page-title {
-          margin-bottom: 0;
-        }
-
-        .provider-list {
-          display: flex;
-          flex-direction: column;
-          gap: 1.5rem;
-        }
-
-        .provider-card {
-          background-color: #1e1e30;
-          border-radius: 0.5rem;
-          border: 1px solid #2d2d44;
-          overflow: hidden;
-        }
-
-        .provider-card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 1rem 1.25rem;
-          border-bottom: 1px solid #2d2d44;
-        }
-
-        .provider-name {
-          display: flex;
-          align-items: baseline;
-          gap: 0.6rem;
-          font-size: 0.95rem;
-          font-weight: 600;
-          color: #e0e0e0;
-        }
-
-        .provider-type {
-          font-size: 0.7rem;
-          font-weight: 600;
-          color: #a0a0b0;
-          background-color: #2d2d44;
-          padding: 0.1rem 0.45rem;
-          border-radius: 0.25rem;
-        }
-
-        .provider-facts {
-          display: flex;
-          gap: 2.5rem;
-          padding: 0.9rem 1.25rem 1rem;
-          font-size: 0.85rem;
-          color: #a0a0b0;
-        }
-
-        .provider-outcome,
-        .repo-outcome {
-          display: flex;
-          flex-direction: column;
-          gap: 0.5rem;
-          padding: 0 1.25rem 0.9rem;
-        }
-
-        .provider-repos-head {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 0.85rem 1.25rem;
-          border-top: 1px solid #2d2d44;
-          font-size: 0.8rem;
-          font-weight: 700;
-          color: #c0c0d0;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
-        }
-
-        .provider-repos {
-          padding-bottom: 0.75rem;
-        }
-
-        .provider-repos-empty {
-          padding: 1rem 1.25rem;
-          border-top: 1px solid #25253a;
-          font-size: 0.82rem;
-          color: #707090;
-        }
-
-        .repo-row {
-          border-top: 1px solid #25253a;
-        }
-
-        .repo-row-line {
-          display: grid;
-          grid-template-columns: 1fr auto auto;
-          gap: 1.5rem;
-          align-items: center;
-          padding: 0.85rem 1.25rem;
-        }
-
-        .repo-id {
-          display: flex;
-          flex-direction: column;
-          gap: 0.25rem;
-          min-width: 0;
-        }
-
-        .repo-name {
-          font-size: 1rem;
-          font-weight: 600;
-          color: #e8e8f0;
-        }
-
-        .repo-url {
-          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          font-size: 0.75rem;
-          color: #5c5c78;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .repo-url-warning {
-          font-size: 0.75rem;
-          color: #e0a84a;
-        }
-
-        .repo-actions {
-          display: flex;
-          gap: 0.6rem;
-          align-items: center;
         }
 
         .delete-confirm {
@@ -787,11 +773,6 @@ export default function Repositories() {
           margin: 0 0 1rem;
         }
 
-        .repo-masked {
-          letter-spacing: 0.125rem;
-          user-select: none;
-        }
-
         .rp-secret-input-row {
           display: flex;
           gap: 0.5rem;
@@ -801,15 +782,6 @@ export default function Repositories() {
         .rp-secret-input-row input {
           flex: 1;
           min-width: 0;
-        }
-
-        .repo-label {
-          color: #707090;
-          margin-right: 0.5rem;
-        }
-
-        .repo-value {
-          color: #c0c0d0;
         }
 
         .repo-env-textarea {
@@ -886,6 +858,6 @@ export default function Repositories() {
         }
 
       `}</style>
-    </div>
+    </>
   );
 }

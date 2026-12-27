@@ -2,18 +2,22 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AiRequest, TurnVariableChange, WorkItem } from "../../types";
 import { useRequests } from "../../hooks/useRequests";
 import { workItemService } from "../../services/auth";
+import JumpToBottomButton from "../JumpToBottomButton";
+import RelativeTime from "../RelativeTime";
 import RequestCard from "../RequestCard";
 import { placeActionRequests } from "../requestPlacement";
 import { sameData } from "../../utils/sameData";
 import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
+import ConfirmRepository from "./ConfirmRepository";
 import HaltSteerControls from "./HaltSteerControls";
-import { CheckRunCard, useRunChecks } from "./RunChecks";
+import { CheckRunCard, runProgress, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import {
   OPEN_PR_AWAITING_APPROVAL,
   asksForManualMerge,
+  asksWhichRepository,
   providerMayStillMerge,
   waitsToMerge,
 } from "./offers";
@@ -21,7 +25,10 @@ import { MergeConfirm } from "../FeedbackActions";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { ClippedText } from "../ClippedText";
+import { holderElsewhere, lapseOf, runElsewhere } from "../../utils/claim";
+import { notDelivered } from "./answerDrafts";
 import { variablesSetByTurn } from "./turnVariables";
+import { useFollowBottom } from "../../hooks/useFollowBottom";
 import { useRunView } from "./useRunView";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
@@ -74,7 +81,7 @@ function Bubble({
       <div className="wiv2-bubble-meta">
         {author && <strong>{author}</strong>}
         {live && <span className="wiv2-bubble-live">● live</span>}
-        {timestamp && <span>{new Date(timestamp).toLocaleString()}</span>}
+        {timestamp && <RelativeTime at={timestamp} />}
       </div>
       <div className={`wiv2-bubble wiv2-bubble-${side}`}>
         <div className="wiv2-bubble-body">{children}</div>
@@ -89,8 +96,8 @@ function RunEvent({ name, text, timestamp }: { name: string; text: string; times
   return (
     <div className="wiv2-run-event">
       <strong>{name}</strong>
+      <RelativeTime at={timestamp} />
       <span className="wiv2-run-event-text">{text}</span>
-      <span>{new Date(timestamp).toLocaleString()}</span>
     </div>
   );
 }
@@ -296,7 +303,8 @@ interface ActionThreadProps {
  * link points at. Earlier runs are on the Runs tab.
  */
 export default function ActionThread(props: ActionThreadProps) {
-  const runId = props.workItem.latestLoopRunId ?? null;
+  // An older run of this ILD does not speak for an item another ILD works on, or did last.
+  const runId = runElsewhere(props.workItem) ? null : (props.workItem.latestLoopRunId ?? null);
   return <RunThread key={runId ?? ""} runId={runId} {...props} />;
 }
 
@@ -309,14 +317,23 @@ function RunThread({
   revealGlobalProposalId,
   onShowRuns,
 }: ActionThreadProps & { runId: string | null }) {
+  const elsewhere = runElsewhere(workItem);
   const isCurrent = !!runId && workItem.currentLoopRunId === runId;
   const view = useRunView(runId, detail.runLock.settledOf(runId), {
     isCurrent,
     run: detail.currentRun,
   });
   const { messages } = view;
-  // A new turn or a new request is the moment new checks can have started; the hook polls while one runs.
-  const checks = useRunChecks(runId, `${messages.length}:${view.checksRequested}`, isCurrent);
+  // A step or a request is when new checks can have started; the hook polls while one runs.
+  const checks = useRunChecks(
+    runId,
+    {
+      progress: view.run ? runProgress(view.run) : undefined,
+      requested: view.checksRequested,
+      reconnections: view.reconnections,
+    },
+    isCurrent,
+  );
   const checksView = checks && "view" in checks ? checks.view : null;
   const checkRequests = checksView?.requests ?? [];
   const turnVariables = useTurnVariables(workItem.id, messages.length);
@@ -331,48 +348,32 @@ function RunThread({
     ...new Map(
       [...(concerning.requests ?? []), ...(asked.requests ?? [])].map((r) => [r.id, r]),
     ).values(),
-  ];
+  ].filter((request) => !holderElsewhere(workItem) || request.state !== "pending");
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const pinnedToBottom = useRef(true);
-  const savedScrollTop = useRef(0);
-  const feedback = feedbackFor(workItem, runId, view.run);
+  const scrollerRef = useRef<HTMLElement | null>(null);
+  // A lapse is told in the dialog's header, with the ways on.
+  const feedback = lapseOf(workItem) ? null : feedbackFor(workItem, runId, view.run);
   const awaitingHuman = feedback !== null;
   // Whether to open the pull request is asked as a request, whose card is in the thread.
   const asksToOpen = feedback?.kind === "answer" && feedback.reason === OPEN_PR_AWAITING_APPROVAL;
   // The live output is the current run's, so it belongs here only while that is this run.
   const streaming = detail.shouldStream && workItem.currentLoopRunId === runId;
 
-  // Stay on the newest entry while content loads in and grows beneath it
-  // (prompt, PR snapshot, live output), until the reader scrolls away. Coming
-  // back to the tab returns to where the reader left it: the bottom if they
-  // were following it, otherwise the same place.
+  // Stay on the newest entry while content loads in and grows beneath it, until the
+  // reader scrolls away; then a button offers the way back down. Coming back to the
+  // tab returns to where the reader left it: the bottom if they were following it,
+  // otherwise the same place.
   useEffect(() => {
-    const thread = threadRef.current;
-    const scroller = thread?.closest<HTMLElement>(".wiv2-tabpanel");
-    if (!active || !thread || !scroller) return;
-    const toBottom = () => {
-      if (pinnedToBottom.current) scroller.scrollTop = scroller.scrollHeight;
-    };
-    const onScroll = () => {
-      pinnedToBottom.current =
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-      savedScrollTop.current = scroller.scrollTop;
-    };
-    if (pinnedToBottom.current) toBottom();
-    else scroller.scrollTop = savedScrollTop.current;
-    scroller.addEventListener("scroll", onScroll);
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(toBottom) : null;
-    ro?.observe(thread);
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      ro?.disconnect();
-    };
-  }, [active]);
+    scrollerRef.current = threadRef.current?.closest<HTMLElement>(".wiv2-tabpanel") ?? null;
+  }, []);
+  const { showJump, jumpToBottom, stopFollowing } = useFollowBottom(scrollerRef, threadRef, {
+    active,
+  });
 
   // Opening something tall above the bottom of the thread should show it from
   // its top, not stay pinned to the bottom and push its header out of view.
   const revealFromTop = (el: HTMLElement) => {
-    pinnedToBottom.current = false;
+    stopFollowing();
     el.scrollIntoView?.({ block: "start" });
   };
 
@@ -402,7 +403,10 @@ function RunThread({
       />
     ));
 
+  const asksRepository = asksWhichRepository(workItem);
+
   const isEmpty =
+    !elsewhere &&
     requests.length === 0 &&
     messages.length === 0 &&
     checkRequests.length === 0 &&
@@ -410,6 +414,7 @@ function RunThread({
     !streaming &&
     !awaitingHuman &&
     !detail.movedOn &&
+    !asksRepository &&
     !hasPrDetails(workItem, detail, runId);
 
   // One keyed list, so a card that moves to a new slot (its step's turn
@@ -476,15 +481,8 @@ function RunThread({
         onResumeSteer={(note) =>
           detail.runLock.hold(runId, "steer", () => detail.handleResumeSteer(runId, note))
         }
-        onRetryFailed={(note) =>
-          detail.runLock.hold(runId, "steer", () => detail.handleRetryFailed(runId, note))
-        }
-        onResumeFailed={(note) =>
-          detail.runLock.hold(runId, "steer", () => detail.handleResumeFailed(runId, note))
-        }
         onCleanupDone={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupDone)}
         onCleanupBacklog={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupBacklog)}
-        showAbandon={false}
         blocked={detail.runLock.pendingOf(runId) !== null}
       />
     </Bubble>,
@@ -496,7 +494,15 @@ function RunThread({
       runId={runId}
       onOpen={revealFromTop}
     />,
-    ...(asksToOpen
+    asksRepository && (
+      <ConfirmRepository
+        key={`repository:${workItem.id}:${workItem.startBlock?.name ?? ""}`}
+        workItemId={workItem.id}
+        active={active}
+        onConfirmed={detail.refetchWorkItem}
+      />
+    ),
+    ...(asksToOpen || !feedback
       ? []
       : [
           <Bubble key="feedback" side="human">
@@ -517,7 +523,7 @@ function RunThread({
       {entries}
       {detail.movedOn && (
         <div className="preview-message preview-error wiv2-moved-on" role="alert">
-          <p>The run moved on before your feedback was sent, so it was not delivered.</p>
+          <p>{notDelivered(detail.movedOn)}</p>
           {detail.movedOn.text && (
             <blockquote className="wiv2-moved-on-text">{detail.movedOn.text}</blockquote>
           )}
@@ -535,7 +541,9 @@ function RunThread({
           The conversation could not be loaded: {view.error}
         </div>
       )}
+      {elsewhere && <div className="wiv2-empty">{elsewhere}</div>}
       {isEmpty && <div className="wiv2-empty">No action required.</div>}
+      {showJump && <JumpToBottomButton className="wiv2-jump-bottom" onClick={jumpToBottom} />}
     </div>
   );
 }

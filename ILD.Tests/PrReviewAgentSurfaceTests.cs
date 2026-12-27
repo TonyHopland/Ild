@@ -54,8 +54,9 @@ public class PrReviewAgentSurfaceTests
     };
 
     private static IReadOnlyList<(string Method, string Template)> AgentRoutes()
-        => typeof(AgentController)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+        => typeof(AgentControllerBase).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(AgentControllerBase)))
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .SelectMany(m => m.GetCustomAttributes<HttpMethodAttribute>()
                 .Select(a => (Method: a.HttpMethods.First(), Template: a.Template ?? string.Empty)))
             .ToArray();

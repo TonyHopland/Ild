@@ -13,10 +13,7 @@ import type {
   WorkItemStateChangedPayload,
   HumanFeedbackRequiredPayload,
   EventLoggedPayload,
-  RunPausedPayload,
-  RunResumedPayload,
   RunHaltedPayload,
-  DependencyResolvedPayload,
   NodeProgressPayload,
   BackgroundTasksChangedPayload,
   PrSnapshotChangedPayload,
@@ -26,6 +23,7 @@ import type {
   WorkItemPrStatusChangedPayload,
   WorkItemBoardReorderedPayload,
   WorkItemDeletedPayload,
+  DependentsChangedPayload,
   SchedulerStateChangedPayload,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
@@ -54,10 +52,7 @@ export interface SignalREventPayloads {
   WorkItemStateChanged: WorkItemStateChangedPayload;
   HumanFeedbackRequired: HumanFeedbackRequiredPayload;
   EventLogged: EventLoggedPayload;
-  RunPaused: RunPausedPayload;
-  RunResumed: RunResumedPayload;
   RunHalted: RunHaltedPayload;
-  DependencyResolved: DependencyResolvedPayload;
   NodeProgress: NodeProgressPayload;
   BackgroundTasksChanged: BackgroundTasksChangedPayload;
   PrSnapshotChanged: PrSnapshotChangedPayload;
@@ -67,6 +62,7 @@ export interface SignalREventPayloads {
   WorkItemPrStatusChanged: WorkItemPrStatusChangedPayload;
   WorkItemBoardReordered: WorkItemBoardReorderedPayload;
   WorkItemDeleted: WorkItemDeletedPayload;
+  DependentsChanged: DependentsChangedPayload;
   SchedulerStateChanged: SchedulerStateChangedPayload;
   ChatMessageAppended: ChatMessageAppendedPayload;
   ChatTurnProgress: ChatTurnProgressPayload;

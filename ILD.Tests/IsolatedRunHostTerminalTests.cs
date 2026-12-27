@@ -69,7 +69,7 @@ public sealed class IsolatedRunHostTerminalTests : IDisposable
         var read = await new StreamReader(pty.ReaderStream).ReadToEndAsync(Ct);
 
         Assert.Equal("ready$ got x", read);
-        Assert.Equal(5, await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.Equal(5, await exited.Task.WaitAsync(TestLimits.Wait, Ct));
         var exec = host.Execs.Last();
         Assert.True(exec.Tty);
         Assert.Contains("120x30", exec.Resizes);

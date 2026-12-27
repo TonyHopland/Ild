@@ -4,6 +4,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ILD.Core.Services.Interfaces;
@@ -21,6 +22,10 @@ public class PrSyncService : IPrSyncService
     private readonly BootstrapCredentials _instance;
     private readonly ILogger<PrSyncService> _logger;
 
+    private readonly AgentTerminalHolds _holds;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly IWorkItemClaims? _claims;
+
     public PrSyncService(
         ILoopRunStore loopRunStore,
         IEventLogService eventLog,
@@ -28,8 +33,14 @@ public class PrSyncService : IPrSyncService
         ILoopEngine loopEngine,
         IPrStatusPoller poller,
         BootstrapCredentials instance,
-        ILogger<PrSyncService>? logger = null)
+        AgentTerminalHolds holds,
+        IServiceScopeFactory scopes,
+        ILogger<PrSyncService>? logger = null,
+        IWorkItemClaims? claims = null)
     {
+        _claims = claims;
+        _holds = holds;
+        _scopes = scopes;
         _loopRunStore = loopRunStore;
         _eventLog = eventLog;
         _workItems = workItems;
@@ -45,6 +56,13 @@ public class PrSyncService : IPrSyncService
         var run = await _loopRunStore.GetByPrUrlAsync(payload.PullRequestUrl);
         if (run == null) return;
 
+        using var advancing = _holds.TryAdvance(run.Id);
+        if (advancing is null)
+        {
+            _holds.WhenClosed(run.Id, () => _ = HandleLaterAsync(payload));
+            return;
+        }
+
         if (!string.IsNullOrEmpty(payload.Comment))
             await RecordCommentAsync(run, payload.Comment);
 
@@ -57,13 +75,8 @@ public class PrSyncService : IPrSyncService
             // owns the PR — tagging whatever run is "current" instead could
             // mark the wrong run merged and flip the item to Done while another
             // run is mid-flight.
-            await _loopRunStore.SetPrMergedAsync(run.Id);
-
-            // Merged is the one PR fact worth keeping forever, so it goes onto
-            // the work item's own record and not just the run's.
             var webhook = WorkItemActor.System(_instance.Username, "pr webhook");
-            await _workItems.RecordPullRequestAsync(webhook, run.WorkItemId, run.PrUrl!, run.Id, merged: true,
-                createdAt: run.StartedAt ?? run.CreatedAt);
+            await _workItems.RecordMergeAsync(run.WorkItemId, run.Id, run.PrUrl!, webhook, run.StartedAt ?? run.CreatedAt);
 
             // An active run completes through its own graph (PR node signal →
             // ... → Cleanup → Done). Only when the merged PR belongs to the
@@ -74,7 +87,7 @@ public class PrSyncService : IPrSyncService
             if (run.Status is LoopRunStatus.Failed or LoopRunStatus.Cancelled || run.IsParkedOnFailure)
             {
                 var latest = await _loopRunStore.GetLatestByWorkItemAsync(run.WorkItemId);
-                if (latest?.Id == run.Id)
+                if (latest?.Id == run.Id && await MayFinishAsync(run))
                 {
                     var reason = $"PR {run.PrUrl} merged";
                     if (run.IsParkedOnFailure)
@@ -102,6 +115,29 @@ public class PrSyncService : IPrSyncService
         // none of them here.
         if (!string.IsNullOrEmpty(payload.Comment))
             _poller.Pulse();
+    }
+
+    /// <summary>False when the item is another ILD's to finish. Throws when the server does not answer, so that the sender of the webhook sees it failed.</summary>
+    private async Task<bool> MayFinishAsync(LoopRun run)
+    {
+        if (_claims is null) return true;
+        var check = await _claims.ConfirmAsync(run.WorkItemId, run.Id);
+        return check is ClaimCheck.NoAnswer ? throw new WorkItemServerNoAnswerException() : check is ClaimCheck.Held;
+    }
+
+    /// <summary>A webhook that arrived while the run's agent terminal was open, handled now that it has closed. Lost if ILD stops first.</summary>
+    private async Task HandleLaterAsync(WebhookPayload payload)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IPrSyncService>().HandleWebhookAsync(payload);
+            _poller.Pulse();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not handle the webhook of {PullRequest} after its run's agent terminal closed", payload.PullRequestUrl);
+        }
     }
 
     /// <summary>
@@ -162,7 +198,7 @@ public class PrSyncService : IPrSyncService
         // Whether a person wrote the review is decided as the heartbeat decides it, from the pull request's own
         // reviews (ADR-0018): the webhook payload names no author. A review the stored result does not show yet is left
         // to the heartbeat, which reads the pull request itself, so the answer does not depend on which path is first.
-        var byPerson = false;
+        var signal = NodeSignal.Custom(edgeName, reason);
         if (edgeName == LoopOutputs.OnRejected)
         {
             var counted = snapshot is null ? null : PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt);
@@ -171,13 +207,16 @@ public class PrSyncService : IPrSyncService
                 _poller.Pulse();
                 return true;
             }
-            if (counted is { } at)
+            // Counted only with the signal, so a review the run was never told of still refills the budget.
+            await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, (row, _) =>
             {
-                await _loopRunStore.SetPrReviewCountedAtAsync(run.Id, at);
-                byPerson = true;
-            }
+                var at = PrAuthor.NewChangesRequestedByPerson(snapshot, row.PrReviewCountedAt);
+                row.PrReviewCountedAt = at ?? row.PrReviewCountedAt;
+                return Task.FromResult<(NodeSignal, bool)?>((signal, at is not null));
+            });
+            return true;
         }
-        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, NodeSignal.Custom(edgeName, reason), byPerson);
+        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson: false);
         return true;
     }
 

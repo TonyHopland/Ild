@@ -53,7 +53,7 @@ export const LockedPushed: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(/locked: branch already pushed/)).toBeVisible();
+    await expect(canvas.getByText(/it has already been pushed/)).toBeVisible();
     await expect(canvas.queryByRole("checkbox")).toBeNull();
   },
 };
@@ -63,21 +63,23 @@ export const LockedPrOpen: Story = {
     state: locked("pr-open", "A pull request is open for the branch, so its name is locked."),
   },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/locked: PR open/)).toBeVisible();
+    await expect(within(canvasElement).getByText(/it has an open PR/)).toBeVisible();
   },
 };
 
 export const ContinuesExistingBranch: Story = {
   args: { state: locked("existing-branch", "The run continues an existing branch.") },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/continues an existing branch/)).toBeVisible();
+    await expect(
+      within(canvasElement).getByText(/already on the remote when the run started/),
+    ).toBeVisible();
   },
 };
 
 export const LockedOriginUnreachable: Story = {
   args: { state: locked("origin-unreachable", "Origin could not be reached.") },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText(/origin could not be reached/)).toBeVisible();
+    await expect(within(canvasElement).getByText(/the remote could not be reached/)).toBeVisible();
   },
 };
 

@@ -85,7 +85,7 @@ describe("the phone tab bar", () => {
       tabBar()
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Taskboard", "Needs you", "Loops", "Analytics", "Chat"]);
+    ).toEqual(["Taskboard", "Needs you", "Chat", "Loops", "Analytics"]);
     expect(tabBar().getByRole("link", { name: "Analytics" }).className).toContain("is-active");
     expect(tabBar().getByRole("button", { name: "More" })).toBeTruthy();
   });
@@ -131,7 +131,7 @@ describe("the phone tab bar", () => {
   test("More opens the menu with the other pages and Log out, and Escape closes it", async () => {
     mockHub();
     stubNeedsYou(null);
-    const { logout } = renderTabBar("/repositories");
+    const { logout } = renderTabBar("/settings/repositories");
 
     const more = tabBar().getByRole("button", { name: "More" });
     // On one of the menu's pages, More is the tab marked as open.
@@ -139,14 +139,14 @@ describe("the phone tab bar", () => {
     fireEvent.click(more);
 
     const menu = within(screen.getByRole("dialog", { name: "Menu" }));
-    expect(menu.getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Settings",
-      "Repositories",
-      "AI Providers",
-    ]);
-    expect(menu.getByText("tester")).toBeTruthy();
+    expect(menu.getAllByRole("link").map((l) => l.textContent)).toEqual(["Settings", "tester"]);
+    expect(menu.getByRole("link", { name: "tester" }).getAttribute("href")).toBe("/settings/user");
 
     fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("link", { name: "tester" }));
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
 
     fireEvent.click(more);

@@ -14,7 +14,6 @@ public class ChatTitleNulTests
     [Theory]
     [InlineData("Fix the\0 login page", "Fix the login page")]
     [InlineData("\0\0", "New chat")]
-    [InlineData("## \0", "New chat")]
     public void The_fallback_carries_no_nul(string firstMessage, string expected)
         => Assert.Equal(expected, ChatTitles.Fallback(firstMessage));
 

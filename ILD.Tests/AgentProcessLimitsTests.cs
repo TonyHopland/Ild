@@ -68,7 +68,7 @@ public sealed class AgentProcessLimitsTests
         using var process = new FakeProcess(stdout, Stream.Null, exitsWithoutKill: false);
 
         await Assert.ThrowsAsync<ReadLimitExceededException>(
-            () => AgentProcess.RunAsync(process, null, TestContext.Current.CancellationToken, Limits).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            () => AgentProcess.RunAsync(process, null, TestContext.Current.CancellationToken, Limits).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken));
 
         Assert.Equal(1, process.Killed);
         Assert.InRange(stdout.Produced, 100 * 1024, 100 * 1024 + 2 * 8192 + 4096);

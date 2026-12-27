@@ -24,7 +24,7 @@ public class ChatSidebarApiTests(SharedApiFactory factory) : IClassFixture<Share
             Id = id,
             UserId = owner,
             Name = $"Chat {id:N}",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(Path.GetTempPath(), "ild-chat-sidebar-api", id.ToString("N")),

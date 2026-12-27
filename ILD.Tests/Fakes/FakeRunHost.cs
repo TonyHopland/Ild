@@ -74,6 +74,12 @@ internal sealed class FakeRunHost : IRunHost
         return this;
     }
 
+    /// <summary>The content of every file the host holds.</summary>
+    public IReadOnlyList<string> Contents()
+    {
+        lock (_gate) return _files.Values.Select(Encoding.UTF8.GetString).ToList();
+    }
+
     public string? ReadText(string path)
     {
         lock (_gate) return _files.TryGetValue(path, out var bytes) ? Encoding.UTF8.GetString(bytes) : null;
@@ -144,6 +150,12 @@ internal sealed class FakeRunHost : IRunHost
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
         => throw new NotSupportedException("the fake run host has no terminal");
 
+    /// <summary>The terminal an agent terminal gets; the fake has none until a test sets this.</summary>
+    public Func<RunCommand, AgentTerminal>? AgentTerminals { get; set; }
+
+    public Task<AgentTerminal> OpenAgentTerminalAsync(RunCommand command, int cols, int rows, CancellationToken ct = default)
+        => AgentTerminals is { } open ? Task.FromResult(open(command)) : throw new NotSupportedException("the fake run host has no terminal");
+
     public Task<RunHostResult> PushBundleAsync(string targetPath, string originUrl, Stream bundle, CancellationToken ct = default)
     {
         lock (_gate) _directories.Add(targetPath);
@@ -178,8 +190,18 @@ internal sealed class FakeRunHost : IRunHost
         lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? bytes.Length : null);
     }
 
-    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume)
+    // Every write makes a new array, so which one a file holds changes whenever it is written.
+    public Task<long?> GetFileModifiedAsync(string path, CancellationToken ct = default)
     {
+        lock (_gate) return Task.FromResult<long?>(_files.TryGetValue(path, out var bytes) ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bytes) : null);
+    }
+
+    /// <summary>Called before a range of a file is read, to fail it.</summary>
+    public Action<string, long>? OnReadRange { get; set; }
+
+    public async Task ReadFileRangeAsync(string path, long offset, long count, Func<Stream, Task> consume, CancellationToken ct = default)
+    {
+        OnReadRange?.Invoke(path, offset);
         byte[] bytes;
         lock (_gate) bytes = _files.TryGetValue(path, out var found) ? found : throw new FileNotFoundException(path);
         await consume(new MemoryStream(bytes, (int)offset, (int)count, writable: false));
@@ -187,6 +209,8 @@ internal sealed class FakeRunHost : IRunHost
 
     /// <summary>Every stream written to a file, kept after the file is deleted.</summary>
     public List<(string Path, byte[] Content)> WrittenStreams { get; } = [];
+
+    public Task ReplaceFileAsync(string path, Stream content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
 
     public async Task WriteFileAsync(string path, Stream content, CancellationToken ct = default)
     {
@@ -205,6 +229,7 @@ internal sealed class FakeRunHost : IRunHost
         return Task.CompletedTask;
     }
 
+    public Task WritePrivateFileAsync(string path, string content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
     public Task WriteReadOnlyFileAsync(string path, string content, CancellationToken ct = default) => WriteFileAsync(path, content, ct);
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default)
@@ -331,7 +356,10 @@ internal sealed class FakeRunHost : IRunHost
     public Task<Uri> PreviewTargetAsync(string workingDirectory, int port, CancellationToken ct = default)
         => Task.FromResult(new Uri($"http://fake-run-host:{port}"));
 
-    public string? RunHomeFor(string workingDirectory) => null;
+    /// <summary>The run's own <c>HOME</c>, for a host that gives it one, as a container does.</summary>
+    public string? RunHome { get; set; }
+
+    public string? RunHomeFor(string workingDirectory) => RunHome;
 
     public Task<bool> IsRunCloneAsync(string path, CancellationToken ct = default)
         => Task.FromResult(TrustsClones || ILD.Core.Services.RunHosts.Local.LocalWorktrees.TrustedRepositoryRoot(path) is not null);

@@ -4,6 +4,27 @@ const API_BASE: string = (import.meta.env?.VITE_API_BASE as string | undefined) 
 
 export const AUTH_UNAUTHORIZED_EVENT = "auth:unauthorized";
 
+/**
+ * A change was refused because another ILD holds the work item, or because the WorkItem Server did not
+ * answer, so what is on screen may be out of date.
+ */
+export const CHANGE_REFUSED_EVENT = "work-item:change-refused";
+
+export interface ChangeRefused {
+  /** Null when the refused address does not name the item, as for a run or a request. */
+  workItemId: string | null;
+  claimedBy: string | null;
+}
+
+function announceRefusal(endpoint: string, claimedBy: string | undefined) {
+  const id = /^\/workitems\/([^/?]+)/.exec(endpoint)?.[1];
+  window.dispatchEvent(
+    new CustomEvent<ChangeRefused>(CHANGE_REFUSED_EVENT, {
+      detail: { workItemId: id ? decodeURIComponent(id) : null, claimedBy: claimedBy ?? null },
+    }),
+  );
+}
+
 async function send(endpoint: string, options: RequestInit = {}): Promise<Response> {
   const token = localStorage.getItem("auth_token");
 
@@ -28,11 +49,13 @@ async function send(endpoint: string, options: RequestInit = {}): Promise<Respon
     let message = errorBody || response.statusText;
     let details: unknown;
     let code: string | undefined;
+    let claimedBy: string | undefined;
     try {
       const parsed = JSON.parse(errorBody);
       message = parsed.error || parsed.message || message;
       details = parsed;
       code = typeof parsed.code === "string" ? parsed.code : undefined;
+      claimedBy = typeof parsed.claimedBy === "string" ? parsed.claimedBy : undefined;
     } catch {
       // not JSON, use raw body
     }
@@ -41,7 +64,10 @@ async function send(endpoint: string, options: RequestInit = {}): Promise<Respon
       message,
       details,
       code,
+      ...(claimedBy && { claimedBy }),
     };
+    if (options.method !== "GET" && (claimedBy || response.status === 503))
+      announceRefusal(endpoint, claimedBy);
     throw error;
   }
 

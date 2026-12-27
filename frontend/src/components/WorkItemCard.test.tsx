@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
 import WorkItemCard from "./WorkItemCard";
+import { heldBy, lapsedFrom } from "../test-fixtures/claims";
 import { WorkItem, WorkItemStatus } from "../types";
 
 afterEach(() => {
@@ -29,17 +30,59 @@ function makeItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: null,
     currentNodeLabel: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
 
+describe("a card of an item another ILD holds", () => {
+  test("names the ILD, and is neither dragged nor moved by keyboard", () => {
+    const onMove = vi.fn();
+    render(<WorkItemCard workItem={makeItem({ claim: heldBy("Gaming PC") })} onMove={onMove} />);
+
+    const card = screen.getByRole("button", { name: /^Item A, status Running, Claimed by/ });
+    expect(screen.getByText("Last seen 2 min ago")).toBeTruthy();
+    expect(card.getAttribute("draggable")).toBe("false");
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  test("says that the ILD of a lapsed item stopped answering", () => {
+    render(
+      <WorkItemCard
+        workItem={makeItem({
+          status: WorkItemStatus.HumanFeedback,
+          claim: lapsedFrom("Gaming PC"),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Gaming PC stopped answering")).toBeTruthy();
+  });
+
+  test("says when it becomes free once that ILD has gone silent", () => {
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const claim = heldBy("Gaming PC", { lastSeenAt: at(-6), expiresAt: at(9.5) });
+    render(<WorkItemCard workItem={makeItem({ claim })} />);
+
+    expect(screen.getByText("Last seen 6 min ago, free in 9 min")).toBeTruthy();
+  });
+});
+
 describe("WorkItemCard", () => {
+  test("marks the loop the item runs by its present name, not a tag that names another", () => {
+    const item = makeItem({ loopName: "Builder", tags: ["Developer", "frontend"] });
+    render(<WorkItemCard workItem={item} loopTemplateNames={["Builder", "Developer"]} />);
+
+    expect(screen.getByTitle("Runs the Builder loop").textContent).toBe("Builder");
+    expect(screen.queryByTitle("Runs the Developer loop")).toBeNull();
+    expect(screen.getByText("Developer")).toBeTruthy();
+  });
+
   test.each([
-    ["running", "QA preview is running", "green"],
-    ["starting", "QA preview is starting", "amber"],
-    ["partial", "QA preview is partially running", "amber"],
-    ["failed", "QA preview has a failed service", "red"],
+    ["running", "Preview is running", "green"],
+    ["starting", "Preview is starting", "amber"],
+    ["partial", "Preview is partially running", "amber"],
+    ["failed", "Preview has a failed service", "red"],
   ])("a %s preview shows a %s dot", (previewState, label, tone) => {
     render(<WorkItemCard workItem={makeItem({ previewState })} />);
 
@@ -372,8 +415,11 @@ describe("WorkItemCard", () => {
       "Waiting: repository parallelism limit (3/3 in progress)",
       "Scheduler paused",
       "Ready",
+      "Missing repository",
+      "Waiting for a free slot: 4 of 4 in use, 4 waiting for you",
     ];
     const hold = { inProgress: 3, limit: 3 };
+    const full = { inUse: 4, limit: 4, waitingForPerson: 4 };
 
     test.each([
       ["a Work queue item", { status: WorkItemStatus.WorkQueue }, false, PILLS[0]],
@@ -395,6 +441,38 @@ describe("WorkItemCard", () => {
         { status: WorkItemStatus.Ready, repositoryParallelismHold: null },
         true,
         PILLS[2],
+      ],
+      [
+        "a Ready item this ILD cannot start, held and paused",
+        {
+          status: WorkItemStatus.Ready,
+          repositoryParallelismHold: hold,
+          startBlock: { kind: "missingRepository", reason: "" },
+        },
+        true,
+        PILLS[4],
+      ],
+      [
+        "a Ready item waiting for a free slot",
+        { status: WorkItemStatus.Ready, concurrencyLimitHold: full },
+        false,
+        PILLS[5],
+      ],
+      [
+        "a Ready item waiting for a free slot while paused",
+        { status: WorkItemStatus.Ready, concurrencyLimitHold: full },
+        true,
+        PILLS[2],
+      ],
+      [
+        "a Ready item held by its repository and waiting for a free slot",
+        {
+          status: WorkItemStatus.Ready,
+          repositoryParallelismHold: hold,
+          concurrencyLimitHold: full,
+        },
+        false,
+        PILLS[1],
       ],
       [
         "a Ready item with the scheduler running",
@@ -430,6 +508,31 @@ describe("WorkItemCard", () => {
         for (const pill of PILLS) expect(screen.queryByText(pill)).toBeNull();
       },
     );
+
+    test("a loop this ILD does not have is named, also on an item that waits on dependencies", () => {
+      render(
+        <WorkItemCard
+          workItem={makeItem({
+            status: WorkItemStatus.WorkQueue,
+            startBlock: { kind: "missingLoop", name: "Fast", reason: "" },
+          })}
+        />,
+      );
+      expect(screen.getByText("Missing loop: Fast")).toBeTruthy();
+      expect(screen.queryByText("Waiting on dependencies")).toBeNull();
+    });
+
+    test("a Ready card this ILD cannot start looks held", () => {
+      const { container } = render(
+        <WorkItemCard
+          workItem={makeItem({
+            status: WorkItemStatus.Ready,
+            startBlock: { kind: "noRepositoryAddress", reason: "" },
+          })}
+        />,
+      );
+      expect(container.querySelector(".work-item-card--held")).toBeTruthy();
+    });
 
     test("held and paused Ready cards share a muted look a plain Ready or Work queue card lacks", () => {
       const classesOf = (overrides: Partial<WorkItem>, schedulerPaused: boolean) => {
@@ -470,7 +573,6 @@ function makeQueuedItem(overrides: Partial<WorkItem>): WorkItem {
     completedAt: null,
     currentLoopRunId: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   } as WorkItem;
 }
@@ -561,4 +663,18 @@ describe("WorkItemCard permissions", () => {
     );
     expect(container.querySelector(".work-item-permissions")).toBeNull();
   });
+});
+
+test("a Ready card whose branch is in use says which branch it waits for", () => {
+  render(
+    <WorkItemCard
+      workItem={makeItem({
+        status: WorkItemStatus.Ready,
+        branchNameOverride: "feature/x",
+        branchHold: { reason: "The branch feature/x is in use by #12" },
+      })}
+    />,
+  );
+
+  expect(screen.getByText("Waiting for branch feature/x")).toBeTruthy();
 });

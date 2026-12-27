@@ -1,7 +1,7 @@
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Version state for a managed coding agent, surfaced on the AI Provider page.
+/// Version state for a managed coding agent, surfaced under Settings → AI Providers.
 /// Drives the install/update button: it is shown enabled only when
 /// <see cref="UpdateAvailable"/> is true. When <see cref="InstalledVersion"/> is
 /// null the button installs the latest version (fresh deployment); otherwise it

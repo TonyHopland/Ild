@@ -1,8 +1,4 @@
 using ILD.Api.Authentication;
-using ILD.Core.Services.Interfaces;
-using ILD.Data.DTOs;
-using ILD.Data.Entities;
-using ILD.Data.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -10,7 +6,7 @@ namespace ILD.Api.Hubs;
 
 /// <summary>
 /// Broadcasts backlog-wide work item events — state changes, dependency
-/// resolutions, human-feedback requests — to every client watching the backlog.
+/// changes, human-feedback requests — to every client watching the backlog.
 ///
 /// <para>There is deliberately no ownership check on
 /// <see cref="SubscribeToWorkItems"/>. Two reasons, either sufficient: the hub
@@ -42,24 +38,6 @@ public class WorkItemHub : Hub
     public async Task UnsubscribeFromWorkItems()
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, WorkItemGroup);
-    }
-
-    public async Task NotifyWorkItemStateChanged(string workItemId, WorkItemStatus oldStatus, WorkItemStatus newStatus)
-    {
-        await Clients.Group(WorkItemGroup).SendAsync("WorkItemStateChanged",
-            new ILD.Data.DTOs.SignalRPayloads.WorkItemStateChangedPayload(workItemId, oldStatus, newStatus));
-    }
-
-    public async Task NotifyDependencyResolved(string workItemId)
-    {
-        await Clients.Group(WorkItemGroup).SendAsync("DependencyResolved",
-            new ILD.Data.DTOs.SignalRPayloads.DependencyResolvedPayload(workItemId));
-    }
-
-    public async Task NotifyHumanFeedbackRequired(string workItemId, string reason)
-    {
-        await Clients.Group(WorkItemGroup).SendAsync("HumanFeedbackRequired",
-            new ILD.Data.DTOs.SignalRPayloads.HumanFeedbackRequiredPayload(workItemId, reason));
     }
 
     public override async Task OnConnectedAsync()

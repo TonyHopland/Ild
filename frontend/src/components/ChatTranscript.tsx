@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import RequestCard from "./RequestCard";
-import { placeChatRequests } from "./requestPlacement";
+import { nextPendingRequest, placeChatRequests, type RequestPosition } from "./requestPlacement";
 import { useRequests } from "../hooks/useRequests";
 import type { AiRequest, ChatMessage, ChatSettingChange } from "../types";
 
@@ -24,7 +24,32 @@ const settingChangeLine = (c: ChatSettingChange) => (
   </div>
 );
 
-const revealCard = (card: HTMLElement) => card.scrollIntoView?.({ block: "center" });
+const HIGHLIGHT_MS = 2000;
+const highlightTimers = new WeakMap<HTMLElement, number>();
+
+/** Marks the card for a moment; again from the start when it is already marked. */
+function highlight(card: HTMLElement) {
+  window.clearTimeout(highlightTimers.get(card));
+  delete card.dataset.revealed;
+  // Reading the layout between the two restarts the CSS animation.
+  card.getBoundingClientRect();
+  card.dataset.revealed = "";
+  highlightTimers.set(
+    card,
+    window.setTimeout(() => delete card.dataset.revealed, HIGHLIGHT_MS),
+  );
+}
+
+/** What the chat list's "Needs you" mark asks of one chat's transcript. */
+export interface RequestReveal {
+  chatSessionId: string;
+  /** Counts the clicks, so each one scrolls again. */
+  click: number;
+  /** The last click has no card shown for it yet. */
+  pending: boolean;
+  /** The request shown last; the next click goes to the one after it. */
+  shown: RequestPosition | null;
+}
 
 /**
  * One chat's transcript with the requests it made, each after the reply of the turn that made it,
@@ -39,6 +64,9 @@ export default function ChatTranscript({
   streaming,
   settingChanges = [],
   revealGlobalProposalId,
+  requestReveal,
+  onRequestShown,
+  scrollToCard,
 }: {
   chatSessionId: string;
   messages: ChatMessage[];
@@ -47,18 +75,50 @@ export default function ChatTranscript({
   settingChanges?: ChatSettingChange[];
   /** The global variable suggestion a link points at, scrolled to once its card shows. */
   revealGlobalProposalId?: string | null;
+  requestReveal?: RequestReveal | null;
+  /** The click is answered: with the request scrolled to, or null when none is pending. */
+  onRequestShown?: (click: number, request: RequestPosition | null) => void;
+  /** Scrolls the transcript to a card and leaves it there. */
+  scrollToCard: (card: HTMLElement) => void;
 }) {
   const { requests, refresh } = useRequests({ chatSessionId });
   const { head, afterMessage, tail } = placeChatRequests(messages, requests ?? []);
+  const click = requestReveal?.pending ? requestReveal.click : null;
+  const wanted =
+    click !== null && requests
+      ? nextPendingRequest(requests, requestReveal?.shown ?? null)
+      : undefined;
+  const noneWaiting = click !== null && requests !== undefined && wanted === undefined;
+  useEffect(() => {
+    if (noneWaiting) onRequestShown?.(click, null);
+  }, [noneWaiting, click, onRequestShown]);
+
+  const revealCard = (card: HTMLElement) => {
+    scrollToCard(card);
+    highlight(card);
+  };
   const cards = (list: AiRequest[] = []) =>
-    list.map((request) => (
-      <RequestCard
-        key={`request:${request.id}`}
-        request={request}
-        onSettled={refresh}
-        reveal={request.id === revealGlobalProposalId ? revealCard : undefined}
-      />
-    ));
+    list.map((request) => {
+      const asked = request.id === wanted?.id;
+      return (
+        <RequestCard
+          key={`request:${request.id}`}
+          request={request}
+          onSettled={refresh}
+          reveal={
+            asked
+              ? (card) => {
+                  revealCard(card);
+                  onRequestShown?.(click!, { id: request.id, createdAt: request.createdAt });
+                }
+              : request.id === revealGlobalProposalId
+                ? revealCard
+                : undefined
+          }
+          revealKey={asked ? click! : undefined}
+        />
+      );
+    });
 
   const entries: ReactNode[] = [...cards(head)];
   const pendingChanges = [...settingChanges].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

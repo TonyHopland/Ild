@@ -57,7 +57,7 @@ public sealed class RunReadLimitsTests
         var host = NewHost(exec, 100 * 1024);
 
         await Assert.ThrowsAsync<ReadLimitExceededException>(
-            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024 + 1, _ => Task.CompletedTask));
+            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024 + 1, _ => Task.CompletedTask, TestContext.Current.CancellationToken));
 
         Assert.Empty(host.Commands);
         Assert.Equal(0, exec.Produced);
@@ -70,9 +70,38 @@ public sealed class RunReadLimitsTests
         var host = NewHost(exec, 100 * 1024);
 
         await Assert.ThrowsAsync<ReadLimitExceededException>(
-            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024, _ => Task.CompletedTask));
+            () => host.ReadFileRangeAsync(host.Path, 0, 100 * 1024, _ => Task.CompletedTask, TestContext.Current.CancellationToken));
 
         Assert.InRange(exec.Produced, 100 * 1024, 100 * 1024 + 2 * Chunk);
+    }
+
+    [Theory]
+    [InlineData(0, "12\n", 12L)]
+    [InlineData(3, "", null)]
+    public async Task A_file_length_is_the_answer_or_no_file(int exit, string printed, long? length)
+    {
+        var host = NewHost(new FinishedExec(exit, printed), 100 * 1024);
+
+        Assert.Equal(length, await host.GetFileLengthAsync(host.Path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_length_that_cannot_be_measured_is_a_failure_not_a_missing_file()
+    {
+        var host = NewHost(new FinishedExec(1, ""), 100 * 1024);
+
+        await Assert.ThrowsAsync<IOException>(() => host.GetFileLengthAsync(host.Path, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class FinishedExec(int exit, string printed) : IExecStream
+    {
+        public Stream Stdout { get; } = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(printed));
+        public Stream? Stderr { get; } = new MemoryStream();
+        public Task<int?> Status { get; } = Task.FromResult<int?>(exit);
+        public Task WriteStdinAsync(ReadOnlyMemory<byte> data, CancellationToken ct) => Task.CompletedTask;
+        public Task CloseStdinAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task ResizeAsync(int cols, int rows, CancellationToken ct = default) => Task.CompletedTask;
+        public void Dispose() { }
     }
 
     [Fact]
@@ -152,7 +181,7 @@ public sealed class RunReadLimitsTests
 
         channel.Dispose();
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await waiting.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -166,7 +195,7 @@ public sealed class RunReadLimitsTests
 
         Assert.Equal(16, await channel.ReadAsync(new byte[16], TestContext.Current.CancellationToken));
 
-        await waiting.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await waiting.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -258,7 +287,7 @@ public sealed class RunReadLimitsTests
         protected override Task RemoveRunAsync(Guid run, CancellationToken ct) => Task.CompletedTask;
         protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => throw new NotSupportedException();
         protected override Task RemoveToolInstallerAsync(string name) => throw new NotSupportedException();
-        protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, CancellationToken ct) => throw new NotSupportedException();
+        protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct) => throw new NotSupportedException();
         protected override Task RemoveSignInAsync(string name) => throw new NotSupportedException();
         protected override IChatEngine ChatEngine => throw new NotSupportedException();
         protected override string ToolZoneName(RunToolMount zone) => throw new NotSupportedException();

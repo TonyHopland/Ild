@@ -55,14 +55,13 @@ public class AINodeExecutorThrottleParkTests
     private static IServiceProvider BuildServices(TestDb db, IAgentAdapter adapter)
     {
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(new AiProvider
+        providerStore.SetupDefaultAgent(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             CreatedAt = DateTime.UtcNow,
-        });
+        }.Agent(isDefault: true));
 
         var wim = Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>())
@@ -71,7 +70,7 @@ public class AINodeExecutorThrottleParkTests
         var services = new ServiceCollection();
 
         services.AddSingleton(NoPackageFeeds.Resolver);
-        services.AddSingleton(providerStore.Object);
+        services.AddAgentLaunch(providerStore.Object);
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton(wim);
         services.AddSingleton<IAgentAdapterRegistry>(new SingleAdapterRegistry(adapter));
@@ -132,7 +131,7 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         // The adapter's raw output is what tells the human when the limit resets.
         Assert.Equal(SessionLimitNotice, parked.Output);
-        Assert.Contains("continue the same agent session", parked.Reason);
+        Assert.Contains("continues the same agent session", parked.Reason);
         // The session id captured mid-stream is what Resume will continue from,
         // and the park read it back from the row rather than from its own
         // (pre-node, still null) copy of the run.
@@ -153,7 +152,7 @@ public class AINodeExecutorThrottleParkTests
         var outcomes = await RunAsync(sp, run);
 
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
-        Assert.Contains("restart this node from the beginning", parked.Reason);
+        Assert.Contains("runs this node again from the beginning", parked.Reason);
         Assert.Null(db.Fresh().LoopRuns.First(r => r.Id == run.Id).CurrentAiSessionId);
     }
 
@@ -319,7 +318,7 @@ public class AINodeExecutorThrottleParkTests
         var run = SeedRun(db);
 
         var firstPark = Assert.IsType<NodeOutcome.Interrupted>((await RunAsync(sp, run)).Last());
-        Assert.Contains("continue the same agent session", firstPark.Reason);
+        Assert.Contains("continues the same agent session", firstPark.Reason);
 
         // Resume, as ResumeFromHaltAsync does: a non-null note is the flag that
         // makes the node continue the captured session.
@@ -333,7 +332,7 @@ public class AINodeExecutorThrottleParkTests
         var secondPark = Assert.IsType<NodeOutcome.Interrupted>((await RunAsync(sp, run)).Last());
 
         Assert.Equal("sess-live-3", db.Fresh().LoopRuns.First(r => r.Id == run.Id).CurrentAiSessionId);
-        Assert.Contains("continue the same agent session", secondPark.Reason);
+        Assert.Contains("continues the same agent session", secondPark.Reason);
         // ...and the resumed turn really did continue that session.
         Assert.Equal("sess-live-3", adapter.Calls.Last().SessionId);
     }
@@ -342,7 +341,7 @@ public class AINodeExecutorThrottleParkTests
     public async Task A_provider_that_is_not_signed_in_parks_with_its_message_and_a_resume_hint()
     {
         using var db = new TestDb();
-        var message = "Sonnet isn't signed in. Open its terminal under AI Providers to sign in.";
+        var message = "Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.";
         var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail(message, failure: FailureKind.Interrupted)));
 
         var outcomes = await RunAsync(sp, SeedRun(db));
@@ -350,7 +349,7 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         Assert.Contains(message, parked.Reason);
         Assert.Contains("press Resume", parked.Reason);
-        Assert.DoesNotContain("throttled", parked.Reason);
+        Assert.DoesNotContain("interrupted", parked.Reason);
     }
 
     [Fact]
@@ -358,7 +357,7 @@ public class AINodeExecutorThrottleParkTests
     {
         using var db = new TestDb();
         var adapter = new ScriptedAdapter(
-            _ => NodeExecutionResult.Fail("Sonnet isn't signed in. Open its terminal under AI Providers to sign in.", failure: FailureKind.Interrupted),
+            _ => NodeExecutionResult.Fail("Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.", failure: FailureKind.Interrupted),
             _ => NodeExecutionResult.Ok("reviewed"));
         var sp = BuildServices(db, adapter);
         var run = SeedRun(db, sessionId: "sess-of-the-earlier-node");
@@ -378,7 +377,7 @@ public class AINodeExecutorThrottleParkTests
     public async Task A_login_lost_mid_run_parks_with_a_sign_in_reason_not_a_throttle_one()
     {
         using var db = new TestDb();
-        var notice = "API Error: 403 Sonnet isn't signed in. Open its terminal under AI Providers to sign in.";
+        var notice = "API Error: 403 Sonnet isn't signed in. Use its Sign in button under Settings → AI Providers.";
         var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail("exit=1 stderr=", notice)));
 
         var outcomes = await RunAsync(sp, SeedRun(db));
@@ -386,6 +385,6 @@ public class AINodeExecutorThrottleParkTests
         var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
         Assert.Contains("signed out", parked.Reason);
         Assert.Contains("press Resume", parked.Reason);
-        Assert.DoesNotContain("throttled", parked.Reason);
+        Assert.DoesNotContain("interrupted", parked.Reason);
     }
 }

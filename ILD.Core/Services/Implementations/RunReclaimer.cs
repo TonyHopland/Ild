@@ -20,15 +20,19 @@ public sealed class RunReclaimer : IRunReclaimer
     private readonly IConfiguration? _config;
     private readonly ILogger<RunReclaimer>? _log;
 
+    private readonly AgentTerminalHolds _holds;
+
     public RunReclaimer(
         IRepositoryManager repo,
         IProviderStore providers,
         IRunReclaim host,
+        AgentTerminalHolds holds,
         IWorktreePreviewService? preview = null,
         IWorkItemNotifier? notifier = null,
         IConfiguration? config = null,
         ILogger<RunReclaimer>? log = null)
     {
+        _holds = holds;
         _repo = repo;
         _host = host;
         _providers = providers;
@@ -40,9 +44,12 @@ public sealed class RunReclaimer : IRunReclaimer
 
     public async Task<bool> ReclaimLocalStateAsync(LoopRun run)
     {
+        // An agent terminal works in the worktree, and saves its session as it closes; none opens while the run's state is removed.
+        using var removing = await _holds.EndAndClaimAsync(run.Id, AgentTerminalHolds.EndLimit);
+
         // Decided before anything reaches the run: stopping its preview could start a stopped container again.
         var keptPreviewData = await KeptPreviewDataOfAsync(run);
-        await StopPreviewIfRunningAsync(run);
+        await StopPreviewAsync(run);
 
         // The ILD extension holds the API token and nothing else can find it once
         // the run row is gone, so failing to remove it keeps the run for a retry.
@@ -135,7 +142,7 @@ public sealed class RunReclaimer : IRunReclaimer
     /// Best-effort, like that one — a preview that will not stop must not
     /// strand the worktree and branch it is sitting on.
     /// </summary>
-    private async Task StopPreviewIfRunningAsync(LoopRun run)
+    public async Task StopPreviewAsync(LoopRun run)
     {
         if (string.IsNullOrEmpty(run.WorktreePath) || !_preview.IsPreviewRunning(run.WorktreePath))
             return;
@@ -147,7 +154,7 @@ public sealed class RunReclaimer : IRunReclaimer
         }
         catch (Exception ex)
         {
-            _log?.LogWarning(ex, "Failed to stop the preview on {Path} before reclaiming run {RunId}",
+            _log?.LogWarning(ex, "Failed to stop the preview on {Path} of ended run {RunId}",
                 run.WorktreePath, run.Id);
         }
     }

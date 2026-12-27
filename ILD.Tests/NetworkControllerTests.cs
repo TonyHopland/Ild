@@ -119,7 +119,7 @@ public sealed class NetworkControllerTests : IDisposable
     public async Task The_unique_index_refuses_a_duplicate_scoped_entry_inserted_behind_the_controllers_back()
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "claude", Type = "claude-code", BaseUrl = "", Model = "" };
-        await _db.Providers.CreateAiProviderAsync(provider);
+        await _db.Providers.CreateWithAgentAsync(provider);
         await _db.Network.AddEntryAsync(new NetworkPolicyEntry { Host = "api.example.com", ListKind = NetworkListKind.Whitelist, AiProviderId = provider.Id }, TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => _db.Network.AddEntryAsync(
@@ -213,7 +213,7 @@ public sealed class NetworkControllerTests : IDisposable
     public async Task A_log_entry_can_be_promoted_to_either_list_globally_or_scoped_to_its_provider()
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "claude", Type = "claude-code", BaseUrl = "", Model = "" };
-        await _db.Providers.CreateAiProviderAsync(provider);
+        await _db.Providers.CreateWithAgentAsync(provider);
         var logged = new NetworkLogEntry { Host = "registry.npmjs.org", Port = 443, Timestamp = DateTime.UtcNow, Decision = NetworkDecision.Blocked, AiProviderId = provider.Id };
         await _db.Network.AppendLogAsync(new[] { logged }, TestContext.Current.CancellationToken);
         var controller = Build();
@@ -632,7 +632,7 @@ public sealed class NetworkControllerTests : IDisposable
     private async Task<Guid> SeedProviderAsync(string name = "claude")
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = name, Type = "claude-code", BaseUrl = "", Model = "" };
-        await _db.Providers.CreateAiProviderAsync(provider);
+        await _db.Providers.CreateWithAgentAsync(provider);
         return provider.Id;
     }
 

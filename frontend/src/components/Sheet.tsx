@@ -1,9 +1,7 @@
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import "./Sheet.css";
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * A panel that slides up from the bottom of a phone screen over a dimmed page:
@@ -22,43 +20,25 @@ export default function Sheet({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+  // Declared before the trap, so the page is live again by the time focus goes back to the opener.
+  useLayoutEffect(() => {
     // Drawn outside the app's root, so the whole app behind it can be made inert.
     const page = document.getElementById("root");
     const wasInert = page?.hasAttribute("inert") ?? false;
     page?.setAttribute("inert", "");
-    panelRef.current?.focus();
+    return () => {
+      if (!wasInert) page?.removeAttribute("inert");
+    };
+  }, []);
+  useFocusTrap(true, panelRef, { initialFocus: "container" });
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      if (!wasInert) page?.removeAttribute("inert");
-      opener?.focus?.();
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-
-  // Tab and Shift+Tab go round the sheet's own controls rather than out of it.
-  const trapTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !panelRef.current) return;
-    const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    if (focusable.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
-    if (e.shiftKey && (active === first || active === panelRef.current)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
 
   return createPortal(
     <>
@@ -70,7 +50,6 @@ export default function Sheet({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        onKeyDown={trapTab}
       >
         <div className="sheet-grab" aria-hidden="true" />
         <h2 className="sheet-title">{title}</h2>

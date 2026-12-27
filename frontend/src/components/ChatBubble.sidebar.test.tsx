@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cleanup, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import type { ChatMessage } from "../types";
-import {
-  PANEL_POSITION_KEY,
-  PANEL_SIZE_KEY,
-  SIDEBAR_OPEN_KEY,
-  saveSidebarOpen,
-} from "./chatPlacement";
+import { PANEL_SIZE_KEY, SIDEBAR_OPEN_KEY, saveSidebarOpen } from "./chatPlacement";
 import {
   deferred,
   emitHubEvent,
@@ -24,7 +19,7 @@ import {
   renderChatBubble,
   stubChatServices,
 } from "../test-support.chatBubble";
-import { setPreference, getPreference, seedPreferences } from "../utils/userPreferences";
+import { setPreference, seedPreferences } from "../utils/userPreferences";
 
 const { setCurrentChatSessionId } = vi.hoisted(() => ({ setCurrentChatSessionId: vi.fn() }));
 
@@ -217,50 +212,23 @@ describe("chat sidebar layout", () => {
     expect(chatService.deleteMany).not.toHaveBeenCalled();
   });
 
-  test("pressing and dragging the toggle does not move the panel", async () => {
-    await renderChatBubble();
-    await openPanel();
-    const panel = screen.getByRole("dialog", { name: "AI chat" });
-    const left = panel.style.left;
-    const top = panel.style.top;
-
-    fireEvent.pointerDown(toggle(), { clientX: 200, clientY: 200 });
-    fireEvent.pointerMove(window, { clientX: 50, clientY: 50 });
-    fireEvent.pointerUp(window, { clientX: 50, clientY: 50 });
-
-    expect(panel.style.left).toBe(left);
-    expect(panel.style.top).toBe(top);
-    expect(getPreference(PANEL_POSITION_KEY)).toBeUndefined();
-  });
-
-  const DEFAULT_CASES: { name: string; wide: boolean; stored: () => void; open: boolean }[] = [
-    { name: "nothing stored, wide", wide: true, stored: () => {}, open: true },
-    { name: "nothing stored, narrow", wide: false, stored: () => {}, open: false },
-    {
-      name: "garbage stored, wide",
-      wide: true,
-      stored: () => setPreference(SIDEBAR_OPEN_KEY, "{not json"),
-      open: true,
-    },
-    {
-      name: "garbage stored, narrow",
-      wide: false,
-      stored: () => setPreference(SIDEBAR_OPEN_KEY, '"yes"'),
-      open: false,
-    },
-    { name: "closed stored, wide", wide: true, stored: () => saveSidebarOpen(false), open: false },
-    { name: "open stored, narrow", wide: false, stored: () => saveSidebarOpen(true), open: true },
+  const GARBAGE_CASES = [
+    { name: "wide", wide: true, stored: "{not json", open: true },
+    { name: "narrow", wide: false, stored: '"yes"', open: false },
   ];
 
-  test.each(DEFAULT_CASES)("initial state: $name", async ({ wide, stored, open }) => {
-    if (wide) widePanel();
-    stored();
-    server.chats = [chatSummary("a", "Alpha")];
-    await renderChatBubble();
-    await openPanel();
-    expect(toggle().getAttribute("aria-expanded")).toBe(String(open));
-    expect(querySidebar() !== null).toBe(open);
-  });
+  test.each(GARBAGE_CASES)(
+    "garbage stored reads as nothing stored: $name",
+    async ({ wide, stored, open }) => {
+      if (wide) widePanel();
+      setPreference(SIDEBAR_OPEN_KEY, stored);
+      server.chats = [chatSummary("a", "Alpha")];
+      await renderChatBubble();
+      await openPanel();
+      expect(toggle().getAttribute("aria-expanded")).toBe(String(open));
+      expect(querySidebar() !== null).toBe(open);
+    },
+  );
 
   test("the open/closed state survives a reload, including the narrow auto-close", async () => {
     widePanel();
@@ -587,34 +555,25 @@ describe("chat search", () => {
 });
 
 describe("chat sidebar unread", () => {
-  test("unread rows carry the dot; a needs-you chat carries its own different marker", async () => {
+  test("unread, needs-you and schedule-started rows each carry their own mark, others none", async () => {
     widePanel();
     server.chats = [
       chatSummary("a", "Alpha", { hasUnread: true }),
       chatSummary("b", "Beta", { needsYou: true }),
       chatSummary("c", "Gamma"),
+      chatSummary("d", "Delta", { scheduleId: "s1", scheduleName: "Morning digest" }),
     ];
     await renderChatBubble();
     await openPanel();
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).not.toBeNull();
-    expect(within(row("Alpha")).queryByRole("img", { name: "Needs you" })).toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "Needs you" })).not.toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
+    expect(within(row("Alpha")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
+    expect(within(row("Beta")).queryByRole("button", { name: /^Needs you:/ })).not.toBeNull();
+    expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).toBeNull();
     expect(within(row("Gamma")).queryAllByRole("img")).toHaveLength(0);
-  });
-
-  test("a chat a schedule started carries the clock naming the schedule", async () => {
-    widePanel();
-    server.chats = [
-      chatSummary("a", "Alpha", { scheduleId: "s1", scheduleName: "Morning digest" }),
-      chatSummary("b", "Beta"),
-    ];
-    await renderChatBubble();
-    await openPanel();
+    expect(within(row("Gamma")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
     expect(
-      within(row("Alpha")).queryByRole("img", { name: "Started by the schedule Morning digest" }),
+      within(row("Delta")).queryByRole("img", { name: "Started by the schedule Morning digest" }),
     ).not.toBeNull();
-    expect(within(row("Beta")).queryAllByRole("img")).toHaveLength(0);
   });
 
   test("narrow: a chat hidden behind the open list is not marked read until the list closes or the panel widens", async () => {
@@ -648,6 +607,33 @@ describe("chat sidebar unread", () => {
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("a", 3));
   });
 
+  test("a row that is working, unread and needs you shows all three marks, and the open chat's status the same working dot", async () => {
+    widePanel();
+    server.chats = [
+      chatSummary("a", "Alpha", { isBusy: true, hasUnread: true, needsYou: true }),
+      chatSummary("b", "Beta"),
+    ];
+    server.sessions.b = chatSession({ id: "b", name: "Beta", activeTurnId: "t1" });
+    await renderChatBubble();
+    await openPanel();
+    await pick("Beta");
+
+    const marks = [
+      ...row("Alpha").querySelectorAll<HTMLElement>('[role="img"], [aria-label^="Needs you"]'),
+    ];
+    expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual([
+      "Unread reply",
+      "Working…",
+      "Needs you: show the request waiting for your decision",
+    ]);
+    expect(marks.map((m) => m.title)).toEqual(marks.map((m) => m.getAttribute("aria-label")));
+
+    const status = await screen.findByRole("status");
+    const inline = status.querySelector(".chat-working-dot");
+    expect(inline?.getAttribute("aria-hidden")).toBe("true");
+    expect(inline?.className).toBe(marks[1].className);
+  });
+
   test("wide: a reply in another chat lights its row live, and a reply in the chat beside the list is read", async () => {
     widePanel();
     server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta")];
@@ -660,9 +646,9 @@ describe("chat sidebar unread", () => {
     server.update("b", { hasUnread: true });
     emitUnreadChanged("b");
     await waitFor(() =>
-      expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).not.toBeNull(),
+      expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).not.toBeNull(),
     );
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).toBeNull();
 
     emitAppended("a", msg("a", 1, "assistant"));
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("a", 1));
@@ -691,8 +677,8 @@ describe("chat sidebar unread", () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-describedby")).toBeNull();
     expect(within(header()).queryByText(/^\d+$/)).toBeNull();
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).not.toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).not.toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
+    expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
 
     fireEvent.click(toggle());
     expect(screen.getByRole("button", { name: "Chat list", description: "2" })).toBe(toggle());
@@ -717,15 +703,6 @@ describe("bulk delete mode", () => {
     await renderChatBubble();
     await openPanel();
   }
-
-  test("the list has no Delete all, and outside selection mode has no checkboxes and a row still opens its chat", async () => {
-    await openWithThree();
-
-    expect(within(sidebar()).queryByRole("button", { name: "Delete all" })).toBeNull();
-    expect(within(sidebar()).queryAllByRole("checkbox")).toHaveLength(0);
-    await pick("Alpha");
-    expect(chatService.getById).toHaveBeenCalledWith("a");
-  });
 
   test("Select shows a checkbox at the end of every row, hides the row menus, and toggling never opens a chat", async () => {
     await openWithThree();
@@ -759,9 +736,12 @@ describe("bulk delete mode", () => {
     expect(deleteButton(1).disabled).toBe(false);
   });
 
-  test("a row click in selection mode leaves the open chat open", async () => {
+  test("there is no Delete all or checkbox outside selection mode, and in it a row click leaves the open chat open", async () => {
     await openWithThree();
+    expect(within(sidebar()).queryByRole("button", { name: "Delete all" })).toBeNull();
+    expect(within(sidebar()).queryAllByRole("checkbox")).toHaveLength(0);
     await pick("Alpha");
+    expect(chatService.getById).toHaveBeenCalledWith("a");
     chatService.getById.mockClear();
     enterSelecting();
 
@@ -825,26 +805,6 @@ describe("bulk delete mode", () => {
     expect(chatService.deleteMany).toHaveBeenCalledWith(["a"]);
   });
 
-  test("Delete asks first, its Cancel keeps the checks, and nothing is requested until it is confirmed", async () => {
-    await openWithThree();
-    enterSelecting();
-    fireEvent.click(boxOf("Alpha"));
-    fireEvent.click(boxOf("Beta"));
-
-    fireEvent.click(deleteButton(2));
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete 2 chats?" });
-    expect(within(dialog).getByText("Delete 2 chats? This can't be undone.")).toBeTruthy();
-    expect(chatService.deleteMany).not.toHaveBeenCalled();
-    expect(chatService.deleteOne).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(boxOf("Alpha").checked).toBe(true);
-    expect(boxOf("Beta").checked).toBe(true);
-    expect(boxOf("Untitled chat").checked).toBe(false);
-    expect(chatService.deleteMany).not.toHaveBeenCalled();
-  });
-
   test("changing a check while Delete is asking withdraws the question, so an unchecked chat is never sent", async () => {
     await openWithThree();
     enterSelecting();
@@ -882,11 +842,25 @@ describe("bulk delete mode", () => {
     expect(chatService.deleteOne).not.toHaveBeenCalled();
   });
 
-  test("confirming sends one batch of only the checked ids, ends selection mode and keeps the other chats", async () => {
+  test("Delete asks first, Cancel keeps the checks, and confirming sends one batch of only the checked ids", async () => {
     await openWithThree();
     enterSelecting();
     fireEvent.click(boxOf("Alpha"));
     fireEvent.click(boxOf("Untitled chat"));
+
+    fireEvent.click(deleteButton(2));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 2 chats?" });
+    expect(within(dialog).getByText("Delete 2 chats? This can't be undone.")).toBeTruthy();
+    expect(chatService.deleteMany).not.toHaveBeenCalled();
+    expect(chatService.deleteOne).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(boxOf("Alpha").checked).toBe(true);
+    expect(boxOf("Untitled chat").checked).toBe(true);
+    expect(boxOf("Beta").checked).toBe(false);
+    expect(chatService.deleteMany).not.toHaveBeenCalled();
+
     fireEvent.click(deleteButton(2));
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),

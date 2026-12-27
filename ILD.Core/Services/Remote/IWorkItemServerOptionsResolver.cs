@@ -36,8 +36,8 @@ public sealed class DbWorkItemServerOptionsResolver : IWorkItemServerOptionsReso
 
         if (string.IsNullOrEmpty(url))
             throw new InvalidOperationException(
-                "No WorkItem server URL is configured. " +
-                "ILD requires a remote WorkItemServer for work-item operations.");
+                "No WorkItem Server URL is configured. " +
+                "ILD requires a remote WorkItem Server for work-item operations.");
 
         var apiKey = (await _settings.GetByKeyAsync(AppSettingKeys.WorkItemServerApiKey, ct))?.Value;
 

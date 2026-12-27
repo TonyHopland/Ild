@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.CliConfigure;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts.Local;
@@ -6,6 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
@@ -32,16 +34,9 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// prompt headlessly, and the run host and the egress proxy (ADR-0019)
 /// are the sandbox. Of the per-node tool allowlist only <c>ild</c> applies.
 ///
-/// MCP servers are configured per launch with <c>-c mcp_servers.&lt;name&gt;=…</c>
-/// overrides, which sit in codex's argv, and codex hands a stdio server only a few
-/// variables of its own environment. So no secret goes into an override: the ILD
-/// server reads its URL and token from a file named by <c>ILD_MCP_ENV_FILE</c>, and
-/// each custom server is started through <c>ild-mcp-server --launch &lt;file&gt;</c>,
-/// which replaces itself with the server the file describes, together with its
-/// environment and the egress proxy variables (see <see cref="WriteMcpServers"/>).
-///
-/// Sessions (ADR-0009): codex keeps a thread as a rollout file under
-/// <c>~/.codex/sessions</c>, which is what ILD snapshots, restores and forks.
+/// The provider's settings, its MCP servers among them, are written to the <c>config.toml</c> of a
+/// <c>CODEX_HOME</c> of the run's own. The <c>ild</c> server is a <c>-c mcp_servers.ild=…</c> override, which sits in
+/// codex's argv, so it reads its URL and token from a file named by <c>ILD_MCP_ENV_FILE</c>.
 /// </summary>
 public sealed class CodexAdapter : CliAgentAdapterBase
 {
@@ -63,10 +58,13 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         _logger = logger ?? NullLogger<CodexAdapter>.Instance;
     }
 
+    /// <summary>How long a terminal's open waits for codex to list its models.</summary>
+    internal TimeSpan ModelListTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public override string Name => "Codex";
     public override string[] SupportedProviderTypes => ["codex"];
 
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    public override ConfigFieldDescriptor[] ConfigSchema => [ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Optional;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -74,26 +72,34 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     internal const string GatewayProviderId = "ild";
 
+    /// <summary>Where the terminal UI reads the run's placeholder from, in place of a login.</summary>
+    internal const string TerminalKeyVariable = "ILD_CODEX_KEY";
+
     /// <summary>
     /// Points codex at the model gateway through a provider of its own that keeps the ChatGPT login but
     /// talks HTTP (the built-in one upgrades to a WebSocket the gateway does not relay). The run gets a
     /// <c>CODEX_HOME</c> of its own whose login holds the run's token as the access token, so every
-    /// request codex makes carries it; the real login stays in the credential store (ADR-0031).
+    /// request codex makes carries it; the real login stays in the credential store (ADR-0031). The terminal UI takes the
+    /// token from <see cref="TerminalKeyVariable"/> instead: with a ChatGPT login it asks for account details the gateway
+    /// does not serve.
     /// </summary>
-    public static void ApplyGateway(ProcessStartInfo psi, IDictionary<string, string?> environment, ModelGatewayLease gateway, string codexHome)
+    public static void ApplyGateway(ProcessStartInfo psi, IDictionary<string, string?> environment, ModelGatewayLease gateway, string codexHome, bool interactive = false)
     {
         var chatGpt = gateway.UrlFor(GatewayRoutes.ChatGpt);
         string[] settings =
         [
             $"chatgpt_base_url=\"{chatGpt}\"",
-            $"model_providers.{GatewayProviderId}={{name=\"ild\",base_url=\"{chatGpt}/codex\",wire_api=\"responses\",requires_openai_auth=true,supports_websockets=false}}",
+            $"model_providers.{GatewayProviderId}={{name=\"ild\",base_url=\"{chatGpt}/codex\",wire_api=\"responses\",{(interactive ? $"requires_openai_auth=false,env_key=\"{TerminalKeyVariable}\"" : "requires_openai_auth=true")},supports_websockets=false}}",
             $"model_provider=\"{GatewayProviderId}\"",
         ];
+        // Before the extra arguments and `resume`; headless, after `exec`.
+        var at = interactive ? 0 : 1;
         for (var i = 0; i < settings.Length; i++)
         {
-            psi.ArgumentList.Insert(1 + 2 * i, "-c");
-            psi.ArgumentList.Insert(2 + 2 * i, settings[i]);
+            psi.ArgumentList.Insert(at + 2 * i, "-c");
+            psi.ArgumentList.Insert(at + 1 + 2 * i, settings[i]);
         }
+        if (interactive) environment[TerminalKeyVariable] = gateway.Token;
         environment["CODEX_HOME"] = codexHome;
         environment["OPENAI_API_KEY"] = null;
     }
@@ -103,6 +109,9 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         => AgentWritableFiles.DeleteAsync([RunCodexHome(runOrChatId)], ct);
 
     private const string HomeDirSegment = "ild-codex-home";
+
+    /// <summary>Where the homes are under the scratch root, and the files in one that hold a launch's settings.</summary>
+    internal static (string Segment, string[] Files) SettingsFilesInHome => (HomeDirSegment, ["config.toml"]);
 
     private static string RunCodexHome(Guid runOrChatId)
         => Path.Combine(AgentIsolation.ScratchRoot, HomeDirSegment, runOrChatId.ToString("N"));
@@ -143,26 +152,39 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 
     protected override string CliName => "codex";
     protected override string StartHelp
-        => "install or update Codex from the AI Provider page (or make sure the codex CLI is on PATH), and make sure you are signed in (open the provider terminal and sign in with ChatGPT).";
+        => "install or update Codex from Settings → AI Providers (or make sure the codex CLI is on PATH).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)
         => new Turn(this, ctx, worktreePath, gateway);
 
+    public override async Task<bool> HasSessionAsync(AiProvider provider, Guid runId, string worktreePath, string sessionId, CancellationToken ct)
+    {
+        if (!IsSessionId(sessionId)) return false;
+        if (await base.HasSessionAsync(provider, runId, worktreePath, sessionId, ct)) return true;
+        var home = RunHost.RunHomeFor(worktreePath) is { } runHome ? Path.Combine(runHome, ".codex") : RunCodexHome(runId);
+        return await TryFindRolloutAsync(Path.Combine(home, "sessions"), sessionId, ct) is not null;
+    }
+
     private sealed class Turn(CodexAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private IReadOnlyList<CodexMcpServer> _mcpServers = [];
+        private string? _configFile;
         private string? _codexHome;
         private string? _sessionsDirectory;
         private (string SessionId, string? Path)? _rollout;
         private StreamResult? _stdout;
+        // Kept apart from _stdout, which a killed CLI leaves unset.
+        private string? _streamSessionId;
+        // The resumed rollout and how long it was before the launch; null when that could not be read.
+        private (string Path, long Length)? _rolloutBefore;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
             .BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Codex, adapter.EnvironmentVariables));
 
         public override Task PrepareAsync()
         {
-            _mcpServers = WriteMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.NetworkMode, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, ctx.NoTools);
+            _mcpServers = WriteMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
             foreach (var server in _mcpServers)
                 Files.Add(server.ConfigFile);
 
@@ -185,11 +207,20 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         {
             if (_sessionsDirectory is not null)
                 await adapter.TryRestoreRolloutAsync(ctx, _sessionsDirectory, sessionId);
-            return true;
+            // A step goes on without it, on a new thread; a terminal asked for this one.
+            return !ctx.Interactive
+                || _sessionsDirectory is not null && await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ctx.Cancel) is not null;
         }
 
-        public override Task<string?> ReadSessionAsync(string? sessionId)
-            => adapter.ResumableSessionAsync(sessionId, _sessionsDirectory, ctx.Cancel);
+        public override async Task<string?> ReadSessionAsync(string? sessionId)
+        {
+            var resumable = await adapter.ResumableSessionAsync(sessionId, _sessionsDirectory, ctx.Cancel);
+            // Not through RolloutAsync, whose answer is kept: the turn's rollout is looked for after the turn.
+            if (resumable is not null && await adapter.TryFindRolloutAsync(_sessionsDirectory!, resumable, ctx.Cancel) is { } rollout
+                && await adapter.TryReadRolloutLengthAsync(rollout, resumable, ctx.Cancel) is { } length)
+                _rolloutBefore = (rollout, length);
+            return resumable;
+        }
 
         // codex names its rollout files after the thread and writes them under its own home, so the file is looked for after the turn.
         public override async Task<string?> SaveSessionAsync(string sessionId)
@@ -199,35 +230,123 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return null;
         }
 
-        private async Task<string?> RolloutAsync(string sessionId)
+        private async Task<string?> RolloutAsync(string sessionId, CancellationToken? limit = null)
         {
             if (_rollout is { } known && known.SessionId == sessionId) return known.Path;
             var path = IsSessionId(sessionId) && _sessionsDirectory is not null
-                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, ctx.Cancel)
+                ? await adapter.TryFindRolloutAsync(_sessionsDirectory, sessionId, limit ?? ctx.Cancel)
                 : null;
             _rollout = (sessionId, path);
             return path;
         }
 
+        protected override async Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct)
+        {
+            var stamps = new Dictionary<string, long?>(StringComparer.Ordinal);
+            if (_sessionsDirectory is null) return stamps;
+            var worktree = await adapter.WorktreeNamesAsync(worktreePath, ct);
+            foreach (var (path, firstLine) in await adapter.RunHost.ListFilesAsync(_sessionsDirectory, "rollout-*.jsonl", ct))
+                if (ReadSessionMeta(firstLine) is { } meta && worktree.Contains(meta.Cwd, StringComparer.Ordinal))
+                    stamps[meta.Id] = await adapter.RunHost.GetFileLengthAsync(path, ct);
+            return stamps;
+        }
+
+        protected override async Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct)
+            => await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is { } rollout
+                && await adapter.PersistSessionFileAsync(ctx with { Cancel = ct }, sessionId, rollout, SessionSnapshotFormats.CodexJsonl, adapter._logger);
+
+        private readonly TerminalSessionReader _usage = new();
+
+        protected override async Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        {
+            if (await adapter.TryFindRolloutAsync(_sessionsDirectory!, sessionId, ct) is not { } rollout) return null;
+            return await adapter.ReadTerminalUsageAsync(
+                _usage, sessionId, rollout, opened ?? 0, () => adapter.OpenCodexTallyAsync(Terminal, _sessionsDirectory!, rollout, opened, ct), ct);
+        }
+
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            await WriteConfigAsync();
+            var extraArgs = ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger);
+            var psi = ctx.Interactive
+                ? BuildInteractiveStartInfo(BinaryPath, await adapter.WorktreeNamesAsync(worktreePath, ctx.Cancel), ResumeSessionId, ctx.Provider.Model, _mcpServers, await ModelMigrationsAsync(), extraArgs)
+                : BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, extraArgs);
             if (gateway.Value is { } lease && _codexHome is not null)
             {
                 await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
-                await adapter.RunHost.WriteFileAsync(
-                    Path.Combine(_codexHome, "auth.json"), BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
-                ApplyGateway(psi, environment, lease, _codexHome);
+                var login = Path.Combine(_codexHome, "auth.json");
+                // The terminal UI would use a login an earlier step left, so it goes; every step writes its own.
+                if (ctx.Interactive)
+                    await adapter.RunHost.DeleteAsync([login], ctx.Cancel);
+                else
+                    await adapter.RunHost.WritePrivateFileAsync(login, BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
+                ApplyGateway(psi, environment, lease, _codexHome, ctx.Interactive);
             }
             return new AgentLaunch(psi, environment);
+        }
+
+        // In a home of this run's own, never in the one ILD shares with every agent of its machine.
+        private async Task WriteConfigAsync()
+        {
+            if (_codexHome is null || adapter.RunHost.RunHomeFor(worktreePath) is null && gateway.Value is null)
+            {
+                adapter._logger.LogWarning("Codex runs without the settings of AI provider {ProviderName}: it has no home of its own for them", ctx.Provider.Name);
+                return;
+            }
+            var config = BuildConfig(
+                ctx.Provider, ctx.RunContext, ctx.NetworkMode, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, adapter._logger, ctx.NoTools);
+            await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
+            _configFile = Path.Combine(_codexHome, "config.toml");
+            await adapter.RunHost.WritePrivateFileAsync(_configFile, CodexToml.FromJson(config), ctx.Cancel);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (_configFile is null) return;
+            try { await adapter.RunHost.DeleteAsync([_configFile]); }
+            catch (Exception ex) { adapter._logger.LogWarning(ex, "Could not remove {Path}: {Reason}", _configFile, ex.Message); }
+        }
+
+        // The terminal UI asks on a start whether to move to a newer model; each move codex knows of is answered before it asks.
+        private async Task<IReadOnlyList<(string From, string To)>> ModelMigrationsAsync()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(BinaryPath)
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = worktreePath,
+                };
+                foreach (var argument in (string[])["debug", "models", "--bundled"])
+                    psi.ArgumentList.Add(argument);
+                // The open holds the run meanwhile, so a codex that hangs is not waited for long.
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancel);
+                limit.CancelAfter(adapter.ModelListTimeout);
+                var (exitCode, stdout, stderr) = await adapter.RunCliCommandAsync(psi, ctx with { Cancel = limit.Token });
+                if (exitCode != 0)
+                    throw new InvalidOperationException($"codex debug models ended with exit code {exitCode}: {stderr.Trim()}");
+                return ParseModelMigrations(stdout);
+            }
+            catch (Exception ex) when (!ctx.Cancel.IsCancellationRequested)
+            {
+                adapter._logger.LogWarning(ex, "Could not list codex's models, so it may ask to move to a newer one: {Reason}", ex.Message);
+                return [];
+            }
         }
 
         // `-` as the prompt makes codex exec read it from stdin, to the end.
         public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadEventsAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel);
+            => _stdout = await ReadEventsAsync(stdout, ctx.ProgressCallback, sid =>
+            {
+                _streamSessionId = sid;
+                ctx.OnSessionId?.Invoke(sid);
+            }, ctx.Cancel);
 
         public override StreamResult ParseStream() => _stdout!;
 
@@ -243,10 +362,77 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                 ? AdapterUsageParser.ParseCodex(stdout.RawStdout, totalBefore)
                 : null;
         }
+
+        public override async Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct)
+        {
+            var sessionId = _streamSessionId ?? ResumeSessionId;
+            if (sessionId is null || await RolloutAsync(sessionId, ct) is not { } rollout)
+                return null;
+            // A new thread's rollout is all this turn's; a resumed one only counts if it is the file that was measured.
+            if ((sessionId != ResumeSessionId ? 0 : _rolloutBefore is { } before && before.Path == rollout ? before.Length : (long?)null) is not { } from
+                || await adapter.RunHost.GetFileLengthAsync(rollout, ct) is not { } length || length < from)
+                return null;
+            return await AdapterUsageParser.ParseCodexStoppedAsync(
+                adapter.SessionLinesFromEnd(rollout, ct, from, length), adapter.SessionLinesFromEnd(rollout, ct, 0, from));
+        }
     }
 
     /// <summary>
-    /// The flags <see cref="BuildRunProcessStartInfo"/> sets, and those that would
+    /// The tally of a rollout an agent terminal writes: it counts on from the total the session had when the terminal
+    /// opened, or, for a session forked in it, from the total inherited. Throws when the rollout's first line or the
+    /// session it was forked from cannot be found, as what was inherited then cannot be told.
+    /// </summary>
+    private async Task<AdapterUsageParser.SessionTally> OpenCodexTallyAsync(
+        AdapterUsageParser.TerminalEntries terminal, string sessionsDirectory, string rollout, long? opened, CancellationToken ct)
+    {
+        if (opened is { } from)
+            return new AdapterUsageParser.CodexTally(
+                terminal, await AdapterUsageParser.LastCodexTotalAsync(SessionLinesFromEnd(rollout, ct, 0, from)), null);
+
+        var firstLine = (await RunHost.ListFilesAsync(sessionsDirectory, Path.GetFileName(rollout), ct))
+            .FirstOrDefault(file => file.Path == rollout).FirstLine;
+        if (firstLine is null)
+            throw new InvalidOperationException($"The codex rollout {rollout} cannot be listed, so what it used is not counted.");
+        if (AdapterUsageParser.CodexForkedFrom(firstLine) is not { } parent)
+            return new AdapterUsageParser.CodexTally(terminal, new TokenUsage(0, 0, null), null);
+        if (!IsSessionId(parent) || await FindRolloutAsync(sessionsDirectory, parent, ct) is not { } parentRollout)
+            throw new InvalidOperationException($"The codex session {parent} that {rollout} was forked from is not there, so what the fork used is not counted.");
+        return new AdapterUsageParser.CodexTally(
+            terminal, null, await AdapterUsageParser.CodexTotalsAsync(SessionLinesFromEnd(parentRollout, ct)));
+    }
+
+    /// <summary>The moves to a newer model that codex's catalog names. Throws for output that is no catalog.</summary>
+    internal static IReadOnlyList<(string From, string To)> ParseModelMigrations(string catalog)
+    {
+        var migrations = new List<(string, string)>();
+        using var doc = JsonDocument.Parse(catalog);
+        foreach (var model in doc.RootElement.GetProperty("models").EnumerateArray())
+            if (model.ValueKind == JsonValueKind.Object && GetString(model, "slug") is { } from
+                && model.TryGetProperty("upgrade", out var upgrade) && GetString(upgrade, "model") is { } to)
+                migrations.Add((from, to));
+        return migrations;
+    }
+
+    /// <summary>The thread and folder a rollout's first line names; null for one that names none.</summary>
+    private static (string Id, string Cwd)? ReadSessionMeta(string firstLine)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(firstLine);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && GetString(doc.RootElement, "type") == "session_meta"
+                && doc.RootElement.TryGetProperty("payload", out var payload)
+                && GetString(payload, "id") is { } id && IsSessionId(id) && GetString(payload, "cwd") is { } cwd
+                    ? (id, cwd)
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The flags a launch sets, headless or in a terminal, and those that would
     /// undo what it sets, which a provider's extra CLI arguments may not carry:
     /// <c>--cd</c> moves codex out of the worktree, and <c>--sandbox</c> contradicts
     /// the sandbox bypass. <c>-c</c>/<c>--config</c> is allowed, e.g.
@@ -254,7 +440,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     /// itself (see <see cref="TypeTraits"/>).
     /// </summary>
     internal static readonly string[] ReservedCliFlags =
-        ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--add-dir",
+        ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--add-dir", "--no-daemon",
          "-C", "--cd", "-s", "--sandbox"];
 
     /// <summary>Why each <see cref="ReservedCliFlags"/> entry that ILD does not set itself is refused.</summary>
@@ -264,6 +450,15 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         ["--cd"] = "it would move Codex out of the worktree",
         ["-s"] = "it contradicts how ILD runs Codex (sandbox bypassed; the agent user is the sandbox)",
         ["--sandbox"] = "it contradicts how ILD runs Codex (sandbox bypassed; the agent user is the sandbox)",
+    };
+
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-h"] = "--help",
+        ["-i"] = "--image",
+        ["-o"] = "--output-last-message",
+        ["-p"] = "--profile",
+        ["-V"] = "--version",
     };
 
     /// <summary>
@@ -297,6 +492,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             },
             ModelHasShortFlag = true,
             AttachedShortValues = true,
+            LongForms = LongFlagForms,
         },
     };
 
@@ -343,6 +539,65 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(dir);
         }
 
+        AddModelServersAndSession(psi, model, mcpServers, extraArgs, sessionId);
+        psi.ArgumentList.Add("-");
+        return psi;
+    }
+
+    /// <summary>
+    /// codex's terminal UI with ILD's options, the folder trusted and nothing left to ask, then the same model, servers,
+    /// extra arguments and session as <see cref="BuildRunProcessStartInfo"/>. It takes no <c>--add-dir</c>, which would
+    /// stop a resume; with the sandbox bypassed it needs none.
+    /// </summary>
+    internal static ProcessStartInfo BuildInteractiveStartInfo(
+        string binaryPath,
+        IReadOnlyList<string> worktreeNames,
+        string? sessionId,
+        string? model,
+        IReadOnlyList<CodexMcpServer> mcpServers,
+        IReadOnlyList<(string From, string To)> modelMigrations,
+        IReadOnlyList<string>? extraArgs = null)
+    {
+        var psi = new ProcessStartInfo(binaryPath)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = worktreeNames[0],
+        };
+
+        psi.ArgumentList.Add("--dangerously-bypass-approvals-and-sandbox");
+        AddTerminalFlags(psi);
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add($"projects={{{string.Join(",", worktreeNames.Select(name => $"{TomlString(name)}={{trust_level=\"trusted\"}}"))}}}");
+        if (modelMigrations.Count > 0)
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add($"notice.model_migrations={{{string.Join(",", modelMigrations.Select(m => $"{TomlString(m.From)}={TomlString(m.To)}"))}}}");
+        }
+
+        AddModelServersAndSession(psi, model, mcpServers, extraArgs, sessionId);
+        return psi;
+    }
+
+    private static void AddTerminalFlags(ProcessStartInfo psi, int at = -1)
+    {
+        // Its own server, not a shared one that would not have this launch's config and environment.
+        string[] flags = ["--no-daemon", "-c", "check_for_update_on_startup=false"];
+        foreach (var (flag, i) in flags.Select((flag, i) => (flag, i)))
+            psi.ArgumentList.Insert(at < 0 ? psi.ArgumentList.Count : at + i, flag);
+    }
+
+    public override void PrepareSettingsTerminal(SettingsTerminal terminal)
+    {
+        var codexHome = $"{terminal.Home}/.codex";
+        AddTerminalFlags(terminal.Start, at: 0);
+        if (terminal.Gateway is { } lease)
+            ApplyGateway(terminal.Start, terminal.Environment, lease, codexHome, interactive: true);
+        terminal.Environment["CODEX_HOME"] = codexHome;
+    }
+
+    private static void AddModelServersAndSession(
+        ProcessStartInfo psi, string? model, IReadOnlyList<CodexMcpServer>? mcpServers, IReadOnlyList<string>? extraArgs, string? sessionId)
+    {
         if (!string.IsNullOrWhiteSpace(model))
         {
             psi.ArgumentList.Add("-m");
@@ -363,106 +618,81 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add("resume");
             psi.ArgumentList.Add(sessionId);
         }
-
-        psi.ArgumentList.Add("-");
-        return psi;
     }
 
     /// <summary>
-    /// Codex's MCP server settings for one launch: the <c>ild</c> server when that
-    /// tool is selected, and every provider-scoped custom server whether or not it
-    /// is (as for Copilot). Each server's secrets go into a file written by
-    /// <see cref="IldMcpServer.TryWriteConfigFile"/>, which the caller deletes once
-    /// codex exits; its codex override names only the ILD MCP server DLL and that
-    /// file. A custom server is skipped, with a warning naming it, when its name
-    /// cannot be a codex config key or there is no ILD MCP server DLL to launch it
-    /// with; any server is skipped when its file cannot be written.
+    /// The <c>config.toml</c> of one launch: the provider's settings, without what ILD sets itself. A server codex
+    /// starts is given the egress proxy beside its own variables, as codex hands it only a few of codex's own.
     /// </summary>
-    /// <param name="environment">
-    /// Where the ILD MCP server, the agent read root and the egress proxy are
-    /// configured; the process environment by default.
-    /// </param>
-    /// <param name="mode">The execution's network mode; custom servers are given the proxy only when it is proxied.</param>
-    /// <param name="credentials">What signs the proxy credential of the custom servers; without it they are given no proxy.</param>
+    /// <param name="mode">The execution's network mode; servers are given the proxy only when it is proxied.</param>
+    /// <param name="credentials">What signs the proxy credential of the servers; without it they are given no proxy.</param>
+    internal static JsonObject BuildConfig(
+        AiProvider provider, LoopRunContext runContext, NetworkMode mode, Guid? chatSessionId = null,
+        IProcessEnvironment? environment = null, EgressCredentials? credentials = null, ILogger? logger = null, bool noTools = false)
+    {
+        environment ??= ProcessEnvironment.Current;
+        var config = LaunchSettings(provider);
+        var servers = noTools ? [] : CliSettingsJson.LaunchServers(provider.Type, config);
+        var proxyUrl = credentials is null || servers.Count == 0 ? null : AgentIsolation.ResolveLaunchProxy(
+            credentials, mode, environment.Get(AgentIsolation.EgressProxyPortEnvVar),
+            new LaunchScope(chatSessionId is null ? LaunchKind.Run : LaunchKind.Chat, chatSessionId ?? runContext.LoopRunId, provider.Id));
+        foreach (var (name, entry) in servers.ToList())
+        {
+            if (!ConfigKeyName.IsMatch(name))
+            {
+                logger?.LogWarning(
+                    "Codex runs without the custom MCP server {ServerName} of AI provider {ProviderName}: codex only takes a server name made of letters, digits, '-' and '_'.",
+                    name, provider.Name);
+                servers.Remove(name);
+            }
+            else if (proxyUrl is not null && entry is JsonObject server && server.ContainsKey("command"))
+            {
+                // Over the server's own, as the way out to the network is ILD's to set; only its own exceptions stay.
+                var env = server["env"]?.DeepClone() as JsonObject ?? [];
+                foreach (var (variable, value) in AgentIsolation.EgressProxyEnvironment(proxyUrl))
+                    if (!variable.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase) || !env.ContainsKey(variable))
+                        env[variable] = value;
+                server["env"] = env;
+            }
+        }
+        CliSettingsJson.SetServers(provider.Type, config, servers);
+        return config;
+    }
+
+    /// <summary>
+    /// The override that gives codex the <c>ild</c> server when that tool is selected; every other server is in
+    /// <see cref="BuildConfig"/>'s file. Its secrets go into a file written by
+    /// <see cref="IldMcpServer.TryWriteConfigFile"/>, which the caller deletes once codex exits; the override names only
+    /// the ILD MCP server DLL and that file.
+    /// </summary>
+    /// <param name="environment">Where the ILD MCP server and the agent read root are configured; the process environment by default.</param>
     public static IReadOnlyList<CodexMcpServer> WriteMcpServers(
-        AiProvider provider, LoopRunContext runContext, IReadOnlyList<string>? allowlist, NetworkMode mode,
-        Guid? chatSessionId = null, ILogger? logger = null, IProcessEnvironment? environment = null, EgressCredentials? credentials = null, bool noTools = false)
+        AiProvider provider, LoopRunContext runContext, IReadOnlyList<string>? allowlist,
+        Guid? chatSessionId = null, ILogger? logger = null, IProcessEnvironment? environment = null, bool noTools = false)
     {
         logger ??= NullLogger.Instance;
         environment ??= ProcessEnvironment.Current;
-        var servers = new List<CodexMcpServer>();
-        try
-        {
-            var dll = IldMcpServer.ResolveServerDll(environment);
+        var dll = IldMcpServer.ResolveServerDll(environment);
 
-            // codex waits for a server before the first model request only when it is
-            // required, so without that a slow start leaves the turn without ILD's
-            // tools; a required server that cannot start fails the run, saying why.
-            // The call timeout sits above the server's own 330 s HTTP timeout (a check wait is up to 300 s), since
-            // codex's 60 s default would cut a long call, like a clone, short.
-            var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
-            if (dll is not null
-                && selected.Ild
-                && IldMcpServer.TryWriteConfigFile(
-                    "ild-codex-mcp", runContext.LoopRunId, IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
-                    logger, environment) is { } settingsFile)
-                servers.Add(new("ild", settingsFile,
-                    $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
-                    + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}"));
+        // codex waits for a server before the first model request only when it is
+        // required, so without that a slow start leaves the turn without ILD's
+        // tools; a required server that cannot start fails the run, saying why.
+        // The call timeout sits above the server's own 330 s HTTP timeout (a check wait is up to 300 s), since
+        // codex's 60 s default would cut a long call, like a clone, short.
+        var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
+        if (dll is null
+            || !selected.Ild
+            || IldMcpServer.TryWriteConfigFile(
+                "ild-codex-mcp", runContext.LoopRunId, IldMcpServer.BuildEnvironment(runContext, chatSessionId, environment),
+                logger, environment) is not { } settingsFile)
+            return [];
 
-            // The parser reserves the "ild" name, so these can never clobber it.
-            var customServers = selected.Custom;
-            if (customServers.Count == 0)
-                return servers;
-
-            var proxyUrl = credentials is null ? null : AgentIsolation.ResolveLaunchProxy(
-                credentials, mode, environment.Get(AgentIsolation.EgressProxyPortEnvVar),
-                new LaunchScope(chatSessionId is null ? LaunchKind.Run : LaunchKind.Chat, chatSessionId ?? runContext.LoopRunId, provider.Id));
-            foreach (var server in customServers)
-            {
-                if (!ConfigKeyName.IsMatch(server.Name) || dll is null)
-                {
-                    logger.LogWarning(
-                        "Codex runs without the custom MCP server {ServerName} of AI provider {ProviderName}: {Reason}",
-                        server.Name, provider.Name,
-                        dll is null
-                            ? "the ILD MCP server, which launches it, cannot be found."
-                            : "codex only takes a server name made of letters, digits, '-' and '_'.");
-                    continue;
-                }
-
-                var launch = CustomMcpServers.BuildCustomMcpEntry(server);
-                var env = proxyUrl is null
-                    ? new Dictionary<string, string>()
-                    : new Dictionary<string, string>(AgentIsolation.EgressProxyEnvironment(proxyUrl));
-                foreach (var (name, value) in server.Env)
-                    env[name] = value;
-                launch["env"] = env;
-
-                if (IldMcpServer.TryWriteConfigFile("ild-codex-mcp-server", runContext.LoopRunId, launch, logger, environment) is { } launchFile)
-                    servers.Add(new(server.Name, launchFile,
-                        $"{{{TomlLaunch(dll, ["--launch", launchFile])}}}"));
-            }
-
-            return servers;
-        }
-        catch
-        {
-            DeleteConfigFiles(servers);
-            throw;
-        }
+        return [new("ild", settingsFile,
+            $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
+            + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}")];
     }
 
-    /// <summary>Delete the files <see cref="WriteMcpServers"/> wrote, best effort.</summary>
-    public static void DeleteConfigFiles(IEnumerable<CodexMcpServer> servers)
-    {
-        foreach (var server in servers)
-        {
-            try { File.Delete(server.ConfigFile); } catch { /* best effort */ }
-        }
-    }
-
-    /// <summary>A name codex accepts unquoted in <c>-c mcp_servers.&lt;name&gt;=…</c>.</summary>
+    /// <summary>A name codex accepts for a server.</summary>
     private static readonly Regex ConfigKeyName = new("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant);
 
     /// <summary>The <c>command=…,args=[…]</c> pair that starts the ILD MCP server at <paramref name="dll"/>, then <paramref name="extra"/>.</summary>
@@ -634,17 +864,31 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         }
     }
 
+    /// <summary>The length of the rollout; null when there is none or it cannot be read (logged).</summary>
+    private async Task<long?> TryReadRolloutLengthAsync(string rollout, string sessionId, CancellationToken ct)
+    {
+        try
+        {
+            return await RunHost.GetFileLengthAsync(rollout, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not measure the codex session {SessionId}, so this turn's usage is not recorded if it does not finish: {Reason}", sessionId, ex.Message);
+            return null;
+        }
+    }
+
     /// <summary>The total the thread had before this turn, read from its rollout; null when there is none or it cannot be read (logged).</summary>
     private async Task<TokenUsage?> TryReadTotalBeforeLastTurnAsync(string? rollout, string sessionId, CancellationToken ct)
     {
         if (rollout is null) return null;
         try
         {
-            return await ParseSessionFileAsync(rollout, AdapterUsageParser.ParseCodexTotalBeforeLastTurn, ct);
+            return await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(SessionLinesFromEnd(rollout, ct));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not read the codex session {SessionId}: {Reason}", sessionId, ex.Message);
+            _logger.LogWarning(ex, "Could not read the codex session {SessionId}, so this turn's usage is not recorded: {Reason}", sessionId, ex.Message);
             return null;
         }
     }
@@ -676,7 +920,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
 }
 
 /// <summary>
-/// One MCP server for a codex launch: its name, the file holding its secrets
-/// (deleted when the launch ends), and the TOML inline table codex is given.
+/// The <c>ild</c> server of a codex launch: its name, the file holding its secrets
+/// (deleted when the launch ends) and the TOML inline table codex is given.
 /// </summary>
-public sealed record CodexMcpServer(string Name, string ConfigFile, string Table);
+public sealed record CodexMcpServer(string Name, string? ConfigFile, string Table);

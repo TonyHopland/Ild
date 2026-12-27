@@ -4,13 +4,13 @@ import type { RunBranchRenameState } from "../../types";
 export function branchLockLabel(state: RunBranchRenameState): string | null {
   switch (state.lockedReason) {
     case "pushed":
-      return "locked: branch already pushed";
+      return "it has already been pushed";
     case "pr-open":
-      return "locked: PR open";
+      return "it has an open PR";
     case "existing-branch":
-      return "continues an existing branch";
+      return "it was already on the remote when the run started";
     case "origin-unreachable":
-      return "locked: origin could not be reached";
+      return "the remote could not be reached";
     // A finished run or one without a worktree has no branch to rename; the field is for the next run.
     default:
       return null;
@@ -56,7 +56,7 @@ export function BranchRenameOffer({
       title={state.lockedMessage ?? undefined}
       data-testid="branch-locked"
     >
-      The current run's branch cannot be renamed — {label}.
+      The current run's branch can't be renamed: {label}.
     </small>
   ) : null;
 }

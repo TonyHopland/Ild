@@ -7,9 +7,11 @@ namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>What one launch of a CLI is started with.</summary>
 /// <param name="Environment">What the adapter sets for the launch; a null value unsets.</param>
+/// <param name="Home">The <c>HOME</c> in place of ILD's own on its machine; setting the variable there has no effect.</param>
 public sealed record AgentLaunch(
     ProcessStartInfo StartInfo,
-    IReadOnlyDictionary<string, string?>? Environment = null);
+    IReadOnlyDictionary<string, string?>? Environment = null,
+    string? Home = null);
 
 /// <summary>What a clean exit is when the output was not an event stream and was blank.</summary>
 public enum BlankOutput
@@ -55,6 +57,92 @@ public abstract class CliAgentTurn : IAsyncDisposable
 
     /// <summary>What has to be in place before the launch: config files. The session is the base's (see <see cref="RestoreSessionAsync"/>).</summary>
     public virtual Task PrepareAsync() => Task.CompletedTask;
+
+    // What each session's stamp was when nothing more of it needed storing.
+    private readonly Dictionary<string, long?> _saved = new(StringComparer.Ordinal);
+
+    // What each session's stamp was when the agent terminal opened.
+    private readonly Dictionary<string, long?> _opened = new(StringComparer.Ordinal);
+
+    /// <summary>What tells the entries of an agent terminal's sessions from those they held or copied.</summary>
+    protected AdapterUsageParser.TerminalEntries Terminal { get; private set; } = new(DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// Notes what the sessions hold before an agent terminal opens, to tell what it gained. The one it is opened on is not
+    /// noted: it is stored once even if the terminal adds nothing to it, as no step may have got to store it.
+    /// </summary>
+    public async Task PrepareInteractiveAsync(string? openedOn, CancellationToken ct)
+    {
+        Terminal = new(DateTimeOffset.UtcNow);
+        foreach (var (sessionId, stamp) in await SessionStampsAsync(ct))
+        {
+            _opened[sessionId] = stamp;
+            if (sessionId != openedOn) _saved[sessionId] = stamp;
+        }
+    }
+
+    /// <summary>
+    /// Reads what a session has used since the agent terminal opened, as the CLI's own files say it; null where they say
+    /// nothing. Called for each session that changed since then, before the sessions are stored. What it returns is asked
+    /// after all sessions are read and stored, and says what the session used.
+    /// </summary>
+    /// <param name="opened">The session's stamp when the terminal opened; null when it did not exist then.</param>
+    protected virtual Task<Func<TokenUsage?>?> InteractiveUsageAsync(string sessionId, long? opened, CancellationToken ct)
+        => Task.FromResult<Func<TokenUsage?>?>(null);
+
+    /// <summary>
+    /// Stores the sessions an agent terminal's CLI has written since they were last stored: the one it was opened on, and any
+    /// other it started or continued, as the CLI's own commands for that do. Called while it runs and after it ended.
+    /// </summary>
+    /// <returns>What each session used since the terminal opened, and what could not be stored or read.</returns>
+    public async Task<(IReadOnlyList<SessionUsage> Used, IReadOnlyList<Exception> Failures)> SaveInteractiveSessionsAsync(CancellationToken ct)
+    {
+        var failures = new List<Exception>();
+        var stamps = await SessionStampsAsync(ct);
+
+        // Read first: storing may run out of the time both share.
+        var reads = new List<(string SessionId, Func<TokenUsage?> Used)>();
+        foreach (var (sessionId, stamp) in stamps)
+        {
+            long? opened = null;
+            if (_opened.TryGetValue(sessionId, out var held))
+            {
+                // Without its stamp, what it held already cannot be told from what it gained.
+                if (held is null || held == stamp) continue;
+                opened = held;
+            }
+            try
+            {
+                if (await InteractiveUsageAsync(sessionId, opened, ct) is { } read)
+                    reads.Add((sessionId, read));
+            }
+            catch (Exception ex) { failures.Add(ex); }
+        }
+
+        foreach (var (sessionId, stamp) in stamps)
+        {
+            if (_saved.TryGetValue(sessionId, out var saved) && saved == stamp) continue;
+            // One that cannot be saved leaves the others to save.
+            try
+            {
+                if (await SaveInteractiveSessionAsync(sessionId, ct)) _saved[sessionId] = stamp;
+            }
+            catch (Exception ex) { failures.Add(ex); }
+        }
+
+        var used = new List<SessionUsage>();
+        foreach (var (sessionId, read) in reads)
+            if (read() is { } usage)
+                used.Add(new SessionUsage(sessionId, usage));
+        return (used, failures);
+    }
+
+    /// <summary>The CLI's sessions, each with a number that changes when it gains something, such as its length.</summary>
+    protected abstract Task<IReadOnlyDictionary<string, long?>> SessionStampsAsync(CancellationToken ct);
+
+    /// <summary>Stores a session an agent terminal wrote. In a home other work shares, one of another worktree is left alone.</summary>
+    /// <returns>False when it is still to be stored, so the next save tries again.</returns>
+    protected abstract Task<bool> SaveInteractiveSessionAsync(string sessionId, CancellationToken ct);
 
     /// <summary>
     /// The session the CLI is launched to resume, or null for a new one: what <see cref="ReadSessionAsync"/> made of the
@@ -136,8 +224,14 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// </summary>
     public virtual bool ProviderErrorIsTheFailure => false;
 
-    /// <summary>What a turn that succeeded used; null when the CLI does not say.</summary>
+    /// <summary>What a turn whose CLI ended by itself reported using, whether it succeeded or failed; null when it does not say.</summary>
     public virtual Task<TokenUsage?> UsageAsync() => Task.FromResult<TokenUsage?>(null);
+
+    /// <summary>
+    /// What a turn that did not finish had used until then, from what the CLI reported before its end; null when that is nothing.
+    /// Called once the standard output is no longer read. <paramref name="ct"/> limits the read: the turn's own token may be cancelled.
+    /// </summary>
+    public virtual Task<TokenUsage?> StoppedUsageAsync(CancellationToken ct) => Task.FromResult<TokenUsage?>(null);
 
     /// <summary>Releases what the turn holds besides its <see cref="Files"/>. Runs however the turn ended, and must not throw.</summary>
     public virtual ValueTask DisposeAsync() => ValueTask.CompletedTask;

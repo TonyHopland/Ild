@@ -250,7 +250,7 @@ public class WorkItemServiceTests : IAsyncLifetime
         Assert.True((await _svc.TransitionAsync(a.Id, new TransitionRequest { TargetStatus = WorkItemStatus.Running }, ct)).Success);
         await AssertKeptAsync();
         _clock.Now = _clock.Now.AddMinutes(20);
-        Assert.Equal(1, await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), ct));
+        Assert.Equal(1, await _svc.SweepAsync(_db, _clock.Now, ct));
         await AssertKeptAsync();
 
         await _svc.TransitionAsync(doneDep.Id, new TransitionRequest { TargetStatus = WorkItemStatus.Done }, ct);
@@ -404,46 +404,6 @@ public class WorkItemServiceTests : IAsyncLifetime
         var cleared = await _svc.UpdateAsync(created.Id, new UpdateWorkItemRequest { BaseBranchOverride = "" }, TestContext.Current.CancellationToken);
         Assert.Null(cleared!.BaseBranchOverride);
         Assert.Null((await _svc.GetAsync(created.Id, TestContext.Current.CancellationToken))!.BaseBranchOverride);
-    }
-
-    [Fact]
-    public async Task Update_sets_and_leaves_the_use_existing_branch_flag_alone()
-    {
-        var created = await _svc.CreateAsync(
-            new CreateWorkItemRequest { Title = "x", BranchNameOverride = "Planning", UseExistingBranch = true },
-            TestContext.Current.CancellationToken);
-        Assert.True(created.UseExistingBranch);
-
-        // Null means "not part of this edit".
-        var titleOnly = await _svc.UpdateAsync(created.Id, new UpdateWorkItemRequest { Title = "renamed" }, TestContext.Current.CancellationToken);
-        Assert.True(titleOnly!.UseExistingBranch);
-
-        var off = await _svc.UpdateAsync(created.Id, new UpdateWorkItemRequest { UseExistingBranch = false }, TestContext.Current.CancellationToken);
-        Assert.False(off!.UseExistingBranch);
-        Assert.False((await _svc.GetAsync(created.Id, TestContext.Current.CancellationToken))!.UseExistingBranch);
-    }
-
-    [Fact]
-    public async Task Clearing_the_branch_name_clears_use_existing_branch_with_it()
-    {
-        var created = await _svc.CreateAsync(
-            new CreateWorkItemRequest { Title = "x", BranchNameOverride = "Planning", UseExistingBranch = true },
-            TestContext.Current.CancellationToken);
-
-        var cleared = await _svc.UpdateAsync(created.Id, new UpdateWorkItemRequest { BranchNameOverride = "" }, TestContext.Current.CancellationToken);
-
-        Assert.Null(cleared!.BranchNameOverride);
-        Assert.False(cleared.UseExistingBranch);
-        Assert.False((await _svc.GetAsync(created.Id, TestContext.Current.CancellationToken))!.UseExistingBranch);
-    }
-
-    [Fact]
-    public async Task Create_does_not_store_use_existing_branch_without_a_branch_name()
-    {
-        var created = await _svc.CreateAsync(
-            new CreateWorkItemRequest { Title = "x", UseExistingBranch = true }, TestContext.Current.CancellationToken);
-
-        Assert.False(created.UseExistingBranch);
     }
 
     [Fact]
@@ -690,7 +650,7 @@ public class WorkItemServiceTests : IAsyncLifetime
 
         // advance time past timeout
         _clock.Now = _clock.Now.AddMinutes(20);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);
@@ -707,7 +667,7 @@ public class WorkItemServiceTests : IAsyncLifetime
         await _svc.PollAsync(new[] { dto.Id }, TestContext.Current.CancellationToken);
 
         _clock.Now = _clock.Now.AddMinutes(5);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);
@@ -726,7 +686,7 @@ public class WorkItemServiceTests : IAsyncLifetime
 
         // advance time far past timeout
         _clock.Now = _clock.Now.AddMinutes(30);
-        var n = await _svc.ReclaimStaleAsync(TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
+        var n = await _svc.SweepAsync(_db, _clock.Now, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, n);
         var fresh = await _svc.GetAsync(dto.Id, TestContext.Current.CancellationToken);

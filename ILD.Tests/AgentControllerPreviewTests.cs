@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
@@ -14,18 +15,16 @@ public class AgentControllerPreviewTests
 {
     private const string WorktreePath = "/tmp/worktrees/agent-preview-wi";
 
-    private static AgentController BuildController(Mock<IWorkItemPreview> preview, TestDb db, System.Security.Claims.ClaimsPrincipal? user = null)
+    private static AgentControllers BuildController(Mock<IWorkItemPreview> preview, TestDb db, System.Security.Claims.ClaimsPrincipal? user = null)
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync((string id) => new WorkItemView { Id = id, WorktreePath = WorktreePath });
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             workItems.Object,
             new Mock<ILoopTemplateManager>().Object,
             db.LoopRuns,
             db.Context,
             preview.Object,
-            new Mock<IChatLoopScratchpad>().Object,
-            new Mock<IChatNotifier>().Object,
             AgentSessions.Resolver(db, workItems.Object),
             AgentSessions.Actors(db, workItems.Object));
         controller.ControllerContext = new ControllerContext
@@ -73,15 +72,15 @@ public class AgentControllerPreviewTests
             .ReturnsAsync(PreviewResult<WorktreePreviewLogResponse>.Failed(PreviewRefusal.WorkItemNotFound));
         var controller = BuildController(preview, db);
 
-        Assert.IsType<OkObjectResult>(await controller.GetPreview("w"));
-        Assert.IsType<OkObjectResult>(await controller.StartPreview("w", request));
-        Assert.IsType<OkObjectResult>(await controller.StopPreview("w"));
+        Assert.IsType<OkObjectResult>(await controller.Preview.GetPreview("w"));
+        Assert.IsType<OkObjectResult>(await controller.Preview.StartPreview("w", request));
+        Assert.IsType<OkObjectResult>(await controller.Preview.StopPreview("w"));
         // The agent has no start-dependencies option: whatever the request says, the module is told false.
-        Assert.IsType<OkObjectResult>(await controller.StartPreviewService("w", "web", request));
-        Assert.IsType<OkObjectResult>(await controller.StopPreviewService("w", "web"));
-        Assert.IsType<OkObjectResult>(await controller.GetPreviewServiceConfig("w", "web"));
-        Assert.IsType<BadRequestObjectResult>(await controller.UpdatePreviewServiceConfig("w", "web", update));
-        Assert.IsType<NotFoundResult>(await controller.GetPreviewLog("w", "web"));
+        Assert.IsType<OkObjectResult>(await controller.Preview.StartPreviewService("w", "web", request));
+        Assert.IsType<OkObjectResult>(await controller.Preview.StopPreviewService("w", "web"));
+        Assert.IsType<OkObjectResult>(await controller.Preview.GetPreviewServiceConfig("w", "web"));
+        Assert.IsType<BadRequestObjectResult>(await controller.Preview.UpdatePreviewServiceConfig("w", "web", update));
+        Assert.IsType<NotFoundResult>(await controller.Preview.GetPreviewLog("w", "web"));
     }
 
     private static async Task<WorktreePreviewServiceResponse> ServiceOf(IActionResult result)
@@ -92,7 +91,7 @@ public class AgentControllerPreviewTests
     {
         var preview = new Mock<IWorkItemPreview>();
         preview.Setup(p => p.GetStatusAsync(workItemId)).ReturnsAsync(Answer());
-        return await ServiceOf(await BuildController(preview, db, user).GetPreview(workItemId));
+        return await ServiceOf(await BuildController(preview, db, user).Preview.GetPreview(workItemId));
     }
 
     [Fact]
@@ -108,10 +107,10 @@ public class AgentControllerPreviewTests
 
         foreach (var result in new[]
         {
-            await controller.StartPreview("w", null),
-            await controller.StopPreview("w"),
-            await controller.StartPreviewService("w", "web", null),
-            await controller.StopPreviewService("w", "web"),
+            await controller.Preview.StartPreview("w", null),
+            await controller.Preview.StopPreview("w"),
+            await controller.Preview.StartPreviewService("w", "web", null),
+            await controller.Preview.StopPreviewService("w", "web"),
         })
             Assert.Equal("http://wi-7.ild.localhost:8080", (await ServiceOf(result)).AgentUrl);
     }
@@ -160,14 +159,14 @@ public class AgentControllerPreviewTests
         var controller = BuildController(
             preview, db, ILD.Tests.Integration.AgentTokenTestExtensions.AgentPrincipal(ILD.Data.Entities.AgentTokenSource.Run, runId));
 
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.GetPreview(id)).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.StartPreview(id, null)).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.StopPreview(id)).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.StartPreviewService(id, "web", null)).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.StopPreviewService(id, "web")).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.GetPreviewServiceConfig(id, "web")).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.UpdatePreviewServiceConfig(id, "web", null)).StatusCode);
-        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.GetPreviewLog(id, "web")).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.GetPreview(id)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.StartPreview(id, null)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.StopPreview(id)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.StartPreviewService(id, "web", null)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.StopPreviewService(id, "web")).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.GetPreviewServiceConfig(id, "web")).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.UpdatePreviewServiceConfig(id, "web", null)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Preview.GetPreviewLog(id, "web")).StatusCode);
         Assert.Empty(preview.Invocations);
     }
 

@@ -10,8 +10,9 @@ import {
   within,
   act,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import RunsPanel from "./RunsPanel";
+import { visitCounts } from "./RunLoopMap";
 import { CHECKS_POLL_MS } from "./RunChecks";
 import { loopRunService } from "../../services/auth";
 import {
@@ -27,6 +28,27 @@ import {
   type RunChecksView,
 } from "../../types";
 import { deferred, stubRunChecks } from "../../test-support";
+
+// React Flow's canvas cannot mount under jsdom (the Runs tab stories cover the real map): a stand-in
+// offers each visited node as a button, with the count the map shows, and reports its clicks.
+vi.mock("./RunLoopMap", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./RunLoopMap")>()),
+  default: ({
+    runNodes,
+    onSelectNode,
+  }: {
+    runNodes: { nodeId: string }[];
+    onSelectNode: (nodeId: string) => void;
+  }) => (
+    <div aria-label="Loop map of this run">
+      {[...visitCounts(runNodes as never)].map(([nodeId, visits]) => (
+        <button key={nodeId} type="button" onClick={() => onSelectNode(nodeId)}>
+          {`map ${nodeId}${visits > 1 ? ` ×${visits}` : ""}`}
+        </button>
+      ))}
+    </div>
+  ),
+}));
 
 const render = (ui: ReactElement, options?: RenderOptions) =>
   renderBare(ui, { wrapper: MemoryRouter, ...options });
@@ -59,7 +81,6 @@ function workItem(overrides: Partial<WorkItem> = {}): WorkItem {
     currentLoopRunId: null,
     worktreePath: null,
     dependencyIds: [],
-    dependentIds: [],
     ...overrides,
   };
 }
@@ -144,7 +165,7 @@ describe("RunsPanel cleanup action", () => {
 
   test("is not offered once the run holds no local git state", async () => {
     renderPanel(run({ hasLocalGitState: false }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /retain/i })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /pin/i })).not.toBeNull());
     expect(cleanUpButton()).toBeNull();
   });
 });
@@ -244,7 +265,7 @@ describe("RunsPanel ended run note", () => {
   ])("%s gets no note", async (_, detail) => {
     renderEnded(detail, WorkItemStatus.Done);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: /retain/i })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /pin/i })).not.toBeNull());
     expect(screen.queryByText(/history is kept/i)).toBeNull();
     expect(screen.queryByText(/worktree removed/i)).toBeNull();
   });
@@ -349,16 +370,28 @@ describe("RunsPanel run list", () => {
     expect(screen.queryByText(new RegExp(RUN_A.slice(8)))).toBeNull();
   });
 
-  test("links the shown run's and its work item's network log", async () => {
-    renderActionPanel([runWithNode(RUN_A), runWithNode(RUN_B)]);
+  test("the shown run's and its work item's network log are in the run's menu, not on the page", async () => {
+    const detail = runWithNode(RUN_A);
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    const Where = () => {
+      const { pathname, search } = useLocation();
+      return <output data-testid="where">{pathname + search}</output>;
+    };
+    renderBare(
+      <MemoryRouter>
+        <RunsPanel workItem={workItem()} runs={[detail]} progressText="" />
+        <Where />
+      </MemoryRouter>,
+    );
     await screen.findByText("Node of aaaaaaaa");
 
-    expect(screen.getByRole("link", { name: "Network log of this run" }).getAttribute("href")).toBe(
-      `/settings/network?runId=${RUN_A}`,
+    expect(screen.queryByRole("link", { name: /network log/i })).toBeNull();
+    fireEvent.click(actionButton(/network log of this run/i)!);
+    expect(screen.getByTestId("where").textContent).toBe(`/settings/network?runId=${RUN_A}`);
+    fireEvent.click(actionButton(/network log of this work item/i)!);
+    expect(screen.getByTestId("where").textContent).toBe(
+      `/settings/network?workItemId=${workItem().id}`,
     );
-    expect(
-      screen.getByRole("link", { name: "Network log of this work item" }).getAttribute("href"),
-    ).toBe(`/settings/network?workItemId=${workItem().id}`);
   });
 });
 
@@ -679,7 +712,11 @@ describe("RunsPanel re-read after an action", () => {
   test.each([
     ["pause", { status: LoopRunStatus.Running, completedAt: null }, PAUSE],
     ["clean up", {}, /confirm clean up/i],
-    ["retry", { status: LoopRunStatus.WaitingHuman, completedAt: null }, /retry from this node/i],
+    [
+      "retry",
+      { status: LoopRunStatus.WaitingHuman, completedAt: null, currentNodeId: "n-1" },
+      /retry from this node/i,
+    ],
   ] as const)(
     "a %s that went through is not reported as refused when re-reading the run fails",
     async (label, state, name) => {
@@ -706,8 +743,10 @@ describe("RunsPanel re-read after an action", () => {
 
       await waitFor(() => expect(onRunsChanged).toHaveBeenCalled());
       await waitFor(() => expect(getById).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText("Node of aaaaaaaa")).toBeNull());
+      expect(await screen.findByText(/could not be refreshed/)).not.toBeNull();
+      expect(screen.getByText("Node of aaaaaaaa")).not.toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: /pin/i }).disabled).toBe(true);
       expect(runEntry(RUN_A)).not.toBeNull();
     },
   );
@@ -766,6 +805,35 @@ describe("RunsPanel run details", () => {
     return { getById, onRunsChanged, readVersionGraph };
   }
 
+  test("the loop map gets the run's visit counts, and a click on a node scrolls to its latest entry", async () => {
+    const entry = (id: string, nodeId: string, label: string) => ({
+      ...twoNodeRun().nodes[0],
+      id,
+      nodeId,
+      nodeLabel: label,
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const cycle = twoNodeRun({
+      nodes: [
+        entry("rn-1", "n-build", "Build"),
+        entry("rn-2", "n-review", "Review"),
+        entry("rn-3", "n-build", "Build"),
+        entry("rn-4", "n-review", "Review"),
+        entry("rn-5", "n-build", "Build"),
+      ],
+    });
+    renderDetails(cycle);
+
+    const map = await screen.findByLabelText("Loop map of this run");
+    expect(within(map).getByRole("button", { name: "map n-build ×3" })).not.toBeNull();
+    expect(within(map).getByRole("button", { name: "map n-review ×2" })).not.toBeNull();
+
+    fireEvent.click(within(map).getByRole("button", { name: "map n-build ×3" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById("run-node-rn-5"));
+  });
+
   const toggle = (name: RegExp) => screen.getByRole("button", { name });
 
   test("shows each node's type and the edge the run recorded into it", async () => {
@@ -800,27 +868,27 @@ describe("RunsPanel run details", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("retain pins and unpins the run", async () => {
+  test("the Pin button pins and unpins the run", async () => {
     const setRetain = vi
       .spyOn(loopRunService, "setRetain")
       .mockResolvedValue({ id: RUN_A, retain: true });
     const { getById, onRunsChanged } = renderDetails(twoNodeRun({ retain: false }));
-    const retain = await screen.findByRole("button", { name: /^retain$/i });
+    const retain = await screen.findByRole("button", { name: /^pin$/i });
     expect(retain.getAttribute("aria-pressed")).toBe("false");
 
     getById.mockResolvedValue(twoNodeRun({ retain: true }));
     fireEvent.click(retain);
 
     await waitFor(() => expect(setRetain).toHaveBeenCalledWith(RUN_A, true));
-    const pinned = await screen.findByRole("button", { name: /retained/i });
+    const pinned = await screen.findByRole("button", { name: /pinned/i });
     expect(pinned.getAttribute("aria-pressed")).toBe("true");
     expect(onRunsChanged).toHaveBeenCalled();
   });
 
-  test("a refused retain shows the server's message", async () => {
+  test("a refused pin shows the server's message", async () => {
     vi.spyOn(loopRunService, "setRetain").mockRejectedValue({ status: 404, message: "Gone" });
     renderDetails(twoNodeRun());
-    fireEvent.click(await screen.findByRole("button", { name: /^retain$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^pin$/i }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Gone"));
   });
 
@@ -858,7 +926,7 @@ describe("RunsPanel run details", () => {
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: null,
       isCurrent: false,
-      placeholders: [],
+      name: null,
       format: "claude-jsonl",
       byteLength: 2048,
       eventCount: 42,
@@ -1204,7 +1272,7 @@ describe("RunsPanel run scoping", () => {
     expect(screen.getByText("Loading run...")).not.toBeNull();
     expect(screen.queryByText("Node of aaaaaaaa")).toBeNull();
     expect(actionButton(DELETE_RUN)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^retain$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^pin$/i })).toBeNull();
 
     await act(async () => {
       b.resolve(runWithNode(RUN_B));
@@ -1327,13 +1395,17 @@ describe("RunsPanel one action per run", () => {
   test("a retry in flight blocks every other action on the run until it settles", async () => {
     const pending = deferred();
     vi.spyOn(loopRunService, "retryFromNode").mockImplementation(() => pending.promise);
-    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      currentNodeId: "n-1",
+    });
     vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
     render(<RunsPanel workItem={workItem()} runs={[detail]} progressText="" {...actions()} />);
     await screen.findByText("Node of aaaaaaaa");
     const others = () =>
       [
-        screen.queryByRole("button", { name: /^retain$/i }),
+        screen.queryByRole("button", { name: /^pin$/i }),
         screen.queryByRole("button", { name: /retry from this node/i }),
       ].filter((b) => b !== null);
     expect(others().length).toBe(2);
@@ -1348,7 +1420,7 @@ describe("RunsPanel one action per run", () => {
     await waitFor(() => expect(others().every((b) => isDisabled(b) === false)).toBe(true));
   });
 
-  test("a clean-up in flight blocks delete and retain", async () => {
+  test("a clean-up in flight blocks delete and Pin", async () => {
     const pending = deferred();
     renderFinished({ onReclaimRun: () => pending.promise });
     await screen.findByText("Node of aaaaaaaa");
@@ -1358,7 +1430,7 @@ describe("RunsPanel one action per run", () => {
 
     await screen.findByText("Cleaning up…");
     expect(isDisabled(actionButton(DELETE_RUN))).toBe(true);
-    expect(isDisabled(screen.getByRole("button", { name: /^retain$/i }))).toBe(true);
+    expect(isDisabled(screen.getByRole("button", { name: /^pin$/i }))).toBe(true);
     await act(async () => {
       pending.resolve();
       await pending.promise;
@@ -1425,7 +1497,7 @@ describe("RunsPanel abandon shares the run's action slot", () => {
     );
     await screen.findByText("Node of aaaaaaaa");
 
-    fireEvent.click(screen.getByRole("button", { name: /^abandon run$/i }));
+    fireEvent.click(actionButton(/^abandon run$/i)!);
     fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
     await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(true));
     await act(async () => {
@@ -1435,9 +1507,7 @@ describe("RunsPanel abandon shares the run's action slot", () => {
     await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
 
     await confirmDelete();
-    await waitFor(() =>
-      expect(isDisabled(screen.getByRole("button", { name: /^abandon run$/i }))).toBe(true),
-    );
+    await waitFor(() => expect(isDisabled(actionButton(/^abandon run$/i))).toBe(true));
     await act(async () => {
       deletion.resolve();
       await deletion.promise;
@@ -1445,9 +1515,8 @@ describe("RunsPanel abandon shares the run's action slot", () => {
   });
 });
 
-describe("RunsPanel halt/steer/abandon lock the run they act on", () => {
-  test("an abandon started while another run is shown holds the current run", async () => {
-    const abandon = deferred();
+describe("RunsPanel abandon", () => {
+  test("is offered on the work item's current run only, and while it is running or parked", async () => {
     const current = runWithNode(RUN_A, { status: LoopRunStatus.Completed });
     const shown = runWithNode(RUN_B, { status: LoopRunStatus.WaitingHuman, completedAt: null });
     const server = new Map([
@@ -1460,31 +1529,88 @@ describe("RunsPanel halt/steer/abandon lock the run they act on", () => {
         workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
         runs={[current, shown]}
         progressText=""
-        onCleanupBacklog={() => abandon.promise}
+        onCleanupBacklog={vi.fn()}
         onDeleteRun={vi.fn().mockResolvedValue(undefined)}
       />,
     );
     await screen.findByText("Node of aaaaaaaa");
+    expect(actionButton(/^abandon run$/i)).toBeNull();
     fireEvent.click(runEntry(RUN_B)!);
     await screen.findByText("Node of bbbbbbbb");
+    expect(actionButton(/^abandon run$/i)).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /^abandon run$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
-    await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
-
-    fireEvent.click(runEntry(RUN_A)!);
-    await screen.findByText("Node of aaaaaaaa");
-    expect(isDisabled(actionButton(DELETE_RUN))).toBe(true);
-    await act(async () => {
-      abandon.resolve();
-      await abandon.promise;
+  test("is left out of the menu on a halted run, whose steer window offers Clean up → Backlog", async () => {
+    const cleanupBacklog = vi.fn();
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      isHalted: true,
     });
-    await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onResumeSteer={vi.fn()}
+        onCleanupBacklog={cleanupBacklog}
+      />,
+    );
+    await screen.findByText("Node of aaaaaaaa");
+
+    expect(actionButton(/^abandon run$/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /clean up → backlog/i }));
+    expect(cleanupBacklog).toHaveBeenCalledTimes(1);
+  });
+
+  test("cancelling the confirmation leaves the run alone", async () => {
+    const abandon = vi.fn().mockResolvedValue(undefined);
+    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onCleanupBacklog={abandon}
+      />,
+    );
+    await screen.findByText("Node of aaaaaaaa");
+
+    fireEvent.click(actionButton(/^abandon run$/i)!);
+    const group = screen.getByRole("group", { name: /confirm abandon run/i });
+    fireEvent.click(within(group).getByRole("button", { name: /^cancel$/i }));
+
+    expect(abandon).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /confirm abandon run/i })).toBeNull();
+    expect(actionButton(/^abandon run$/i)).not.toBeNull();
+  });
+
+  test("asks to confirm, then abandons, and the page itself carries no Abandon button", async () => {
+    const abandon = vi.fn().mockResolvedValue(undefined);
+    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onCleanupBacklog={abandon}
+      />,
+    );
+    await screen.findByText("Node of aaaaaaaa");
+    expect(screen.queryByRole("button", { name: /^abandon run$/i })).toBeNull();
+
+    fireEvent.click(actionButton(/^abandon run$/i)!);
+    expect(abandon).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
+    await waitFor(() => expect(abandon).toHaveBeenCalledTimes(1));
   });
 });
 
 describe("RunsPanel coming back to a run mid-action", () => {
-  test("a retain that settles after leaving the run and coming back shows on the run", async () => {
+  test("a pin that settles after leaving the run and coming back shows on the run", async () => {
     const pending = deferred<{ id: string; retain: boolean }>();
     vi.spyOn(loopRunService, "setRetain").mockImplementation(() => pending.promise);
     const server = new Map([
@@ -1499,12 +1625,12 @@ describe("RunsPanel coming back to a run mid-action", () => {
         progressText=""
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /^retain$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^pin$/i }));
     fireEvent.click(runEntry(RUN_B)!);
     await screen.findByText("Node of bbbbbbbb");
     fireEvent.click(runEntry(RUN_A)!);
     await screen.findByText("Node of aaaaaaaa");
-    expect(isDisabled(screen.getByRole("button", { name: /^retain$/i }))).toBe(true);
+    expect(isDisabled(screen.getByRole("button", { name: /^pin$/i }))).toBe(true);
 
     server.set(RUN_A, runWithNode(RUN_A, { retain: true }));
     await act(async () => {
@@ -1512,7 +1638,7 @@ describe("RunsPanel coming back to a run mid-action", () => {
       await pending.promise;
     });
 
-    const pinned = await screen.findByRole("button", { name: /retained/i });
+    const pinned = await screen.findByRole("button", { name: /pinned/i });
     expect(pinned.getAttribute("aria-pressed")).toBe("true");
     expect(isDisabled(pinned)).toBe(false);
   });
@@ -1555,7 +1681,7 @@ describe("RunsPanel session preview requests", () => {
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
     isCurrent: false,
-    placeholders: [],
+    name: null,
     format: "claude-jsonl",
     byteLength: 100,
     eventCount: 4,
@@ -1702,7 +1828,11 @@ describe("RunsPanel retry", () => {
   });
 
   test("a run waiting on a person can be retried from a node", async () => {
-    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      currentNodeId: "n-1",
+    });
     vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
     render(<RunsPanel workItem={workItem()} runs={[detail]} progressText="" />);
 
@@ -1799,7 +1929,7 @@ describe("RunsPanel retry", () => {
     nodeType,
   });
 
-  test("is never offered on a Start or Cleanup that did not fail, and stands out only on a failed node", async () => {
+  test("is offered on the failed node only, not on completed ones, Start or Cleanup", async () => {
     renderActionPanel([
       run({
         id: RUN_A,
@@ -1815,11 +1945,11 @@ describe("RunsPanel retry", () => {
     ]);
     await screen.findByText("Developer");
 
+    // Only the failed node offers Retry: not the completed Developer, Start or Cleanup.
     const retries = screen.getAllByRole("button", { name: "Retry from this node" });
-    // Developer and Run tests, not Start or Cleanup.
-    expect(retries).toHaveLength(2);
-    expect(retries[0].classList.contains("btn-primary")).toBe(false);
-    expect(retries[1].classList.contains("btn-primary")).toBe(true);
+    expect(retries).toHaveLength(1);
+    expect(retries[0].classList.contains("btn-primary")).toBe(true);
+    expect(retries[0].closest(".wiv2-node")!.textContent).toContain("Run tests");
   });
 
   test.each(["Start", "Cleanup"])("stands out on a %s node that failed", async (nodeType) => {

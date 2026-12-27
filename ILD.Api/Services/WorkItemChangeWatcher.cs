@@ -6,6 +6,7 @@ using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
@@ -97,7 +98,7 @@ public sealed class WorkItemChangeWatcher(
             return (new WatchedWorkItem(id, true, null, null, null, false, null), "deleted");
 
         // Untracked: a wait reads the same run again and again, and a tracked copy would never show its new state.
-        var run = await db.LoopRuns.AsNoTracking().Where(r => r.WorkItemId == id)
+        var run = await (await db.LoopRuns.AsNoTracking().OfThisServerAsync(db, ct)).Where(r => r.WorkItemId == id)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
         WatchedParkedNode? parked = null;
         long lastEvent = 0;
@@ -119,7 +120,7 @@ public sealed class WorkItemChangeWatcher(
     /// <summary>The grant's own requests on the item with their states, so a decision (ADR-0048) moves the fingerprint.</summary>
     private async Task<string> RequestsOfGrantAsync(string workItemId, Guid grantId, CancellationToken ct)
     {
-        var requests = await db.Requests.AsNoTracking()
+        var requests = await (await db.Requests.AsNoTracking().OfThisServerAsync(db, ct))
             .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.WorkItemId == workItemId)
             .Select(r => new { r.Id, r.State, r.DecidedAt })
             .ToListAsync(ct);

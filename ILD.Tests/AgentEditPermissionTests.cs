@@ -4,7 +4,6 @@ using ILD.Core.Services.Attachments;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -50,14 +49,15 @@ public sealed class AgentEditPermissionTests : IDisposable
         var notifier = new Mock<IWorkItemNotifier>().Object;
         _store = new RequestStore(_db.Context);
         var events = new RequestEvents(_store, notifier);
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            notifier: notifier, requests: _store);
+        _manager = new WorkItemManagerBuilder(_db)
+        {
+            Notifier = notifier,
+            Requests = _store,
+        }.Build();
         var requests = new RequestService(
             _store, events, _manager, new Mock<IIssueTracker>().Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance, _db.Providers);
         _requests = requests;
     }
 
@@ -67,11 +67,11 @@ public sealed class AgentEditPermissionTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private AgentController Agent()
+    private AgentControllers Agent()
     {
-        var controller = new AgentController(
+        var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, AgentSessions.Actors(_db, _manager));
+            _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
@@ -104,12 +104,12 @@ public sealed class AgentEditPermissionTests : IDisposable
     private Task<IReadOnlyList<Request>> PendingEditsAsync(string id) => PendingAsync(RequestKinds.WorkItemEdit, id);
 
     private Task<IActionResult> UpdateAsync(string id, string title = "Renamed", string description = "body")
-        => Agent().UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = title, Description = description }, _editRequests, Ct);
+        => Agent().WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = title, Description = description }, _editRequests, Ct);
 
     private Task<IActionResult> CreateAsync(string title = "Mine")
-        => Agent().CreateWorkItem(
+        => Agent().WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = title, RepositoryId = _repository.Id.ToString() },
-            new RequestAsker(_requests, _sessions, _db.LoopRuns));
+            new RequestAsker(_requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance);
 
     private async Task<string> RunCreatesAsync()
         => Json(Assert.IsType<CreatedAtActionResult>(await CreateAsync()).Value).GetProperty("id").GetString()!;
@@ -199,7 +199,7 @@ public sealed class AgentEditPermissionTests : IDisposable
         var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(createWorkItems));
 
-        var result = await Agent().DeleteWorkItem(id);
+        var result = await Agent().WorkItems.DeleteWorkItem(id);
 
         Assert.Equal(deleted, result is NoContentResult);
         if (!deleted) Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
@@ -272,8 +272,8 @@ public sealed class AgentEditPermissionTests : IDisposable
         var created = await RunCreatesThenItsItemAsksAsync();
         var store = new Mock<IAgentAttachmentStore>();
 
-        var upload = Assert.IsAssignableFrom<ObjectResult>(await Agent().UploadWorkItemAttachments(created, AttachmentLimits.FromEnvironment(_ => null), store.Object, Ct));
-        var delete = Assert.IsAssignableFrom<ObjectResult>(await Agent().DeleteWorkItemAttachment(created, Guid.NewGuid(), store.Object, Ct));
+        var upload = Assert.IsAssignableFrom<ObjectResult>(await Agent().Attachments.UploadWorkItemAttachments(created, AttachmentLimits.FromEnvironment(_ => null), store.Object, Ct));
+        var delete = Assert.IsAssignableFrom<ObjectResult>(await Agent().Attachments.DeleteWorkItemAttachment(created, Guid.NewGuid(), store.Object, Ct));
 
         Assert.Equal(403, upload.StatusCode);
         Assert.Equal(403, delete.StatusCode);

@@ -25,7 +25,7 @@ namespace ILD.Tests;
 ///
 /// <para>
 /// The referenced service deliberately declares no <c>suggestedPort</c>, so it draws a
-/// fresh ephemeral port on every start. That is the case the cross-reference has to
+/// freshly chosen port on every start. That is the case the cross-reference has to
 /// follow, and the one an explicit <c>suggestedPort</c> (the WI-19 workaround applied to
 /// this repo's own <c>ild.config.json</c>) masks.
 /// </para>
@@ -91,7 +91,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
 
     /// <summary>
     /// The shape of this repo's own <c>app</c> profile, reduced to the two services that
-    /// matter: <c>dep</c> (the referenced one, no <c>suggestedPort</c> — a fresh ephemeral
+    /// matter: <c>dep</c> (the referenced one, no <c>suggestedPort</c> — a freshly chosen
     /// port every start, like <c>workitem-server</c>) and <c>consumer</c> (the referencing
     /// one, pinned like <c>api</c>, whose <c>DEP_URL</c> is templated from <c>dep</c>'s
     /// alias). The consumer writes its resolved <c>DEP_URL</c> to disk before it starts
@@ -139,9 +139,9 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
     /// allocation to be right about.
     /// </summary>
     [Fact]
-    public async Task Cross_service_port_reference_follows_the_second_runs_ephemeral_port()
+    public async Task Cross_service_port_reference_follows_the_second_runs_chosen_port()
     {
-        WriteCrossReferencingConfig(FindFreePort());
+        WriteCrossReferencingConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var first = await service.StartAsync(_worktree, cancellationToken: TestContext.Current.CancellationToken);
@@ -156,7 +156,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
             $"Something is still listening on dep's first-run port {firstDepPort} after StopAsync.");
 
         // Hold that port so the second start is forced to draw a different one —
-        // otherwise the ephemeral allocator could hand back the same number and this
+        // otherwise the preview could choose the same number and this
         // would pass without ever exercising the bug. A test running beside this one may
         // have taken the freed port first, which holds it just as well.
         using var holdFirstPort = TryListen(firstDepPort);
@@ -184,7 +184,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
     [Fact]
     public async Task A_per_service_restart_keeps_the_cross_reference_pointing_at_the_live_port()
     {
-        WriteCrossReferencingConfig(FindFreePort());
+        WriteCrossReferencingConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         var first = await service.StartAsync(_worktree, cancellationToken: TestContext.Current.CancellationToken);
@@ -225,7 +225,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
     [Fact]
     public async Task Starting_a_service_whose_reference_has_no_live_listener_fails_with_an_actionable_message()
     {
-        WriteCrossReferencingConfig(FindFreePort());
+        WriteCrossReferencingConfig(PreviewPorts.FindFreePort());
         var service = BuildService();
 
         // dep is never started, so its alias has an allocation but no listener behind it.
@@ -294,7 +294,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
     [Fact]
     public async Task A_start_that_fails_partway_does_not_leave_already_launched_services_running()
     {
-        var firstPort = FindFreePort();
+        var firstPort = PreviewPorts.FindFreePort();
         WriteConfigWithAnUnlaunchableSecondService(firstPort);
         var service = BuildService();
 
@@ -375,14 +375,5 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
         {
             return false;
         }
-    }
-
-    private static int FindFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

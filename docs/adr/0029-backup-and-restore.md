@@ -1,5 +1,7 @@
 # ADR-0029: Backup and restore are two encrypted app-level exports
 
+> **Amended by [ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md).** A claim times out in every status, not only Running and WaitingForIld, and every claim gets a fresh 15 minutes after a restore. No backup contains the identity of an ILD, which is a file in its data folder: without it the restored runs end.
+
 A logged-in user can take a backup of ILD's data and restore it on the same or a new
 instance, from Settings > Storage. The first use is the PostgreSQL 17 to 18 upgrade:
 back up on 17, start a fresh 18 volume, restore. A hand-run `pg_dumpall` or
@@ -22,7 +24,9 @@ Investigated in the entities and migrations, not assumed.
 | --- | --- | --- |
 | `RemoteProviders` | `ApiKey`, `WebhookSecret` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiProviders` | `ApiKey` | `enc.v1` with `ILD_SECRET_KEY`, if set |
-| `AiProviders` | `Config` (JSON, adapter settings) | **plaintext** |
+| `AiProviders` | `Config` (JSON, adapter settings), `Settings` (the CLI's own settings, MCP servers among them), `Unconverted` | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiAgents` | `Settings`, `Unconverted`, and `CustomMcpServersJson`, `OpencodeConfigJson` until converted | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `AiAgents` | `ExtraArgs` | **plaintext** |
 | `Repositories` | `PreviewEnv` (a custom `.env`) | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `PackageFeeds` | `Pat` (#217) | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `Users` | `PasswordHash` | hashed: PBKDF2-SHA256, 100,000 iterations, salt per user |
@@ -141,9 +145,10 @@ The order is documented and shown in the UI, not enforced in code.
 
 ## Gaps accepted
 
-- Plaintext credentials with no `ILD_SECRET_KEY`, and `AiProviders.Config` and
+- Plaintext credentials with no `ILD_SECRET_KEY`, and `AiAgents.ExtraArgs` and
   `AppSettings` always (the WorkItem Server API key among them), are in the backup in
-  plaintext inside the encrypted file.
+  plaintext inside the encrypted file. So is a value of an encrypted column that has not been
+  saved since it got its protection.
 - A backup made while runs are executing is not refused; it is consistent per database
   (one repeatable-read transaction) but a parked run's state can be ahead of or behind its work item.
 - Large backups pass through the browser's memory.

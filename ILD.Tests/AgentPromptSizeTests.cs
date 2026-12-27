@@ -53,7 +53,7 @@ public class AgentPromptSizeTests : IDisposable
             Name = type + "-test",
             Type = type,
             BaseUrl = string.Empty,
-            Model = string.Empty,
+            Model = "openai/gpt-5",
             Config = "{\"binaryPath\":\"/bin/agent\"}",
         },
         Prompt: prompt,

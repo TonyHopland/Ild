@@ -26,12 +26,14 @@ public class LoopRunChecksControllerTests
     public LoopRunChecksControllerTests()
     {
         _runs.Setup(r => r.GetByIdAsync(RunId)).ReturnsAsync(new LoopRun { Id = RunId });
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>())).ReturnsAsync(["unit"]);
-        _checks.Setup(c => c.CurrentTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(Tree);
-        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckSummary(0, 0, []));
-        _store.Setup(s => s.ListWithResultsAsync(RunId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        CurrentTree(definitionChanged: false);
+        Executions();
         _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.IsAny<IReadOnlyCollection<EventType>>())).ReturnsAsync([]);
     }
+
+    private void CurrentTree(bool definitionChanged)
+        => _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CheckCurrentTree("unit", Tree, definitionChanged, null)]);
 
     private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
 
@@ -41,8 +43,20 @@ public class LoopRunChecksControllerTests
         => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private void Executions(params CheckExecution[] rows)
-        => _checks.Setup(c => c.ListAsync(RunId, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+    {
+        _store.Setup(s => s.ListSummarizedAsync(RunId, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(rows);
+        _checks.Setup(c => c.ListAsync(RunId, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, string? name, CancellationToken _) => (IReadOnlyList<CheckExecution>)rows.Where(r => name is null || r.Check == name).ToList());
+    }
+
+    /// <summary>Attempts at the tree in which <c>Calc.Rounds</c> failed once.</summary>
+    private static CheckExecution[] Flaky(int attempts)
+        => Enumerable.Range(1, attempts).Select(i =>
+        {
+            var row = Row(i == attempts ? CheckExecutionState.Failed : CheckExecutionState.Passed, i);
+            row.TestResults = [Test("Calc.Rounds", i == attempts ? CheckTestOutcome.Failed : CheckTestOutcome.Passed)];
+            return row;
+        }).ToArray();
 
     private static CheckExecution Row(CheckExecutionState state, int attempt = 1, string? error = null)
         => new()
@@ -71,10 +85,8 @@ public class LoopRunChecksControllerTests
     [Fact]
     public async Task Warns_of_flaky_tests_and_a_changed_definition_at_the_current_tree()
     {
-        Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CheckSummary(5, 4, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 5, 1)]));
-        _checks.Setup(c => c.DefinitionChangedAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        Executions(Flaky(5));
+        CurrentTree(definitionChanged: true);
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 
@@ -88,7 +100,7 @@ public class LoopRunChecksControllerTests
     public async Task Says_why_when_the_current_tree_cannot_be_read_instead_of_listing_no_warnings()
     {
         Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+        _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CheckUnavailableException("The run has no worktree to run a check in."));
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
@@ -103,7 +115,9 @@ public class LoopRunChecksControllerTests
     public async Task A_run_whose_files_cannot_be_reached_keeps_its_history_and_says_why(string failure)
     {
         var error = UnreachableRunChecks.Failure(failure);
-        var checks = UnreachableRunChecks.Create(error, Row(CheckExecutionState.Passed));
+        var row = Row(CheckExecutionState.Passed);
+        Executions(row);
+        var checks = UnreachableRunChecks.Create(error, row);
         var controller = new LoopRunChecksController(checks, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
 
         var body = Json(await controller.Get(RunId.ToString(), CancellationToken.None));
@@ -117,7 +131,7 @@ public class LoopRunChecksControllerTests
     public async Task A_fault_reading_the_current_tree_is_not_reported_as_the_tree_being_unreadable()
     {
         Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+        _checks.Setup(c => c.ReadCurrentAsync(RunId, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Collection was modified; enumeration operation may not execute."));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Controller().Get(RunId.ToString(), CancellationToken.None));
@@ -224,9 +238,7 @@ public class LoopRunChecksControllerTests
             Test("A.Works", CheckTestOutcome.Passed), Test("A.Sometimes", CheckTestOutcome.Failed, "expected 1"),
             Test("A.Later", CheckTestOutcome.Skipped),
         ];
-        _store.Setup(s => s.ListWithResultsAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
-        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CheckSummary(2, 1, [new CheckTestSummary("A.Sometimes", CheckTestStatus.Flaky, 2, 1), new CheckTestSummary("A.Works", CheckTestStatus.Passing, 2, 0)]));
+        (second.PassedTests, second.FailedTests, second.SkippedTests) = (1, 1, 1);
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 
@@ -265,10 +277,8 @@ public class LoopRunChecksControllerTests
     [Fact]
     public async Task A_changed_definition_is_a_definition_warning_apart_from_the_flaky_tests()
     {
-        Executions(Row(CheckExecutionState.Passed));
-        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CheckSummary(2, 1, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 2, 1)]));
-        _checks.Setup(c => c.DefinitionChangedAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        Executions(Flaky(2));
+        CurrentTree(definitionChanged: true);
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 

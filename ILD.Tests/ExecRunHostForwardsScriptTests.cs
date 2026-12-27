@@ -118,7 +118,7 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
         Assert.True(process.ExitCode == 0, process.StandardError.ReadToEnd());
         // The relays write their arguments as they start.
         var expected = Directory.GetFiles(State, "*.pid").Length;
-        for (var i = 0; i < 50 && Started().Length < expected; i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && Started().Length < expected;) Thread.Sleep(50);
     }
 
     private RunHostOutput RunHosts(params string[] arguments)
@@ -151,9 +151,9 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
 
         RunAs("ild:token", "15432", "postgres", "5432", "-");
 
-        for (var i = 0; i < 50 && Alive(without); i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && Alive(without);) Thread.Sleep(50);
         Assert.False(Alive(without));
-        for (var i = 0; i < 50 && Started().Length < 2; i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && Started().Length < 2;) Thread.Sleep(50);
         Assert.Equal("TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork PROXY:ild:postgres:5432,proxyport=3128,proxyauth=ild:token", Started()[^1]);
         var with = Pid(15432);
         RunAs("ild:token", "15432", "postgres", "5432", "-");
@@ -182,13 +182,13 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
         Run("15432", "db.internal", "5432", "-");
 
         Assert.False(File.Exists(Path.Combine(State, "16379.pid")));
-        for (var i = 0; i < 50 && (Alive(old) || Alive(deleted)); i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && (Alive(old) || Alive(deleted));) Thread.Sleep(50);
         Assert.False(Alive(old));
         Assert.False(Alive(deleted));
         Assert.True(Alive(Pid(15432)));
         // The log already holds the first run's two lines, so Run's wait does not cover the new relay's line.
         const string changed = "TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork PROXY:ild:db.internal:5432,proxyport=3128";
-        for (var i = 0; i < 100 && !Started().Contains(changed); i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && !Started().Contains(changed);) Thread.Sleep(50);
         Assert.Contains(changed, Started());
     }
 
@@ -215,7 +215,7 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
         Run();
 
         Assert.Empty(Directory.GetFiles(State, "*.pid"));
-        for (var i = 0; i < 50 && pids.Any(Alive); i++) Thread.Sleep(50);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && pids.Any(Alive);) Thread.Sleep(50);
         Assert.All(pids, pid => Assert.False(Alive(pid)));
     }
 

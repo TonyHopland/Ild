@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
@@ -11,6 +13,7 @@ using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ILD.Tests;
 
@@ -22,8 +25,6 @@ namespace ILD.Tests;
 /// </summary>
 public sealed class EgressForwarderTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-
     private readonly TestDb _db = new();
     private readonly RecordingLog _log = new();
     private readonly RecordingLogger<EgressForwarder> _diagnostics = new();
@@ -99,33 +100,6 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         }
     }
 
-    // Below the ephemeral range, which the kernel hands to every other test's
-    // listeners and outgoing connections: a port probed free there can be taken
-    // before the forwarder binds it, which is what an ephemeral probe allowed.
-    private const int FirstForwardPort = 20000;
-    private const int ForwardPortCount = 10000;
-    private static int _nextForwardPort = Random.Shared.Next(ForwardPortCount);
-
-    /// <summary>A loopback port nothing is using, never handed out twice in this process.</summary>
-    private static int FreePort()
-    {
-        while (true)
-        {
-            var port = FirstForwardPort + (int)((uint)Interlocked.Increment(ref _nextForwardPort) % ForwardPortCount);
-            var probe = new TcpListener(IPAddress.Loopback, port);
-            try
-            {
-                probe.Start();
-            }
-            catch (SocketException)
-            {
-                continue;
-            }
-            probe.Stop();
-            return port;
-        }
-    }
-
     private async Task SetModeAsync(NetworkMode mode)
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.NetworkMode, EgressRules.ModeName(mode));
@@ -150,13 +124,13 @@ public sealed class EgressForwarderTests : IAsyncLifetime
             Name = name,
             Host = host,
             Port = _upstreamPort,
-            LocalPort = localPort ?? FreePort(),
+            LocalPort = localPort ?? PreviewPorts.FindFreePort(),
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
         await _forwarder!.ReconcileAsync(default);
         // A process another test starts while a port is probed holds a copy of the probe's socket until it execs,
         // which on a loaded machine outlasts the probe. The forwarder retries such a bind, so this does too.
-        for (var attempt = 0; attempt < 50 && !_forwarder.ListeningPorts.Contains(forward.LocalPort); attempt++)
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TestLimits.Wait && !_forwarder.ListeningPorts.Contains(forward.LocalPort);)
         {
             await Task.Delay(100);
             await _forwarder.ReconcileAsync(default);
@@ -168,7 +142,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     /// <summary>A closed listener's port stays held until its pending accept unwinds; declaring it again waits for that.</summary>
     private static async Task WaitUntilPortIsFreeAsync(int port)
     {
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (true)
         {
             var probe = new TcpListener(IPAddress.Loopback, port);
@@ -201,7 +175,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         await stream.WriteAsync(Encoding.ASCII.GetBytes(payload));
         var buffer = new byte[payload.Length];
         var got = 0;
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         while (got < buffer.Length)
         {
             var n = await stream.ReadAsync(buffer.AsMemory(got), cts.Token);
@@ -215,7 +189,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     private static async Task AssertEndsPromptlyAsync(TcpClient client)
     {
         var buffer = new byte[16];
-        using var cts = new CancellationTokenSource(Timeout);
+        using var cts = new CancellationTokenSource(TestLimits.Wait);
         try
         {
             Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token));
@@ -357,7 +331,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         var oldPort = forward.LocalPort;
         using (var first = await DialAsync(oldPort))
             Assert.Equal("on the old port", await EchoAsync(first, "on the old port"));
-        var newPort = FreePort();
+        var newPort = PreviewPorts.FindFreePort();
 
         await _db.NetworkForwards.UpdateForwardAsync(forward.Id, forward.Name, forward.Host, forward.Port, newPort, TestContext.Current.CancellationToken);
         await _forwarder.ReconcileAsync(TestContext.Current.CancellationToken);
@@ -447,7 +421,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_port_withdrawn_and_declared_again_still_answers_when_it_says_it_is_listening()
     {
-        var localPort = FreePort();
+        var localPort = PreviewPorts.FindFreePort();
 
         var first = await DeclareAsync(name: "first", localPort: localPort);
         using (var client = await DialAsync(localPort))
@@ -485,7 +459,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     {
         try
         {
-            await _log.AtLeast(count).WaitAsync(Timeout);
+            await _log.AtLeast(count).WaitAsync(TestLimits.Wait);
         }
         catch (TimeoutException)
         {
@@ -498,7 +472,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     // falls when the socket it carried is closed.
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Timeout;
+        var deadline = DateTime.UtcNow + TestLimits.Wait;
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "condition not met in time");
@@ -556,7 +530,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         public Task LogClearedAsync() => Task.CompletedTask;
     }
 
-    private async Task RestartWithLimitsAsync(EgressLimits limits)
+    private async Task RestartWithLimitsAsync(EgressLimits limits, TimeProvider? time = null)
     {
         await _forwarder!.StopAsync(CancellationToken.None);
         _forwarder = new EgressForwarder(
@@ -568,14 +542,15 @@ public sealed class EgressForwarderTests : IAsyncLifetime
                 await client.ConnectAsync(IPAddress.Loopback, port, ct);
                 return client;
             },
-            limits);
+            limits,
+            time);
         await _forwarder.StartAsync(CancellationToken.None);
     }
 
     [Fact]
     public async Task A_connection_over_the_cap_is_closed_at_once()
     {
-        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), 1, 10));
+        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 1, 10));
         var forward = await DeclareAsync();
 
         using var first = await DialAsync(forward.LocalPort);
@@ -589,11 +564,14 @@ public sealed class EgressForwarderTests : IAsyncLifetime
     [Fact]
     public async Task A_relay_with_no_traffic_is_closed_after_the_idle_timeout()
     {
-        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(300), 10, 10));
+        var clock = new FakeTimeProvider();
+        await RestartWithLimitsAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), 10, 10), clock);
         var forward = await DeclareAsync();
 
         using var client = await DialAsync(forward.LocalPort);
         Assert.Equal("hello", await EchoAsync(client, "hello"));
+        // The idle timeout is far longer than the wait below, so only the fake clock can close the relay.
+        clock.Advance(TimeSpan.FromMinutes(11));
 
         await AssertEndsPromptlyAsync(client);
     }

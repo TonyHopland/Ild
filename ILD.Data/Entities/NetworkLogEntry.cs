@@ -8,7 +8,7 @@ namespace ILD.Data.Entities;
 /// outcome. Not linked to the provider row: a log line must outlive the
 /// provider it was made under.
 /// </summary>
-public class NetworkLogEntry
+public class NetworkLogEntry : IWorkItemRecord
 {
     [Key]
     public Guid Id { get; set; }
@@ -46,4 +46,11 @@ public class NetworkLogEntry
 
     /// <summary>The chat session whose launch made the connection; null for any other, and for rows from before this was recorded.</summary>
     public Guid? ChatSessionId { get; set; }
+
+    /// <summary>The server of <see cref="WorkItemId"/>.</summary>
+    public Guid? ServerId { get; set; }
+
+    bool IWorkItemRecord.IsAboutAnItem => WorkItemId is not null;
+
+    Guid? IWorkItemRecord.MadeForRun => RunId;
 }

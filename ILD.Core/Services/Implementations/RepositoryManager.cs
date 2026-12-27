@@ -132,13 +132,21 @@ public class RepositoryManager : IRepositoryManager
             await RunAsync(repoPath, "worktree", "prune");
         }
 
-        if (await _host.DirectoryExistsAsync(worktreePath))
+        // A worktree stays where it was made when its branch is renamed, so the path may be that of a run which gave the name up.
+        var named = worktreePath;
+        for (var n = 2; await _host.DirectoryExistsAsync(worktreePath); n++)
         {
             if (await ValidateWorktreeHealthAsync(worktreePath))
-                return worktreePath;
+            {
+                var (_, head, _) = await RunAsync(worktreePath, "symbolic-ref", "--quiet", "--short", "HEAD");
+                if (head.Trim() == branchName) return worktreePath;
+                worktreePath = $"{named}-{n}";
+                continue;
+            }
 
             await DestroyWorktreeAsync(worktreePath);
             await RunAsync(repoPath, "worktree", "prune");
+            break;
         }
 
         // Try add as new branch first; if branch already exists, attach to it.
@@ -148,7 +156,7 @@ public class RepositoryManager : IRepositoryManager
             var (code2, _, stderr2) = await RunAsync(repoPath, "worktree", "add", worktreePath, branchName);
             if (code2 != 0)
                 throw new InvalidOperationException(
-                    $"Failed to create worktree at {worktreePath}. git add -b stderr: {FormatGitError(stderr)} git add existing-branch stderr: {FormatGitError(stderr2)}");
+                    $"Could not create the worktree at {worktreePath}. As a new branch: {FormatGitError(stderr)} With the existing branch: {FormatGitError(stderr2)}");
         }
 
         // Deliberately nothing else here: the worktree must contain only what git
@@ -557,6 +565,15 @@ public class RepositoryManager : IRepositoryManager
     {
         var (code, stdout, _) = await RunAsync(worktreePath, "rev-parse", "HEAD");
         return code == 0 && stdout.Trim() is { Length: > 0 } sha ? sha : null;
+    }
+
+    public async Task<bool?> IsAncestorAsync(string cloneUrl, string ancestor, string descendant, CancellationToken cancellationToken = default)
+    {
+        if (!IsCommitSha(ancestor) || !IsCommitSha(descendant)) return null;
+        var (mirror, _) = await _mirrors.OpenAsync(cloneUrl, cancellationToken);
+        if (mirror is null) return null;
+        using (mirror)
+            return await mirror.IsAncestorAsync(ancestor, descendant, cancellationToken);
     }
 
     public async Task<int> GetCommitsBehindCountAsync(string worktreePath, string upstreamRef)

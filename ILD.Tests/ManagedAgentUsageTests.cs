@@ -75,7 +75,7 @@ public class ManagedAgentUsageTests
         {
             acquiring.Start();
             // The other thread can only be waiting for the lock this action holds.
-            Assert.True(SpinWait.SpinUntil(() => acquiring.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TimeSpan.FromSeconds(10)));
+            Assert.True(SpinWait.SpinUntil(() => acquiring.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TestLimits.Wait));
             Assert.False(_usage.IsBusy("codex"));
             Assert.Null(taken);
         }));
