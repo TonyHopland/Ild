@@ -1,9 +1,11 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -38,11 +40,13 @@ public class AgentAdapterRegistryLeaseTests
         }
     }
 
-    private static (IAgentAdapterRegistry Registry, IManagedAgentUsage Usage, Probe Probe) Build()
+    private static (IAgentAdapterRegistry Registry, IManagedAgentUsage Usage, Probe Probe) Build(IRunCommands? runs = null)
     {
         var probe = new Probe();
         var usage = new ManagedAgentUsage();
-        var sp = new ServiceCollection()
+        var services = new ServiceCollection();
+        if (runs is not null) services.AddSingleton(runs);
+        var sp = services
             .AddSingleton(probe)
             .AddSingleton<IManagedAgentUsage>(usage)
             .AddSingleton<IAgentAdapter, BlockingAdapter>()
@@ -92,6 +96,28 @@ public class AgentAdapterRegistryLeaseTests
         probe.Release.SetResult();
         await Assert.ThrowsAsync<InvalidOperationException>(() => run);
         Assert.False(usage.IsBusy("opencode"));
+    }
+
+    [Fact]
+    public async Task A_step_whose_agent_cannot_be_had_says_that_it_waited_and_why_it_fails_without_launching_it()
+    {
+        var runs = new Mock<IRunCommands>();
+        runs.Setup(r => r.PrepareAgentAsync("/tmp/none", ManagedAgentCatalog.OpenCode, It.IsAny<Func<Task>?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, ManagedAgent _, Func<Task>? onWaiting, CancellationToken _) =>
+            {
+                await onWaiting!();
+                throw new AgentUnavailableException("OpenCode is not installed.");
+            });
+        var (registry, _, probe) = Build(runs.Object);
+        var provider = Provider("opencode");
+        var progress = new List<string>();
+
+        var result = await registry.ResolveForProvider(provider)().ExecuteAsync(
+            ContextFor(provider) with { ProgressCallback = text => { progress.Add(text); return Task.CompletedTask; } });
+
+        Assert.Equal((false, "OpenCode is not installed."), (result.Success, result.Error));
+        Assert.Equal(["Waiting for OpenCode to be installed…\n"], progress);
+        Assert.False(probe.Entered.Task.IsCompleted);
     }
 
     [Fact]

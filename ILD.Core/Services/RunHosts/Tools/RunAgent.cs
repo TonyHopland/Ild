@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 
 namespace ILD.Core.Services.RunHosts.Tools;
@@ -15,7 +16,7 @@ namespace ILD.Core.Services.RunHosts.Tools;
 /// </summary>
 public sealed partial record RunAgent(ManagedAgent Agent, string Version, string? ReleaseManifest = null)
 {
-    /// <summary>The agents ILD has a current install of on <paramref name="dataRoot"/>, each at that install's version.</summary>
+    /// <summary>The agents ILD has a current install of on <paramref name="dataRoot"/>, each at that install's version; one older than ILD can launch is none.</summary>
     public static IReadOnlyList<RunAgent> Installed(string dataRoot)
     {
         var agents = new List<RunAgent>();
@@ -31,6 +32,7 @@ public sealed partial record RunAgent(ManagedAgent Agent, string Version, string
                 if (!File.Exists(manifest)) continue;
                 using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
                 if (!doc.RootElement.TryGetProperty("version", out var v) || v.GetString() is not { } version || !Exact().IsMatch(version)) continue;
+                if (agent.MinimumVersion is { } minimum && ManagedAgentService.IsNewer(minimum, version)) continue;
                 if (agent.NpmPackage is not null)
                     agents.Add(new RunAgent(agent, version));
                 else if (doc.RootElement.TryGetProperty("manifestUrl", out var url) && url.GetString() is { } manifestUrl

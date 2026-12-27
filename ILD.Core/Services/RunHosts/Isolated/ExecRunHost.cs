@@ -34,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -597,7 +597,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
         using var making = BeingMade(owner);
-        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), request.RepositoryId, ct);
+        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, ct, agentsZoneAlways: true);
         await RememberEndingAsync(owner, ct);
         var undo = await MakeRunAsync(request, tools, ct);
         try
@@ -679,6 +679,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var request = await ReadRunRequestAsync(environment.OwnerId, ct);
         await RemoveRunAsync(environment.OwnerId, ct);
         await DropCheckpointAsync(environment.OwnerId, request, ct);
+        ForgetAddedAgents(environment.OwnerId);
         _terminations.TryRemove(environment.OwnerId, out _);
     }
 
@@ -770,13 +771,26 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// What a run or chat gets from the store (docs/adr/0035-run-toolchains.md), each zone installed first when it lacks
     /// what is asked: the agents and their Node in the agents' zone, the plan's core tools in the shared toolchain zone,
     /// and every other tool of the plan in the zone of <paramref name="repositoryId"/> alone. With no repository (a chat),
-    /// those other tools are not installed.
+    /// those other tools are not installed. With <paramref name="agentsZoneAlways"/> the agents' zone is there even with no agent,
+    /// so that one installed later can be added to what mounts it.
     /// </summary>
-    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct)
+    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct)
     {
         RunToolEnvironment? agentZone = null, toolchainZone = null, repositoryZone = null;
         if (agents.Count > 0)
             agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.Arguments([], agents), true, null, ct);
+        else if (agentsZoneAlways)
+        {
+            try
+            {
+                agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [RunToolStore.AgentNodeArgument], true, null, ct);
+            }
+            // A run that needs no agent must still start.
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                Logger?.LogWarning(ex, "{Owner} is made without the agents' zone of the toolchain store, so an agent installed later cannot be added to it", label);
+            }
+        }
 
         var core = plan.Toolchains;
         if (core.Count > 0)
@@ -809,8 +823,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, Guid? repositoryId, CancellationToken ct)
         => ToolsForAsync(label, plan, Agents(), repositoryId, ct);
 
-    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct)
-        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, ct) : null;
+    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct, bool agentsZoneAlways = false)
+        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, agentsZoneAlways, ct) : null;
 
     private string? _agentsNotWarmed;
 
@@ -945,7 +959,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         IReadOnlyList<string> keep;
         try
         {
-            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse()];
+            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse(), .. AddedAgentPaths()];
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -1332,6 +1346,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var merged = await EnvironmentForAsync(command, owner, ct);
         if (command.AsAgent && Path.IsPathRooted(fileName)) fileName = Path.GetFileName(fileName);
         (arguments, var environment, var readOnce, var pathPrefix) = await StageAgentFilesAsync(owner, command, arguments, merged, ct);
+        if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
 
         var directory = string.IsNullOrEmpty(psi.WorkingDirectory) ? RunPaths.WorkingDirectory(owner.Id) : psi.WorkingDirectory;
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
@@ -1641,6 +1656,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var merged = await EnvironmentForAsync(command, owner, ct);
             var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
             environment.TryAdd("TERM", "xterm-256color");
+            if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
             try
             {
                 // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
@@ -2162,6 +2178,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
                     var request = await ReadRunRequestAsync(run.Id, ct);
                     if (!await DeleteRunAsync(run.Id, ct)) return false;
                     await DropCheckpointAsync(run.Id, request, ct);
+                    ForgetAddedAgents(run.Id);
                     return true;
                 case LeftoverTarget.SideEnvironment side:
                     return await DeleteSideEnvironmentAsync(side.Name, side.IsInstaller, ct);

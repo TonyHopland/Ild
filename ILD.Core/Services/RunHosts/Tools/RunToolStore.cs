@@ -144,6 +144,9 @@ public static class RunToolStore
     /// <summary>The Node the agent CLIs run on, whatever the project's is.</summary>
     public static readonly RunTool AgentNode = new("node", RunToolDetector.DefaultNodeVersion);
 
+    /// <summary>The install script's argument for <see cref="AgentNode"/>.</summary>
+    public static string AgentNodeArgument => $"agentnode={AgentNode}";
+
     /// <summary>
     /// The installer's environment: mise's data in <paramref name="root"/>, its own state in the installer's scratch.
     /// Install scripts (npm's postinstall) are off unless <paramref name="ignoreScripts"/> is false, which only the
@@ -242,7 +245,7 @@ public static class RunToolStore
     public static IReadOnlyList<string> Arguments(IReadOnlyList<RunTool> tools, IReadOnlyList<RunAgent> agents)
     {
         var arguments = new List<string>();
-        if (agents.Any(a => a.ReleaseManifest is null)) arguments.Add($"agentnode={AgentNode}");
+        if (agents.Any(a => a.ReleaseManifest is null)) arguments.Add(AgentNodeArgument);
         arguments.AddRange(tools.Select(t => $"tool={t}"));
         arguments.AddRange(agents.Select(a => a.ReleaseManifest is { } manifest
             ? "release=" + JsonSerializer.Serialize(new { key = a.Agent.Key, manifest, version = a.Version, bin = a.Agent.BinaryName, entry = a.Agent.Release!.ArchiveEntry })

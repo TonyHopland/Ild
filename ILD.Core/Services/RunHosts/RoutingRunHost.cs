@@ -100,6 +100,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
         return await isolated.StartResolvedAsync(command, holder, ct);
     }
 
+    public Task PrepareAgentAsync(string workingDirectory, ManagedAgent agent, Func<Task>? onWaiting, CancellationToken ct = default)
+        => For(workingDirectory).PrepareAgentAsync(workingDirectory, agent, onWaiting, ct);
+
     // Ends processes: the local host has none of a run or chat any more, and ending is never executing.
     public async Task<int> KillAllAsync(Guid ownerId, CancellationToken ct = default)
         => await local.KillAllAsync(ownerId, ct) + await isolated.KillAllAsync(ownerId, ct);

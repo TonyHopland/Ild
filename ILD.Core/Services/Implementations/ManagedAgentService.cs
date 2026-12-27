@@ -28,6 +28,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
     private readonly IManagedAgentUsage? _usage;
     private readonly IProcessEnvironment _environment;
     private readonly AutoInstallForecast? _forecast;
+    private readonly AgentInstallsUnderWay? _installs;
 
     // One in-flight update per agent, shared across every instance: the typed
     // HttpClient registration makes this service transient, so two racing
@@ -43,8 +44,9 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         ILogger<ManagedAgentService>? logger = null,
         IManagedAgentUsage? usage = null,
         AutoInstallForecast? forecast = null,
-        IProcessEnvironment? environment = null)
-        : this(http, runner, ManagedAgentInstall.ResolveDataRoot(environment), logger, usage, forecast, environment)
+        IProcessEnvironment? environment = null,
+        AgentInstallsUnderWay? installs = null)
+        : this(http, runner, ManagedAgentInstall.ResolveDataRoot(environment), logger, usage, forecast, environment, installs)
     {
     }
 
@@ -56,8 +58,10 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         ILogger<ManagedAgentService>? logger = null,
         IManagedAgentUsage? usage = null,
         AutoInstallForecast? forecast = null,
-        IProcessEnvironment? environment = null)
+        IProcessEnvironment? environment = null,
+        AgentInstallsUnderWay? installs = null)
     {
+        _installs = installs;
         _environment = environment ?? ProcessEnvironment.Current;
         _http = http;
         _runner = runner;
@@ -110,6 +114,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         var agent = ManagedAgentCatalog.Find(agentKey)
             ?? throw new KeyNotFoundException($"No managed agent with key '{agentKey}'.");
 
+        using var underWay = _installs?.Begin(agent.Key);
         var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
@@ -234,6 +239,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         var agent = ManagedAgentCatalog.Find(agentKey)
             ?? throw new KeyNotFoundException($"No managed agent with key '{agentKey}'.");
 
+        using var underWay = _installs?.Begin(agent.Key);
         var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
@@ -267,6 +273,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         if (await GetInstalledVersionAsync(agent, ct) is not null)
             return await GetStatusAsync(agent, ct);
 
+        using var underWay = _installs?.Begin(agent.Key);
         var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
