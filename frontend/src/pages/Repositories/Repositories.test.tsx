@@ -149,8 +149,8 @@ describe("Repositories page", () => {
       screen.queryByRole("dialog", { name: "Is this the same repository at a new address?" });
 
     test("an address that is not the clone URL's text is named beside it", async () => {
-      const address = "dev.azure.com/example/project/alpha";
-      const cloneUrl = "https://example.visualstudio.com/project/_git/alpha";
+      const address = "git.example.com/b/alpha";
+      const cloneUrl = "https://git.example.com:443/b/alpha.git";
       serve({ repos: [alpha({ cloneUrl, address })] });
       renderPageOnly();
       await screen.findByText("alpha-app");
