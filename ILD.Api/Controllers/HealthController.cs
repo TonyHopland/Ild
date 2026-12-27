@@ -17,10 +17,12 @@ public class HealthController : ControllerBase
     private static readonly TimeSpan DatabaseTimeout = TimeSpan.FromSeconds(3);
 
     private readonly IServiceScopeFactory _scopes;
+    private readonly ILogger<HealthController> _logger;
 
-    public HealthController(IServiceScopeFactory scopes)
+    public HealthController(IServiceScopeFactory scopes, ILogger<HealthController> logger)
     {
         _scopes = scopes;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -70,8 +72,8 @@ public class HealthController : ControllerBase
         return allHealthy ? Ok(health) : StatusCode(StatusCodes.Status503ServiceUnavailable, health);
     }
 
-    // The reason is left out on purpose: this answer is anonymous, and an
-    // exception's message can name the database server and user.
+    // The reason goes to the log and not into the answer: the answer is anonymous,
+    // and an exception's message can name the database server and user.
     private async Task<bool> CanReachDatabaseAsync(CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -82,8 +84,14 @@ public class HealthController : ControllerBase
             // never answers, so the wait has a limit of its own.
             return await ProbeDatabaseAsync(timeout.Token).WaitAsync(timeout.Token);
         }
-        catch (Exception)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            _logger.LogWarning("Health check: the database did not answer within {Seconds} seconds", DatabaseTimeout.TotalSeconds);
+            return false;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Health check: the database could not be checked");
             return false;
         }
     }

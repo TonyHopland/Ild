@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace ILD.Tests.Integration;
@@ -48,7 +49,8 @@ public sealed class HealthEndpointTests
             .AddDbContext<AppDbContext>(options => options.UseNpgsql(
                 "Host=127.0.0.1;Port=1;Database=secret_db;Username=secret_user;Password=secret_password;Pooling=false"))
             .BuildServiceProvider();
-        var controller = new HealthController(services.GetRequiredService<IServiceScopeFactory>());
+        var controller = new HealthController(
+            services.GetRequiredService<IServiceScopeFactory>(), NullLogger<HealthController>.Instance);
 
         var result = Assert.IsType<ObjectResult>(
             await controller.Check(TestContext.Current.CancellationToken));
