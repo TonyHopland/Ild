@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { MetaPanel } from "./panels";
+import "./workitem-v2.css";
 import { WorkItemStatus, type WorkItem } from "../../types";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
