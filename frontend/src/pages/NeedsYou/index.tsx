@@ -135,7 +135,7 @@ export default function NeedsYou() {
   }, [entries]);
 
   const offersThisIldOnly = useHasOtherIlds(true) || someElsewhere;
-  const requestItem = useRequestWorkItems(
+  const requestItems = useRequestWorkItems(
     entries,
     filter.search.trim() !== "" || filter.tags.length > 0,
   );
@@ -146,7 +146,7 @@ export default function NeedsYou() {
     const { workItemId, workItemTitle, unconfirmedRepositoryId } = e.request;
     if (!workItemId) return false;
     return matchesTaskboardFilter(
-      requestItem(workItemId) ?? {
+      requestItems.itemOf(workItemId) ?? {
         id: workItemId,
         title: workItemTitle ?? "",
         repositoryId: e.repositoryId,
@@ -258,9 +258,11 @@ export default function NeedsYou() {
       ? null
       : entries === null
         ? "Loading..."
-        : countNeedsYou(entries) > 0 || (ordered.length === 0 && entries.length > 0)
+        : ordered.length === 0 && entries.length > 0
           ? "Nothing matches the filters"
-          : "Nothing needs you right now";
+          : countNeedsYou(entries) > 0
+            ? "Nothing that matches the filters needs you here"
+            : "Nothing needs you right now";
   // A link's item is not yet known to wait or not while the list loads.
   const unselectedNote =
     entries === "failed" || pinId
@@ -301,6 +303,12 @@ export default function NeedsYou() {
       {repositoriesFailed && (
         <p className="needs-you-error" role="alert">
           The repositories could not be read, so the list cannot be narrowed by one.
+        </p>
+      )}
+      {requestItems.failed && (
+        <p className="needs-you-error" role="alert">
+          Some work items could not be read, so their requests are matched by id, title and
+          repository only.
         </p>
       )}
       {Object.entries(refusals)

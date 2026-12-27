@@ -10,7 +10,7 @@ import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
 import { parkedRun, stageParkedNode } from "../../test-support.parkedNode";
 import { heldBy } from "../../test-fixtures/claims";
-import { NodeType, WorkItemStatus, type WorkItem } from "../../types";
+import { NodeType, WorkItemStatus, type AiRequest, type WorkItem } from "../../types";
 
 function LocationProbe() {
   const { search } = useLocation();
@@ -703,13 +703,48 @@ describe("filters that hide everything", () => {
   });
 });
 
+describe("a work item behind a request that could not be read", () => {
+  test("is said while a search needs it, until a later read succeeds", async () => {
+    let down = true;
+    routeEveryHub(signalRHook, fakeHub());
+    stubFetch((call) => {
+      if (call.path === "/api/v1/requests")
+        return reply(200, [makeRequest({ id: "edit", workItemId: "wi-1" })]);
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items: [], total: 0 });
+      if (call.path === "/api/v1/workitems/wi-1")
+        return down ? reply(500, { error: "down" }) : reply(200, unlisted["wi-1"]);
+      return reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByTestId("inbox-row");
+    const search = screen.getByLabelText("Search work items");
+    const notice = () => screen.queryByText(/Some work items could not be read/);
+
+    fireEvent.change(search, { target: { value: "exporter" } });
+    await waitFor(() => expect(notice()).toBeTruthy());
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(notice()).toBeNull();
+    down = false;
+    fireEvent.change(search, { target: { value: "exporter" } });
+    await waitFor(() => expect(ids()).toEqual(["request:edit"]));
+    expect(notice()).toBeNull();
+  });
+});
+
 describe("This ILD only", () => {
   const elsewhere = { ...parkedItem("wi-9", "repo-1"), claim: heldBy("Other ILD") };
 
-  function renderWith(hasOthers: boolean, parked: WorkItem[]) {
+  function renderWith(hasOthers: boolean, parked: WorkItem[], requests: AiRequest[] = []) {
     routeEveryHub(signalRHook, fakeHub());
     stubFetch((call) => {
       if (call.path === "/api/v1/instance") return reply(200, { hasOthers });
+      if (call.path === "/api/v1/requests") return reply(200, requests);
       if (call.path === "/api/v1/workitems/page")
         return reply(200, { items: parked, total: parked.length });
       return reply(200, []);
@@ -722,18 +757,44 @@ describe("This ILD only", () => {
     );
   }
 
-  test("starts off, and hides what waits on other ILDs", async () => {
+  test("starts off, and hides only what waits on other ILDs", async () => {
+    renderWith(
+      true,
+      [elsewhere, parkedItem("wi-3", "repo-1")],
+      [makeRequest({ id: "gv", kind: "globalVariable", workItemId: null })],
+    );
+    const only = await screen.findByRole("button", { name: "This ILD only" });
+    await waitFor(() => expect(ids()).toHaveLength(3));
+    expect(only.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(only);
+
+    expect(ids()).toHaveLength(2);
+    expect(ids()).toEqual(expect.arrayContaining(["parked:wi-3", "request:gv"]));
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(ids()).toHaveLength(3);
+  });
+
+  test("says that nothing matches when all waits on other ILDs", async () => {
     renderWith(true, [elsewhere]);
     const only = await screen.findByRole("button", { name: "This ILD only" });
     await screen.findByTestId("inbox-row");
-    expect(only.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(only);
 
     expect(ids()).toEqual([]);
     expect(screen.getByText("Nothing matches the filters")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  });
+
+  test("a filter that leaves only other ILDs' rows does not say nothing matches", async () => {
+    renderWith(true, [{ ...elsewhere, title: "Far away" }, parkedItem("wi-3", "repo-1")]);
+    await waitFor(() => expect(ids()).toHaveLength(2));
+
+    fireEvent.change(screen.getByLabelText("Search work items"), { target: { value: "far" } });
+
     expect(ids()).toEqual(["parked:wi-9"]);
+    expect(screen.getByText("Nothing that matches the filters needs you here")).toBeTruthy();
+    expect(screen.queryByText("Nothing matches the filters")).toBeNull();
   });
 
   test("is not offered when there is one ILD", async () => {
