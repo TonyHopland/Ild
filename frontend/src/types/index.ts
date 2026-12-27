@@ -384,6 +384,12 @@ export interface WorktreePreviewService {
   suggestedPort: number | null;
   healthUrl: string | null;
   publicUrl: string | null;
+  /** The name the service asked for in ild.config.json. */
+  hostname?: string | null;
+  /** The fixed address it answers at while it has that name. */
+  hostnameUrl?: string | null;
+  /** The work item that had the name when this service started. */
+  hostnameTakenBy?: string | null;
   /** http://127.0.0.1:<port>, the address that works from inside the run. */
   localUrl: string | null;
   /** The address the calling agent can open; set only on the agent API. */

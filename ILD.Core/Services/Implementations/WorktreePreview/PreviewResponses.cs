@@ -6,6 +6,8 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>Turns a config and a runtime into the <see cref="WorktreePreviewResponse"/> every status surface reports.</summary>
 internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
 {
+    public bool ProxyEnabled => proxyBase.Enabled;
+
     public WorktreePreviewResponse BuildResponse(LoadedPreviewConfig loaded, PreviewRuntime runtime)
     {
         // List every service in the profile — not just the ones with a live process —
@@ -63,9 +65,8 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
     {
         var healthUrl = PreviewTemplates.ResolveHealthUrl(process.Service, runtime);
         var port = runtime.Ports.TryGetValue(process.Service.Port, out var allocated) ? allocated : (int?)null;
-        var publicUrl = process.Service.Public ? BuildPublicUrl(process.Service, runtime, port, singlePublicService) : null;
 
-        return new WorktreePreviewServiceResponse
+        var row = new WorktreePreviewServiceResponse
         {
             Name = process.Service.Name,
             PortAlias = process.Service.Port,
@@ -73,34 +74,41 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             Port = port,
             SuggestedPort = process.Service.SuggestedPort,
             HealthUrl = healthUrl,
-            PublicUrl = publicUrl,
             LocalUrl = PreviewUrls.ComposeLocalUrl(port),
             LogFilePath = process.LogFilePath,
             ProcessId = process.Process.Id,
             ExitCode = process.Process.HasExited ? process.Process.ExitCode : null,
         };
+        Address(row, process, runtime, singlePublicService);
+        return row;
     }
 
     /// <summary>
-    /// The URL a human is handed for a <c>"public": true</c> service, in strict
-    /// precedence: the service's own <c>publicUrl</c> template wins (an author who
-    /// spelled out a URL means it); then the preview proxy origin, which is the
-    /// only form reachable when ILD runs behind an ingress that never published the
-    /// service's port; then the historical direct <c>http://{publicHost}:{port}</c>.
-    /// With <c>ILD_PREVIEW_PROXY_BASE</c> unset the middle rung disappears and the
-    /// result is exactly what it has always been.
+    /// Sets the addresses of a launched service. <c>PublicUrl</c>, what a human is handed, is in strict precedence:
+    /// the service's own <c>publicUrl</c> template (an author who spelled out a URL means it); its fixed address while
+    /// it has its <c>hostname</c>; the preview proxy origin, which is the only form reachable when ILD runs behind an
+    /// ingress that never published the service's port; then the direct <c>http://{publicHost}:{port}</c>. A service
+    /// that is not <c>"public": true</c> has one only while it has its name.
     /// <para>
-    /// <paramref name="singlePublicService"/> decides whether the bare
-    /// <c>wi-{id}</c> hostname is this service's to claim; when it is not, the
-    /// service is advertised as <c>wi-{id}-{name}</c>. A name that is not a legal
-    /// DNS label cannot appear in a hostname at all, so such a service falls back
-    /// to the direct URL rather than being handed one that cannot resolve.
+    /// <paramref name="singlePublicService"/> decides whether the bare <c>wi-{id}</c> hostname is this service's to
+    /// claim; when it is not, the service is advertised as <c>wi-{id}-{name}</c>. A name that is not a legal DNS label
+    /// cannot appear in a hostname at all, so such a service falls back to the direct URL.
     /// </para>
     /// </summary>
-    internal string? BuildPublicUrl(PreviewServiceConfig service, PreviewRuntime runtime, int? port, bool singlePublicService)
-        => PreviewUrls.ComposePublicUrl(
-            PreviewTemplates.ResolveOptional(service.PublicUrl, runtime, service.Port),
-            proxyBase, runtime.WorkItemId, service.Name, runtime.PublicHost, port, singlePublicService);
+    public void Address(WorktreePreviewServiceResponse row, ManagedPreviewProcess process, PreviewRuntime runtime, bool singlePublicService)
+    {
+        var service = process.Service;
+        var claim = process.Hostname;
+        row.Hostname = claim?.Name;
+        row.HostnameTakenBy = claim?.TakenBy;
+        row.HostnameUrl = claim is { IsHeld: true } && !process.Process.HasExited ? proxyBase.BuildUrl(claim.Name) : null;
+        row.PublicUrl = service.Public || row.HostnameUrl != null
+            ? PreviewUrls.ComposePublicUrl(
+                PreviewTemplates.ResolveOptional(service.PublicUrl, runtime, service.Port) ?? row.HostnameUrl,
+                proxyBase, runtime.WorkItemId, service.Name, runtime.PublicHost,
+                runtime.Ports.TryGetValue(service.Port, out var port) ? port : null, singlePublicService)
+            : null;
+    }
 
     // A configured-but-not-running service in an otherwise live runtime. Health and
     // public URLs are left null: their templates can reference other services' ports
@@ -211,6 +219,9 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             row.HealthUrl = null;
             row.PublicUrl = null;
             row.LocalUrl = null;
+            row.Hostname = null;
+            row.HostnameUrl = null;
+            row.HostnameTakenBy = null;
         }
     }
 }

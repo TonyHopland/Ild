@@ -277,10 +277,17 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
     {
         if (!PreviewUrls.TryParsePreviewHostLabel(hostLabel, out var workItemId, out var serviceName))
         {
+            if (_lifecycles.Hostnames.HolderOf(hostLabel) is { } holder
+                && _lifecycles.Find(holder.WorktreePath)?.Runtime is { } named)
+            {
+                return Target(named, holder.WorkItemId ?? string.Empty, holder.ServiceName);
+            }
+
             return PreviewTarget.Failed(
                 PreviewTargetOutcome.NotAPreviewHost,
                 $"'{hostLabel}' is not a worktree preview hostname. Previews are served from "
-                + "wi-<workItemId> (the service marked \"public\": true) or wi-<workItemId>-<serviceName>.");
+                + "wi-<workItemId> (the service marked \"public\": true), wi-<workItemId>-<serviceName> or the "
+                + "hostname of a running service.");
         }
 
         var workItem = await workItems.GetWorkItemAsync(workItemId);
@@ -307,12 +314,17 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
                 + "Start it from the work item's Preview tab.");
         }
 
+        return Target(runtime, workItemId, serviceName) with { WorktreePath = workItem.WorktreePath };
+    }
+
+    private static PreviewTarget Target(PreviewRuntime runtime, string workItemId, string? serviceName)
+    {
         var rows = runtime.Processes
             .Select(p => new PreviewUrls.PreviewServiceRow(
                 p.Service.Name, p.Service.Public, p.Service.RewriteHost, p.IsRunning, p.Service.Port,
                 runtime.Ports.TryGetValue(p.Service.Port, out var port) ? port : 0))
             .ToList();
-        return PreviewUrls.SelectPreviewTarget(workItemId, serviceName, rows) with { WorktreePath = workItem.WorktreePath };
+        return PreviewUrls.SelectPreviewTarget(workItemId, serviceName, rows) with { WorktreePath = runtime.WorktreePath };
     }
 
     public void Dispose() => _lifecycles.Dispose();

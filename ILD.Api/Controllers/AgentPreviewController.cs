@@ -38,7 +38,11 @@ public class AgentPreviewController : AgentControllerBase
         var egress = HttpContext?.RequestServices?.GetService<EgressProxyOptions>() ?? EgressProxyOptions.Disabled;
         var copy = response.Clone();
         foreach (var service in copy.Services)
+        {
             service.AgentUrl = ownRun ? service.LocalUrl ?? service.PublicUrl : AgentPreviewUrl(service.PublicUrl, proxyBase, egress);
+            // Also in the preview's own run: it is the address to hand to whatever uses the fixed one.
+            service.HostnameUrl = AgentPreviewUrl(service.HostnameUrl, proxyBase, egress);
+        }
         return copy;
     }
 

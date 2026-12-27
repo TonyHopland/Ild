@@ -547,16 +547,15 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
 
                 _ctx.Ports.EnsureServicePortAllocated(service, runtime.Ports, options.PortOverrides);
 
-                var process = await _ctx.Launcher.LaunchServiceAsync(service, runtime, mode, cancellationToken);
+                var process = await _ctx.Launcher.LaunchServiceAsync(service, runtime, mode, _ctx.Hostnames, cancellationToken);
                 runtime.AddProcess(process);
                 var healthUrl = PreviewTemplates.ResolveHealthUrl(service, runtime);
                 var port = runtime.Ports.TryGetValue(service.Port, out var allocated) ? allocated : (int?)null;
-                var publicUrl = service.Public ? _ctx.Responses.BuildPublicUrl(service, runtime, port, singlePublicService) : null;
                 await ReportServiceAsync(progress, service.Name, row =>
                 {
                     row.Status = "starting";
                     row.HealthUrl = healthUrl;
-                    row.PublicUrl = publicUrl;
+                    _ctx.Responses.Address(row, process, runtime, singlePublicService);
                     row.LocalUrl = PreviewUrls.ComposeLocalUrl(port);
                     row.LogFilePath = process.LogFilePath;
                     row.ProcessId = process.Process.Id;
@@ -565,7 +564,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
 
                 if (!plan.HealthTogether)
                 {
-                    var unhealthy = await AwaitHealthAsync(service, process, healthUrl, runtime.WorktreePath, progress, cancellationToken);
+                    var unhealthy = await AwaitHealthAsync(service, process, healthUrl, runtime, singlePublicService, progress, cancellationToken);
                     if (unhealthy != null)
                         return unhealthy;
                 }
@@ -586,12 +585,13 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         }
 
         if (plan.HealthTogether)
-            failures.AddRange(await Task.WhenAll(launched.Select(l => AwaitHealthAsync(l.Service, l.Process, l.HealthUrl, runtime.WorktreePath, progress, cancellationToken))));
+            failures.AddRange(await Task.WhenAll(launched.Select(l => AwaitHealthAsync(l.Service, l.Process, l.HealthUrl, runtime, singlePublicService, progress, cancellationToken))));
         return failures.FirstOrDefault(failure => failure != null);
     }
 
     private async Task<Exception?> AwaitHealthAsync(
-        PreviewServiceConfig service, ManagedPreviewProcess process, string healthUrl, string worktreePath, StartProgress progress, CancellationToken cancellationToken)
+        PreviewServiceConfig service, ManagedPreviewProcess process, string healthUrl, PreviewRuntime runtime, bool singlePublicService,
+        StartProgress progress, CancellationToken cancellationToken)
     {
         await ReportServiceAsync(progress, service.Name, row => row.Status = "waitingForHealth");
 
@@ -599,11 +599,13 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         try
         {
             await _ctx.Probe.WaitForHealthAsync(
-                service.Name, healthUrl, worktreePath, service.HealthTimeoutSeconds ?? PreviewConfigLoader.DefaultHealthTimeoutSeconds, process, cancellationToken);
+                service.Name, healthUrl, runtime.WorktreePath, service.HealthTimeoutSeconds ?? PreviewConfigLoader.DefaultHealthTimeoutSeconds, process, cancellationToken);
         }
         catch (InvalidOperationException ex)
         {
             failure = ex;
+            // A failed service may keep running, but not with the name.
+            process.Hostname?.Dispose();
         }
 
         await ReportServiceAsync(progress, service.Name, row =>
@@ -614,6 +616,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
                 return;
             }
 
+            _ctx.Responses.Address(row, process, runtime, singlePublicService);
             row.Status = "failed";
             row.Error = failure.Message;
             row.ExitCode = process.Process.HasExited ? process.Process.ExitCode : null;

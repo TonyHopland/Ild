@@ -85,7 +85,7 @@ internal static class PreviewUrls
     internal static string? ComposeLocalUrl(int? port)
         => port is int allocated ? $"http://127.0.0.1:{allocated}" : null;
 
-    /// <summary>The precedence of <see cref="PreviewResponses.BuildPublicUrl"/> over values already resolved.</summary>
+    /// <summary>The precedence of <see cref="PreviewResponses.Address"/> over values already resolved.</summary>
     internal static string? ComposePublicUrl(
         string? authoredUrl, PreviewProxyBase proxyBase, string? workItemId, string serviceName,
         string publicHost, int? port, bool singlePublicService)
@@ -116,7 +116,7 @@ internal static class PreviewUrls
         return IsDnsLabelSegment(serviceName) ? $"wi-{workItemId}-{serviceName}" : null;
     }
 
-    private static bool IsDnsLabelSegment(string value)
+    internal static bool IsDnsLabelSegment(string value)
         => value.Length > 0
             && value[0] != '-'
             && value[^1] != '-'

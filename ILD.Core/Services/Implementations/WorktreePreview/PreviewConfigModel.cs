@@ -70,6 +70,9 @@ internal sealed class PreviewServiceConfig : PreviewCommandConfig
     public bool Public { get; set; }
     public string? PublicUrl { get; set; }
 
+    /// <summary>The DNS label of the fixed preview address the service asks for; see <see cref="PreviewHostnames"/>.</summary>
+    public string? Hostname { get; set; }
+
     /// <summary>
     /// Whether the preview proxy replaces the <c>Host</c> header with the
     /// loopback authority it forwards to. Defaults to true because dev servers

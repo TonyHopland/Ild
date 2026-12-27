@@ -45,7 +45,8 @@ public sealed class ConfigTools
         "Reference another service's allocated port with ${PORT:<alias>} to wire services together (e.g. a frontend proxying to the backend).",
         "Commands run under /bin/sh from 'cwd' (relative to the worktree root). Install steps run before any service starts.",
         "A service is ready when an HTTP GET of its resolved 'healthUrl' succeeds. Set 'public': true on the user-facing service.",
-        "When the ILD instance is configured with a preview proxy base, services are reached on wildcard subdomains — wi-<workItemId> for the single 'public' service, wi-<workItemId>-<serviceName> for any other — and the allocated port is never exposed directly. Mark exactly one service 'public': true; with several, the bare wi-<workItemId> form names none of them and each must be addressed by name. Service names appear in hostnames, so keep them to letters, digits and hyphens. ILD rewrites the Host header to the loopback target so host-checking dev servers work unchanged; set 'rewriteHost': false on a service that must see the browser-facing hostname."
+        "When the ILD instance is configured with a preview proxy base, services are reached on wildcard subdomains — wi-<workItemId> for the single 'public' service, wi-<workItemId>-<serviceName> for any other — and the allocated port is never exposed directly. Mark exactly one service 'public': true; with several, the bare wi-<workItemId> form names none of them and each must be addressed by name. Service names appear in hostnames, so keep them to letters, digits and hyphens. ILD rewrites the Host header to the loopback target so host-checking dev servers work unchanged; set 'rewriteHost': false on a service that must see the browser-facing hostname.",
+        "A preview's wi-<workItemId> address differs for every work item. A service another application uses can set 'hostname' (for example \"backend\") and then also answers at <hostname>.<preview proxy base> for browsers and http://<hostname>.preview.ild/ for agents and previews in other runs. The first running service with a name has it across all repositories of the ILD; one started while it is taken runs at its usual address. Calls from a browser need CORS on the service, and a server that passes calls on must send them through the proxy in HTTP_PROXY."
       ],
       "templateTokens": {
         "${WORKTREE}": "Absolute path to the prepared git worktree root.",
@@ -73,6 +74,7 @@ public sealed class ConfigTools
         "services[].public": "Optional. Set true on the user-facing service whose URL is surfaced to the user.",
         "services[].publicUrl": "Optional. Override for the advertised public URL; may use ${PUBLIC_HOST} and ${PORT}.",
         "services[].rewriteHost": "Optional, default true. When ILD serves previews on wildcard subdomains, it replaces the Host header with the loopback address it forwards to, so host-checking dev servers (Vite, webpack-dev-server, Rails, Django) accept the request. Set false only for a service that must see the browser-facing hostname, and add the preview wildcard to that service's own allowed-hosts list instead.",
+        "services[].hostname": "Optional. A fixed preview address for the service: one DNS label (letters, digits, '-'), not starting with 'wi-', unique within the profile regardless of case. Does nothing when the ILD instance has no preview proxy base.",
         "services[].env": "Optional. Environment variables for the service; values may use any template token.",
         "run": "Optional. The toolchains a loop run gets when ILD runs it in a container or pod of its own. Without it ILD finds them: a project's mise.toml or .tool-versions, else package.json (+ .nvmrc), a .NET solution or project (+ global.json), pyproject.toml (+ .python-version), go.mod, Cargo.toml, pom.xml, at the top of the repository or one or two folders down.",
         "run.tools": "Optional. Toolchains as mise names them, a list ([\"node@22\", \"dotnet@10\", \"pnpm@9\"]) or a map ({\"node\": \"22\"}). Each wins over what was found for the same tool.",
@@ -152,7 +154,8 @@ public sealed class ConfigTools
               "healthTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
               "public": { "type": "boolean" },
               "publicUrl": { "type": "string" },
-              "rewriteHost": { "type": "boolean" }
+              "rewriteHost": { "type": "boolean" },
+              "hostname": { "type": "string", "pattern": "^(?![Ww][Ii]-)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$" }
             },
             "required": ["name", "command", "port", "healthUrl"],
             "additionalProperties": false
