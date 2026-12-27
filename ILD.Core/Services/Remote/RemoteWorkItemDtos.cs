@@ -253,7 +253,7 @@ public sealed class RemoteWorkItem
     /// </summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
+    /// <summary>The issue this work item is linked to, or null (ADR-0046).</summary>
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
@@ -285,7 +285,7 @@ public sealed class RemoteCreateWorkItemRequest
     /// <summary>Ref the new item's runs branch from; blank/null = the repository's default branch.</summary>
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
+    /// <summary>The issue the new item is linked to, already validated by ILD; blank/null = none.</summary>
     public string? LinkedIssueUrl { get; set; }
 
     /// <summary>The new item's Ild block; null leaves it without one.</summary>

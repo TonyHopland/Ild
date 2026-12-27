@@ -17,6 +17,13 @@ public class Repository : IHasUpdatedAt
     [ForeignKey("RemoteProvider")]
     public Guid RemoteProviderId { get; set; }
 
+    /// <summary>The provider the repository's issues are on when they are not kept with the code, or null.</summary>
+    public Guid? IssueProviderId { get; set; }
+
+    /// <summary>The project there: <c>owner/repo</c>, or the organisation and project on Azure DevOps. Set with <see cref="IssueProviderId"/>.</summary>
+    [MaxLength(512)]
+    public string? IssueProject { get; set; }
+
     [Required]
     [MaxLength(2048)]
     public string CloneUrl { get; set; } = string.Empty;

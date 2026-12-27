@@ -15,6 +15,9 @@ internal sealed class RoutingHttpHandler : HttpMessageHandler
 
     public List<(HttpMethod Method, string Url, string Body)> Calls { get; } = new();
 
+    /// <summary>Each call's host and the login sent with it.</summary>
+    public List<(string Host, string? Authorization)> Logins { get; } = new();
+
     public IEnumerable<string> Urls => Calls.Select(c => c.Url);
 
     public IEnumerable<(HttpMethod Method, string Url, string Body)> Bodies => Calls.Where(c => c.Body.Length > 0);
@@ -50,6 +53,7 @@ internal sealed class RoutingHttpHandler : HttpMessageHandler
         var url = request.RequestUri!.ToString();
         var sent = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
         Calls.Add((request.Method, url, sent));
+        Logins.Add((request.RequestUri.Host, request.Headers.Authorization?.ToString()));
 
         foreach (var (method, match, respond) in _urlRules)
             if ((method is null || method == request.Method) && match(url))

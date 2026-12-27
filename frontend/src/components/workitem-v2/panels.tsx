@@ -14,6 +14,7 @@ import {
   WorktreePreviewService,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
+import { NO_ISSUE_PROVIDER_HINT, useIssueUrlCheck } from "../../hooks/useIssueUrlCheck";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -1381,6 +1382,11 @@ export function MetaPanel({
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
+  const { uncovered: issueUncovered } = useIssueUrlCheck(
+    workItem.issueUrl ?? "",
+    workItem.repositoryId ?? workItem.runRepositoryId,
+    true,
+  );
   const [showLinkIssue, setShowLinkIssue] = useState(false);
   const [issueUrlInput, setIssueUrlInput] = useState("");
   const [issueError, setIssueError] = useState<string | null>(null);
@@ -1638,6 +1644,7 @@ export function MetaPanel({
         ) : (
           <span className="detail-value pr-none">No issue linked</span>
         )}
+        {issueUncovered && <span className="form-hint">{NO_ISSUE_PROVIDER_HINT}</span>}
         {showLinkIssue ? (
           <div className="link-pr-form">
             <input

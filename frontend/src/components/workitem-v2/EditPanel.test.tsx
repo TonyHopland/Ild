@@ -382,7 +382,8 @@ describe("EditPanel linked issue", () => {
   test("a pasted address is checked as typed and its refusal is shown beside the field", async () => {
     checkBranch();
     vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
-      error: "This issue is not on GitHub, the provider of alpha.",
+      error: "This is not the address of an issue on GitHub.",
+      covered: true,
     });
 
     render(
@@ -397,13 +398,16 @@ describe("EditPanel linked issue", () => {
     fireEvent.change(field, { target: { value: "https://other.test/o/r/issues/1" } });
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("not on GitHub");
+    expect(alert.textContent).toContain("not the address of an issue");
     expect(field.getAttribute("aria-invalid")).toBe("true");
   });
 
   test("a valid address is saved with the item, and an untouched field sends nothing", async () => {
     checkBranch();
-    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
+      error: null,
+      covered: true,
+    });
     const update = vi
       .spyOn(authServices.workItemService, "update")
       .mockResolvedValue(makeWorkItem());
@@ -1444,7 +1448,10 @@ describe("EditPanel loop and tags", () => {
     });
 
     test("a cleared linked issue is unlinked", async () => {
-      vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+      vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
+        error: null,
+        covered: true,
+      });
       const link = (value: string) =>
         fireEvent.change(screen.getByLabelText("Linked issue (optional)"), { target: { value } });
       const { create, update, onDone } = await failToQueue(undefined, () =>

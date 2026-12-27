@@ -14,7 +14,7 @@ public interface IWorkItemManager
     /// before its answer was lost: it goes as given, so a create
     /// the server already made is finished whether or not the issue's provider answers now.
     /// </param>
-    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null);
+    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, bool issueUrlByPerson = false);
 
     /// <summary>
     /// Edit the server-held fields of a work item; null leaves a field alone, and an edit that changes nothing writes nothing. Blank clears <paramref name="branchNameOverride"/>
@@ -24,7 +24,7 @@ public interface IWorkItemManager
     /// again (ADR-0058). Throws <see cref="RepositoryAddressException"/> or
     /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name.
     /// </summary>
-    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null);
+    Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null, bool issueUrlByPerson = false);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
     /// <summary>

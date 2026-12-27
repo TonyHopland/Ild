@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
+import { workItemService } from "../../services/auth";
 import { MetaPanel } from "./panels";
 import "./workitem-v2.css";
 import { WorkItemStatus, type WorkItem } from "../../types";
@@ -64,6 +65,20 @@ export const IssueLinked: Story = {
   },
 };
 
+export const IssueOnAnUnknownServer: Story = {
+  args: {
+    workItem: { ...workItem, issueUrl: "https://jira.example.test/browse/ABC-1" } as WorkItem,
+  },
+  beforeEach: () => {
+    spyOn(workItemService, "checkIssueUrl").mockResolvedValue({ error: null, covered: false });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/ILD has no provider for this address/)).toBeVisible();
+    await expect(canvas.getByRole("link", { name: /ABC-1/ })).toBeVisible();
+  },
+};
+
 export const LoopAndRepositoryNotOnThisIld: Story = {
   args: {
     workItem: {
@@ -95,7 +110,9 @@ export const FormOpen: Story = {
 
 export const RefusalShown: Story = {
   args: {
-    detail: detailOf(() => Promise.reject({ message: "This issue is not on GitHub." })),
+    detail: detailOf(() =>
+      Promise.reject({ message: "This is not the address of an issue on GitHub." }),
+    ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -103,7 +120,7 @@ export const RefusalShown: Story = {
     await userEvent.type(canvas.getByLabelText("Issue URL"), "https://elsewhere.test/i/1");
     await userEvent.click(canvas.getByRole("button", { name: "Link" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "This issue is not on GitHub.",
+      "This is not the address of an issue on GitHub.",
     );
     await expect(canvas.getByLabelText("Issue URL")).toBeVisible();
   },

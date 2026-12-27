@@ -32,7 +32,7 @@ public class WorkItemUpdateRequest
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue the item is linked to, on the provider of its repository; an empty string removes the link.</summary>
+    /// <summary>The issue the item is linked to, on any server; an empty string removes the link.</summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }
 }

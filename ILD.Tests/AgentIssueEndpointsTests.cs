@@ -32,6 +32,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly WorkItemEditRequestService _editRequests;
     private readonly IssueTracker _tracker;
     private readonly IAgentSessionResolver _sessions;
+    private readonly IssueLinkService _links;
     private readonly Guid _repositoryId = Guid.NewGuid();
     private readonly Guid _runId = Guid.NewGuid();
     private readonly Guid _otherRunId = Guid.NewGuid();
@@ -55,17 +56,17 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
         _requestStore = new RequestStore(_db.Context);
         var events = new RequestEvents(_requestStore, notifier);
-        _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
-        var links = new IssueLinkService(_tracker, _requestStore, events);
+        _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
+        _links = new IssueLinkService(_tracker, _requestStore, events);
         _manager = new WorkItemManagerBuilder(_db)
         {
-            IssueLinks = links,
+            IssueLinks = _links,
             Notifier = notifier,
         }.Build();
         _requests = new RequestService(
             _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links, _db.Providers);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), _links, _db.Providers);
 
         // A run works on an item that exists: a run whose item cannot be read asks before it creates.
         var ownItem = _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repositoryId).GetAwaiter().GetResult();
@@ -102,7 +103,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
         var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).WorkItems.CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>()));
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>(), _links));
         return Json(result.Value).GetProperty("id").GetString()!;
     }
 
@@ -241,7 +242,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(noRepository).StatusCode);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(both).StatusCode);
         Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(elsewhere).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(elsewhere));
+        Assert.Contains("not on a provider of main-repo", ErrorOf(elsewhere));
     }
 
     [Fact]
@@ -253,24 +254,24 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https://gitlab.test/o/tracker/issues/12")]
-    [InlineData("https://github.com/o/tracker/pull/12")]
-    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
+    [InlineData("https://gitlab.test/o/tracker/issues/12", "not on a provider of main-repo")]
+    [InlineData("https://github.com/o/tracker/pull/12", "not the address of an issue on GitHub")]
+    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url, string refusal)
     {
         var created = await As(_runId).WorkItems.CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>());
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>(), _links);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(created).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(created));
+        Assert.Contains(refusal, ErrorOf(created));
 
         var own = await RunOwnedItemAsync();
         var updated = await As(_runId).WorkItems.UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(updated).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(updated));
+        Assert.Contains(refusal, ErrorOf(updated));
 
         var other = await MakeItemAsync();
         var proposed = await As(_runId).WorkItems.UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
-        Assert.Contains("not on GitHub", ErrorOf(proposed));
+        Assert.Contains(refusal, ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
         Assert.Empty(await _requestStore.ListAsync(new RequestQuery(other, Kind: RequestKinds.WorkItemEdit), Ct));
     }
@@ -297,5 +298,77 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
         Assert.Single(await _requestStore.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
+    }
+
+    [Fact]
+    public async Task An_agent_reaches_a_third_provider_only_through_the_link_a_person_set()
+    {
+        _db.Context.RemoteProviders.Add(new RemoteProvider { Id = Guid.NewGuid(), Name = "Customer", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" });
+        await _db.Context.SaveChangesAsync(Ct);
+        const string theirs = "https://forge.test/o/tracker/issues/5";
+
+        var passed = await As(_runId).Issues.GetIssue(_tracker, issueUrl: theirs, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var asked = await As(_runId).WorkItems.CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = theirs },
+            Mock.Of<IRequestAsker>(), _links);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(passed).StatusCode);
+        Assert.Contains(theirs, ErrorOf(passed));
+        Assert.Contains("\"Issues\"", ErrorOf(passed));
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(asked).StatusCode);
+        Assert.Empty(_http.Calls);
+
+        var id = await MakeItemAsync();
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, theirs));
+        await PointRunAtAsync(_runId, id);
+        _http.Calls.Clear();
+
+        await As(_runId).Issues.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        // Sending back the link the item already has changes nothing, so it is not refused.
+        var resent = await As(_runId).WorkItems.UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = theirs }, _editRequests, Ct);
+
+        Assert.NotEmpty(_http.Calls);
+        Assert.All(_http.Calls, c => Assert.StartsWith("https://forge.test/api/v1/repos/o/tracker/issues/5", c.Url));
+        // The run did not create the item, so its new title is asked for.
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(resent).StatusCode);
+
+        var commented = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(commented).StatusCode);
+
+        // Once no provider covers the link there is nothing a person could approve.
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, "https://jira.test/browse/ABC-1"));
+        var uncovered = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(uncovered).StatusCode);
+        Assert.Contains("no provider", ErrorOf(uncovered));
+    }
+
+    [Fact]
+    public async Task A_run_cannot_reach_another_customers_provider_through_their_repository_or_a_request_approved_too_late()
+    {
+        var customer = new RemoteProvider { Id = Guid.NewGuid(), Name = "Customer", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
+        var theirs = new Repository { Id = Guid.NewGuid(), Name = "theirs", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = customer.Id };
+        _db.Context.RemoteProviders.Add(customer);
+        _db.Context.Repositories.Add(theirs);
+        await _db.Context.SaveChangesAsync(Ct);
+        const string url = "https://forge.test/o/tracker/issues/5";
+
+        var read = await As(_runId).Issues.GetIssue(_tracker, issueUrl: url, repositoryId: theirs.Id.ToString(), cancellationToken: Ct);
+        var listed = await As(_runId).Issues.ListIssues(_tracker, repositoryId: theirs.Id.ToString(), cancellationToken: Ct);
+
+        Assert.Contains("does not use Customer", ErrorOf(read));
+        Assert.Contains("does not use Customer", ErrorOf(listed));
+        Assert.Empty(_http.Calls);
+
+        var repository = _db.Context.Repositories.Single(r => r.Id == _repositoryId);
+        (repository.IssueProviderId, repository.IssueProject) = (customer.Id, "o/tracker");
+        await _db.Context.SaveChangesAsync(Ct);
+        var id = await MakeItemAsync();
+        var asked = await _editRequests.AskAsync(id, new AgentWorkItemEditRequest { IssueUrl = url }, new AgentRequester(_runId, null, null), Ct);
+        (repository.IssueProviderId, repository.IssueProject) = (null, null);
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var approval = await _requests.ApproveAsync(asked.Request!.Id, TestActors.Human, Ct);
+
+        Assert.Contains("not on a provider of main-repo", approval.Error);
+        Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 }

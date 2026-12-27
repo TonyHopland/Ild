@@ -571,7 +571,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var request = JsonSerializer.Deserialize<AgentWorkItemCreateRequest>(
             $$"""{"title":"mine","repositoryId":"{{_repository.Id}}",{{Smuggled}} }""", Web)!;
 
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(request, Mock.Of<IRequestAsker>()));
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(request, Mock.Of<IRequestAsker>(), NoIssueLinks.Instance));
 
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
@@ -581,7 +581,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     public async Task An_agent_that_sends_permissions_on_update_leaves_its_own_items_permissions_alone()
     {
         var created = Assert.IsType<CreatedAtActionResult>(await Agent().WorkItems.CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, Mock.Of<IRequestAsker>()));
+            new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, Mock.Of<IRequestAsker>(), NoIssueLinks.Instance));
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"renamed",{{Smuggled}} }""", Web)!;
 

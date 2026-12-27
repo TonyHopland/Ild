@@ -166,7 +166,7 @@ export interface WorkItem {
   agentUploadedAttachmentIds?: string[] | null;
   /** Requests of every kind on this item still waiting for a person. */
   pendingRequestCount?: number;
-  /** The issue this work item is linked to, on its repository's provider. */
+  /** The issue this work item is linked to, on any server. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;
@@ -1094,6 +1094,10 @@ export interface Repository {
   id: string;
   name: string;
   remoteProviderId: string;
+  /** Where its issues are when not with the code; null (sent as "") means with the code. */
+  issueProviderId?: string | null;
+  /** `owner/repo`, or organisation and project, on the issue provider. */
+  issueProject?: string | null;
   cloneUrl: string;
   // True when the stored URL carries a credential; the URL itself arrives without it.
   cloneUrlHasCredentials?: boolean;

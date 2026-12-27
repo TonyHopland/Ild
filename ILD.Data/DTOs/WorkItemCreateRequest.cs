@@ -46,7 +46,7 @@ public class WorkItemCreateRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue the work item is linked to, on the provider of its repository. Null or empty means none.
+    /// The issue the work item is linked to, on any server. Null or empty means none.
     /// </summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }

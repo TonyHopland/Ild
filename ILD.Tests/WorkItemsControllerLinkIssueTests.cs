@@ -48,12 +48,12 @@ public class WorkItemsControllerLinkIssueTests
         var (controller, mgr, db) = Build();
         using var _ = db;
         mgr.Setup(m => m.LinkIssueAsync(It.IsAny<WorkItemActor>(), "w", "https://elsewhere.test/i/1"))
-            .ThrowsAsync(new IssueLinkRefusedException("This issue is not on GitHub."));
+            .ThrowsAsync(new IssueLinkRefusedException("This is not the address of an issue on GitHub."));
 
         var result = await controller.LinkIssue("w", new LinkIssueRequest { IssueUrl = "https://elsewhere.test/i/1" });
 
         var obj = Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal("This issue is not on GitHub.", obj.Value!.GetType().GetProperty("error")!.GetValue(obj.Value));
+        Assert.Equal("This is not the address of an issue on GitHub.", obj.Value!.GetType().GetProperty("error")!.GetValue(obj.Value));
     }
 
     [Fact]

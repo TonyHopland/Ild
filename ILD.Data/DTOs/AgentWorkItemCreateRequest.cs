@@ -59,7 +59,7 @@ public class AgentWorkItemCreateRequest
     [StringLength(256)]
     public string? BaseBranchOverride { get; set; }
 
-    /// <summary>The issue the new item is linked to, on the provider of its repository. Omit for none.</summary>
+    /// <summary>The issue the new item is linked to, on a provider of its repository. Omit for none.</summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }
 }

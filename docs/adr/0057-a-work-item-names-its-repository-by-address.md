@@ -31,6 +31,6 @@ A work item said which repository it is about with an id from the database of th
 - After the upgrade no existing item that has a repository starts until a person has confirmed it. The same holds after restoring work items from an older backup, and for items an older ILD creates.
 - A repository needs a URL that gives an address: one with a local path or a `file://` URL has none, so work items cannot use it.
 - After a rename or a move each ILD needs the new URL. Items keep the old address until a person has answered for one of them; on an ILD that still has the old URL, the answer leaves them without a match.
-- An issue link on a host the repository has left is refused; it has to be entered again with the new one.
+- An issue link on a host the repository has left stays as it is; once no provider covers that host, ILD cannot read it and it has to be entered again with the new one ([ADR-0046](0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md)).
 - When the confirmed address is shared by several repositories and the stored id is not the chosen one's, confirming writes the chosen id too, so the answer holds.
 - An ILD that lacks an item's repository does not know its default permissions, so it writes none and leaves that to one that has it.

@@ -31,6 +31,8 @@ export default function Repositories() {
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
   const [remoteProviderId, setRemoteProviderId] = useState("");
+  const [issueProviderId, setIssueProviderId] = useState("");
+  const [issueProject, setIssueProject] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
   const [defaultIntakeStatus, setDefaultIntakeStatus] = useState<WorkItemStatus>(
@@ -121,6 +123,8 @@ export default function Repositories() {
     setName(repo.name);
     setCloneUrl(repo.cloneUrl);
     setRemoteProviderId(repo.remoteProviderId);
+    setIssueProviderId(repo.issueProviderId ?? "");
+    setIssueProject(repo.issueProject ?? "");
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
     setDefaultIntakeStatus(repo.defaultIntakeStatus);
@@ -143,6 +147,8 @@ export default function Repositories() {
     setName("");
     setCloneUrl("");
     setRemoteProviderId(providerId);
+    setIssueProviderId("");
+    setIssueProject("");
     setDefaultBranch("main");
     setWorktreesPath("");
     setDefaultIntakeStatus(WorkItemStatus.Backlog);
@@ -183,6 +189,8 @@ export default function Repositories() {
       name,
       cloneUrl,
       remoteProviderId,
+      issueProviderId,
+      issueProject,
       defaultBranch,
       worktreesPath: worktreesPath || null,
       defaultIntakeStatus,
@@ -507,7 +515,13 @@ export default function Repositories() {
                 <select
                   id="repoProvider"
                   value={remoteProviderId}
-                  onChange={(e) => setRemoteProviderId(e.target.value)}
+                  onChange={(e) => {
+                    setRemoteProviderId(e.target.value);
+                    if (e.target.value === issueProviderId) {
+                      setIssueProviderId("");
+                      setIssueProject("");
+                    }
+                  }}
                   required
                 >
                   <option value="">Select provider...</option>
@@ -518,6 +532,43 @@ export default function Repositories() {
                   ))}
                 </select>
               </div>
+              <div className="form-group">
+                <label htmlFor="repoIssues">Issues</label>
+                <select
+                  id="repoIssues"
+                  value={issueProviderId}
+                  onChange={(e) => {
+                    setIssueProviderId(e.target.value);
+                    setIssueProject("");
+                  }}
+                >
+                  <option value="">With the code</option>
+                  {providers
+                    .filter((p) => p.id !== remoteProviderId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.type})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {issueProviderId && (
+                <div className="form-group">
+                  <label htmlFor="repoIssueProject">Issue project</label>
+                  <input
+                    id="repoIssueProject"
+                    type="text"
+                    value={issueProject}
+                    onChange={(e) => setIssueProject(e.target.value)}
+                    placeholder={
+                      providers.find((p) => p.id === issueProviderId)?.type === "AzureDevOps"
+                        ? "organisation/project"
+                        : "owner/repo"
+                    }
+                    required
+                  />
+                </div>
+              )}
               <div className="form-group">
                 <label htmlFor="repoDefaultBranch">Default Branch</label>
                 <input

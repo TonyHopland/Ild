@@ -39,7 +39,7 @@ A **Request** of kind `loopTemplate` (ADR-0028, ADR-0048): an agent's change to 
 _Avoid_: template edit request, loop patch, proposal
 
 **Linked Issue**:
-The one issue on its repository's remote provider (GitHub, Forgejo or Azure DevOps) that a work item points to, stored with the work item on the WorkItem Server (`linkedIssueUrl`), the first Ild-specific fact kept there (ADR-0046). A person or an agent (`issueUrl` on `create_workitem` and `update_workitem`) sets it; the issue must be on the repository's provider. Agents read issues with `get_issue` and `list_issues`. There is no Issue node and nothing waits on an issue.
+The one issue a work item points to, stored with the work item on the WorkItem Server (`linkedIssueUrl`), the first Ild-specific fact kept there (ADR-0046). A person may link an address on any server; an agent (`issueUrl` on `create_workitem` and `update_workitem`) only one on the repository's **issue provider** (where the repository says its issues are, by default with the code) or code provider. Agents read issues with `get_issue` and `list_issues`. There is no Issue node and nothing waits on an issue.
 _Avoid_: ticket link, tracker item
 
 **Issue Comment Request**:

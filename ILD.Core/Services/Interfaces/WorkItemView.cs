@@ -58,7 +58,7 @@ public sealed class WorkItemView
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue this work item is linked to, on the provider of its repository, or null. Stored with the work item on the WorkItem server
+    /// The issue this work item is linked to, or null. Stored with the work item on the WorkItem server
     /// (ADR-0046).
     /// </summary>
     public string? IssueUrl { get; set; }
@@ -98,7 +98,7 @@ public sealed class WorkItemView
     }
     private Guid? _runRepositoryId;
 
-    /// <summary>The repository through whose provider the linked issue is reached: the item's, or its run's while this ILD cannot tell the item's.</summary>
+    /// <summary>The repository whose providers the linked issue is matched against first: the item's, or its run's while this ILD cannot tell the item's.</summary>
     [JsonIgnore]
     public Guid? IssueRepositoryId => RepositoryId ?? RunRepositoryId;
 

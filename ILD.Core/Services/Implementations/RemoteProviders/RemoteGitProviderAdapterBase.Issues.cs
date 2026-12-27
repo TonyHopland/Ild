@@ -17,11 +17,27 @@ public abstract partial class RemoteGitProviderAdapterBase
     [GeneratedRegex(@"^(?!\.+/)[A-Za-z0-9_.-]+/(?!\.+$)[A-Za-z0-9_.-]+$")]
     private static partial Regex RepositoryScope();
 
-    public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home)
+    public virtual bool HasOrganizations => false;
+
+    public virtual IssueHome IssueHomeOf(ResolvedRemoteRepository repository)
+        => new(repository.ApiBase, repository.Owner, repository.Repo);
+
+    public virtual IssueHome? TryParseIssueProject(RemoteProvider provider, string project)
     {
-        if (!string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
-            || !Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
-            || !HostMatches(providerUri, issueUri))
+        if (!Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri) || !RepositoryScope().IsMatch(project.Trim()))
+            return null;
+        var parts = project.Trim().Split('/');
+        return new IssueHome(BuildApiBase(providerUri), parts[0], parts[1]);
+    }
+
+    public virtual bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home)
+        => string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
+            && HostMatches(providerUri, issueUri);
+
+    public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home)
+    {
+        if (!Covers(provider, issueUri, home))
             return null;
 
         var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -31,14 +47,14 @@ public abstract partial class RemoteGitProviderAdapterBase
             return null;
 
         return new RemoteIssueRef(
-            home.ApiBase, segments[0], segments[1], segments[3],
+            BuildApiBase(new Uri(provider.Url)), segments[0], segments[1], segments[3],
             $"{issueUri.GetLeftPart(UriPartial.Authority)}/{segments[0]}/{segments[1]}/{IssuesPathSegment}/{segments[3]}");
     }
 
-    public virtual RemoteIssueRef? TryResolveIssueScope(ResolvedRemoteRepository home, string? scope)
+    public virtual RemoteIssueRef? TryResolveIssueScope(IssueHome home, string? scope)
     {
         if (string.IsNullOrWhiteSpace(scope))
-            return new RemoteIssueRef(home.ApiBase, home.Owner, home.Repo, string.Empty, string.Empty);
+            return new RemoteIssueRef(home.ApiBase, home.Owner, home.Project, string.Empty, string.Empty);
         var trimmed = scope.Trim();
         if (!RepositoryScope().IsMatch(trimmed)) return null;
         var parts = trimmed.Split('/');

@@ -318,7 +318,8 @@ public class AgentWorkItemsController : AgentControllerBase
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestAsker requests)
+    public async Task<IActionResult> CreateWorkItem(
+        [FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestAsker requests, [FromServices] IIssueLinkService issueLinks)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
@@ -382,6 +383,14 @@ public class AgentWorkItemsController : AgentControllerBase
             var (proposer, sessionError) = await ResolveRequestingSessionAsync();
             if (sessionError is not null)
                 return sessionError;
+            try
+            {
+                await issueLinks.ValidateNewAsync(repositoryId, request.IssueUrl, ct: HttpContext.RequestAborted);
+            }
+            catch (IssueLinkRefusedException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
             var asked = await requests.AskAsync(
                 RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
                 new RequestPayloads.CreateWorkItem(

@@ -283,6 +283,7 @@ public class WorkItemsController : ControllerBase
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
                 issueUrl: request.IssueUrl,
+                issueUrlByPerson: true,
                 permissions: permissions,
                 aiProviderOverride: overrideMode,
                 aiProviderOverrideId: ParseGuid(request.AiProviderOverrideId));
@@ -345,7 +346,7 @@ public class WorkItemsController : ControllerBase
         {
             ok = await _workItemManager.UpdateAsync(
                 user, id, request.Title, request.Description, request.Tags, overrideMode, overrideAgentId,
-                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl);
+                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.IssueUrl, issueUrlByPerson: true);
         }
         catch (Exception ex) when (ex is IssueLinkRefusedException or RepositoryAddressException or AiAgentNameException)
         {
@@ -427,16 +428,21 @@ public class WorkItemsController : ControllerBase
     }
 
     /// <summary>
-    /// Advice on a pasted issue URL while it is being typed: whether it is an issue on the provider of the
-    /// repository's remote. Saving enforces the same rule.
+    /// Advice on a pasted issue URL while it is being typed: why saving it would be refused, and whether a provider covers it.
+    /// For the address an item is already linked to (<c>linked</c>) only the coverage is answered, without calling the provider.
     /// </summary>
     [HttpGet("issue-url-check")]
     public async Task<IActionResult> CheckIssueUrl(
-        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueTracker tracker, CancellationToken cancellationToken)
+        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueTracker tracker, CancellationToken cancellationToken,
+        [FromQuery] bool linked = false)
     {
-        if (string.IsNullOrWhiteSpace(url) || !Guid.TryParse(repositoryId, out var repository))
-            return BadRequest(new { error = "url and repositoryId are required." });
-        return Ok(new { error = (await tracker.CheckUrlAsync(repository, url, cancellationToken)).Error });
+        if (string.IsNullOrWhiteSpace(url))
+            return BadRequest(new { error = "url is required." });
+        Guid? repository = Guid.TryParse(repositoryId, out var parsed) ? parsed : null;
+        if (linked)
+            return Ok(new { error = (string?)null, covered = await tracker.UnreachableReasonAsync(repository, url) is null });
+        var check = await tracker.CheckUrlAsync(repository, url, IssueReach.Any, cancellationToken);
+        return Ok(new { error = check.Error, covered = check.Covered });
     }
 
     /// <summary>

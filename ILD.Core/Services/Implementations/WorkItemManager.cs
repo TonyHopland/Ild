@@ -122,7 +122,8 @@ public class WorkItemManager : IWorkItemManager
         string? idempotencyKey = null,
         bool issueLinkChecked = false,
         RemoteAiProviderOverrideMode? aiProviderOverride = null,
-        Guid? aiProviderOverrideId = null)
+        Guid? aiProviderOverrideId = null,
+        bool issueUrlByPerson = false)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
         var address = repositoryId is { } chosen ? await _naming.AddressOfAsync(chosen) : null;
@@ -135,7 +136,7 @@ public class WorkItemManager : IWorkItemManager
         {
             try
             {
-                issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
+                issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl, issueUrlByPerson);
             }
             catch (HttpRequestException ex)
             {
@@ -267,7 +268,8 @@ public class WorkItemManager : IWorkItemManager
         string? branchNameOverride = null,
         string? baseBranchOverride = null,
         Guid? repositoryId = null,
-        string? issueUrl = null)
+        string? issueUrl = null,
+        bool issueUrlByPerson = false)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         var request = new RemoteUpdateWorkItemRequest
@@ -284,8 +286,9 @@ public class WorkItemManager : IWorkItemManager
             if (issueUrl is not null || changes.Any)
             {
                 if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-                var issueRepositoryId = issueUrl is null ? current.RepositoryId : await _reader.IssueRepositoryIdAsync(current);
-                request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(issueRepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
+                if (issueUrl is not null)
+                    request.LinkedIssueUrl = await _issueLinks.CheckUpdateAsync(
+                        repositoryId ?? await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, issueUrl, issueUrlByPerson);
                 await _naming.CompleteAsync(request, current, changes);
             }
             if (request.ChangesNothing) return changes.Any || issueUrl is not null || await _server.GetAsync(opts, workItemId) is not null;
@@ -314,7 +317,9 @@ public class WorkItemManager : IWorkItemManager
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
-        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, null, issueUrl);
+        var linkedIssueUrl = await _issueLinks.CheckUpdateAsync(
+            await _reader.IssueRepositoryIdAsync(current), current.LinkedIssueUrl, issueUrl, byPerson: true);
+        if (linkedIssueUrl is null) return true;
         var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
             LinkedIssueUrl = linkedIssueUrl,
