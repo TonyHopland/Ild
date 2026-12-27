@@ -87,7 +87,7 @@ public interface ILoopRunStore
     /// </summary>
     Task<IReadOnlyList<LoopRun>> GetActiveRunsAsync();
 
-    /// <summary>Puts the server on the runs that name none: those given, or all of them.</summary>
+    /// <summary>Puts the server on the runs that name none: those given, or all of them and every other record kept by item number.</summary>
     Task SetRunsServerAsync(Guid serverId, IReadOnlyCollection<Guid>? runIds = null);
 
     /// <summary>The cancelled runs whose item is still to be moved (<see cref="LoopRun.ItemToMove"/>).</summary>

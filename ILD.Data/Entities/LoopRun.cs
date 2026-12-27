@@ -5,7 +5,7 @@ using ILD.Data.Enums;
 
 namespace ILD.Data.Entities;
 
-public class LoopRun : IHasUpdatedAt
+public class LoopRun : IHasUpdatedAt, IOfWorkItemServer
 {
     [Key]
     public Guid Id { get; set; }

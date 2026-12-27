@@ -257,6 +257,21 @@ public sealed class ActorPolicyGrantTests : IDisposable
     }
 
     [Fact]
+    public async Task A_selected_item_gives_no_right_to_the_item_with_its_number_on_another_server_and_does_again_after_switching_back()
+    {
+        var (one, another) = (Guid.NewGuid(), Guid.NewGuid());
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, one.ToString(), Ct);
+        var grant = await GrantAsync(p => (p.EditWorkItems, p.Scope) = (ActorPermissionState.Allow, ActorScope.Selected), "166");
+        var item = new WorkItemView { Id = "166", Permissions = Allowing() };
+
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, another.ToString(), Ct);
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, ActorAction.Edit, item)).Kind);
+
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, one.ToString(), Ct);
+        Assert.Equal(ActorDecisionKind.Act, (await Policy().DecideAsync(grant, ActorAction.Edit, item)).Kind);
+    }
+
+    [Fact]
     public async Task A_deleted_grant_is_refused()
     {
         var grant = await GrantAsync(p => p.CreateWorkItems = ActorPermissionState.Allow);

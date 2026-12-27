@@ -18,6 +18,9 @@ public sealed class RequestStore : IRequestStore
     {
         request.State = RequestStates.Pending;
         request.Reason = Request.Fit(request.Reason?.Trim(), Request.MaxReasonLength);
+        IWorkItemRecord record = request;
+        var server = record.IsAboutAnItem ? await _db.ServerOfRunAsync(record.MadeForRun, ct) : null;
+        request.ServerId = server;
         for (var attempt = 1; ; attempt++)
         {
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -25,7 +28,8 @@ public sealed class RequestStore : IRequestStore
             request.Id = Guid.NewGuid();
             request.CreatedAt = now;
 
-            var earlier = await _db.Requests.AsNoTracking()
+            var ofServer = _db.Requests.OfServer(server);
+            var earlier = await ofServer.AsNoTracking()
                 .Where(r => r.RequesterKind == request.RequesterKind && r.RequesterId == request.RequesterId
                     && r.TargetKey == request.TargetKey && r.State == RequestStates.Pending)
                 .ToListAsync(ct);
@@ -33,7 +37,7 @@ public sealed class RequestStore : IRequestStore
             // The ask to open a pull request is what a parked run waits on, so it is always made.
             if (request.WorkItemId is { } workItemId && request.Kind != RequestKinds.OpenPr)
             {
-                var pending = await _db.Requests
+                var pending = await ofServer
                     .CountAsync(r => r.WorkItemId == workItemId && r.State == RequestStates.Pending && !earlierIds.Contains(r.Id), ct);
                 if (pending >= Request.MaxWorkItemRequests)
                     return new RequestCreation(null, []);
@@ -41,7 +45,7 @@ public sealed class RequestStore : IRequestStore
             // A create has no work item to count against, so its requester's pending creates are counted instead.
             else if (request.WorkItemId is null && request.Kind == RequestKinds.CreateWorkItem)
             {
-                var pending = await _db.Requests
+                var pending = await ofServer
                     .CountAsync(r => r.Kind == RequestKinds.CreateWorkItem && r.WorkItemId == null && r.State == RequestStates.Pending
                         && r.RequesterKind == request.RequesterKind && r.RequesterId == request.RequesterId && !earlierIds.Contains(r.Id), ct);
                 if (pending >= Request.MaxWorkItemRequests)
@@ -78,6 +82,9 @@ public sealed class RequestStore : IRequestStore
 
     public Task<Request?> GetAsync(Guid id, CancellationToken ct)
         => _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+
+    public async Task<bool> IsOfAnotherServerAsync(Request request, CancellationToken ct)
+        => request.IsOfAnotherServer(await _db.WorkItemServerIdAsync(ct));
 
     public async Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct)
     {
@@ -119,6 +126,7 @@ public sealed class RequestStore : IRequestStore
     public async Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct)
     {
         var requests = _db.Requests.AsNoTracking();
+        if (!query.OfEveryServer) requests = await requests.OfThisServerAsync(_db, ct);
         if (query.WorkItemId is { } workItemId) requests = requests.Where(r => r.WorkItemId == workItemId);
         if (query.RequesterKind is { } requesterKind) requests = requests.Where(r => r.RequesterKind == requesterKind);
         if (query.RequesterId is { } requesterId) requests = requests.Where(r => r.RequesterId == requesterId);
@@ -132,7 +140,7 @@ public sealed class RequestStore : IRequestStore
         IReadOnlyCollection<string> workItemIds, CancellationToken ct)
         => workItemIds.Count == 0
             ? new Dictionary<string, int>()
-            : await _db.Requests.AsNoTracking()
+            : await (await _db.Requests.AsNoTracking().OfThisServerAsync(_db, ct))
                 .Where(r => r.State == RequestStates.Pending && r.WorkItemId != null && workItemIds.Contains(r.WorkItemId))
                 .GroupBy(r => r.WorkItemId!)
                 .Select(g => new { Id = g.Key, Count = g.Count() })
@@ -186,7 +194,7 @@ public sealed class RequestStore : IRequestStore
         var current = await _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.State == from, ct);
         if (current is null) return 0;
 
-        var askedAgain = await _db.Requests.AnyAsync(r => r.Id != id && r.State == RequestStates.Pending
+        var askedAgain = await _db.Requests.OfServer(current.ServerId).AnyAsync(r => r.Id != id && r.State == RequestStates.Pending
             && r.RequesterKind == current.RequesterKind && r.RequesterId == current.RequesterId && r.TargetKey == current.TargetKey, ct);
         if (!askedAgain)
         {
@@ -242,7 +250,7 @@ public sealed class RequestStore : IRequestStore
     public async Task<IReadOnlyList<Request>> StalePendingAsync(
         string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct)
     {
-        var pending = await _db.Requests.AsNoTracking()
+        var pending = await (await _db.Requests.AsNoTracking().OfThisServerAsync(_db, ct))
             .Where(r => r.Kind == kind && r.State == RequestStates.Pending && (workItemId == null || r.WorkItemId == workItemId))
             .ToListAsync(ct);
         var ids = pending.Where(movedOn).Select(r => r.Id).ToList();

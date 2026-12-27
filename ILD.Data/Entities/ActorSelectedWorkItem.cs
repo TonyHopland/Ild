@@ -10,7 +10,7 @@ namespace ILD.Data.Entities;
 /// item lives on another server, so its id is not a foreign key: an item that disappears there without a word leaves
 /// its row, which the operator sees as gone and can remove.
 /// </summary>
-public class ActorSelectedWorkItem
+public class ActorSelectedWorkItem : IWorkItemRecord
 {
     public const int MaxWorkItemIdLength = 64;
 
@@ -26,4 +26,6 @@ public class ActorSelectedWorkItem
     public string WorkItemId { get; set; } = string.Empty;
 
     public DateTime AddedAt { get; set; }
+
+    public Guid? ServerId { get; set; }
 }

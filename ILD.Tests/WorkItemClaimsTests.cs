@@ -49,6 +49,22 @@ public sealed class WorkItemClaimsTests : IDisposable
         _db.Dispose();
     }
 
+    [Fact]
+    public async Task What_was_recorded_before_the_server_said_which_it_is_is_named_at_its_first_answer_and_still_counts()
+    {
+        var server = Guid.NewGuid();
+        var variable = new Request { Id = Guid.NewGuid(), Kind = RequestKinds.GlobalVariable, TargetKey = "v" };
+        _db.Context.Requests.Add(variable);
+        await _db.LoopRuns.SetWorkItemStatusReasonAsync("166", "why");
+        _client.Setup(c => c.HeartbeatAsync(Opts, It.IsAny<IReadOnlyList<RemoteHeldItem>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteHeartbeatResponse { ServerId = server });
+
+        await _claims.SettleAllAsync(Opts, TestContext.Current.CancellationToken);
+
+        Assert.Equal(server, (await _db.LoopRuns.GetWorkItemStatusReasonAsync("166"))!.ServerId);
+        Assert.Null(_db.Fresh().Requests.Single(r => r.Id == variable.Id).ServerId);
+    }
+
     [Theory]
     [InlineData("driven", RemoteWorkItemStatus.Running)]
     [InlineData("waiting for a person", RemoteWorkItemStatus.HumanFeedback)]

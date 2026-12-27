@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Selections, follows and requests no longer apply to another WorkItem Server's items.**
 - **The first page load on a new instance no longer fails when several requests save a setting at once.**
 - **The Merge button names the step the run goes to after a merge, and says it stops only when it does.**
 - **The health check answers 503 and says the database is unhealthy when it cannot be reached.**

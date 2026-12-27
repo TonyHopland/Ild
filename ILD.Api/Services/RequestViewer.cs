@@ -2,6 +2,7 @@ using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -39,7 +40,9 @@ public sealed class RequestViewer
         var chats = await _db.ChatSessions.AsNoTracking().Where(c => chatIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.UserId, ct);
         var grants = await _db.ExternalAgentGrants.AsNoTracking().Where(g => grantIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
-        var briefs = await BriefsAsync(WorkItemIdsOf(requests));
+        // A request of another server is shown without what the item with its number is called here.
+        var server = await _db.WorkItemServerIdAsync(ct);
+        var briefs = await BriefsAsync(WorkItemIdsOf([.. requests.Where(r => !r.IsOfAnotherServer(server))]));
         var templates = new TemplateReads(_templates);
         var views = new List<object>(requests.Count);
         foreach (var request in requests)
@@ -50,8 +53,9 @@ public sealed class RequestViewer
                 RequesterKinds.Chat => new RequesterInfo(null, chats.GetValueOrDefault(request.RequesterId), null, chats.GetValueOrDefault(request.RequesterId) == reader && reader is not null),
                 _ => new RequesterInfo(null, null, grants.GetValueOrDefault(request.RequesterId), false),
             };
-            var brief = request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
-            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title, brief?.UnconfirmedRepositoryId));
+            var here = !request.IsOfAnotherServer(server);
+            var brief = here && request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
+            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, here ? briefs : new Dictionary<string, WorkItemBrief>()), includeDocument, brief?.RepositoryId, brief?.Title, brief?.UnconfirmedRepositoryId));
         }
         return views;
     }

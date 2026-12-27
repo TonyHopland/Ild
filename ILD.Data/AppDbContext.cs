@@ -1,3 +1,4 @@
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -406,17 +407,20 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<ActorSelectedWorkItem>(e =>
         {
-            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
-            e.HasIndex(i => new { i.ExternalAgentGrantId, i.WorkItemId }).IsUnique();
+            UniqueOnEachServer(e, "IX_ActorSelectedWorkItems_Chat", nameof(ActorSelectedWorkItem.ChatSessionId), nameof(ActorSelectedWorkItem.WorkItemId));
+            UniqueOnEachServer(e, "IX_ActorSelectedWorkItems_Grant", nameof(ActorSelectedWorkItem.ExternalAgentGrantId), nameof(ActorSelectedWorkItem.WorkItemId));
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ExternalAgentGrant>().WithMany().HasForeignKey(i => i.ExternalAgentGrantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AgentAttachment>(e => e.HasIndex(a => a.WorkItemId));
 
+        modelBuilder.Entity<WorkItemStatusReason>(e =>
+            UniqueOnEachServer(e, "IX_WorkItemStatusReasons_WorkItem", nameof(WorkItemStatusReason.WorkItemId)));
+
         modelBuilder.Entity<ChatFollowedWorkItem>(e =>
         {
-            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            UniqueOnEachServer(e, "IX_ChatFollowedWorkItems_Chat", nameof(ChatFollowedWorkItem.ChatSessionId), nameof(ChatFollowedWorkItem.WorkItemId));
             e.HasIndex(i => i.WorkItemId);
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -609,10 +613,21 @@ public class AppDbContext : DbContext
             e.HasIndex(r => new { r.RequesterKind, r.RequesterId });
             e.HasIndex(r => r.State);
             // One pending request per requester per target, enforced where the race is.
-            e.HasIndex(r => new { r.RequesterKind, r.RequesterId, r.TargetKey }, "IX_Requests_Requester_Target_Pending")
-                .IsUnique()
-                .HasFilter("\"State\" = 'pending'");
+            UniqueOnEachServer(e, "IX_Requests_Requester_Target_Pending",
+                [nameof(Request.RequesterKind), nameof(Request.RequesterId), nameof(Request.TargetKey)], "\"State\" = 'pending' AND ");
         });
+    }
+
+    private static void UniqueOnEachServer<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string name, params string[] columns)
+        where T : class, IOfWorkItemServer
+        => UniqueOnEachServer(e, name, columns, string.Empty);
+
+    // PostgreSQL holds nulls distinct, so the rows that name no server need an index of their own.
+    private static void UniqueOnEachServer<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string name, string[] columns, string filter)
+        where T : class, IOfWorkItemServer
+    {
+        e.HasIndex(columns, name).IsUnique().HasFilter(filter + "\"ServerId\" IS NULL");
+        e.HasIndex([.. columns, nameof(IOfWorkItemServer.ServerId)], name + "_Server").IsUnique().HasFilter(filter + "\"ServerId\" IS NOT NULL");
     }
 
     private void ConfigureTimestamps(ModelBuilder modelBuilder)
@@ -917,6 +932,40 @@ public class AppDbContext : DbContext
         }
     }
 
+    private void StampServer()
+    {
+        var rows = WithoutServer();
+        if (rows.Count == 0) return;
+        var runIds = RunsOf(rows);
+        Stamp(rows, this.ServerIdValue().FirstOrDefault(),
+            runIds.Count == 0 ? [] : LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionary(r => r.Id, r => r.ServerId));
+    }
+
+    private async Task StampServerAsync(CancellationToken ct)
+    {
+        var rows = WithoutServer();
+        if (rows.Count == 0) return;
+        var runIds = RunsOf(rows);
+        Stamp(rows, await this.ServerIdValue().FirstOrDefaultAsync(ct),
+            runIds.Count == 0 ? [] : await LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.ServerId, ct));
+    }
+
+    private List<IWorkItemRecord> WithoutServer()
+        => ChangeTracker.Entries<IWorkItemRecord>()
+            .Where(e => e.State == EntityState.Added && e.Entity is { ServerId: null, IsAboutAnItem: true })
+            .Select(e => e.Entity)
+            .ToList();
+
+    private static List<Guid> RunsOf(IReadOnlyList<IWorkItemRecord> rows)
+        => rows.Select(r => r.MadeForRun).OfType<Guid>().Distinct().ToList();
+
+    private static void Stamp(IReadOnlyList<IWorkItemRecord> rows, string? serverInUse, Dictionary<Guid, Guid?> runs)
+    {
+        Guid? inUse = Guid.TryParse(serverInUse, out var id) ? id : null;
+        foreach (var row in rows)
+            row.ServerId = (row.MadeForRun is { } run ? runs.GetValueOrDefault(run) : null) ?? inUse;
+    }
+
     public override int SaveChanges()
     {
         TouchUpdatedAt();
@@ -930,6 +979,7 @@ public class AppDbContext : DbContext
         TouchUpdatedAt();
         ScrubNullChars();
         EnforceLoopRunInvariants();
+        StampServer();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -941,11 +991,12 @@ public class AppDbContext : DbContext
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         TouchUpdatedAt();
         ScrubNullChars();
         EnforceLoopRunInvariants();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await StampServerAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

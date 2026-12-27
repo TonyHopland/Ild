@@ -9,7 +9,7 @@ namespace ILD.Data.Entities;
 /// item, unique on the pair, removed with its chat. The work item lives on another server, so its id is not a
 /// foreign key.
 /// </summary>
-public class ChatFollowedWorkItem
+public class ChatFollowedWorkItem : IWorkItemRecord
 {
     [Key]
     public Guid Id { get; set; }
@@ -21,4 +21,6 @@ public class ChatFollowedWorkItem
     public string WorkItemId { get; set; } = string.Empty;
 
     public DateTime FollowedAt { get; set; }
+
+    public Guid? ServerId { get; set; }
 }

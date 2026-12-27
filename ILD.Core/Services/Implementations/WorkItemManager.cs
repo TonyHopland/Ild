@@ -589,7 +589,7 @@ public class WorkItemManager : IWorkItemManager
     public async Task WithdrawPendingRequestsOfRunAsync(Guid runId, CancellationToken ct = default)
     {
         var pending = await _requests.ListAsync(
-            new RequestQuery(null, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.WorkItemEdit), ct);
+            new RequestQuery(null, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.WorkItemEdit, OfEveryServer: true), ct);
         // A request decided in the meantime is left as it is.
         foreach (var request in pending)
         {

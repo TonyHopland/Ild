@@ -1,6 +1,7 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Stores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -69,7 +70,7 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         using (var scope = _scopes.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            chats = await db.ChatWakeUps.AsNoTracking()
+            chats = await (await db.ChatWakeUps.AsNoTracking().OfThisServerAsync(db, ct))
                 .Where(w => w.DeliveredTurnId == null)
                 // A chat whose agent was deleted could only fail the turn: its wake-ups stay pending, for good when it cannot take another agent.
                 .Where(w => db.ChatSessions.Any(c => c.Id == w.ChatSessionId && db.AiAgents.Any(a => a.Id == c.AiAgentId)))
@@ -125,7 +126,7 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var pending = await db.ChatWakeUps.AsNoTracking()
+        var pending = await (await db.ChatWakeUps.AsNoTracking().OfThisServerAsync(db, ct))
             .Where(w => w.ChatSessionId == chatSessionId && w.DeliveredTurnId == null)
             .OrderBy(w => w.CreatedAt).ThenBy(w => w.Id)
             .ToListAsync(ct);

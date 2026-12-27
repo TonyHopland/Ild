@@ -106,6 +106,22 @@ public sealed class ChatFollowTests : IDisposable
     private static WorkItemChange Parked(string id, string node = "Review", string prompt = "Is the plan right?")
         => new(id, Guid.NewGuid(), WorkItemChangeKind.Parked, "Human input needed", node, "Human", prompt, ["Approve", "Rework"]);
 
+    [Fact]
+    public async Task A_run_of_another_server_ending_leaves_the_follow_of_the_item_with_its_number_here()
+    {
+        await _db.Settings.UpsertAsync(LoopRun.ServerIdSetting, Guid.NewGuid().ToString(), Ct);
+        var chat = await SeedChatAsync(ActorScope.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var run = await TestRuns.SeedAsync(_db);
+        await _db.Context.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.ServerId, Guid.NewGuid()), Ct);
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", run, WorkItemChangeKind.Completed, "Run completed"), Ct);
+
+        Assert.Equal(["WI-1"], Followed(chat));
+        Assert.Empty(WakeUps(chat));
+    }
+
     // ---- Requests ---------------------------------------------------------------------------------------------------------------
 
     [Fact]

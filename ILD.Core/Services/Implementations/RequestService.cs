@@ -18,6 +18,9 @@ public sealed class RequestService : IRequestService
     private const string LeftTheAsk = "The run has left the question this was asked at, so nothing was sent.";
     private const string WorkItemServerUnreachable = "The WorkItem Server cannot be reached; nothing was changed. Try again.";
 
+    private const string OfAnotherServer =
+        "This request is about a work item on another WorkItem Server than the one ILD uses now, so nothing was done. It can be decided once ILD uses that server again.";
+
     private readonly IRequestStore _requests;
     private readonly IRequestEvents _events;
     private readonly IWorkItemManager _workItems;
@@ -121,6 +124,8 @@ public sealed class RequestService : IRequestService
         }
         if (request.State != RequestStates.Pending)
             return new(RequestDecisionOutcome.NotPending, request);
+        if (await _requests.IsOfAnotherServerAsync(request, ct))
+            return new(RequestDecisionOutcome.StillPending, request, OfAnotherServer);
 
         await RequireNoOtherHolderAsync(request, ct);
 
@@ -183,6 +188,8 @@ public sealed class RequestService : IRequestService
             return new(RequestDecisionOutcome.NotHuman, found);
         if (found is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
+        if (request.State == RequestStates.Pending && await _requests.IsOfAnotherServerAsync(request, ct))
+            return new(RequestDecisionOutcome.StillPending, request, OfAnotherServer);
         if (request.Kind == RequestKinds.OpenPr && request.State == RequestStates.Pending)
             await RequireNoOtherHolderAsync(request, ct);
         if (await _requests.RejectAsync(id, reason, DeciderName(decider), ct, DeciderKind(decider)) == 0)
@@ -210,8 +217,11 @@ public sealed class RequestService : IRequestService
     /// </summary>
     public async Task<RequestDecision> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct)
     {
-        if (await _requests.GetAsync(id, ct) is { Kind: RequestKinds.OpenPr, State: RequestStates.Pending } openPr
-            && openPr.RequesterKind == requesterKind && openPr.RequesterId == requesterId)
+        var own = await _requests.GetAsync(id, ct) is { State: RequestStates.Pending } found
+            && found.RequesterKind == requesterKind && found.RequesterId == requesterId ? found : null;
+        if (own is not null && await _requests.IsOfAnotherServerAsync(own, ct))
+            return new(RequestDecisionOutcome.StillPending, own, OfAnotherServer);
+        if (own is { Kind: RequestKinds.OpenPr } openPr)
             return new(RequestDecisionOutcome.CannotWithdraw, openPr, "A request to open a pull request is answered by a person; it cannot be taken back.");
         if (await _requests.WithdrawAsync(id, requesterKind, requesterId, ct) == 0)
             return await RefusedAsync(id, ct);

@@ -63,7 +63,7 @@ public class AgentRequestsController : AgentControllerBase
         {
             RequestDecisionOutcome.Withdrawn => Ok(RequestView.Of(result.Request!)),
             RequestDecisionOutcome.NotFound => NotFound(),
-            RequestDecisionOutcome.CannotWithdraw => Conflict(new { error = result.Error }),
+            RequestDecisionOutcome.CannotWithdraw or RequestDecisionOutcome.StillPending => Conflict(new { error = result.Error }),
             _ => Conflict(new { error = "Only your own pending request can be withdrawn." }),
         };
     }

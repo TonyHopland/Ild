@@ -10,6 +10,7 @@ using ILD.Data.Analytics;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -108,6 +109,9 @@ public sealed class ChatService : IChatService
     {
         // Lightweight history rows only — no transcripts. Newest activity first so
         // the most recently used chats top the list.
+        var server = await _db.WorkItemServerIdAsync(ct);
+        var requests = _db.Requests.OfServer(server);
+        var follows = _db.ChatFollowedWorkItems.OfServer(server);
         return await _db.ChatSessions.AsNoTracking()
             .Where(c => c.UserId == userId)
             .OrderByDescending(c => c.UpdatedAt ?? c.CreatedAt)
@@ -123,9 +127,9 @@ public sealed class ChatService : IChatService
                 c.Schedule != null ? c.Schedule.Name : null,
                 IsBusy: false,
                 Permissions: c.Permissions,
-                NeedsYou: _db.Requests.Any(r =>
+                NeedsYou: requests.Any(r =>
                     r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending),
-                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id),
+                FollowedCount: follows.Count(f => f.ChatSessionId == c.Id),
                 OverrideWorkItemPermissions: c.OverrideWorkItemPermissions))
             .ToListAsync(ct);
     }
@@ -295,7 +299,7 @@ public sealed class ChatService : IChatService
             .ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
 
-        var selected = await _db.ActorSelectedWorkItems.AsNoTracking()
+        var selected = await (await _db.ActorSelectedWorkItems.AsNoTracking().OfThisServerAsync(_db, ct))
             .Where(i => i.ChatSessionId == session.Id)
             .OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
             .ToListAsync(ct);
