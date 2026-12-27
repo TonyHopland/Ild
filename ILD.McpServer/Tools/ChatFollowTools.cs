@@ -21,13 +21,13 @@ public sealed class ChatFollowTools
     [McpServerTool(Name = "follow_workitem")]
     [ToolPermission(ToolPermissions.Follow)]
     [Description("Follow a work item: when its run parks for a person (a Human or PR node, with the node's name, prompt and outputs), completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted, this chat gets a turn of its own telling it what happened (not for a change this chat made itself), and you can review and answer with the human_feedback_* tools. The turn comes when the chat is idle and never interrupts one in flight; several changes while it was busy arrive together, oldest first, and a restart loses none. Only an item inside this chat's scope can be followed: scope own follows nothing, selected the items it created and its selected list, all any item. The follow ends when the item is done, the chat is deleted, the operator stops it or the level no longer covers the item. Following does not let you answer the 'Max AI Steps Reached' stop: only the operator can, and a run you answer without a person stops there after the AI step limit. Refused for an item that is done.")]
-    public Task<string> FollowWorkItem([Description("The work item to follow.")] string workItemId)
+    public Task<string> FollowWorkItem([Description("Work item id, e.g. 847: the one to follow.")] string workItemId)
         => _ild.PostJsonAsync("api/v1/agent/chat/follows", new { workItemId });
 
     [McpServerTool(Name = "unfollow_workitem")]
     [ToolPermission(ToolPermissions.Follow)]
     [Description("Stop following a work item. Changes not yet delivered for it are dropped.")]
-    public Task<string> UnfollowWorkItem([Description("The work item to stop following.")] string workItemId)
+    public Task<string> UnfollowWorkItem([Description("Work item id, e.g. 847: the one to stop following.")] string workItemId)
         => _ild.DeleteAsync($"api/v1/agent/chat/follows/{Uri.EscapeDataString(workItemId)}");
 
     [McpServerTool(Name = "list_followed_workitems")]

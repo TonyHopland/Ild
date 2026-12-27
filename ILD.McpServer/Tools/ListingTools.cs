@@ -65,7 +65,7 @@ public sealed class ListingTools
     [McpServerTool(Name = "get_workitem")]
     [Description("Get a single work item's full record: full description body, dependencies and reverse 'blocks' edges resolved to {id,title,status}. repositoryAddress names its repository and repositoryId is the one here with that address; repositoryId is null when there is none. loopName is the loop the item runs and agentName the AI agent it is pinned to. When startBlock is set, this ILD does not start the item until what its kind and name say is fixed (list_workitems explains the kinds). When claim.holder is set and claim.isMine is false, another ILD works on the item, so it cannot be changed from here and its run is only there. statusReason says why the item waits for a person. The conversation is excluded by default (it is the largest field); pass includeConversation=true to include the latest run's conversation (a grant reads it only for items it created), projected from that run's event log, as {runId, messages}. Each message carries its run id, event id, runNodeId, role, name, text and timestamp, in event order; earlier runs are listed by list_loop_runs. Its change history is excluded too; pass includeHistory=true to include it as history, newest first: one entry per changed field, with saveId (shared by one save's changes), timestamp, kind (Created, Baseline, Changed or Deleted), username, actorKind, actorDetail, actorWorkItemId (the work item of the loop run that made the change), field, oldValue, newValue and reason. A deleted item answers not found, carrying its history when includeHistory=true.")]
     public Task<string> GetWorkItem(
-        [Description("Work item GUID.")] string id,
+        [Description("Work item id, e.g. 847.")] string id,
         [Description("Include the latest run's conversation, projected from its event log, with run id, event id and timestamp per message (large; default false).")] bool includeConversation = false,
         [Description("Include the item's change history: who changed which field, from what to what, and why (default false).")] bool includeHistory = false)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}?includeConversation={(includeConversation ? "true" : "false")}&includeHistory={(includeHistory ? "true" : "false")}");
@@ -88,7 +88,7 @@ public sealed class ListingTools
     [McpServerTool(Name = "list_loop_runs")]
     [Description("List loop runs, newest first by start time (creation time for a run not yet started). Each row carries the run's template id, name and version number. Pass workItemId to scope to a specific work item, from/to for a date range and templateId for one template; the filters combine. Use the returned run id with get_loop_run for its path and feedback, or to find work items the run created via list_workitems(createdByLoopRunId=...).")]
     public Task<string> ListLoopRuns(
-        [Description("Optional WorkItem GUID to scope by.")] string? workItemId = null,
+        [Description("Work item id, e.g. 847. Optional: scope to this work item.")] string? workItemId = null,
         [Description("Optional first day, yyyy-MM-dd (UTC, inclusive), on the run's start day.")] string? from = null,
         [Description("Optional last day, yyyy-MM-dd (UTC, inclusive), on the run's start day.")] string? to = null,
         [Description("Optional loop template GUID to scope by (any of its versions).")] string? templateId = null,
