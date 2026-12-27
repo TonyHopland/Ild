@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**
 - **AI providers now hold agents, listed under each provider in Settings → AI Providers, and you pick an agent wherever you choose what to run on.** An agent can be moved to another provider of its type, and agents and providers that have none can be deleted.
 - **Configure in CLI opens a provider's or agent's own CLI, where you change its settings in its menus, then review each old and new value and save.** OpenCode and Pi providers can now be saved without a model.
 - **MCP servers can be reached by a web address with headers, and Pi takes MCP servers too.**

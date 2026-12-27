@@ -43,7 +43,7 @@ public class AgentWorkItemUpdateRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue the item is linked to, on the provider of its repository. Omit (null) to leave the link unchanged;
+    /// The issue the item is linked to, on a provider of its repository. Omit (null) to leave the link unchanged;
     /// an empty string removes it.
     /// </summary>
     [StringLength(2048)]

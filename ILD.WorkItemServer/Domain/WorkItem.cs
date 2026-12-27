@@ -139,7 +139,7 @@ public class WorkItem
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue this work item is linked to, on the provider of its repository, or null. The first Ild-specific fact
+    /// The issue this work item is linked to, or null. The first Ild-specific fact
     /// the server keeps with the work item (ADR-0046); it never checks the address against a provider, which is the
     /// client's to do wherever it sets one.
     /// </summary>

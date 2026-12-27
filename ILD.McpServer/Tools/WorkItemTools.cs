@@ -33,7 +33,7 @@ public sealed class WorkItemTools
         string? branchNameOverride = null,
         [Description("Optional base branch, instead of the repository's default branch: new branches start from it and PRs target it. A continued custom branch does not start from it. Must exist on the remote when the run starts. Omit for the default.")]
         string? baseBranchOverride = null,
-        [Description("Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.")]
+        [Description("Optional web address of an issue to link the new item to. It must be an issue on the issue provider or code provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused: only a person can link an issue elsewhere. Read the issue first with get_issue. Omit for no link.")]
         string? issueUrl = null)
     {
         var body = new
@@ -64,7 +64,7 @@ public sealed class WorkItemTools
         string? branchNameOverride = null,
         [Description("Optional replacement base branch: new branches start from it and PRs target it; a continued custom branch does not start from it. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.")]
         string? baseBranchOverride = null,
-        [Description("Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.")]
+        [Description("Optional web address of the issue the item is linked to, on the issue provider or code provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused, unless it is the link the item already has.")]
         string? issueUrl = null,
         [Description("Optional short reason for the edit (up to 2000 chars), shown to the person deciding when the call becomes a request.")]
         string? rationale = null)

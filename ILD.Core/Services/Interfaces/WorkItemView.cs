@@ -58,7 +58,7 @@ public sealed class WorkItemView
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// The issue this work item is linked to, on the provider of its repository, or null. Stored with the work item on the WorkItem server
+    /// The issue this work item is linked to, or null. Stored with the work item on the WorkItem server
     /// (ADR-0046).
     /// </summary>
     public string? IssueUrl { get; set; }

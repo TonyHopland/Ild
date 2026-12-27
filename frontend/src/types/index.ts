@@ -166,7 +166,7 @@ export interface WorkItem {
   agentUploadedAttachmentIds?: string[] | null;
   /** Requests of every kind on this item still waiting for a person. */
   pendingRequestCount?: number;
-  /** The issue this work item is linked to, on its repository's provider. */
+  /** The issue this work item is linked to, on any server. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;

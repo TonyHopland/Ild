@@ -51,7 +51,7 @@ public class AgentIssuesController : AgentControllerBase
         else
         {
             if (!Guid.TryParse(repositoryId, out var parsed))
-                return BadRequest(new { error = "repositoryId is required with an issueUrl: the issue is read through that repository's provider. Call list_repositories to find it." });
+                return BadRequest(new { error = "repositoryId is required with an issueUrl: the issue is read through that repository's providers. Call list_repositories to find it." });
             (repository, url) = (parsed, issueUrl!);
         }
 

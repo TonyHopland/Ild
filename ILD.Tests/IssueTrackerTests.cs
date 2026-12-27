@@ -10,7 +10,7 @@ using ILD.Tests.Fakes;
 namespace ILD.Tests;
 
 /// <summary>
-/// Reading, listing and commenting on issues through a repository's own provider (ADR-0046), per
+/// Reading, listing and commenting on issues, and which provider an address goes to (ADR-0046), per
 /// provider, with the forge's answers stubbed.
 /// </summary>
 public class IssueTrackerTests : IDisposable
@@ -48,7 +48,7 @@ public class IssueTrackerTests : IDisposable
         [{"id":5,"body":"Seen it too.","user":{"login":"bob"},"created_at":"2026-01-04T00:00:00Z","html_url":"https://github.com/o/tracker/issues/12#issuecomment-5"}]
         """;
 
-    // ---- the URL must be on the repository's provider ----
+    // ---- which addresses are accepted ----
 
     public static TheoryData<string, string, string, string, string> Accepted => new()
     {

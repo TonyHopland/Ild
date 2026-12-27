@@ -33,7 +33,7 @@ public class AgentWorkItemEditRequest
     public List<string>? RemoveDependencies { get; set; }
 
     /// <summary>
-    /// The issue URL the item should be linked to, on the provider of its repository. Omit (null) to leave the link
+    /// The issue URL the item should be linked to, on a provider of its repository. Omit (null) to leave the link
     /// out of the change; an empty string removes it.
     /// </summary>
     [StringLength(2048)]
