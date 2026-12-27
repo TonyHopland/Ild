@@ -9,20 +9,22 @@ namespace ILD.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/[controller]")]
-// Liveness has to answer before anyone can log in: container orchestrators and
+// Readiness has to answer before anyone can log in: container orchestrators and
 // uptime probes carry no ILD token.
 [AllowAnonymous]
 public class HealthController : ControllerBase
 {
-    private readonly AppDbContext _dbContext;
+    private static readonly TimeSpan DatabaseTimeout = TimeSpan.FromSeconds(3);
 
-    public HealthController(AppDbContext dbContext)
+    private readonly IServiceScopeFactory _scopes;
+
+    public HealthController(IServiceScopeFactory scopes)
     {
-        _dbContext = dbContext;
+        _scopes = scopes;
     }
 
     [HttpGet]
-    public async Task<IActionResult> Check()
+    public async Task<IActionResult> Check(CancellationToken ct)
     {
         var health = new HealthResponse();
         // Report the build-time informational version (CI stamps it to the
@@ -32,17 +34,9 @@ public class HealthController : ControllerBase
         health.Version = typeof(HealthController).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
-        try
-        {
-            await _dbContext.Database.CanConnectAsync();
-            health.Database.Status = "healthy";
-            health.Database.Message = "Connected";
-        }
-        catch (Exception ex)
-        {
-            health.Database.Status = "unhealthy";
-            health.Database.Message = ex.Message;
-        }
+        var connected = await CanReachDatabaseAsync(ct);
+        health.Database.Status = connected ? "healthy" : "unhealthy";
+        health.Database.Message = connected ? "Connected" : "Cannot connect";
 
         try
         {
@@ -74,5 +68,31 @@ public class HealthController : ControllerBase
         var allHealthy = health.Database.Status == "healthy" && health.DiskSpace.Status == "healthy";
 
         return allHealthy ? Ok(health) : StatusCode(StatusCodes.Status503ServiceUnavailable, health);
+    }
+
+    // The reason is left out on purpose: this answer is anonymous, and an
+    // exception's message can name the database server and user.
+    private async Task<bool> CanReachDatabaseAsync(CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(DatabaseTimeout);
+        try
+        {
+            // Npgsql does not observe the token while it connects to a server that
+            // never answers, so the wait has a limit of its own.
+            return await ProbeDatabaseAsync(timeout.Token).WaitAsync(timeout.Token);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // In a scope of its own: the probe can outlive the request, and a context
+    // that is still connecting cannot be disposed.
+    private async Task<bool> ProbeDatabaseAsync(CancellationToken ct)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.CanConnectAsync(ct);
     }
 }

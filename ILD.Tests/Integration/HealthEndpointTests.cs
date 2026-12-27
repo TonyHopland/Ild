@@ -2,7 +2,12 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
 using ILD.Api.Controllers;
+using ILD.Data.Entities;
 using ILD.Data.DTOs;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace ILD.Tests.Integration;
@@ -33,5 +38,27 @@ public sealed class HealthEndpointTests
         // A plain build carries no source-revision suffix, so a release stamp of
         // X.Y.Z surfaces exactly as the tag rather than X.Y.Z+<sha>.
         Assert.DoesNotContain("+", body.Version);
+    }
+
+    [Fact]
+    public async Task Health_answers_503_without_connection_details_when_the_database_is_unreachable()
+    {
+        // Port 1 is privileged and unused, so the connection is refused at once.
+        await using var services = new ServiceCollection()
+            .AddDbContext<AppDbContext>(options => options.UseNpgsql(
+                "Host=127.0.0.1;Port=1;Database=secret_db;Username=secret_user;Password=secret_password;Pooling=false"))
+            .BuildServiceProvider();
+        var controller = new HealthController(services.GetRequiredService<IServiceScopeFactory>());
+
+        var result = Assert.IsType<ObjectResult>(
+            await controller.Check(TestContext.Current.CancellationToken));
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, result.StatusCode);
+        var body = Assert.IsType<HealthResponse>(result.Value);
+        Assert.Equal("unhealthy", body.Database.Status);
+        Assert.NotEmpty(body.Version);
+        var json = JsonSerializer.Serialize(body);
+        Assert.DoesNotContain("127.0.0.1", json);
+        Assert.DoesNotContain("secret_", json);
     }
 }
