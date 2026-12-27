@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Changing a repository's remote provider in its form is now saved.**
+- **A request to create a work item stays pending when its issue link is refused, so you can approve it again.**
 - **A run survives ILD or the WorkItem Server being off for long, unless its work item was moved or claimed.**
 - **Rows of the Traffic log in Settings → Network have one straight line, and their text lines up.**
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**

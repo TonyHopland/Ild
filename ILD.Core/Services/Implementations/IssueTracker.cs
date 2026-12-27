@@ -174,7 +174,7 @@ public sealed class IssueTracker : IIssueTracker
         => Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri!) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     private static bool Covers(Own own, string url)
-        => TryWebAddress(url, out var uri) && own.Adapter.Covers(own.Provider, uri, own.Home.Owner);
+        => TryWebAddress(url, out var uri) && own.Adapter.Covers(own.Provider, uri, own.Home);
 
     /// <summary>
     /// The issue an address names through the first provider that covers it: the repository's issue provider, then its code provider,
@@ -188,14 +188,14 @@ public sealed class IssueTracker : IIssueTracker
             return (null, "The work item's repository no longer exists.");
         if (!TryWebAddress(url, out var uri)) return (null, null);
 
-        var candidates = new List<(RemoteProvider Provider, IRemoteGitProviderAdapter Adapter, string? Organization)>();
+        var candidates = new List<(RemoteProvider Provider, IRemoteGitProviderAdapter Adapter, IssueHome? Home)>();
         if (repository is not null)
         {
             var (issues, code) = await OwnProvidersAsync(repository);
             foreach (var (providerId, own) in new[] { (repository.IssueProviderId, issues), ((Guid?)repository.RemoteProviderId, code) })
             {
-                if (own is not null) candidates.Add((own.Provider, own.Adapter, own.Home.Owner));
-                // A person's link keeps the repository's order even where no project, and so no organisation, can be worked out.
+                if (own is not null) candidates.Add((own.Provider, own.Adapter, own.Home));
+                // A person's link keeps the repository's order even where no project can be worked out.
                 else if (reach == IssueReach.Any && providerId is { } named
                     && await _providers.GetRemoteProviderByIdAsync(named) is { } provider && AdapterOf(provider) is { } adapter)
                     candidates.Add((provider, adapter, null));
@@ -203,7 +203,7 @@ public sealed class IssueTracker : IIssueTracker
         }
         if (reach == IssueReach.Any)
         {
-            // A repository's provider that was tried above is not tried again without the repository's organisation.
+            // A repository's provider that was tried above is not tried again without the repository's project.
             var tried = candidates.Select(c => c.Provider.Id).ToHashSet();
             foreach (var other in (await _providers.GetAllRemoteProvidersAsync())
                          .Where(p => !tried.Contains(p.Id))
@@ -211,10 +211,10 @@ public sealed class IssueTracker : IIssueTracker
                 if (AdapterOf(other) is { } adapter) candidates.Add((other, adapter, null));
         }
 
-        foreach (var (provider, adapter, organization) in candidates)
+        foreach (var (provider, adapter, home) in candidates)
         {
-            if (!adapter.Covers(provider, uri, organization)) continue;
-            return adapter.TryParseIssueUrl(provider, uri) is { } issue
+            if (!adapter.Covers(provider, uri, home)) continue;
+            return adapter.TryParseIssueUrl(provider, uri, home) is { } issue
                 ? (new Target(issue, provider, adapter), null)
                 : (null, $"This is not the address of an issue on {provider.Name}.");
         }

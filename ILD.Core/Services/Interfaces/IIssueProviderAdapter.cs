@@ -14,12 +14,14 @@ public interface IIssueProviderAdapter
 
     /// <summary>
     /// Whether <paramref name="issueUri"/> is on the server of <paramref name="provider"/>, so its login may go there. On Azure DevOps
-    /// the address must also be in the organisation the provider's URL names, if any, and in <paramref name="organization"/>, if given.
+    /// the address must also be in the organisation the provider's URL names, if any. <paramref name="home"/> is the project a repository
+    /// names on this provider: its organisation is then the only one, and counts even when it is a Server collection the provider's URL
+    /// does not name, so that whatever the repository lists can be read.
     /// </summary>
-    bool Covers(RemoteProvider provider, Uri issueUri, string? organization);
+    bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home);
 
     /// <summary>The issue a URL names on a provider that covers it. Null for any other URL, including a pull request or a page that is not an issue.</summary>
-    RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri);
+    RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home);
 
     /// <summary>The project a person named: <c>owner/repo</c>, or the organisation and project on Azure DevOps. Null when it is neither on this provider.</summary>
     IssueHome? TryParseIssueProject(RemoteProvider provider, string project);

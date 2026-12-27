@@ -242,8 +242,6 @@ export default function Repositories() {
     setConfirmDelete(null);
   };
 
-  // Saving an existing repository keeps its stored code provider, whatever the form shows.
-  const codeProviderId = editingRepo?.remoteProviderId ?? remoteProviderId;
   const providerIds = new Set(providers.map((p) => p.id));
   const reposByProvider = new Map<string, Repository[]>();
   const orphans: Repository[] = [];
@@ -519,7 +517,10 @@ export default function Repositories() {
                   value={remoteProviderId}
                   onChange={(e) => {
                     setRemoteProviderId(e.target.value);
-                    if (!editingRepo && e.target.value === issueProviderId) setIssueProviderId("");
+                    if (e.target.value === issueProviderId) {
+                      setIssueProviderId("");
+                      setIssueProject("");
+                    }
                   }}
                   required
                 >
@@ -543,7 +544,7 @@ export default function Repositories() {
                 >
                   <option value="">With the code</option>
                   {providers
-                    .filter((p) => p.id !== codeProviderId)
+                    .filter((p) => p.id !== remoteProviderId)
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.type})

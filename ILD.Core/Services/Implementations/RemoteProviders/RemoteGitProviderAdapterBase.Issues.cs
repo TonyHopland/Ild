@@ -30,14 +30,14 @@ public abstract partial class RemoteGitProviderAdapterBase
         return new IssueHome(BuildApiBase(providerUri), parts[0], parts[1]);
     }
 
-    public virtual bool Covers(RemoteProvider provider, Uri issueUri, string? organization)
+    public virtual bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home)
         => string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
             && Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
             && HostMatches(providerUri, issueUri);
 
-    public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri)
+    public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home)
     {
-        if (!Covers(provider, issueUri, null))
+        if (!Covers(provider, issueUri, home))
             return null;
 
         var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);

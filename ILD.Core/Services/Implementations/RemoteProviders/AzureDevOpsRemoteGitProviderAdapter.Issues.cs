@@ -73,17 +73,18 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         return new IssueHome(root, organization, parts[1]);
     }
 
-    public override bool Covers(RemoteProvider provider, Uri issueUri, string? organization)
+    public override bool Covers(RemoteProvider provider, Uri issueUri, IssueHome? home)
     {
-        if (!base.Covers(provider, issueUri, organization)) return false;
+        if (!base.Covers(provider, issueUri, home)) return false;
         var providerUri = new Uri(provider.Url);
         // A Server's provider URL may name a virtual directory and a collection, which its login is for.
-        if (!IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null && !IsBelow(providerUri, issueUri))
+        if (!IsShared(issueUri) && LegacyOrganization(issueUri.Host) is null && !IsBelow(providerUri, issueUri)
+            && !(home is not null && IsBelow(new Uri(home.ApiBase), issueUri)))
             return false;
         // Only a page below a project says which collection it is in on a Server.
         if (UrlOrganization(issueUri) is not { } named) return true;
         return OrganizationAllowed(providerUri, issueUri, named)
-            && (organization is null || organization.Equals(named, StringComparison.OrdinalIgnoreCase));
+            && (home is null || home.Owner.Equals(named, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsShared(Uri uri) => uri.Host.Equals(SharedHost, StringComparison.OrdinalIgnoreCase);
@@ -91,9 +92,9 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
     private static string[] Segments(Uri uri)
         => uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
 
-    private static bool IsBelow(Uri providerUri, Uri issueUri)
+    private static bool IsBelow(Uri root, Uri issueUri)
     {
-        var above = Segments(providerUri);
+        var above = Segments(root);
         return Segments(issueUri).Take(above.Length).SequenceEqual(above, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -108,9 +109,9 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         return at >= 2 ? Uri.UnescapeDataString(segments[at - 2]) : null;
     }
 
-    public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri)
+    public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, IssueHome? home)
     {
-        if (!Covers(provider, issueUri, null))
+        if (!Covers(provider, issueUri, home))
             return null;
 
         var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);

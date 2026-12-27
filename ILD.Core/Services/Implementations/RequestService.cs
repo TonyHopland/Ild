@@ -565,7 +565,7 @@ public sealed class RequestService : IRequestService
         {
             return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
-        catch (RepositoryAddressException ex)
+        catch (Exception ex) when (ex is RepositoryAddressException or IssueLinkRefusedException)
         {
             return new(ex.Message, KeepPending: true);
         }

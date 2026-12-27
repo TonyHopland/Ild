@@ -118,24 +118,43 @@ public class RepositoryAddressSaveTests : IDisposable
         var backlog = new RemoteProvider { Id = Guid.NewGuid(), Name = "Backlog", Type = "AzureDevOps", Url = "https://dev.azure.com" };
         _db.Context.RemoteProviders.Add(backlog);
         await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        await using var db = _db.Fresh();
-        var issues = new Mock<IIssueTracker>();
-        var controller = new RepositoriesController(
-            Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db),
-            _notifier.Object, _scheduler.Object, issues.Object);
-        RepositorySaveRequest Save(Guid? provider, string? project, bool clear = false) => new()
+        RepositorySaveRequest Save(Guid? provider, string? project, bool clear = false, Guid? code = null) => new()
         {
-            Name = "repo", CloneUrl = "https://example.com/o/r.git", RemoteProviderId = _provider.Id.ToString(),
+            Name = "repo", CloneUrl = "https://example.com/o/r.git", RemoteProviderId = (code ?? _provider.Id).ToString(),
             IssueProviderId = clear ? "" : provider?.ToString(), IssueProject = project,
         };
-        await controller.Create(Save(backlog.Id, " contoso/Backlog "));
-        var id = db.Repositories.Single().Id.ToString();
+        // Each on a context of its own, as each request has: a refused save leaves nothing behind for the next.
+        async Task<IActionResult> SendAsync(string? id, RepositorySaveRequest request)
+        {
+            await using var db = _db.Fresh();
+            var controller = new RepositoriesController(
+                Mock.Of<IRepositoryManager>(), db, Mock.Of<IConnectionTester>(), new RepositoryAddressBook(db),
+                _notifier.Object, _scheduler.Object, Mock.Of<IIssueTracker>());
+            return id is null ? await controller.Create(request) : await controller.Update(id, request);
+        }
+        (Guid Code, Guid? Issues, string? Project) Stored()
+        {
+            using var db = _db.Fresh();
+            var stored = db.Repositories.Single();
+            return (stored.RemoteProviderId, stored.IssueProviderId, stored.IssueProject);
+        }
+        await SendAsync(null, Save(backlog.Id, " contoso/Backlog "));
+        await using var lookup = _db.Fresh();
+        var id = lookup.Repositories.Single().Id.ToString();
 
-        await controller.Update(id, Save(null, null));
-        Assert.Equal((backlog.Id, "contoso/Backlog"), (db.Repositories.Single().IssueProviderId, db.Repositories.Single().IssueProject));
+        await SendAsync(id, Save(null, null));
+        Assert.Equal((_provider.Id, backlog.Id, "contoso/Backlog"), Stored());
 
-        Assert.IsType<BadRequestObjectResult>(await controller.Update(id, Save(_provider.Id, "o/r")));
-        await controller.Update(id, Save(null, null, clear: true));
-        Assert.Equal((null, null), (db.Repositories.Single().IssueProviderId, db.Repositories.Single().IssueProject));
+        Assert.IsType<BadRequestObjectResult>(await SendAsync(id, Save(_provider.Id, "o/r")));
+        Assert.IsType<BadRequestObjectResult>(await SendAsync(id, Save(null, null, code: backlog.Id)));
+        Assert.IsType<BadRequestObjectResult>(await SendAsync(id, Save(null, null, clear: true, code: Guid.NewGuid())));
+        Assert.Equal((_provider.Id, backlog.Id, "contoso/Backlog"), Stored());
+
+        // The code moves to the backlog's provider and leaves the backlog where it was.
+        await SendAsync(id, Save(_provider.Id, "o/r", code: backlog.Id));
+        Assert.Equal((backlog.Id, _provider.Id, "o/r"), Stored());
+
+        await SendAsync(id, Save(null, null, clear: true));
+        Assert.Equal((_provider.Id, null, null), Stored());
     }
 }
