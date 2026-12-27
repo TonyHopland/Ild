@@ -22,7 +22,9 @@ public interface IWorkItemManager
     /// branch respectively), and <see cref="Guid.Empty"/> takes the agent off the override. The branches and
     /// <paramref name="repositoryId"/> only affect the item's next run. New <paramref name="tags"/> also choose its loop
     /// again (ADR-0058). Throws <see cref="RepositoryAddressException"/> or
-    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name.
+    /// <see cref="Implementations.AiAgentNameException"/> for a repository or agent the item cannot name. An empty
+    /// <paramref name="issueUrl"/> unlinks the issue; a refused one throws <see cref="IssueLinkRefusedException"/>.
+    /// False when there is no such work item.
     /// </summary>
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string? title = null, string? description = null, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, string? issueUrl = null, bool issueUrlByPerson = false);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
@@ -106,21 +108,10 @@ public interface IWorkItemManager
     /// </summary>
     Task<BacklogSummary> GetBacklogSummaryAsync(Guid? repositoryId);
     /// <summary>
-    /// Send an item that has not started back to Backlog for re-planning.
-    /// Refused for an item with a live run behind it — that is
-    /// <see cref="CleanupToBacklogAsync"/>'s job.
-    /// </summary>
-    Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId);
-    Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId);
-    Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId);
-    Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId);
-    Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, string reason);
-    Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId);
-
-    /// <summary>
     /// A human moving the item to a column: a drag to it, the keyboard move or
-    /// the status menu. Dispatches to the TransitionTo* rule for that status;
-    /// false when the rule refuses it.
+    /// the status menu. Each status has its own rule; false when the rule refuses
+    /// the move. Backlog refuses an item with a live run, which is
+    /// <see cref="CleanupToBacklogAsync"/>'s job.
     /// </summary>
     Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus);
 
@@ -173,24 +164,11 @@ public interface IWorkItemManager
     /// one of this instance's. Null when there is no such work item.
     /// </summary>
     Task<IReadOnlyList<RemoteWorkItemHistoryEntry>?> GetHistoryAsync(string workItemId, CancellationToken ct = default);
-    Task<bool> IsReadyAsync(string workItemId);
     /// <summary>
     /// Link a PR to a work item by hand: records it against the item and, when
     /// the item still has a current run, points that run at it too.
     /// </summary>
     Task<bool> LinkPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl);
-
-    /// <summary>
-    /// Set the work item's linked issue by hand, leaving every other field alone; an empty address unlinks.
-    /// False when there is no such work item. Refuses with <see cref="IssueLinkRefusedException"/>.
-    /// </summary>
-    Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl);
-
-    /// <summary>
-    /// Set the work item's branch name for its next runs, leaving every other field alone; blank clears it back to the generated
-    /// name. False when there is no such work item.
-    /// </summary>
-    Task<bool> SetBranchNameOverrideAsync(WorkItemActor actor, string workItemId, string branchName);
 
     /// <summary>
     /// Record a PR against the work item on the WorkItem server, which is where

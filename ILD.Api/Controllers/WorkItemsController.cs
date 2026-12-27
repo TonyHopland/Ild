@@ -979,7 +979,8 @@ public class WorkItemsController : ControllerBase
             return Unauthorized();
         try
         {
-            return await _workItemManager.LinkIssueAsync(user, id, request.IssueUrl?.Trim() ?? string.Empty) ? Ok() : NotFound();
+            var issueUrl = request.IssueUrl?.Trim() ?? string.Empty;
+            return await _workItemManager.UpdateAsync(user, id, issueUrl: issueUrl, issueUrlByPerson: true) ? Ok() : NotFound();
         }
         catch (IssueLinkRefusedException ex)
         {
