@@ -23,6 +23,7 @@ public sealed class RepositoryParallelismTests : IDisposable
     private readonly Mock<ILoopEngine> _engine = new();
     private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly RepositoryParallelismHolds _holds = new();
+    private readonly ConcurrencyLimitHolds _slotHolds = new();
     private readonly Guid _remoteProviderId;
     private readonly RemoteWorkItemCoordinator _sut;
 
@@ -35,7 +36,8 @@ public sealed class RepositoryParallelismTests : IDisposable
 
 
         _sut = new RemoteWorkItemCoordinator(_db.ServerClient, _engine.Object, _db.LoopRuns,
-            TestActors.Instance, providerStore: _db.Providers, workItemNotifier: _notifier.Object, repositoryHolds: _holds);
+            TestActors.Instance, providerStore: _db.Providers, workItemNotifier: _notifier.Object, repositoryHolds: _holds,
+            concurrencyHolds: _slotHolds);
     }
 
     public void Dispose() => _db.Dispose();
@@ -99,6 +101,7 @@ public sealed class RepositoryParallelismTests : IDisposable
     private WorkItemManager Manager() => new WorkItemManagerBuilder(_db)
     {
         RepositoryHolds = _holds,
+        ConcurrencyHolds = _slotHolds,
     }.Build();
 
     [Fact]
@@ -562,6 +565,41 @@ public sealed class RepositoryParallelismTests : IDisposable
             RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Ready), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task At_the_concurrency_limit_every_ready_item_says_how_the_slots_are_used_until_one_is_free()
+    {
+        var running = await AddItemAsync(null, RemoteWorkItemStatus.Running, "running");
+        var asking = await AddItemAsync(null, RemoteWorkItemStatus.Running, "asking");
+        SeedLiveRun(running);
+        SeedLiveRun(asking);
+        var first = await AddItemAsync(null, RemoteWorkItemStatus.Ready, "first");
+        var second = await AddItemAsync(null, RemoteWorkItemStatus.Ready, "second");
+        var mgr = Manager();
+        async Task AssertHeldAsync(ConcurrencyLimitHold? hold, int timesTold)
+        {
+            foreach (var id in new[] { first, second })
+            {
+                Assert.Equal(hold, (await mgr.GetWorkItemAsync(id))!.ConcurrencyLimitHold);
+                _notifier.Verify(n => n.WorkItemStateChangedAsync(id,
+                    RemoteWorkItemStatus.Ready, RemoteWorkItemStatus.Ready), Times.Exactly(timesTold));
+            }
+        }
+
+        await PassAsync(maxConcurrent: 2);
+        await AssertHeldAsync(new ConcurrencyLimitHold(2, 2, 0), timesTold: 1);
+
+        await PassAsync(maxConcurrent: 2);
+        await AssertHeldAsync(new ConcurrencyLimitHold(2, 2, 0), timesTold: 1);
+
+        await MoveAsync(asking, RemoteWorkItemStatus.HumanFeedback);
+        await PassAsync(maxConcurrent: 2);
+        await AssertHeldAsync(new ConcurrencyLimitHold(2, 2, 1), timesTold: 2);
+
+        await PassAsync(maxConcurrent: 4);
+        Assert.Null(_slotHolds.Get(first));
+        Assert.Null(_slotHolds.Get(second));
+    }
+
     // ── Start anyway: a human starts one Ready item past its repository's limit ──
 
     private Task<HandStart> StartAnywayAsync(string id, int maxConcurrent = 10)
@@ -662,7 +700,8 @@ public sealed class RepositoryParallelismTests : IDisposable
         await PassAsync(maxConcurrent: 1);
         var history = await HistoryCountAsync(held);
 
-        Assert.Equal(HandStartResult.AtConcurrencyLimit, (await StartAnywayAsync(held, maxConcurrent: 1)).Result);
+        Assert.Equal(new HandStart(HandStartResult.AtConcurrencyLimit, SlotsInUse: 1, SlotLimit: 1),
+            await StartAnywayAsync(held, maxConcurrent: 1));
         await AssertUntouchedAsync(held, history);
 
         Assert.Equal(HandStartResult.Started, (await StartAnywayAsync(held, maxConcurrent: 2)).Result);

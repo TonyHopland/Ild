@@ -40,7 +40,8 @@ public sealed class RunControl(
             case HandStartResult.BranchInUse:
                 return RunControlOutcome.Refused(branchHolds.Get(workItemId)?.Reason ?? "The branch of this item is in use by another item.");
             case HandStartResult.AtConcurrencyLimit:
-                return RunControlOutcome.Refused("ILD is already running as many work items as it is allowed to.");
+                return RunControlOutcome.Refused($"No free slot: {start.SlotsInUse} of {start.SlotLimit} are in use. "
+                    + "Wait for one, or change \"Max concurrent running work items\" in Settings → General.");
             case HandStartResult.ShuttingDown:
                 return RunControlOutcome.Refused("ILD is shutting down.");
         }

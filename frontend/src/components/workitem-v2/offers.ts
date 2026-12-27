@@ -55,6 +55,23 @@ export function repositoryHoldOf(
     : null;
 }
 
+/** The wait for a free slot, or null when the item is not held by it or something else is named first. */
+export function concurrencyHoldOf(
+  workItem: Pick<
+    WorkItem,
+    "status" | "concurrencyLimitHold" | "repositoryParallelismHold" | "startBlock" | "branchHold"
+  >,
+  schedulerPaused: boolean | undefined,
+): WorkItem["concurrencyLimitHold"] {
+  return workItem.status === WorkItemStatus.Ready &&
+    !startBlockOf(workItem) &&
+    !branchHoldOf(workItem) &&
+    !repositoryHoldOf(workItem) &&
+    !schedulerPaused
+    ? (workItem.concurrencyLimitHold ?? null)
+    : null;
+}
+
 /**
  * The start the footer offers a Ready item: "anyway" past a repository limit
  * that holds it, "now" when only a paused scheduler does, otherwise none. An

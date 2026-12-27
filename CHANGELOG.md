@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A Ready item says when it waits for a free slot, and how many slots wait for you.**
 - **A preview service can have a fixed address: give it a `hostname` in `ild.config.json`.**
 - **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**
 - **AI providers now hold agents, listed under each provider in Settings → AI Providers, and you pick an agent wherever you choose what to run on.** An agent can be moved to another provider of its type, and agents and providers that have none can be deleted.

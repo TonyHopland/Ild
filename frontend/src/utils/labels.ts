@@ -7,6 +7,7 @@ import {
   LoopRunNodeStatus,
   LoopRunStatus,
   type RepositoryParallelismHold,
+  type ConcurrencyLimitHold,
   type StartBlock,
   type WorkItem,
   WorkItemStatus,
@@ -171,6 +172,11 @@ export function repositoryHoldLabel(hold: RepositoryParallelismHold): string {
   return `Waiting: repository parallelism limit (${hold.inProgress}/${hold.limit} in progress)`;
 }
 
+/** Why a Ready item waits for this ILD to have a slot, on its card and in its dialog alike. */
+export function concurrencyHoldLabel(hold: ConcurrencyLimitHold): string {
+  return `Waiting for a free slot: ${hold.inUse} of ${hold.limit} in use, ${hold.waitingForPerson} waiting for you`;
+}
+
 type BranchHeld = Pick<WorkItem, "status" | "startBlock" | "branchHold">;
 
 /** Why a Ready item waits for its custom branch, which no start by hand gets past; null when it does not. */
@@ -187,11 +193,13 @@ export function branchHoldLabel(item: Pick<WorkItem, "branchNameOverride">): str
 /**
  * What a card in the Work queue column says about whether it can start, or null
  * for an item in any other status. `held` marks an item that cannot start yet. A
- * start block is named over everything else, then the hold on its branch, then
- * the repository's; a pause not yet read (`schedulerPaused` undefined) is not claimed.
+ * start block is named over everything else, then the hold on its branch, the
+ * repository's, a pause and last the wait for a free slot; a pause not yet read
+ * (`schedulerPaused` undefined) is not claimed.
  */
 export function queueStatusPill(
-  item: BranchHeld & Pick<WorkItem, "repositoryParallelismHold" | "branchNameOverride">,
+  item: BranchHeld &
+    Pick<WorkItem, "repositoryParallelismHold" | "concurrencyLimitHold" | "branchNameOverride">,
   schedulerPaused: boolean | undefined,
 ): { label: string; tone: Tone; held: boolean } | null {
   const block = startBlockOf(item);
@@ -207,6 +215,8 @@ export function queueStatusPill(
       held: true,
     };
   if (schedulerPaused) return { label: "Scheduler paused", tone: "muted", held: true };
+  if (item.concurrencyLimitHold)
+    return { label: concurrencyHoldLabel(item.concurrencyLimitHold), tone: "muted", held: true };
   return {
     label: workItemStatusLabel(WorkItemStatus.Ready),
     tone: workItemStatusTone(WorkItemStatus.Ready),

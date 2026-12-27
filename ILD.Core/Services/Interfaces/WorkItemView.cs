@@ -198,6 +198,12 @@ public sealed class WorkItemView
     /// </summary>
     public RepositoryParallelismHold? RepositoryParallelismHold { get; set; }
 
+    /// <summary>
+    /// Set on a Ready item the latest scheduler pass left in Ready because this
+    /// instance had no free slot; null for every other item.
+    /// </summary>
+    public ConcurrencyLimitHold? ConcurrencyLimitHold { get; set; }
+
     /// <summary>Set on a Ready item that could not be claimed because another claimed item works on its branch; null for every other item.</summary>
     public BranchHold? BranchHold { get; set; }
 

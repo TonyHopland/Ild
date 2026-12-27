@@ -416,8 +416,10 @@ describe("WorkItemCard", () => {
       "Scheduler paused",
       "Ready",
       "Missing repository",
+      "Waiting for a free slot: 4 of 4 in use, 4 waiting for you",
     ];
     const hold = { inProgress: 3, limit: 3 };
+    const full = { inUse: 4, limit: 4, waitingForPerson: 4 };
 
     test.each([
       ["a Work queue item", { status: WorkItemStatus.WorkQueue }, false, PILLS[0]],
@@ -449,6 +451,28 @@ describe("WorkItemCard", () => {
         },
         true,
         PILLS[4],
+      ],
+      [
+        "a Ready item waiting for a free slot",
+        { status: WorkItemStatus.Ready, concurrencyLimitHold: full },
+        false,
+        PILLS[5],
+      ],
+      [
+        "a Ready item waiting for a free slot while paused",
+        { status: WorkItemStatus.Ready, concurrencyLimitHold: full },
+        true,
+        PILLS[2],
+      ],
+      [
+        "a Ready item held by its repository and waiting for a free slot",
+        {
+          status: WorkItemStatus.Ready,
+          repositoryParallelismHold: hold,
+          concurrencyLimitHold: full,
+        },
+        false,
+        PILLS[1],
       ],
       [
         "a Ready item with the scheduler running",
