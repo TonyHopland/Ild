@@ -806,6 +806,10 @@
   word-break: break-all;
 }
 
+.wiv2-branch-rename {
+  overflow-wrap: anywhere;
+}
+
 .wiv2-meta-node {
   color: #7f849c;
 }

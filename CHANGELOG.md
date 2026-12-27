@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A work item's Overview always shows its branch, under Base branch, also before its first run.**
 - **On a phone, a waiting work item shows more of what you answer, and answers just name the next step.**
 - **The chat button can now be dragged on a phone, and dropping it on Remove turns it off on any screen.**
 - **Texts and error messages are corrected and much shorter, and use one word for one thing.**
