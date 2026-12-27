@@ -640,3 +640,17 @@ describe("WorkItemCard permissions", () => {
     expect(container.querySelector(".work-item-permissions")).toBeNull();
   });
 });
+
+test("a Ready card whose branch is in use says which branch it waits for", () => {
+  render(
+    <WorkItemCard
+      workItem={makeItem({
+        status: WorkItemStatus.Ready,
+        branchNameOverride: "feature/x",
+        branchHold: { reason: "The branch feature/x is in use by #12" },
+      })}
+    />,
+  );
+
+  expect(screen.getByText("Waiting for branch feature/x")).toBeTruthy();
+});

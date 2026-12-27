@@ -108,6 +108,10 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
         await _gamingPc.SchedulerPassAsync();
         Assert.Equal(JsonValueKind.Null, (await HoldAsync()).ValueKind);
         Assert.Equal(1, (await _gamingPc.RunOfAsync(second))!.ClaimNumber);
+
+        var edit = await person.PutAsJsonAsync($"/api/v1/workitems/{second}", new { title = "x", description = "", branchNameOverride = "feature/x" }, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, edit.StatusCode);
+        Assert.Equal(reason, (await edit.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("error").GetString());
     }
 
     [Fact]

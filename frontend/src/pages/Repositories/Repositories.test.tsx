@@ -148,6 +148,15 @@ describe("Repositories page", () => {
     const moveQuestion = () =>
       screen.queryByRole("dialog", { name: "Is this the same repository at a new address?" });
 
+    test("an address that is not the clone URL's text is named beside it", async () => {
+      const address = "dev.azure.com/example/project/alpha";
+      const cloneUrl = "https://example.visualstudio.com/project/_git/alpha";
+      serve({ repos: [alpha({ cloneUrl, address })] });
+      renderPageOnly();
+      await screen.findByText("alpha-app");
+      expect(within(repoRow("alpha-app")).getByText(address)).toBeTruthy();
+    });
+
     test("only a repository whose clone URL gives no address is warned about", async () => {
       serve({ repos: [alpha(), storedRepo("repo-2", "beta-app", { address: null })] });
       renderPageOnly();

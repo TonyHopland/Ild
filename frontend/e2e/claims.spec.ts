@@ -85,9 +85,7 @@ test(
       body: { targetStatus: WorkItemStatus.WorkQueue },
     });
     // On a phone the list may be behind the entry now shown.
-    await expect(
-      page.getByText("On other ILDs").or(page.getByText("It waits there")).first(),
-    ).toBeAttached();
+    await expect(page.getByText("On other ILDs")).toBeAttached();
   },
 );
 
