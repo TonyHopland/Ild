@@ -53,25 +53,8 @@ public sealed partial class LoopEngine
         });
         if (!applied) return;
 
-        var old = LoopRunStatus.WaitingHuman;
-        // Move the work item back out of HumanFeedback. The run is resuming to
-        // Running here, but unlike the other resume paths this handler had been
-        // omitting the transition — stranding the card in HumanFeedback while the
-        // run actively executed. Every resume that flips the run to Running pairs
-        // it with this transition (run start, ResumeFromHaltAsync, RetryFromNodeAsync).
-        try
-        {
-            await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-                reason: "Run resumed", currentLoopRunId: run.Id);
-        }
-        catch (Exception ex)
-        {
-            // The signal is applied and the run is Running: it is driven either way.
-            _logger.LogWarning(ex, "Run {RunId} resumed, but work item {WorkItemId} could not be moved to Running",
-                runId, run.WorkItemId);
-        }
-        await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Running);
-        _ = LaunchAfterAwaitAsync(runId);
+        await SetGoingAgainAsync(run, LoopRunStatus.WaitingHuman, workItems,
+            RunActor(run.Id, run.WorkItemId), "Run resumed");
     }
 
     public async Task DeliverHumanFeedbackAsync(Guid runId, Guid runNodeId, NodeSignal signal, string feedback, string? edgeName, WorkItemActor? answeredBy)
@@ -100,22 +83,10 @@ public sealed partial class LoopEngine
             },
             answeredBy?.Kind.ToString() ?? nameof(RemoteWorkItemActorKind.Human));
 
-        await _notifier.RunStateChangedAsync(runId, LoopRunStatus.WaitingHuman, LoopRunStatus.Running);
         await StaleHumanInputRequestsAsync(sp, run, runNodeId);
-        try
-        {
-            await sp.GetRequiredService<IWorkItemManager>().TransitionAsync(
-                answeredBy ?? RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-                reason: answeredBy?.Kind == RemoteWorkItemActorKind.Chat ? "A chat answered the run" : "A person answered the run", currentLoopRunId: run.Id);
-        }
-        catch (Exception ex)
-        {
-            // The answer is delivered and the run is Running: it is driven either
-            // way, and the item catches up on the run's next transition.
-            _logger.LogWarning(ex, "Run {RunId} resumed on a human answer, but work item {WorkItemId} could not be moved to Running",
-                runId, run.WorkItemId);
-        }
-        _ = LaunchAfterAwaitAsync(runId);
+        await SetGoingAgainAsync(run, LoopRunStatus.WaitingHuman, sp.GetRequiredService<IWorkItemManager>(),
+            answeredBy ?? RunActor(run.Id, run.WorkItemId),
+            answeredBy?.Kind == RemoteWorkItemActorKind.Chat ? "A chat answered the run" : "A person answered the run");
     }
 
     /// <summary>
