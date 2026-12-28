@@ -131,6 +131,18 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
   expect(faint).toEqual([]);
 }
 
+/** Each of `elements` is what a tap on its middle reaches: nothing clips or covers it. */
+export async function expectUncovered(elements: Locator): Promise<void> {
+  await expect(elements.first()).toBeVisible();
+  for (const element of await elements.all()) {
+    const reached = await element.evaluate((e) => {
+      const { x, y, width, height } = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+    expect(reached, (await element.textContent()) ?? "").toBe(true);
+  }
+}
+
 /** The chat button covers none of `controls`, once each is scrolled into view. */
 export async function expectClearOfChat(page: Page, controls: Locator) {
   const chat = await box(page.getByRole("button", { name: "Open chat" }));

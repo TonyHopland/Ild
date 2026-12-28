@@ -61,41 +61,53 @@ async function renderPage() {
   await screen.findByRole("group", { name: "Opus" });
 }
 
-const button = (row: string, name: string) =>
-  within(screen.getByRole("group", { name: row })).getByRole("button", {
-    name,
-  }) as HTMLButtonElement;
+/** The menu of "agent X" or "provider X", opened unless it already is. */
+function menu(owner: string) {
+  const name = `More actions for ${owner}`;
+  if (!screen.queryByRole("menu", { name })) fireEvent.click(screen.getByRole("button", { name }));
+  return within(screen.getByRole("menu", { name }));
+}
 
-const reasonFor = (element: HTMLElement) =>
-  document.getElementById(element.getAttribute("aria-describedby")!)?.textContent;
+const item = (owner: string, name: string) => menu(owner).getByRole("menuitem", { name });
+
+/** Why the item cannot be chosen now, or null when it can. */
+function reasonFor(owner: string, name: string) {
+  const element = item(owner, name);
+  if (element.getAttribute("aria-disabled") !== "true") return null;
+  return document.getElementById(element.getAttribute("aria-describedby")!)!.textContent;
+}
 
 describe("AI Providers: moving and deleting", () => {
-  test("every row has the same actions, and a disabled one says why", async () => {
+  test("every menu has the same items, and one that cannot be used says why", async () => {
     serve([provider("p-1", "Claude"), provider("p-2", "Codex", "codex")]);
     await renderPage();
 
-    for (const row of ["Opus", "Sonnet"])
+    for (const row of ["Opus", "Sonnet"]) {
       expect(
         within(screen.getByRole("group", { name: row }))
           .getAllByRole("button")
           .map((b) => b.textContent),
-      ).toEqual(["Set as default", "Edit", "Configure in CLI", "Move", "Delete"]);
-    expect(reasonFor(button("Opus", "Delete"))).toBe("Delete: choose another default first.");
-    expect(reasonFor(button("Sonnet", "Move"))).toBe(
-      "Move: there is no other Claude Code provider.",
-    );
-    expect(button("Sonnet", "Delete").disabled).toBe(false);
-    const card = screen.getByRole("region", { name: "Claude" });
-    const deleteProvider = within(card).getAllByRole("button", { name: "Delete" })[0];
-    expect((deleteProvider as HTMLButtonElement).disabled).toBe(true);
-    expect(reasonFor(deleteProvider)).toBe("Delete: move or delete its agents first.");
+      ).toEqual(["Edit", "Configure in CLI", ""]);
+      expect(
+        menu(`agent ${row}`)
+          .getAllByRole("menuitem")
+          .map((i) => i.firstChild!.textContent),
+      ).toEqual(["Set as default", "Move", "Delete"]);
+    }
+    expect(reasonFor("agent Opus", "Set as default")).toBe("Already the default");
+    expect(reasonFor("agent Opus", "Move")).toBe("No other Claude Code provider");
+    expect(reasonFor("agent Opus", "Delete")).toBe("Set another default first");
+    expect(reasonFor("agent Sonnet", "Set as default")).toBeNull();
+    expect(reasonFor("agent Sonnet", "Delete")).toBeNull();
+    expect(reasonFor("provider Claude", "Delete")).toBe("Move or delete its agents first");
+    expect(reasonFor("provider Codex", "Delete")).toBeNull();
   });
 
   test("a move shows what changes, and shows it again when it is refused as out of date", async () => {
     const calls = serve([provider("p-1", "Claude"), provider("p-2", "Other")], true);
     await renderPage();
 
-    fireEvent.click(button("Sonnet", "Move"));
+    fireEvent.click(item("agent Sonnet", "Move"));
     const dialog = screen.getByRole("dialog", { name: "Move agent" });
     await within(dialog).findByText("Nothing changes for this agent.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
@@ -114,7 +126,7 @@ describe("AI Providers: moving and deleting", () => {
     const calls = serve([provider("p-1", "Claude")]);
     await renderPage();
 
-    fireEvent.click(button("Sonnet", "Delete"));
+    fireEvent.click(item("agent Sonnet", "Delete"));
     const dialog = await screen.findByRole("dialog", { name: "Delete agent" });
     await within(dialog).findByText("Schedules: Nightly");
     expect(dialog.textContent).toContain("Overrides unchecked");
@@ -133,10 +145,8 @@ describe("AI Providers: moving and deleting", () => {
     ]);
     await renderPage();
 
-    expect(reasonFor(button("Sonnet", "Delete"))).toBe("Delete: a run or chat turn is using it.");
-    const card = screen.getByRole("region", { name: "Empty" });
-    const deleteProvider = within(card).getByRole("button", { name: "Delete" });
-    expect(reasonFor(deleteProvider)).toBe("Delete: a run or chat turn is still using it.");
+    expect(reasonFor("agent Sonnet", "Delete")).toBe("A run or chat turn is using it");
+    expect(reasonFor("provider Empty", "Delete")).toBe("A run or chat turn is using it");
   });
 
   test("Delete comes back once a run has ended, and the reading stops", async () => {
@@ -146,25 +156,24 @@ describe("AI Providers: moving and deleting", () => {
     const calls = serve(providers, false, agents);
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const reads = () => calls.filter((c) => c.method === "GET").length;
-    const deleteProvider = () =>
-      within(screen.getByRole("region", { name: "Empty" })).getByRole("button", {
-        name: "Delete",
-      }) as HTMLButtonElement;
     render(
       <MemoryRouter>
         <AiProviders />
       </MemoryRouter>,
     );
     await pass(0);
-    expect(button("Sonnet", "Delete").disabled).toBe(true);
-    expect(deleteProvider().disabled).toBe(true);
+    // Both menus stay open over the reads that follow.
+    fireEvent.click(screen.getByRole("button", { name: "More actions for agent Sonnet" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions for provider Empty" }));
+    expect(reasonFor("agent Sonnet", "Delete")).not.toBeNull();
+    expect(reasonFor("provider Empty", "Delete")).not.toBeNull();
 
     providers[1] = provider("p-2", "Empty");
     agents[1] = sonnet;
     await pass(5000);
 
-    expect(button("Sonnet", "Delete").disabled).toBe(false);
-    expect(deleteProvider().disabled).toBe(false);
+    expect(reasonFor("agent Sonnet", "Delete")).toBeNull();
+    expect(reasonFor("provider Empty", "Delete")).toBeNull();
     const after = reads();
     await pass(60_000);
     expect(reads()).toBe(after);
@@ -198,7 +207,7 @@ describe("AI Providers: moving and deleting", () => {
       </MemoryRouter>,
     );
     await act(() => vi.advanceTimersByTimeAsync(0));
-    fireEvent.click(button("Sonnet", "Move"));
+    fireEvent.click(item("agent Sonnet", "Move"));
     await act(() => vi.advanceTimersByTimeAsync(0));
 
     providers.splice(1, 1);
@@ -226,13 +235,13 @@ describe("AI Providers: moving and deleting", () => {
     ]);
     await renderPage();
 
-    fireEvent.click(button("Sonnet", "Delete"));
+    fireEvent.click(item("agent Sonnet", "Delete"));
     const first = screen.getByRole("dialog", { name: "Delete agent" });
     expect(
       (within(first).getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     fireEvent.click(within(first).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(button("Haiku", "Delete"));
+    fireEvent.click(item("agent Haiku", "Delete"));
     await act(async () => usage.get("a-3")!());
     await act(async () => usage.get("a-2")!());
 
@@ -255,7 +264,7 @@ describe("AI Providers: moving and deleting", () => {
     serve([provider("p-1", "Claude"), provider("p-2", "Second"), provider("p-3", "Third")]);
     await renderPage();
 
-    fireEvent.click(button("Sonnet", "Move"));
+    fireEvent.click(item("agent Sonnet", "Move"));
     const dialog = screen.getByRole("dialog", { name: "Move agent" });
     const picker = within(dialog).getByRole("combobox");
     fireEvent.change(picker, { target: { value: "p-2" } });
@@ -274,8 +283,7 @@ describe("AI Providers: moving and deleting", () => {
     const calls = serve([provider("p-1", "Claude"), provider("p-2", "Empty")]);
     await renderPage();
 
-    const card = screen.getByRole("region", { name: "Empty" });
-    fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
+    fireEvent.click(item("provider Empty", "Delete"));
     const dialog = screen.getByRole("dialog", { name: "Delete provider" });
     expect(dialog.textContent).toContain("stored token");
     expect(dialog.textContent).toContain("network rules are removed");

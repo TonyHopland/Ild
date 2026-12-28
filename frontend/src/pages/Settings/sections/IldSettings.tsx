@@ -212,7 +212,7 @@ export default function IldSettings() {
           <span className="settings-row-label">{version ? `v${version}-beta` : "—"}</span>
         </SettingRow>
         <SettingRow
-          label="Integrated Loop Dashboard"
+          label="ILD (In-Loop Development)"
           help="A tool for managing work items and automation loops."
         />
       </section>
