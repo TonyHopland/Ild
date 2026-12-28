@@ -142,7 +142,7 @@ const cardOf = (rationale: string) =>
   within(action()).getByText(rationale).closest(".proposal-card") as HTMLElement;
 
 describe("human input suggestions in the Action tab", () => {
-  test("answers from a run and a chat to the open question can be decided, and one for a question of another run is shown but cannot", async () => {
+  test("answers from a run and a chat to the open question can be decided, and ones for a question this run has left or another run asked are shown but cannot", async () => {
     mockServices();
     stubSuggestions([
       suggestion("From a loop run"),
@@ -152,6 +152,7 @@ describe("human input suggestions in the Action tab", () => {
         createdByLoopRunId: null,
         createdByChatSessionId: "chat-1",
       }),
+      suggestion("For a question already answered", { runNodeId: "exec-0" }),
       suggestion("About an earlier run", { runId: "run-0", runNodeId: "exec-0" }),
     ]);
 
@@ -164,6 +165,8 @@ describe("human input suggestions in the Action tab", () => {
     expect(approveOn("From a chat")).toBeTruthy();
     expect(cardOf("From a chat").textContent).toContain("No comment");
     expect(cardOf("From a chat").textContent).toContain("Rework");
+    expect(cardOf("For a question already answered")).toBeTruthy();
+    expect(approveOn("For a question already answered")).toBeNull();
     expect(cardOf("About an earlier run")).toBeTruthy();
     expect(approveOn("About an earlier run")).toBeNull();
   });
