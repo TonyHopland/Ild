@@ -2579,7 +2579,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             if (second is null && request == start)
             {
                 second = Task.Run(() => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "second"), _run), ct), ct);
-                await Task.WhenAny(secondRefused.Task, second);
+                await Task.WhenAny(secondRefused.Task, second).WaitAsync(TestLimits.Wait, ct);
             }
             else if (second is not null)
             {
