@@ -163,12 +163,12 @@ export const CreateWorkItem: Story = {
         tags: ["Backend"],
         dependencies: ["wi-4"],
         branchNameOverride: "feature/report",
-        baseBranchOverride: "main",
+        baseBranchOverride: "next",
         rationale: "The team asked for it.",
       },
     }),
     repositories: {
-      repositories: [{ id: "repo-1", name: "ild-core" } as Repository],
+      repositories: [{ id: "repo-1", name: "ild-core", defaultBranch: "main" } as Repository],
       loaded: true,
       failed: false,
     },
@@ -179,6 +179,22 @@ export const CreateWorkItemWithRepositoriesUnread: Story = {
   args: {
     ...CreateWorkItem.args,
     repositories: { repositories: [], loaded: false, failed: true },
+  },
+};
+
+export const CreateWorkItemWithOnlyABaseBranch: Story = {
+  args: {
+    ...CreateWorkItem.args,
+    request: makeRequest({
+      kind: "createWorkItem",
+      payload: {
+        title: "Add a report",
+        description: "Weekly numbers for the team.",
+        repositoryId: "repo-1",
+        baseBranchOverride:
+          "release/2026-12-weekly-reporting-for-the-whole-team-and-its-neighbours",
+      },
+    }),
   },
 };
 
