@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
 - **Resuming a halted run starts it even when the WorkItem Server does not answer at that moment.**
 - **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**

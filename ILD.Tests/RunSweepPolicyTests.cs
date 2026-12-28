@@ -51,7 +51,7 @@ public class RunSweepPolicyTests
         Assert.Equal("not-an-id", leftover.Location);
         Assert.Null(leftover.Target);
         Assert.False(await host.DeleteLeftoverAsync(leftover, Ct));
-        Assert.Empty(host.RunsDeleted);
+        Assert.Empty(host.RunsRemoved);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class RunSweepPolicyTests
         var leftovers = await host.ListLeftoversAsync(None, Ct);
 
         Assert.Equal(
-            [new LeftoverTarget.SideEnvironment(forgottenSignIn, false), new LeftoverTarget.SideEnvironment(forgottenInstaller, true)],
+            [new LeftoverTarget.SideEnvironment(forgottenSignIn), new LeftoverTarget.SideEnvironment(forgottenInstaller)],
             leftovers.Select(l => l.Target));
     }
 
@@ -95,11 +95,11 @@ public class RunSweepPolicyTests
         var host = new InMemoryRunHost();
 
         Assert.True(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", Id(run)) { Target = new LeftoverTarget.Run(run) }, Ct));
-        Assert.True(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", "a") { Target = new LeftoverTarget.SideEnvironment("a", IsInstaller: true) }, Ct));
+        Assert.True(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", "a") { Target = new LeftoverTarget.SideEnvironment("a") }, Ct));
         Assert.True(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", "b") { Target = new LeftoverTarget.OpenRoute("b") }, Ct));
 
-        Assert.Equal([run], host.RunsDeleted);
-        Assert.Equal([("a", true)], host.SideEnvironmentsDeleted);
+        Assert.Equal([run], host.RunsRemoved);
+        Assert.Equal(["a"], host.HelpersRemoved);
         Assert.Equal(["b"], host.OpenRoutesDeleted);
     }
 
@@ -115,8 +115,8 @@ public class RunSweepPolicyTests
             Assert.True(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", location), Ct));
         Assert.False(await host.DeleteLeftoverAsync(new RunLeftover("in-memory", "nothing of ours"), Ct));
 
-        Assert.Equal([run], host.RunsDeleted);
-        Assert.Equal([(signIn, false), (installer, true)], host.SideEnvironmentsDeleted);
+        Assert.Equal([run], host.RunsRemoved);
+        Assert.Equal([signIn, installer], host.HelpersRemoved);
         Assert.Equal(["route"], host.OpenRoutesDeleted);
     }
 

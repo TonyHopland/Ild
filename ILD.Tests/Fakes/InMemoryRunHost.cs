@@ -50,9 +50,9 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
     public HashSet<Guid> Ready { get; } = [];
     public List<Guid> Made { get; } = [];
     public List<Guid> Undone { get; } = [];
-    public List<Guid> Removed { get; } = [];
+    public List<Guid> RunsRemoved { get; } = [];
     public List<string> SignInsStarted { get; } = [];
-    public List<string> SignInsRemoved { get; } = [];
+    public List<string> HelpersRemoved { get; } = [];
     public int ChatsMade { get; private set; }
     public int ChatsRemoved { get; private set; }
 
@@ -106,22 +106,25 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
         });
     }
 
-    protected override Task RemoveRunAsync(Guid run, CancellationToken ct)
+    protected override Task<bool> RemoveRunAsync(Guid run, CancellationToken ct)
     {
-        Removed.Add(run);
-        return Task.CompletedTask;
+        if (EngineFails) throw new EngineDownException();
+        if (RunStays) return Task.FromResult(false);
+        RunsRemoved.Add(run);
+        return Task.FromResult(true);
+    }
+
+    protected override Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct)
+    {
+        if (EngineFails) throw new EngineDownException();
+        HelpersRemoved.Add(name);
+        return Task.FromResult(true);
     }
 
     protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct)
     {
         SignInsStarted.Add(name);
         return SignInFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
-    }
-
-    protected override Task RemoveSignInAsync(string name)
-    {
-        SignInsRemoved.Add(name);
-        return Task.CompletedTask;
     }
 
     /// <summary>Whether this host keeps chats in its chat container, as a Docker or Kubernetes host does.</summary>
@@ -172,7 +175,6 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
     protected override string ToolZoneName(RunToolMount zone) => zone.Zone.ToString();
     protected override Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
     protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => Task.CompletedTask;
-    protected override Task RemoveToolInstallerAsync(string name) => Task.CompletedTask;
     protected override IDirectRouteEngine DirectRouteEngine => this;
     Task IDirectRouteEngine.OpenAsync(ExecOwner owner, CancellationToken ct) => Task.CompletedTask;
     Task IDirectRouteEngine.CloseAsync(ExecOwner owner, CancellationToken ct) => Task.CompletedTask;
@@ -187,8 +189,6 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
     public HashSet<string> OpenRouteNames { get; } = [];
 
     /// <summary>What the engine is asked to delete, by what it was handed.</summary>
-    public List<Guid> RunsDeleted { get; } = [];
-    public List<(string Name, bool IsInstaller)> SideEnvironmentsDeleted { get; } = [];
     public List<string> OpenRoutesDeleted { get; } = [];
 
     /// <summary>What a delete does instead of deleting: an engine failure, or a run whose pod is still there.</summary>
@@ -200,21 +200,6 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
 
     protected override Task<SweepFacts> FindLeftoverFactsAsync(CancellationToken ct)
         => EngineFails ? throw new EngineDownException() : Task.FromResult(Facts);
-
-    protected override Task<bool> DeleteRunAsync(Guid run, CancellationToken ct)
-    {
-        if (EngineFails) throw new EngineDownException();
-        if (RunStays) return Task.FromResult(false);
-        RunsDeleted.Add(run);
-        return Task.FromResult(true);
-    }
-
-    protected override Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
-    {
-        if (EngineFails) throw new EngineDownException();
-        SideEnvironmentsDeleted.Add((name, isInstaller));
-        return Task.FromResult(true);
-    }
 
     protected override Task DeleteOpenRouteAsync(string name, CancellationToken ct)
     {

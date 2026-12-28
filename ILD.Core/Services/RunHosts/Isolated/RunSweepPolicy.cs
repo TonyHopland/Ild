@@ -7,7 +7,7 @@ public abstract record LeftoverTarget
     public sealed record Run(Guid Id) : LeftoverTarget;
 
     /// <summary>A sign-in or toolchain installer ILD no longer has open, with what it was given (an installer's network or policy).</summary>
-    public sealed record SideEnvironment(string Name, bool IsInstaller) : LeftoverTarget;
+    public sealed record SideEnvironment(string Name) : LeftoverTarget;
 
     /// <summary>The network or NetworkPolicy of a direct route (network mode Off) nothing uses any more.</summary>
     public sealed record OpenRoute(string Name) : LeftoverTarget;
@@ -45,7 +45,7 @@ public static class RunSweepPolicy
         foreach (var side in facts.SideEnvironments)
             if (side.Role is RunPaths.SignInRole or RunPaths.ToolsRole && !openSideEnvironments.Contains(side.Name)
                 && leftovers.All(l => l.Location != side.Name))
-                leftovers.Add(new RunLeftover(kind, side.Name) { Target = new LeftoverTarget.SideEnvironment(side.Name, side.Role == RunPaths.ToolsRole) });
+                leftovers.Add(new RunLeftover(kind, side.Name) { Target = new LeftoverTarget.SideEnvironment(side.Name) });
         foreach (var route in facts.OpenRoutes)
             if (route.Unused && leftovers.All(l => l.Location != route.Name))
                 leftovers.Add(new RunLeftover(kind, route.Name) { Target = new LeftoverTarget.OpenRoute(route.Name) });
@@ -60,10 +60,8 @@ public static class RunSweepPolicy
     {
         if (leftover.Target is { } target) return target;
         var location = leftover.Location;
-        if (location.StartsWith(RunNames.SignInPrefix, StringComparison.Ordinal))
-            return new LeftoverTarget.SideEnvironment(location, IsInstaller: false);
-        if (location.StartsWith(RunNames.InstallerPrefix, StringComparison.Ordinal))
-            return new LeftoverTarget.SideEnvironment(location, IsInstaller: true);
+        if (location.StartsWith(RunNames.SignInPrefix, StringComparison.Ordinal) || location.StartsWith(RunNames.InstallerPrefix, StringComparison.Ordinal))
+            return new LeftoverTarget.SideEnvironment(location);
         if (isOpenRoute(location)) return new LeftoverTarget.OpenRoute(location);
         return Guid.TryParseExact(location, "N", out var id) ? new LeftoverTarget.Run(id) : null;
     }

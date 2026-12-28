@@ -1959,6 +1959,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Equal(AgentIsolation.EgressNoProxy, EnvOf(config, "no_proxy"));
 
         // Gone with its installer, and ILD is off it.
+        Assert.Contains(network!, _api.DeletedWithVolumes);
         Assert.Contains($"networks/{network}", _api.Deleted);
         Assert.DoesNotContain(network!, _api.Networks());
         Assert.DoesNotContain(network!, _api.NetworksOf("ild-main"));

@@ -309,11 +309,14 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         await _host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
         await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
         var signInPod = SignInPod();
+        var violations = GuardPolicies();
 
         await _host.ShutdownAsync(ct);
 
         Assert.Contains($"pods/{RunNames.Chat(Instance)}", _api.Deleted);
         Assert.Contains($"pods/{signInPod}", _api.Deleted);
+        Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", signInPod));
+        Assert.Empty(violations);
         Assert.DoesNotContain($"pods/{Name(_run)}", _api.Deleted);
     }
 
@@ -1049,24 +1052,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
     }
 
     [Fact]
-    public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_policies_go_only_after_that()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
-        var env = await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
-        _api.Get<V1Pod>("pods", Name(_run))!.Metadata.DeletionTimestamp = DateTime.UtcNow;
-        var violations = GuardPolicies();
-        _api.Deleted.Clear();
-
-        await host.DeleteAsync(env, ct);
-
-        Assert.Equal([$"pods/{Name(_run)}", $"pods/{Name(_run)}", $"configmaps/{Name(_run)}"], _api.Deleted);
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
-    }
-
-    [Fact]
-    public async Task The_leftover_sweep_deletes_a_runs_policies_only_after_its_pod_is_gone()
+    public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_runs_policies_go_only_after_that()
     {
         var ct = TestContext.Current.CancellationToken;
         var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
@@ -1079,6 +1065,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.True(await host.DeleteLeftoverAsync(new RunLeftover(KubernetesRunHost.RunLeftoverKind, dead.ToString("N")), ct));
 
         Assert.Empty(_api.Names("pods"));
+        Assert.Equal(2, _api.Deleted.Count(d => d == $"pods/{Name(dead)}"));
         Assert.Empty(_api.Names("networkpolicies"));
         Assert.Contains($"networkpolicies/{Name(dead)}", _api.Deleted);
         Assert.Empty(violations);
@@ -1098,7 +1085,24 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
     }
 
     [Fact]
-    public async Task A_sign_in_pod_has_an_egress_policy_made_before_it_and_deleted_only_after_it_is_gone()
+    public async Task An_api_error_removing_an_installer_pod_leaves_it_and_its_policy_to_the_sweep_and_fails_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")]);
+        AnswerInstallers(AgentNodeLine, PiLine, NodeLine);
+        _api.BeforeDelete = what => what.StartsWith("pods/ild-tools-", StringComparison.Ordinal)
+            ? throw new InvalidOperationException("the API server fails")
+            : Task.CompletedTask;
+
+        await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
+
+        var pod = Assert.Single(_installerPods.Keys);
+        Assert.NotNull(_api.Get<V1NetworkPolicy>("networkpolicies", pod));
+        Assert.Equal(pod, Assert.Single(await host.ListLeftoversAsync(new HashSet<Guid> { _run }, ct)).Location);
+    }
+
+    [Fact]
+    public async Task A_sign_in_pod_has_an_egress_policy_made_before_it()
     {
         _api.OnExec = async e =>
         {
@@ -1106,9 +1110,8 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
             if (!e.Tty) await e.ExitAsync(0);
         };
         var ct = TestContext.Current.CancellationToken;
-        var violations = GuardPolicies();
 
-        var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
+        await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
         var pod = SignInPod();
         var policy = _api.Get<V1NetworkPolicy>("networkpolicies", pod)!;
         Assert.True(_api.Created.IndexOf($"networkpolicies/{pod}") < _api.Created.IndexOf($"pods/{pod}"));
@@ -1116,30 +1119,6 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Empty(policy.Spec.Ingress);
         Assert.Empty(Assert.Single(policy.Spec.Egress).To ?? []);
         Assert.Equal(_api.Get<V1Pod>("pods", pod)!.Metadata.Labels["ild/signin"], policy.Spec.PodSelector.MatchLabels["ild/signin"]);
-
-        await signIn.DisposeAsync();
-
-        Assert.Empty(_api.Names("pods"));
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
-    }
-
-    [Fact]
-    public async Task Shutdown_deletes_a_sign_in_pods_policy_after_the_pod()
-    {
-        _api.OnExec = async e =>
-        {
-            if (e.WantsStdin && !e.Tty) await e.ReadStdinToEndAsync();
-            if (!e.Tty) await e.ExitAsync(0);
-        };
-        var ct = TestContext.Current.CancellationToken;
-        await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
-        var violations = GuardPolicies();
-
-        await _host.ShutdownAsync(ct);
-
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
     }
 
     [Fact]
