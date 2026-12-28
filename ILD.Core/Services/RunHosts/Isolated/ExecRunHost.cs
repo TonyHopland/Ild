@@ -1312,60 +1312,23 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     internal async Task<IRunProcess> StartResolvedAsync(RunCommand command, RunHolder holder, CancellationToken ct)
     {
         var owner = holder.ToExecOwner();
-
-        // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
-        // of mode Off needs any more is taken away.
-        var direct = command.NetworkMode == ILD.Data.Enums.NetworkMode.Off;
-        if (!direct)
+        var psi = command.Start;
+        await using var launch = await PrepareLaunchAsync(command, owner, onProxied: () =>
         {
-            await Routes.CloseIfUnusedAsync(owner, ct);
             if (owner.Chat && Probe is { } probe && !probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope))
                 _ = ProbeChatAsync(owner, probe);
-            return await StartRoutedAsync(command, owner, hold: null, ct);
-        }
-
-        // The process owns the count once it runs.
-        var hold = await Routes.OpenForProcessAsync(owner, ct);
-        try
-        {
-            return await StartRoutedAsync(command, owner, hold, ct);
-        }
-        catch
-        {
-            hold.Dispose();
-            throw;
-        }
-    }
-
-    private async Task<IRunProcess> StartRoutedAsync(RunCommand command, ExecOwner owner, RouteHold? hold, CancellationToken ct)
-    {
-        var direct = hold is not null;
-        var psi = command.Start;
-        await SyncForwardsAsync(owner, ct);
-        var (fileName, arguments) = (psi.FileName, psi.ArgumentList.ToList());
-        var merged = await EnvironmentForAsync(command, owner, ct);
-        if (command.AsAgent && Path.IsPathRooted(fileName)) fileName = Path.GetFileName(fileName);
-        (arguments, var environment, var readOnce, var pathPrefix) = await StageAgentFilesAsync(owner, command, arguments, merged, ct);
-        if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
+        }, ct);
+        var (hold, readOnce) = (launch.Hold, launch.ReadOnce);
 
         var directory = string.IsNullOrEmpty(psi.WorkingDirectory) ? RunPaths.WorkingDirectory(owner.Id) : psi.WorkingDirectory;
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
         // A process launched in mode Off is told by its name.
-        var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(direct ? OffPrefix : "")}{Guid.NewGuid():N}";
-        IExecStream exec;
-        try
-        {
-            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, environment, ct);
-            var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, pathPrefix, fileName };
-            wrapped.AddRange(arguments);
-            exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
-        }
-        catch
-        {
-            await RemoveStagedAsync(owner, readOnce);
-            throw;
-        }
-        return new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
+        var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(hold is not null ? OffPrefix : "")}{Guid.NewGuid():N}";
+        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, launch.Environment, ct);
+        var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, launch.PathPrefix, launch.FileName };
+        wrapped.AddRange(launch.Arguments);
+        var exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        var process = new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
             readOnce.Count == 0 ? null : () => RemoveStagedAsync(owner, readOnce),
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct),
             hold is null ? null : () =>
@@ -1373,6 +1336,60 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
                 try { hold.Dispose(); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's direct route could not be released in the run's {Noun}", Noun); }
             });
+        launch.HandOver();
+        return process;
+    }
+
+    // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
+    // of mode Off needs any more is taken away. The process owns the count once it runs.
+    private async Task<RouteHold?> TakeRouteAsync(ExecOwner owner, ILD.Data.Enums.NetworkMode mode, CancellationToken ct)
+    {
+        if (mode == ILD.Data.Enums.NetworkMode.Off) return await Routes.OpenForProcessAsync(owner, ct);
+        await Routes.CloseIfUnusedAsync(owner, ct);
+        return null;
+    }
+
+    private async Task<PreparedLaunch> PrepareLaunchAsync(RunCommand command, ExecOwner owner, Action? onProxied, CancellationToken ct)
+    {
+        var launch = new PreparedLaunch(this, owner, await TakeRouteAsync(owner, command.NetworkMode, ct));
+        try
+        {
+            if (launch.Hold is null) onProxied?.Invoke();
+            var psi = command.Start;
+            await SyncForwardsAsync(owner, ct);
+            var merged = await EnvironmentForAsync(command, owner, ct);
+            launch.FileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
+            (launch.Arguments, launch.Environment, launch.ReadOnce, launch.PathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
+            if (command.AsAgent && !owner.Chat) launch.PathPrefix = WithAddedAgents(launch.PathPrefix, owner.Id);
+            return launch;
+        }
+        catch
+        {
+            await launch.DisposeAsync();
+            throw;
+        }
+    }
+
+    // Owns the route and the read-once files until the process or terminal that was started takes them over.
+    private sealed class PreparedLaunch(ExecRunHost host, ExecOwner owner, RouteHold? hold) : IAsyncDisposable
+    {
+        private bool _handedOver;
+
+        public RouteHold? Hold => hold;
+        public string FileName { get; set; } = "";
+        public List<string> Arguments { get; set; } = [];
+        public Dictionary<string, string> Environment { get; set; } = [];
+        public IReadOnlyList<string> ReadOnce { get; set; } = [];
+        public string PathPrefix { get; set; } = "";
+
+        public void HandOver() => _handedOver = true;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_handedOver) return;
+            await host.RemoveStagedAsync(owner, ReadOnce);
+            hold?.Dispose();
+        }
     }
 
     // A cleanup on a pod that does not answer must not hold up what ended.
@@ -1557,9 +1574,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var readOnce = command.FilesReadOnce.Where(staged.ContainsKey).Select(file => staged[file]).Distinct(StringComparer.Ordinal).ToList();
         foreach (var (local, remote) in staged.DistinctBy(e => e.Value))
         {
-            await using var content = File.OpenRead(local);
             try
             {
+                await using var content = File.OpenRead(local);
                 await WriteFileInRunAsync(owner, remote, content, readOnly: true, ct, executable: executables.Contains(Path.GetFullPath(local)));
             }
             catch
@@ -1611,11 +1628,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
-        RouteHold? hold = null;
-        if (mode == ILD.Data.Enums.NetworkMode.Off)
-            hold = await Routes.OpenForProcessAsync(owner, ct);
-        else
-            await Routes.CloseIfUnusedAsync(owner, ct);
+        var hold = await TakeRouteAsync(owner, mode, ct);
         try
         {
             var caller = CommandEnvironment.Of(options.Environment);
@@ -1643,44 +1656,21 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var owner = holder.ToExecOwner();
 
         // The route as StartCommandAsync takes it, held until the terminal ends.
-        RouteHold? hold = null;
-        if (command.NetworkMode == ILD.Data.Enums.NetworkMode.Off)
-            hold = await Routes.OpenForProcessAsync(owner, ct);
-        else
-            await Routes.CloseIfUnusedAsync(owner, ct);
-        try
+        await using var launch = await PrepareLaunchAsync(command, owner, onProxied: null, ct);
+        var (environment, readOnce) = (launch.Environment, launch.ReadOnce);
+        environment.TryAdd("TERM", "xterm-256color");
+        // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
+        // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
+        var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+        environment[AgentTerminalMark.Variable] = session;
+        var pty = await OpenPtyAsync(owner, command.Start.WorkingDirectory, session, environment, launch.PathPrefix, launch.FileName, launch.Arguments, launch.Hold, cols, rows, ct);
+        var terminal = new AgentTerminal(pty, async () =>
         {
-            var psi = command.Start;
-            await SyncForwardsAsync(owner, ct);
-            var fileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
-            var merged = await EnvironmentForAsync(command, owner, ct);
-            var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
-            environment.TryAdd("TERM", "xterm-256color");
-            if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
-            try
-            {
-                // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
-                // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
-                var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
-                environment[AgentTerminalMark.Variable] = session;
-                var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
-                return new AgentTerminal(pty, async () =>
-                {
-                    try { await pty.EndAsync(); }
-                    finally { await RemoveStagedAsync(owner, readOnce); }
-                });
-            }
-            catch
-            {
-                await RemoveStagedAsync(owner, readOnce);
-                throw;
-            }
-        }
-        catch
-        {
-            hold?.Dispose();
-            throw;
-        }
+            try { await pty.EndAsync(); }
+            finally { await RemoveStagedAsync(owner, readOnce); }
+        });
+        launch.HandOver();
+        return terminal;
     }
 
     // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
