@@ -65,8 +65,8 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
             container.Env.Where(e => e.Name.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || e.Name.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal))
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
-    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
-        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null)
+        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -1090,21 +1090,34 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Empty(violations);
     }
 
-    [Fact]
-    public async Task An_api_error_removing_an_installer_pod_leaves_it_and_its_policy_to_the_sweep_and_fails_nothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_removal_of_an_installer_pod_leaves_it_and_its_policy_to_the_sweep_and_fails_nothing(bool timesOut)
     {
         var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")]);
+        var client = timesOut ? new k8s.Kubernetes(new k8s.KubernetesClientConfiguration { Host = _api.Address }, new InstallerDeleteTimesOut()) : null;
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")], client: client);
         AnswerInstallers(AgentNodeLine, PiLine, NodeLine);
-        _api.BeforeDelete = what => what.StartsWith("pods/ild-tools-", StringComparison.Ordinal)
-            ? throw new InvalidOperationException("the API server fails")
-            : Task.CompletedTask;
+        if (!timesOut)
+            _api.BeforeDelete = what => what.StartsWith("pods/ild-tools-", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("the API server fails")
+                : Task.CompletedTask;
 
         await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
 
         var pod = Assert.Single(_installerPods.Keys);
         Assert.NotNull(_api.Get<V1NetworkPolicy>("networkpolicies", pod));
         Assert.Equal(pod, Assert.Single(await host.ListLeftoversAsync(new HashSet<Guid> { _run }, ct)).Location);
+    }
+
+    // What the client throws when the API server does not answer a delete within its timeout.
+    private sealed class InstallerDeleteTimesOut : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath.Contains("/pods/ild-tools-", StringComparison.Ordinal)
+                ? throw new TaskCanceledException("the request timed out")
+                : base.SendAsync(request, cancellationToken);
     }
 
     [Fact]

@@ -705,14 +705,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// </summary>
     protected abstract Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct);
 
-    private async Task<bool> RemoveOrLeaveToSweepAsync(string what, Func<Task<bool>> remove)
+    private async Task<bool> RemoveOrLeaveToSweepAsync(string what, Func<Task<bool>> remove, CancellationToken ct = default)
     {
         try
         {
             if (await remove()) return true;
             LogStillThere(what);
         }
-        catch (Exception ex) when (IsEngineFailure(ex))
+        // A request that timed out throws as a cancellation does, though nobody asked for one.
+        catch (Exception ex) when (IsEngineFailure(ex) || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             Logger?.LogWarning(ex, "Could not remove {What} from the {Noun} host; the next sweep tries again", what, Noun);
         }
@@ -1860,7 +1861,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             throw new ArgumentException($"unknown leftover kind '{leftover.Kind}'", nameof(leftover));
         if (RunSweepPolicy.TargetOf(leftover, IsOpenRoute) is not { } target)
             return false;
-        return await RemoveOrLeaveToSweepAsync($"the leftover {leftover.Location}", () => DeleteTargetAsync(target, ct));
+        return await RemoveOrLeaveToSweepAsync($"the leftover {leftover.Location}", () => DeleteTargetAsync(target, ct), ct);
     }
 
     private async Task<bool> DeleteTargetAsync(LeftoverTarget target, CancellationToken ct)
