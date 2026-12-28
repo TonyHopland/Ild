@@ -356,7 +356,8 @@ public sealed class TwoIldsOneBoardTests : IAsyncLifetime
                 {
                     var run = await db.LoopRuns.SingleAsync(r => r.Id == runId, Ct);
                     (run.Status, run.HumanFeedbackReason) = (LoopRunStatus.Cancelled, reason);
-                    return await db.SaveChangesAsync(Ct);
+                    await db.SaveChangesAsync(Ct);
+                    return true;
                 }));
             Factory = new ApiFactory(
                 new Dictionary<string, string?> { [InstanceIdentity.NameVariable] = name },

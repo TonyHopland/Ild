@@ -164,6 +164,7 @@ public class RemoteWorkItemStartupReconcilerTests
                   r.CompletedAt ??= DateTime.UtcNow;
                   r.HumanFeedbackReason = reason;
                   await fresh.SaveChangesAsync();
+                  return true;
               });
         return engine;
     }
