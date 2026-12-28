@@ -3,7 +3,9 @@ using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -72,6 +74,28 @@ public class RemoteWorkItemStartupReconcilerTests
         await RunReconcilerAsync(db, recovery, ServerReturns(run.WorkItemId, status: null));
 
         Assert.Equal(LoopRunStatus.Cancelled, FreshStatus(db, run.Id));
+    }
+
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Done, true)]
+    [InlineData(RemoteWorkItemStatus.Done, false)]
+    [InlineData(RemoteWorkItemStatus.Ready, true)]
+    [InlineData(RemoteWorkItemStatus.Ready, false)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task The_log_says_cancelled_only_for_a_run_the_engine_cancelled(RemoteWorkItemStatus? status, bool cancelled)
+    {
+        var (db, run) = SeedRun(LoopRunStatus.Running);
+        using var _ = db;
+        var engine = new Mock<ILoopEngine>();
+        engine.Setup(e => e.EndLostRunAsync(run.Id, It.IsAny<string>(), status)).ReturnsAsync(cancelled);
+        var log = new RecordingLogger<RemoteWorkItemStartupReconciler>();
+
+        await RunReconcilerAsync(db, new Mock<IRecoveryManager>(), ServerReturns(run.WorkItemId, status), engine, log);
+
+        var line = Assert.Single(log.At(LogLevel.Information), l => l.Contains(run.Id.ToString()));
+        Assert.Equal(cancelled, line.Contains("cancelled"));
+        Assert.Equal(!cancelled, line.Contains("had already finished"));
     }
 
     [Fact]
@@ -173,7 +197,8 @@ public class RemoteWorkItemStartupReconcilerTests
         TestDb db,
         Mock<IRecoveryManager> recovery,
         Mock<IWorkItemServerClient> client,
-        Mock<ILoopEngine>? engine = null)
+        Mock<ILoopEngine>? engine = null,
+        ILogger<RemoteWorkItemStartupReconciler>? log = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
@@ -198,7 +223,7 @@ public class RemoteWorkItemStartupReconcilerTests
         var reconciler = new RemoteWorkItemStartupReconciler(
             sp.GetRequiredService<IServiceScopeFactory>(),
             options.Object,
-            NullLogger<RemoteWorkItemStartupReconciler>.Instance);
+            log ?? NullLogger<RemoteWorkItemStartupReconciler>.Instance);
 
         await reconciler.StartAsync(CancellationToken.None);
     }
