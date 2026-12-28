@@ -72,6 +72,9 @@ public sealed record KubernetesRunHostOptions
     /// <summary>The git author and committer identity of the pod, from <see cref="RunHosts.GitIdentity.From"/>.</summary>
     public IReadOnlyDictionary<string, string> GitIdentity { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The telemetry opt-out of the pod, from <see cref="RunHosts.AgentTelemetry.From"/>.</summary>
+    public IReadOnlyDictionary<string, string> AgentTelemetry { get; init; } = new Dictionary<string, string>();
+
     public TimeSpan SweepInterval { get; init; } = TimeSpan.FromMinutes(10);
     /// <summary>How long the chat pod may be idle before the sweep deletes it; zero never deletes it.</summary>
     public TimeSpan ChatIdleTimeout { get; init; } = TimeSpan.FromMinutes(30);
@@ -139,6 +142,7 @@ public sealed record KubernetesRunHostOptions
             SweepInterval = TimeSpan.FromMinutes(PositiveInt(Value(SweepIntervalSetting), SweepIntervalSetting) ?? 10),
             ReadyTimeout = TimeSpan.FromSeconds(PositiveInt(Value(ReadyTimeoutSetting), ReadyTimeoutSetting) ?? 300),
             GitIdentity = RunHosts.GitIdentity.From(setting),
+            AgentTelemetry = RunHosts.AgentTelemetry.From(setting),
             Kubeconfig = Value(KubeconfigSetting),
             IldUrl = ildUrl,
             ChatIdleTimeout = RunHostOptions.ChatIdleTimeoutOf(Value(RunHostOptions.ChatIdleTimeoutSetting)),
