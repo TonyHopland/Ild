@@ -184,7 +184,9 @@ function ToolItem({ tool, onEdit, onInstall, onRemove }: ToolItemProps) {
           {tool.version ? `Version ${tool.version}` : "The installed version"} stays in use.
         </div>
       )}
-      {tool.state === "Failed" && tool.error && <div className="settings-error tool-error">{tool.error}</div>}
+      {tool.state === "Failed" && tool.error && (
+        <div className="settings-error tool-error">{tool.error}</div>
+      )}
       {tool.state === "Failed" && tool.log && (
         <details className="tool-log" open>
           <summary>End of the install log</summary>
