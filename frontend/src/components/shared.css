@@ -883,9 +883,23 @@
   left: 0;
 }
 
-.menu-popover-down {
+.menu-popover-down,
+.menu-popover-auto {
   top: calc(100% + 6px);
   right: 0;
+}
+
+/* Wide enough for a reason on one line, where the screen has room. */
+.menu-popover-auto {
+  /* Over the floating chat button, which would otherwise cover an item of a row low on the page. */
+  z-index: calc(var(--z-chat) + 1);
+  width: max-content;
+  max-width: min(280px, calc(100vw - 32px));
+}
+
+.menu-popover-above {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 .menu-item {
@@ -903,7 +917,7 @@
   cursor: pointer;
 }
 
-.menu-item:hover:not(:disabled) {
+.menu-item:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-3);
 }
 
@@ -914,6 +928,20 @@
 
 .menu-item-danger {
   color: var(--danger-text);
+}
+
+.menu-item[aria-disabled="true"] {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding-block: 6px;
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+
+.menu-reason {
+  font-size: var(--fs-xs);
 }
 
 .menu-separator {

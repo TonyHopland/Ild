@@ -114,7 +114,7 @@ const list: Story["play"] = async ({ canvasElement }) => {
   await fitsWidth(card);
   // The same action is at the same place on every row, whether or not the row can use it.
   const rows = within(card).getAllByRole("group");
-  for (const name of ["Set as default", "Edit", "Configure in CLI", "Move", "Delete"]) {
+  for (const name of ["Edit", "Configure in CLI", /^More actions/]) {
     const lefts = rows.map((row) =>
       Math.round(within(row).getByRole("button", { name }).getBoundingClientRect().left),
     );
@@ -134,18 +134,42 @@ const agentForm: Story["play"] = async ({ canvasElement }) => {
   await fitsWidth(canvasElement.querySelector(".modal-content")!);
 };
 
+/** Chooses an item of an agent row's menu. */
+const choose = async (canvasElement: HTMLElement, agent: string, item: string) => {
+  const canvas = within(canvasElement);
+  const row = await canvas.findByRole("group", { name: agent });
+  await userEvent.click(
+    within(row).getByRole("button", { name: `More actions for agent ${agent}` }),
+  );
+  await userEvent.click(within(row).getByRole("menuitem", { name: item }));
+};
+
+const openMenu: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const row = await canvas.findByRole("group", { name: "Opus" });
+  await userEvent.click(within(row).getByRole("button", { name: "More actions for agent Opus" }));
+  const menu = within(row).getByRole("menu");
+  for (const reason of [
+    "Already the default",
+    "No other Claude Code provider",
+    "Set another default first",
+  ])
+    await expect(within(menu).getByText(reason)).toBeVisible();
+  const { left, right } = menu.getBoundingClientRect();
+  await expect(left).toBeGreaterThanOrEqual(0);
+  await expect(right).toBeLessThanOrEqual(window.innerWidth);
+};
+
 const moveDialog: Story["play"] = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
-  await userEvent.click(within(row).getByRole("button", { name: "Move" }));
+  await choose(canvasElement, "Sonnet with the browser tools", "Move");
   await canvas.findByText("CLI argument added: --effort high");
   await fitsWidth(canvasElement.querySelector(".modal-content")!);
 };
 
 const deleteDialog: Story["play"] = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
-  await userEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  await choose(canvasElement, "Sonnet with the browser tools", "Delete");
   await canvas.findByText("Chats: 3, such as Release notes");
   const dialog = canvasElement.querySelector(".modal-content")!;
   await fitsWidth(dialog);
@@ -157,6 +181,17 @@ const deleteDialog: Story["play"] = async ({ canvasElement }) => {
 export const List: Story = { ...viewport("desktop", 1440, 900), play: list };
 
 export const ListNarrow: Story = { ...viewport("phone", 390, 844), play: list };
+
+/** The default agent's menu. The only other provider is of another type, so it cannot be moved. */
+export const OpenMenu: Story = {
+  ...viewport("desktop", 1440, 900),
+  beforeEach: () => {
+    spyOn(aiProviderService, "getAll").mockResolvedValue([provider]);
+  },
+  play: openMenu,
+};
+
+export const OpenMenuNarrow: Story = { ...OpenMenu, ...viewport("phone", 390, 844) };
 
 export const AgentForm: Story = { ...viewport("desktop", 1440, 900), play: agentForm };
 

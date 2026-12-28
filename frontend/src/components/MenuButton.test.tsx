@@ -61,6 +61,23 @@ describe("MenuButton", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  test("a blocked item is reached by the arrows, says why, and does nothing", () => {
+    const { button, items } = renderMenu([{ label: "Blocked", blockedReason: "Not now" }]);
+    fireEvent.click(button);
+
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    const blocked = screen.getByRole("menuitem", { name: "Blocked" });
+    expect(document.activeElement).toBe(blocked);
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(blocked.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Not now",
+    );
+
+    fireEvent.click(blocked);
+    expect(items[3].onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
   test("two items with the same label are still two items", () => {
     renderMenu([{ label: "First" }]);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
