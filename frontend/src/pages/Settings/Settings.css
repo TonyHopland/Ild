@@ -618,6 +618,11 @@
   margin-top: 0.2rem;
 }
 
+.tool-error {
+  white-space: pre-line;
+  margin-top: 0.2rem;
+}
+
 .tool-log {
   font-size: 0.78rem;
   color: #a0a0b0;
