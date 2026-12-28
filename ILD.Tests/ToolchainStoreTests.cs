@@ -1,0 +1,202 @@
+using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Isolated;
+using ILD.Core.Services.RunHosts.Tools;
+using ILD.Tests.Fakes;
+using Microsoft.Extensions.Logging;
+
+namespace ILD.Tests;
+
+public sealed class ToolchainStoreTests
+{
+    private const string AgentNodeLine = """{"kind":"agentnode","spec":"node@24","version":"24.22.2","path":["/opt/ild-tools/mise/installs/node/24/bin"],"env":{}}""";
+    private const string NodeLine = """{"kind":"tool","spec":"node@20","version":"20.19.1","path":["/opt/ild-toolchains/mise/installs/node/20.19.1/bin"],"env":{}}""";
+    private const string ClaudeLine = """{"kind":"agent","key":"claude-code","version":"2.1.0","path":["/opt/ild-tools/agents/claude-code/2.1.0/wrap"]}""";
+    private const string EmptiedZoneLine = """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""";
+
+    private static readonly RunAgent Claude = new(ManagedAgentCatalog.ClaudeCode, "2.1.0");
+    private static readonly ToolchainStoreSettings Defaults = new(Enabled: true, Refresh: TimeSpan.FromDays(7), MinReleaseAgeDays: 0, Unused: TimeSpan.FromDays(30));
+
+    private readonly Engine _engine = new();
+    private readonly ManualTimeProvider _clock = new();
+    private readonly RecordingLogger _log = new();
+
+    // Every command run in an installer, and what each is answered with.
+    private readonly List<(ToolInstaller Installer, IReadOnlyList<string> Command)> _runs = [];
+    private Func<IReadOnlyList<string>, Task<RunHostOutput>> _answer = _ => Answer(AgentNodeLine, ClaudeLine);
+
+    private static Task<RunHostOutput> Answer(params string[] lines) => Task.FromResult(new RunHostOutput(0, string.Join('\n', lines) + "\n", ""));
+
+    private ToolchainStore NewStore(ToolchainStoreSettings? settings = null)
+        => new(_engine, settings ?? Defaults, (installer, command, _, _) =>
+        {
+            lock (_runs) _runs.Add((installer, command));
+            return _answer(command);
+        }, _ => [], _clock, refusals: null, _log);
+
+    private static Task<RunToolEnvironment?> EnvironmentAsync(ToolchainStore store, params RunTool[] tools)
+        => store.EnvironmentAsync("Run 1", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), [Claude], null, agentsZoneAlways: false, TestContext.Current.CancellationToken);
+
+    private Task PruneAsync(ToolchainStore store)
+        => store.PruneAsync(new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task Warming_does_not_try_a_set_of_agents_that_failed_again_until_it_changes()
+    {
+        var store = NewStore();
+        var agent = Claude;
+        _answer = _ => Task.FromResult(new RunHostOutput(1, "", ""));
+        Task WarmAsync() => store.WarmAsync(() => [agent], TestContext.Current.CancellationToken);
+
+        await WarmAsync();
+        await WarmAsync();
+        Assert.Single(_runs);
+
+        agent = Claude with { Version = "2.2.0" };
+        await WarmAsync();
+        Assert.Equal(2, _runs.Count);
+    }
+
+    [Fact]
+    public async Task Warming_installs_nothing_when_runs_get_no_toolchains_from_the_store()
+    {
+        var store = NewStore(Defaults with { Enabled = false });
+
+        await store.WarmAsync(() => [Claude], TestContext.Current.CancellationToken);
+
+        Assert.Empty(_runs);
+    }
+
+    [Fact]
+    public async Task What_a_zone_gave_is_given_again_without_an_installer()
+    {
+        var store = NewStore();
+        _answer = _ => Answer(NodeLine, ClaudeLine);
+
+        var first = await EnvironmentAsync(store, new RunTool("node", "20"));
+        var second = await EnvironmentAsync(store, new RunTool("node", "20"));
+
+        Assert.Equal(2, _runs.Count);
+        Assert.Equal(first!.Path, second!.Path);
+        Assert.Equal([RunToolZone.Agents, RunToolZone.Toolchains], second.Zones.Select(z => z.Zone).Order());
+    }
+
+    [Fact]
+    public async Task Installations_run_one_at_a_time()
+    {
+        var store = NewStore();
+        var first = new TaskCompletionSource<RunHostOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _answer = _ => first.Task;
+
+        var agents = store.AddAgentAsync("Run 1", Claude, TestContext.Current.CancellationToken);
+        var newer = store.AddAgentAsync("Run 2", Claude with { Version = "2.2.0" }, TestContext.Current.CancellationToken);
+
+        // The first installer has not ended, so the second is not yet made.
+        Assert.Single(_runs);
+        _answer = _ => Answer(AgentNodeLine, ClaudeLine);
+        first.SetResult(await Answer(AgentNodeLine, ClaudeLine));
+        await Task.WhenAll(agents, newer).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        Assert.Equal(2, _runs.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    // Refresh and pruning both off: another ILD that shares the store may prune it.
+    [InlineData(false)]
+    public async Task A_zone_asked_for_again_after_a_day_is_installed_into_again(bool refreshAndPrune)
+    {
+        var store = NewStore(refreshAndPrune ? Defaults : Defaults with { Refresh = null, Unused = null });
+
+        await EnvironmentAsync(store);
+        _clock.Advance(TimeSpan.FromHours(23));
+        await EnvironmentAsync(store);
+        Assert.Single(_runs);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        await EnvironmentAsync(store);
+        Assert.Equal(2, _runs.Count);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_in_the_installer_is_logged_and_the_zone_still_gives_what_it_has()
+    {
+        var store = NewStore();
+        _answer = async _ => (await Answer(AgentNodeLine, ClaudeLine)) with { StdErr = "ild: could not check what node@24 resolves to now; keeping 24.22.2\n" };
+
+        var environment = await EnvironmentAsync(store);
+
+        Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", environment!.Path);
+        Assert.Contains(_log.Warnings, w => w.Contains("could not check what node@24 resolves to now; keeping 24.22.2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refreshed_toolchain_is_logged_with_both_versions()
+    {
+        var store = NewStore();
+        _answer = _ => Answer("""{"kind":"refreshed","spec":"node@24","from":"24.1.0","to":"24.2.0"}""", AgentNodeLine, ClaudeLine);
+
+        await EnvironmentAsync(store);
+
+        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("moved node@24 from 24.1.0 to 24.2.0; runs already started keep 24.1.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_zone_that_is_not_yet_idle_is_left_with_its_volume()
+    {
+        _engine.RepositoryZones = [Guid.NewGuid()];
+        _answer = _ => Answer();
+
+        await PruneAsync(NewStore());
+
+        Assert.Contains(_runs, r => r.Command.Contains("orphan"));
+        Assert.Empty(_engine.Deleted);
+    }
+
+    [Fact]
+    public async Task Pruning_is_off_with_the_setting_and_logs_what_it_removed_otherwise()
+    {
+        _answer = _ => Answer("""{"kind":"removed","path":"/opt/ild-toolchains/mise/installs/node/20.1.0","bytes":2097152}""");
+        var off = NewStore(Defaults with { Unused = null });
+        Assert.False(off.Prunes);
+        await PruneAsync(off);
+        Assert.Empty(_runs);
+
+        var on = NewStore();
+        Assert.True(on.Prunes);
+        await PruneAsync(on);
+
+        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("Removed /opt/ild-toolchains/mise/installs/node/20.1.0 from the toolchain store (2Mi)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
+    {
+        _engine.RepositoryZones = [Guid.NewGuid(), Guid.NewGuid()];
+        _engine.DeleteFails = true;
+        _answer = command => command.Contains("orphan") ? Answer(EmptiedZoneLine) : Answer();
+
+        await PruneAsync(NewStore());
+
+        Assert.Equal(2, _runs.Count(r => r.Command.Contains("orphan")));
+        Assert.Equal(2, _log.Warnings.Count(w => w.Contains("Could not delete the emptied toolchain store zone", StringComparison.Ordinal)));
+    }
+
+    private sealed class Engine : IToolchainStoreEngine
+    {
+        public IReadOnlyList<Guid> RepositoryZones { get; set; } = [];
+        public List<Guid> Deleted { get; } = [];
+        public bool DeleteFails { get; set; }
+
+        public Task StartInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => throw new NotSupportedException();
+        public string ZoneName(RunToolMount zone) => zone.Zone.ToString();
+        public Task<IReadOnlyList<string>> ActivePathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult(RepositoryZones);
+
+        public Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+        {
+            if (DeleteFails) throw new InvalidOperationException("in use");
+            Deleted.Add(repository);
+            return Task.CompletedTask;
+        }
+    }
+}

@@ -16,7 +16,7 @@ namespace ILD.Core.Services.RunHosts.Kubernetes;
 /// The run host that puts each loop run in a pod of its own, with a volume of its own. The run's ConfigMap owns the pod,
 /// the volume claim and the network policy. A run is taken down pod first: the policies go only once the pod is gone.
 /// </summary>
-public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine
+public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IToolchainStoreEngine
 {
     public const string RunLeftoverKind = "kubernetes-run";
 
@@ -78,8 +78,6 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     protected override string Noun => "pod";
 
     public override bool HostsChats => true;
-
-    protected override bool UsesToolStore => _options.UsesToolStore;
 
     protected override string IldUrl => RunFacingUrl(_options.IldUrl);
 
@@ -352,15 +350,14 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     // -- Toolchains --------------------------------------------------------------
 
-    protected override string ToolZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
+    protected override ToolchainStoreSettings ToolchainSettings
+        => new(_options.UsesToolStore, _options.ToolchainsRefresh, _options.ToolchainsMinReleaseAgeDays, _options.ToolchainsUnused);
 
-    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
+    protected override IToolchainStoreEngine ToolchainEngine => this;
 
-    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
+    string IToolchainStoreEngine.ZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
 
-    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
-
-    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.RepositoriesInUseAsync(CancellationToken ct)
     {
         const string zones = "repo-tools/";
         var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
@@ -375,10 +372,10 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     }
 
     // The repositories' zones are folders of one claim: one installer mounts them all, only to remove those of repositories ILD no longer has and list the rest.
-    protected override bool RepositoryZonesAreOneMount => true;
+    bool IToolchainStoreEngine.RepositoryZonesAreOneMount => true;
 
     // Every pod ILD made in the namespace, whichever ILD's: the claim is shared, so another ILD's runs name paths in it as well.
-    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    async Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct)
     {
         var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
         return RunToolStore.ActivePaths(pods.Items
@@ -388,7 +385,7 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             .Select(e => $"{e.Name}={e.Value}"));
     }
 
-    protected override async Task StartToolInstallerAsync(string name, Guid installer, ToolInstaller toolInstaller, CancellationToken ct)
+    async Task IToolchainStoreEngine.StartInstallerAsync(string name, Guid installer, ToolInstaller toolInstaller, CancellationToken ct)
     {
         // The policy first, so the pod never runs a moment without it.
         await _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.ToolsPolicy(installer), _namespace, cancellationToken: ct);
