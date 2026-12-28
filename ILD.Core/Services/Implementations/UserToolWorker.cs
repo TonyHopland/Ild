@@ -50,16 +50,10 @@ public sealed class UserToolWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (host is not { Enabled: true }) return;
-        var resumed = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (!resumed)
-                {
-                    await ResumeAsync(stoppingToken);
-                    resumed = true;
-                }
                 await PassAsync(stoppingToken);
                 await signal.WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
             }
@@ -73,15 +67,6 @@ public sealed class UserToolWorker(
                 await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
-    }
-
-    /// <summary>Queues again what a stopped ILD left installing.</summary>
-    internal async Task ResumeAsync(CancellationToken ct)
-    {
-        using var scope = scopes.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IUserToolStore>();
-        foreach (var tool in (await store.GetAllAsync(ct)).Where(t => t.State == UserToolState.Installing))
-            await store.ChangeAsync(tool.Id, t => { t.State = UserToolState.Queued; return true; }, ct);
     }
 
     internal async Task PassAsync(CancellationToken ct)
@@ -114,8 +99,9 @@ public sealed class UserToolWorker(
             await InstallAsync(store, tool.Id, ct);
     }
 
+    // One worker installs, so an entry still installing when a pass starts was left so: by a stopped ILD, or an install that threw.
     private bool Due(UserTool tool)
-        => tool.State == UserToolState.Queued
+        => tool.State is UserToolState.Queued or UserToolState.Installing
             || host!.Refresh is { } refresh && (tool.CheckedAt is not { } at || time.GetUtcNow().UtcDateTime - at >= refresh);
 
     private async Task InstallAsync(IUserToolStore store, Guid id, CancellationToken ct)

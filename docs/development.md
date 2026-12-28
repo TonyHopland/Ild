@@ -94,7 +94,8 @@ A story sits next to its component as `Component.stories.tsx` and is also a test
 data. Stub a service in `beforeEach` with `spyOn` from `storybook/test`, and put what must hold, such as "the list scrolls
 and stays in the viewport", in a `play` function. `.storybook/preview.tsx` gives every story the app's providers.
 
-The browser tests use the system Chrome (`CHROME_PATH` where it is not `/usr/bin/google-chrome`); do not run
+The browser tests use the system Chrome: `CHROME_PATH`, else `google-chrome` on `PATH`, else `/usr/bin/google-chrome`. In a run it is
+the [`chrome` tool](configuration.md#chrome) of Settings → Tools. Do not run
 `playwright install`. In a run, start the `storybook` preview profile and open
 `/iframe.html?id=chat-chatsettings--open-over-transcript&viewMode=story` to look at one story.
 

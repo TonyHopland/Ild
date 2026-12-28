@@ -904,9 +904,13 @@ public static class RunToolStore
           if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m" >&2; fi
           real="$(readlink -f "$(mise where "$install")")"
           ln -sfn "${real#"$root"/}" "$root/current"
-          jq -c --arg real "$real" --arg current "$root/current" '
-            def stable: if type == "string" and (. == $real or startswith($real + "/")) then $current + .[($real | length):] else . end;
-            .path |= map(stable) | .env |= map_values(stable) | . + {kind: "userTool"}' "$m"
+          # mise names an install by aliases of its own too (installs/terraform/latest), on PATH and in variables.
+          jq -c --arg current "$root/current" '
+            def stable: if type != "string" then . else . as $value
+              | (first($ARGS.positional[] | select(. as $name | $value == $name or ($value | startswith($name + "/")))) // null) as $name
+              | if $name then $current + .[($name | length):] else . end end;
+            .path |= map(stable) | .env |= map_values(stable) | . + {kind: "userTool"}' "$m" \
+            --args "$real" $(find "${real%/*}" -mindepth 1 -maxdepth 1 -type l -lname "*${real##*/}")
         }
 
         # A tool its own script (ILD_TOOL_SCRIPT) installs into ILD_TOOL_DIR, with its programs in the folder ILD_TOOL_BIN of it.

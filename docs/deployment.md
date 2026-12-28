@@ -605,7 +605,7 @@ CI also builds and pushes these images to GHCR (see [ADR-0012](./adr/0012-ghcr-i
 
 - `ghcr.io/tonyhopland/ild` — ILD plus the bundled MCP server
 - `ghcr.io/tonyhopland/ild-workitem-server` — the WorkItem Server
-- `ghcr.io/tonyhopland/ild-runner` — the slim image of a run's container or pod: an OS, the tools every project uses, Chrome and mise, with no toolchain or agent ([ADR-0035](./adr/0035-run-toolchains.md))
+- `ghcr.io/tonyhopland/ild-runner` — the slim image of a run's container or pod: an OS, the tools every project uses, the libraries a browser needs and mise, with no toolchain, agent or browser ([ADR-0035](./adr/0035-run-toolchains.md))
 
 A project that needs system packages beyond the slim runner (a database client, system libraries a native module links against) builds its own runner image `FROM ghcr.io/tonyhopland/ild-runner` and points `ILD_CONTAINER_RUNNER_IMAGE` or `ILD_K8S_RUNNER_IMAGE` at it. A runner image that carries its own toolchains and agent CLIs, for a cluster without a ReadWriteMany claim, also sets `ILD_RUN_TOOLCHAINS=off`.
 

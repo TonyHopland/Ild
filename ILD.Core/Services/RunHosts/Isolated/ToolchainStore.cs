@@ -72,8 +72,6 @@ internal sealed class ToolchainStore(
     private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _toolsGate = new(1, 1);
     private string? _agentsNotWarmed;
-    // A gate of its own: a large download of a listed tool must not hold up a run that waits for its toolchains.
-    private readonly SemaphoreSlim _userToolGate = new(1, 1);
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _checkedTools = new();
 
     /// <summary>The longest one install of a listed tool may take.</summary>
@@ -191,7 +189,7 @@ internal sealed class ToolchainStore(
     /// <inheritdoc cref="IUserToolHost.InstallAsync"/>
     public async Task<UserToolResult> InstallUserToolAsync(UserToolRequest request, CancellationToken ct)
     {
-        await _userToolGate.WaitAsync(ct);
+        // Not under _toolsGate: a large download of a listed tool must not hold up a run that waits for its toolchains.
         var zone = new RunToolMount(RunToolZone.UserTool, Guid.NewGuid(), request.Name);
         var scope = $"tool-{request.ToolId:N}";
         var installed = false;
@@ -261,7 +259,6 @@ internal sealed class ToolchainStore(
         finally
         {
             if (!installed) await TryDeleteZoneAsync(zone, CancellationToken.None);
-            _userToolGate.Release();
         }
 
         UserToolResult Failed(string why, IReadOnlyList<string> refused)

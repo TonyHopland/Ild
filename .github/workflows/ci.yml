@@ -142,7 +142,7 @@ jobs:
 
   # The runner stage is otherwise built only by publish.yml on a release tag, so
   # a break in the mise package, the self-contained MCP server publish or the
-  # Chrome download would surface only there. Build-only, amd64; arm64 stays
+  # browser libraries would surface only there. Build-only, amd64; arm64 stays
   # release-only. Reads the ild scope for the shared stages but writes its own,
   # so it never overwrites ci-ild.
   runner-image-build:

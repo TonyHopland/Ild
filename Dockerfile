@@ -219,7 +219,7 @@ RUN package="/dotnet-ef-src/dotnet-ef.$DOTNET_EF_VERSION.nupkg" && \
     test -x /usr/local/share/ild/dotnet-ef/dotnet-ef
 
 # The slim image a loop run's pod or container runs under (docs/adr/0035-run-toolchains.md): an OS, the tools every
-# project uses (git, a shell, a compiler, curl, jq, ripgrep), python3 for scripted edits, dotnet-ef for migrations, socat for the declared forwards, Chrome and mise. No language toolchain and no coding agent: ILD
+# project uses (git, a shell, a compiler, curl, jq, ripgrep), python3 for scripted edits, dotnet-ef for migrations, socat for the declared forwards, what a browser needs and mise. No language toolchain and no coding agent: ILD
 # installs the ones a repository needs, at the versions it picks, into a shared store the run mounts read-only, so a
 # node project does not carry a .NET SDK. The same image installs them: ILD runs mise in it against the store.
 # The MCP server is the self-contained build, at the path the agent's MCP config names. tini is the init, which reaps
@@ -253,28 +253,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     (getent passwd ${RUNNER_UID} >/dev/null || useradd --uid ${RUNNER_UID} --gid ${RUNNER_UID} --no-create-home --home-dir /tmp --shell /bin/bash runner) && \
     git config --system --add safe.directory '*' && \
     mkdir -p /app /ild-run /ild-chat /opt/ild-tools /opt/ild-toolchains /opt/ild-repo-tools && chown ${RUNNER_UID}:${RUNNER_UID} /ild-run /ild-chat /opt/ild-tools /opt/ild-toolchains /opt/ild-repo-tools && chmod 0755 /ild-run /ild-chat
-# Chrome, for the chrome-devtools MCP server agents drive a browser with: it needs system libraries the store cannot
-# provide, so it is part of the image, at /opt/google/chrome/chrome where Puppeteer's stable channel looks. Google publishes
-# google-chrome-stable for amd64 and arm64 only. Its recommends are left out, so the fonts are named here: text
-# (Liberation), emoji and symbols. runner-fonts.conf is the default for each generic family, which the added fonts
-# would otherwise leave to chance. RUNNER_WITH_CHROME=0 builds the image without Chrome or any of these.
-ARG RUNNER_WITH_CHROME=1
+# The system libraries Chrome needs and the fonts it draws with, which the toolchain store cannot provide. No browser is in
+# the image: Chrome is a tool a person lists in Settings (docs/configuration.md), downloaded by their own ILD from Google.
+# The libraries are what the google-chrome-stable package depends on. The fonts are text (Liberation), emoji and symbols;
+# runner-fonts.conf is the default for each generic family, which the added fonts would otherwise leave to chance.
+# RUNNER_WITH_BROWSER_LIBS=0 builds the image without any of these.
+ARG RUNNER_WITH_BROWSER_LIBS=1
 RUN --mount=type=bind,source=runner-fonts.conf,target=/tmp/runner-fonts.conf \
-    if [ "$RUNNER_WITH_CHROME" = "1" ]; then \
-      arch="$(dpkg --print-architecture)"; \
-      case "$arch" in \
-        amd64|arm64) \
-          apt-get update && \
-          wget -q -O /tmp/google-chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_${arch}.deb" && \
-          apt-get install -y --no-install-recommends /tmp/google-chrome.deb fontconfig fonts-liberation fonts-noto-color-emoji fonts-symbola && \
-          rm -f /tmp/google-chrome.deb && rm -rf /var/lib/apt/lists/* && \
-          install -m 0644 /tmp/runner-fonts.conf /etc/fonts/local.conf && \
-          for font in 'sans\-serif=Liberation Sans' 'system\-ui=Liberation Sans' 'serif=Liberation Serif' 'monospace=Liberation Mono' 'emoji=Noto Color Emoji'; do \
-            got="$(fc-match -f '%{family}' "${font%%=*}")"; \
-            [ "$got" = "${font#*=}" ] || { echo "fc-match ${font%%=*} gives '$got', not '${font#*=}'" >&2; exit 1; }; \
-          done ;; \
-        *) echo "Skipping Chrome: no upstream package for $arch" >&2 ;; \
-      esac; \
+    if [ "$RUNNER_WITH_BROWSER_LIBS" = "1" ]; then \
+      apt-get update && \
+      apt-get install -y --no-install-recommends \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libcurl4t64 libdbus-1-3 \
+        libexpat1 libgbm1 libglib2.0-0t64 libgtk-3-0t64 libnspr4 libnss3 libpango-1.0-0 libudev1 libvulkan1 libx11-6 libxcb1 \
+        libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 xdg-utils \
+        fontconfig fonts-liberation fonts-noto-color-emoji fonts-symbola && \
+      rm -rf /var/lib/apt/lists/* && \
+      install -m 0644 /tmp/runner-fonts.conf /etc/fonts/local.conf && \
+      for font in 'sans\-serif=Liberation Sans' 'system\-ui=Liberation Sans' 'serif=Liberation Serif' 'monospace=Liberation Mono' 'emoji=Noto Color Emoji'; do \
+        got="$(fc-match -f '%{family}' "${font%%=*}")"; \
+        [ "$got" = "${font#*=}" ] || { echo "fc-match ${font%%=*} gives '$got', not '${font#*=}'" >&2; exit 1; }; \
+      done; \
     fi
 COPY --from=build --chown=${RUNNER_UID}:${RUNNER_UID} /app/mcp-server-runner/ /app/
 COPY --from=credprovider /nuget-credprovider/ /usr/local/share/ild/nuget-credprovider/

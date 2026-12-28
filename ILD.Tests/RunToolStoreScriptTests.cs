@@ -49,7 +49,8 @@ public sealed class RunToolStoreScriptTests : IDisposable
                        for u in ${FAKE_UNDATED//,/ }; do printf '{"version":"%s"}\n' "$u"; done; } | jq -cs . ;;
 
               where) echo "$dir" ;;
-              env) printf '{"PATH":"%s/bin:%s","FOO_HOME":"%s","MISE_SHELL":"bash"}' "$dir" "$PATH" "$dir" ;;
+              env) on_path="$dir"; [ -n "${FAKE_ALIAS:-}" ] && { ln -sfn "./$real.0" "${dir%/*}/$FAKE_ALIAS"; on_path="${dir%/*}/$FAKE_ALIAS"; }
+                   printf '{"PATH":"%s/bin:%s","FOO_HOME":"%s","MISE_SHELL":"bash"}' "$on_path" "$PATH" "$dir" ;;
             esac
             """);
         // npm install <pkg>@<version> --prefix <dir>: a node CLI named pi.
@@ -1661,6 +1662,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     [Fact]
     public void A_tool_listed_by_name_is_reached_through_current_and_installed_again_only_when_newer()
     {
+        _environment = new Dictionary<string, string> { ["FAKE_ALIAS"] = "latest" };
         var first = Run("usertool", "mise", "node@latest");
 
         Assert.True(first.ExitCode == 0, first.StdErr);

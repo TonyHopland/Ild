@@ -147,7 +147,6 @@ public sealed class UserToolTests : IDisposable
         var tool = await AddAsync();
         await _store.ChangeAsync(tool.Id, t => { t.State = UserToolState.Installing; return true; }, Ct);
 
-        await _worker.ResumeAsync(Ct);
         await _worker.PassAsync(Ct);
         var first = (await StoredAsync()).InstallId;
         _host.Holds = false;

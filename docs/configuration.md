@@ -165,7 +165,7 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `pom.xml`, `build.gradle(.kts)`                                        | java      | `.java-version`, else 21                                                               |
 
 - **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the MCP servers a provider's [settings](#settings-json) name in every run, while a Node project's own Node comes first.
-- **Chrome** is in the runner image, at `/opt/google/chrome/chrome`, for the chrome-devtools MCP server.
+- **Chrome** is not in the runner image. Add it as a [tool](#tools), with the script there, for the chrome-devtools MCP server and browser tests.
 - **The agents ILD has installed** go into the store ahead of time, when ILD starts and within a minute of installing or updating one, so the first run or chat does not wait for them.
 - **The first run that needs a toolchain version** installs it into the store, in a short-lived installer of the runner image that mounts only the zone it writes (and the toolchains read-only, for a repository's tools) and, like a run, has a network that reaches only ILD (an `internal` network on Docker and Podman, a NetworkPolicy to ILD's proxy port on Kubernetes). It downloads through the egress proxy, which judges it under the **Installers** scope of Settings → Network, and logs it there with the zone (`agents`, `toolchains` or `repo-<id>`). ILD ships no allow list: run installs in `monitor`, then allow the hosts the log shows for the Installers scope (Settings → Network, **Add allowed hosts from the log**) before switching to `whitelist`. A refused install names the hosts and the scope to allow them in. Later runs that need the same start without it. If an install fails, the run fails with the installer's last lines and the hosts the proxy refused it.
 - **Install scripts** (npm's `postinstall`, cargo's `build.rs`) are off in the agents and toolchains zones. In a repository's own zone they run, since that zone is only ever mounted by that repository's runs; `"run": { "ignoreScripts": true }` in `ild.config.json` turns them off there too. A change to a repository's tool specs installs into a fresh folder, so what an earlier set installed is not what the new one runs.
@@ -181,6 +181,56 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` | `30` | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 3 days regardless). `off`: the store is never pruned, and grows with every version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` ones) or empty the claim to start over |
 
 All three are read by the Docker/Podman and the Kubernetes hosts. Every ILD that shares a store (the same engine or namespace) must run a version with pruning before any of them has it on: an older ILD never stamps what it uses, so another one would prune it. An ILD asks the store again at least once a day whatever these settings are. Out-of-range values (a refresh over 10 years, unused days over 3650, an age over 365) stop ILD at startup, naming the setting.
+
+### Tools
+
+**Settings → Tools** lists tools every run and chat gets and ILD does not ship, such as Terraform, an Android SDK or a browser. The list is empty to begin with, and only a signed-in user changes it: no agent, run or repository does. ILD installs each entry into the [toolchain store](#run-toolchains), so it needs the store (containers or pods, `ILD_RUN_TOOLCHAINS` not `off`). Each is downloaded by your own ILD from whoever makes it, and updated there, without a new ILD image.
+
+An entry is one of two kinds:
+
+- **By name:** a mise tool spec, as in `mise.toml`: `terraform`, `android-sdk`, `npm:prettier@3`. The entry is named by the tool (`npm-prettier`).
+- **By script:** a name, a Bash script that installs the tool, and the folder that holds the programs. The script runs with `bash -euo pipefail` and these variables:
+
+| Variable                     |                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `ILD_TOOL_DIR`               | An empty folder to install into. What is installed must work from this path, which never changes  |
+| `ILD_TOOL_VERSION_FILE`      | Write the version there, for ILD to show                                                          |
+| `ILD_TOOL_INSTALLED_VERSION` | The installed version; empty on a first install and after an edit                                 |
+
+  Exit **200** to say nothing is newer than the installed version, so that a large download is not repeated each day. Any other exit but 0 is a failed install.
+
+**In runs and chats** each tool is mounted read-only at `/opt/ild-user-tools/<name>`, and `/opt/ild-user-tools/<name>/current` is the tool's folder whatever its version, so a setting such as an MCP server's argument can name a file in it. Its programs are on `PATH` after the repository's tools, the agents and `$HOME/.local/bin`: a repository's own version of a tool wins, and so do its variables. A run keeps the version it started with. A chat container is made again, when nothing runs in it, to get a changed list. A tool that is not installed, or failed, never stops a run or chat from starting.
+
+**Install and updates.** One installer at a time installs a tool, as the runner's user, with only the new version's zone writable (and the agents' zone read-only, for npm packages) and no ILD secrets. It downloads through the egress proxy under the **Installers** scope of Settings → Network, and logs there as `tool-<id>`; a refused download names the host to allow. An install may take an hour. Each entry is looked at again once per `ILD_RUN_TOOLCHAINS_REFRESH`: a by-name entry under `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` like any loose spec, a script by running it again into a fresh folder. A failed or interrupted install leaves the installed version in use. **Update now** and **Retry** do the same at once.
+
+**Clean-up.** Each installed version is a zone of its own (volume `ild-tools-user-<id>`; claim `subPath` `user-tools/<id>`). Old versions and removed entries go with the store's daily prune, once nothing mounts them and nothing has asked for them for `ILD_RUN_TOOLCHAINS_UNUSED_DAYS`. Several ILDs can share a store with different lists.
+
+**What the list cannot do:** install packages that need root (`apt`), or give a tool access to hardware, such as the `/dev/kvm` an Android emulator needs. A tool that needs system libraries the runner image lacks needs a [runner image of your own](deployment.md#published-images).
+
+#### Chrome
+
+No image ILD publishes or builds by default contains Chrome; the runner image keeps the libraries it needs, and the fonts. To give runs and chats Google's stable Chrome, add an entry **by script** named `chrome`, with the folder of the programs left empty. It downloads from Google, under [Google's terms](https://www.google.com/chrome/terms/), for amd64 and arm64, and checks the package against the checksum in Google's package list. In `whitelist` mode allow `dl.google.com` in the Installers scope.
+
+```bash
+# Google Chrome stable, downloaded from Google under Google's terms.
+repo=https://dl.google.com/linux/chrome-stable/deb
+work=$(mktemp -d)
+curl -fsSL -o "$work/Packages" "$repo/dists/stable/main/binary-$(dpkg --print-architecture)/Packages"
+# Google's list names other channels too: the stable package alone.
+entry=$(awk -v RS= '/(^|\n)Package: google-chrome-stable(\n|$)/' "$work/Packages")
+version=$(awk '$1 == "Version:" { print $2 }' <<< "$entry")
+file=$(awk '$1 == "Filename:" { print $2 }' <<< "$entry")
+sha256=$(awk '$1 == "SHA256:" { print $2 }' <<< "$entry")
+[[ -n $version && -n $file && -n $sha256 ]]
+echo "$version" > "$ILD_TOOL_VERSION_FILE"
+if [[ $version == "$ILD_TOOL_INSTALLED_VERSION" ]]; then exit 200; fi
+curl -fsSL -o "$work/chrome.deb" "$repo/$file"
+echo "$sha256  $work/chrome.deb" | sha256sum -c -
+dpkg-deb -x "$work/chrome.deb" "$work/root"
+cp -a "$work/root/opt/google/chrome/." "$ILD_TOOL_DIR/"
+```
+
+Runs and chats then have `google-chrome` on `PATH`, and the browser at `/opt/ild-user-tools/chrome/current/chrome`. The chrome-devtools MCP server looks for Chrome in `/opt/google`, so name it: `--executable-path=/opt/ild-user-tools/chrome/current/chrome`, as in the [example](#settings-json).
 
 ## Antigravity (agy)
 
@@ -861,7 +911,7 @@ Set as build args (e.g. in `.env` consumed by `docker compose build`):
 | `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                           |
 | `NPM_VERSION`          | npm installed over the one Node ships (default `12.2.3`; see below)                                            |
 | `ILD_UID` / `ILD_GID`  | uid and gid of the `ild` user ILD runs as (default 10001)                                                      |
-| `RUNNER_WITH_CHROME`   | `runner` target only: `0` builds the runner image without Chrome (default `1`)                                 |
+| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds the runner image without the libraries and fonts a browser needs (default `1`) |
 
 ILD's image is the ASP.NET runtime with git, Node and npm, and `gosu`. It has no
 .NET SDK, Chrome or second user: agents never run in it
@@ -883,10 +933,11 @@ It also carries `python3`, for scripted edits (no pip or venv), and the
 (`run.tools`, `.python-version`) still comes first on `PATH`, and `dotnet ef`
 works once the run has a .NET SDK from the store.
 
-Beside Chrome it carries Liberation, Noto Color Emoji and Symbola, so that a
+It carries no browser. It has the system libraries Chrome needs, which a
+[tool](#tools) cannot bring, and Liberation, Noto Color Emoji and Symbola, so that a
 screenshot shows `sans-serif` and `system-ui` as proportional text, and emoji and
-common symbols as glyphs. It has no CJK font. `RUNNER_WITH_CHROME=0` builds it
-without these fonts.
+common symbols as glyphs. It has no CJK font. `RUNNER_WITH_BROWSER_LIBS=0` builds
+it without the libraries and these fonts.
 
 A run does not have everything a developer machine has:
 
@@ -1321,7 +1372,7 @@ A Claude Code provider with a model and two servers:
   "mcpServers": {
     "chrome-devtools": {
       "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--chrome-arg=--no-sandbox"]
+      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--executable-path=/opt/ild-user-tools/chrome/current/chrome", "--chrome-arg=--no-sandbox"]
     },
     "docs": {
       "type": "http",
@@ -1377,8 +1428,8 @@ A `$NAME` or `!command` value is kept.
   steps and chats. An explicit selection without `ild` turns ILD off.
 
 A run's [network limits](#agent-network-limits) apply to a server's address as to any
-other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs;
-the runner image has both ([Run toolchains](#run-toolchains)).
+other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs:
+Chrome is the [`chrome` tool](#chrome), and Node the agents' ([Run toolchains](#run-toolchains)).
 
 #### Settings from before this version
 
