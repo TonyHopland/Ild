@@ -12,7 +12,7 @@ namespace ILD.Core.Services.RunHosts.Isolated;
 /// <param name="Enabled">Whether runs and chats mount it; where they do not, they have only what the runner image has.</param>
 /// <param name="Refresh">How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</param>
 /// <param name="MinReleaseAgeDays">Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</param>
-/// <param name="Unused">How long anything in the store may go unasked for before it is pruned; null when the store is never pruned (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</param>
+/// <param name="Unused">How long anything in the store may go unasked for before it is pruned; null when nothing is pruned for going unused; listed tools' retired installs still are (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</param>
 public sealed record ToolchainStoreSettings(bool Enabled, TimeSpan? Refresh, int MinReleaseAgeDays, TimeSpan? Unused);
 
 /// <summary>What a toolchain installer mounts and runs with: one zone writable, the toolchains read-only when it needs them, and its environment.</summary>

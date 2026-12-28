@@ -776,7 +776,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
     public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
-    /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
+    /// <summary>Whether the sweep prunes the store: runs use it, and pruning is on or listed tools' retired installs are to be removed.</summary>
     public bool PrunesToolStore => Toolchains.Prunes;
 
     /// <inheritdoc/>

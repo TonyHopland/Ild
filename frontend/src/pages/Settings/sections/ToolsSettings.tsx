@@ -53,7 +53,7 @@ function ToolForm({ tool, onSaved, onCancel }: ToolFormProps) {
   };
 
   return (
-    <section ref={form} className="tool-form">
+    <section ref={form}>
       <div className="settings-card-header">
         <h3 className="settings-card-title">{tool ? `Edit ${tool.name}` : "New tool"}</h3>
       </div>

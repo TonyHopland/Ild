@@ -3349,10 +3349,15 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains(VolumeOf(old), _api.Volumes());
 
         await after.DeleteAsync(run, ct);
+        // Let go only now, so its two days have not passed.
+        var fresh = Listed("terraform");
+        await store.RetireAsync(fresh.Install, ct);
+        _api.SeedToolsVolume(VolumeOf(fresh));
         await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
         Assert.DoesNotContain(VolumeOf(old), _api.Volumes());
         Assert.Contains(VolumeOf(replacement), _api.Volumes());
-        Assert.Empty(await store.RetiredBeforeAsync(DateTime.MaxValue, ct));
+        Assert.Contains(VolumeOf(fresh), _api.Volumes());
+        Assert.Equal([fresh.Install], await store.RetiredBeforeAsync(DateTime.MaxValue, ct));
     }
 
     [Fact]
