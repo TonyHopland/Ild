@@ -24,6 +24,7 @@ import {
   PackageFeed,
   StoreTool,
   StoreToolDefinition,
+  StoreToolList,
   GlobalVariable,
   AiRequest,
   LoopTemplateProposal,
@@ -954,8 +955,8 @@ export const repositoryService = {
 };
 
 export const storeToolService = {
-  list: async (): Promise<{ enabled: boolean; tools: StoreTool[] }> => {
-    return api.get<{ enabled: boolean; tools: StoreTool[] }>("/store-tools");
+  list: async (): Promise<StoreToolList> => {
+    return api.get<StoreToolList>("/store-tools");
   },
 
   create: async (data: StoreToolDefinition): Promise<StoreTool> => {

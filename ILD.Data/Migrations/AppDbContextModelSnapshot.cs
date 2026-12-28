@@ -2175,6 +2175,24 @@ namespace ILD.Data.Migrations
                     b.ToTable("RetiredToolInstalls");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.StoreHolding", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("StoreHoldings");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")

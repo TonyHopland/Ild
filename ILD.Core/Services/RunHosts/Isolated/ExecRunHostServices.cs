@@ -15,6 +15,9 @@ public sealed record ExecRunHostServices
     /// <summary>The installs of listed tools this ILD no longer wants, which pruning removes.</summary>
     public Tools.IRetiredInstalls? RetiredUserTools { get; init; }
 
+    /// <summary>Where what the store holds is saved, for Settings → Tools.</summary>
+    public Tools.IStoreHoldings? StoreHoldings { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy.</summary>
     public NetworkEnforcementProbe? Probe { get; init; }
 

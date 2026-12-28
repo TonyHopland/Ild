@@ -1,4 +1,6 @@
+using System.Text.Json;
 using ILD.Api.Controllers;
+using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -32,7 +34,7 @@ public sealed class UserToolTests : IDisposable
         var signal = new UserToolSignal();
         _worker = new UserToolWorker(_host, _services.GetRequiredService<IServiceScopeFactory>(), signal, _time, NullLogger<UserToolWorker>.Instance);
         var local = new LocalRunHost(new ProcessRunner(), _services);
-        _controller = new StoreToolsController(_store, signal, RunHostSelection.For(local));
+        _controller = NewController(_db.Context, signal, RunHostSelection.For(local));
     }
 
     public void Dispose()
@@ -40,6 +42,9 @@ public sealed class UserToolTests : IDisposable
         _services.Dispose();
         _db.Dispose();
     }
+
+    private StoreToolsController NewController(AppDbContext context, UserToolSignal signal, RunHostSelection runHost)
+        => new(new UserToolStore(context), signal, runHost, new StoreHoldingStore(context), _db.Providers, _time);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -70,6 +75,61 @@ public sealed class UserToolTests : IDisposable
     }
 
     private async Task<UserTool> StoredAsync() => Assert.Single(await _store.GetAllAsync(Ct));
+
+    private async Task<JsonElement> ShownAsync()
+    {
+        var context = _db.Fresh();
+        var result = Assert.IsType<OkObjectResult>(await NewController(context, new UserToolSignal(), RunHostSelection.For(new LocalRunHost(new ProcessRunner(), _services))).GetAll(Ct));
+        return JsonSerializer.SerializeToElement(result.Value, JsonSerializerOptions.Web);
+    }
+
+    [Fact]
+    public async Task Nothing_read_yet_shows_no_time_and_empty_groups()
+    {
+        var shown = await ShownAsync();
+
+        Assert.Equal(JsonValueKind.Null, shown.GetProperty("readAt").ValueKind);
+        Assert.Equal(0, shown.GetProperty("languages").GetArrayLength() + shown.GetProperty("repositoryTools").GetArrayLength() + shown.GetProperty("agents").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task What_was_saved_is_shown_in_its_groups_after_a_restart_with_what_stays_only_until_clean_up()
+    {
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "git", Url = "https://git.example.com" };
+        var widgets = new Repository { Id = Guid.NewGuid(), Name = "widgets", RemoteProviderId = provider.Id, CloneUrl = "https://git.example.com/a/widgets.git" };
+        _db.Context.AddRange(provider, widgets);
+        await _db.Context.SaveChangesAsync(Ct);
+        var tool = await AddAsync();
+        await _worker.PassAsync(Ct);
+        var install = (await StoredAsync()).InstallId!.Value;
+
+        var now = _time.GetUtcNow();
+        HeldItem Item(string type, string name, string version, long? bytes, double daysAgo = 0, bool named = true)
+            => new(type, name, version, $"/{name}/{version}", now - TimeSpan.FromDays(daysAgo), named, bytes);
+        var elsewhere = Guid.NewGuid();
+        var saved = new SavedStoreHoldings(new ServiceCollection().AddSingleton<IStoreHoldingStore>(new StoreHoldingStore(_db.Context)).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        await saved.WriteAsync(
+        [
+            new HeldStore("toolchains", now - TimeSpan.FromHours(3), [Item("tool", "node", "24.1.0", 100), Item("tool", "node", "24.0.0", 10, 5, named: false)], 1),
+            new HeldStore("agents", now, [Item("agent", "claude-code", "2.1.0", 200), Item("agent", "agy", "1.0.0-linux_arm64", 20, 3), Item("tool", "node", "24.2.0", 50)], 0),
+            new HeldStore($"repo/{widgets.Id:N}/new", now, [Item("tool", "npm:prettier", "3.6.0", 5)], 0),
+            new HeldStore($"repo/{widgets.Id:N}/old", now, [Item("tool", "npm:prettier", "3.0.0", null, 2)], 0),
+            new HeldStore($"repo/{elsewhere:N}/x", now, [Item("tool", "cargo:just", "1.0.0", 2)], 0),
+            new HeldStore($"user/{install:N}", now, [Item("usertool", "", "", 1000)], 0),
+        ], [], Ct);
+
+        var shown = await ShownAsync();
+
+        string[] Rows(string group) => [.. shown.GetProperty(group).EnumerateArray().Select(i =>
+            $"{i.GetProperty("name").GetString()} {i.GetProperty("version").GetString()} {i.GetProperty("repository").GetString() ?? "-"} {(i.GetProperty("kept").GetBoolean() ? "kept" : "used")}")];
+        Assert.Equal(["node 24.1.0 - used", "node 24.0.0 - kept"], Rows("languages"));
+        Assert.Equal(["Antigravity CLI 1.0.0 - kept", "Claude Code 2.1.0 - used", "node 24.2.0 - used"], Rows("agents"));
+        Assert.Equal(["cargo:just 1.0.0 - used", "npm:prettier 3.6.0 widgets used", "npm:prettier 3.0.0 widgets kept"], Rows("repositoryTools"));
+        Assert.Equal(1000, shown.GetProperty("tools")[0].GetProperty("bytes").GetInt64());
+        Assert.Equal(1388, shown.GetProperty("totalBytes").GetInt64());
+        Assert.True(shown.GetProperty("totalIncomplete").GetBoolean());
+        Assert.Equal(now - TimeSpan.FromHours(3), shown.GetProperty("readAt").GetDateTimeOffset());
+    }
 
     [Theory]
     [InlineData("npm:@example/cli@2", "npm-example-cli")]

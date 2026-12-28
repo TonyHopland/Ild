@@ -618,6 +618,36 @@
   margin-top: 0.2rem;
 }
 
+.installed-by-ild .settings-card-note {
+  margin-bottom: 0.5rem;
+}
+
+.installed-total {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #e0e0e0;
+}
+
+.installed-group {
+  margin-top: 1rem;
+}
+
+.installed-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #a0a0b0;
+}
+
+.installed-group > .tool-detail {
+  margin: 0 0 0.6rem;
+}
+
+.installed-image {
+  margin-top: 1rem;
+}
+
 .tool-error {
   white-space: pre-line;
   margin-top: 0.2rem;

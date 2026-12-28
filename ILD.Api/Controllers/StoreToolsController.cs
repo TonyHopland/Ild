@@ -11,12 +11,13 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Api.Controllers;
 
 /// <summary>
-/// The tools every run and chat gets from the toolchain store. User-only, like everything outside the agent API: no agent,
-/// run or repository changes the list.
+/// The tools every run and chat gets from the toolchain store, and what else the store holds. User-only, like everything
+/// outside the agent API: no agent, run or repository changes the list.
 /// </summary>
 [ApiController]
 [Route("api/v1/store-tools")]
-public sealed partial class StoreToolsController(IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost) : ControllerBase
+public sealed partial class StoreToolsController(
+    IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost, IStoreHoldingStore holdings, IProviderStore providers, TimeProvider time) : ControllerBase
 {
     public sealed class ToolRequest
     {
@@ -30,9 +31,29 @@ public sealed partial class StoreToolsController(IUserToolStore tools, UserToolS
         public string? BinFolder { get; set; }
     }
 
+    // Answered from what was saved, so it neither starts a container nor waits for one.
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
-        => Ok(new { enabled = runHost.UserTools?.Enabled == true, tools = (await tools.GetAllAsync(ct)).Select(View) });
+    {
+        var listed = await tools.GetAllAsync(ct);
+        var held = SavedStoreHoldings.Read(await holdings.GetAllAsync(ct));
+        var inventory = StoreInventory.From(
+            held,
+            (await providers.GetAllRepositoriesAsync()).ToDictionary(r => r.Id, r => r.Name),
+            [.. listed.Select(t => t.InstallId).OfType<Guid>()],
+            time.GetUtcNow());
+        return Ok(new
+        {
+            enabled = runHost.UserTools?.Enabled == true,
+            tools = listed.Select(t => View(t, held.FirstOrDefault(h => h.Key == $"user/{t.InstallId:N}")?.Items.FirstOrDefault()?.Bytes)),
+            inventory.Languages,
+            inventory.RepositoryTools,
+            inventory.Agents,
+            inventory.ReadAt,
+            inventory.TotalBytes,
+            inventory.TotalIncomplete,
+        });
+    }
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] ToolRequest request, CancellationToken ct)
@@ -127,8 +148,9 @@ public sealed partial class StoreToolsController(IUserToolStore tools, UserToolS
 
     private static string NameTaken(string name) => $"A tool named {name} is already listed";
 
-    private static object View(UserTool t) => new
+    private static object View(UserTool t, long? bytes = null) => new
     {
+        bytes,
         id = t.Id,
         name = t.Name,
         kind = t.Kind,

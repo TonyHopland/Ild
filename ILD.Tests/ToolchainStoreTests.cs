@@ -27,12 +27,12 @@ public sealed class ToolchainStoreTests
 
     private static Task<RunHostOutput> Answer(params string[] lines) => Task.FromResult(new RunHostOutput(0, string.Join('\n', lines) + "\n", ""));
 
-    private ToolchainStore NewStore(ToolchainStoreSettings? settings = null)
+    private ToolchainStore NewStore(ToolchainStoreSettings? settings = null, IStoreHoldings? holdings = null)
         => new(_engine, settings ?? Defaults, (installer, command, _, _) =>
         {
             lock (_runs) _runs.Add((installer, command));
             return _answer(command);
-        }, _ => [], _clock, refusals: null, _log);
+        }, _ => [], _clock, refusals: null, _log, holdings: holdings);
 
     private static Task<RunToolEnvironment?> EnvironmentAsync(ToolchainStore store, params RunTool[] tools)
         => store.EnvironmentAsync("Run 1", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), [Claude], null, agentsZoneAlways: false, TestContext.Current.CancellationToken);
@@ -181,8 +181,82 @@ public sealed class ToolchainStoreTests
         Assert.Equal(2, _log.Warnings.Count(w => w.Contains("Could not delete the toolchain store zone", StringComparison.Ordinal)));
     }
 
+    private static string HeldLine(string dir, long? bytes) => $$"""{"kind":"held","dir":"{{dir}}","items":[{"type":"tool","name":"node","version":"1.0.0","path":"{{dir}}/node","asked":1,"named":true,"bytes":{{bytes?.ToString() ?? "null"}}}],"other":0}""";
+
+    private const string HeldEnd = """{"kind":"held-end"}""";
+
+    [Fact]
+    public async Task Saving_what_the_store_holds_never_fails_the_install()
+    {
+        _answer = _ => Answer(AgentNodeLine, ClaudeLine, HeldLine("/opt/ild-tools", 1), HeldEnd);
+
+        var environment = await EnvironmentAsync(NewStore(holdings: new Holdings { Fails = true }));
+
+        Assert.NotNull(environment);
+        Assert.Contains(_log.Warnings, w => w.Contains("Could not save what the toolchain store holds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task What_an_install_did_not_measure_keeps_the_size_saved_before()
+    {
+        var holdings = new Holdings();
+        var store = NewStore(holdings: holdings);
+        var repository = Guid.NewGuid();
+        RunTool[] tools = [new("npm:prettier", "3")];
+        var folder = RunToolStore.RepositoryFolder(tools, ignoreScripts: false, []);
+        Task InstallAsync() => store.EnvironmentAsync("Run 1", new RunToolPlan(tools, ["npm:prettier@3"]), [], repository, agentsZoneAlways: false, TestContext.Current.CancellationToken);
+        _answer = _ => Answer(HeldLine(folder, 42), HeldEnd);
+        await InstallAsync();
+        Assert.Contains("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+        _answer = _ => Answer(HeldLine(folder, null), HeldEnd);
+        await InstallAsync();
+
+        var saved = Assert.Single(holdings.Saved);
+        Assert.Equal($"repo/{repository:N}/{folder.Split('/')[^1]}", saved.Key);
+        Assert.Equal(42, Assert.Single(saved.Value.Items).Bytes);
+    }
+
+    [Theory]
+    // A volume for each zone (Docker, Podman), and one claim that holds them all (Kubernetes).
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_prune_saves_what_each_zone_holds_and_drops_the_zones_that_are_gone(bool oneMount)
+    {
+        Guid other = Guid.NewGuid(), gone = Guid.NewGuid();
+        var holdings = new Holdings();
+        holdings.Saved[$"repo/{gone:N}/aaaa"] = new HeldStore($"repo/{gone:N}/aaaa", _clock.GetUtcNow(), [], 0);
+        _engine.ZonesAreOneMount = oneMount;
+        _engine.RepositoryZones = [other];
+        _answer = command => command.Contains("zones") ? Answer(HeldLine($"/opt/ild-repo-tools/{other:N}/bbbb", 7), HeldEnd)
+            : command.Contains("orphan") ? Answer(HeldLine("/opt/ild-repo-tools/bbbb", 7), HeldEnd)
+            : Answer(HeldEnd);
+
+        await PruneAsync(NewStore(holdings: holdings));
+
+        Assert.Equal([$"repo/{other:N}/bbbb"], holdings.Saved.Keys.Where(k => k.StartsWith("repo/", StringComparison.Ordinal)));
+    }
+
+    private sealed class Holdings : IStoreHoldings
+    {
+        public Dictionary<string, HeldStore> Saved { get; } = [];
+        public bool Fails { get; init; }
+
+        public Task<IReadOnlyList<HeldStore>> ReadAsync(CancellationToken ct)
+            => Fails ? throw new InvalidOperationException("no database") : Task.FromResult<IReadOnlyList<HeldStore>>([.. Saved.Values]);
+
+        public Task WriteAsync(IReadOnlyList<HeldStore> save, IReadOnlyList<string> remove, CancellationToken ct)
+        {
+            foreach (var store in save) Saved[store.Key] = store;
+            foreach (var key in remove) Saved.Remove(key);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class Engine : IToolchainStoreEngine
     {
+        public bool ZonesAreOneMount { get; set; }
         public IReadOnlyList<Guid> RepositoryZones { get; set; } = [];
         public List<Guid> Deleted { get; } = [];
         public bool DeleteFails { get; set; }
