@@ -170,109 +170,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     // drive the real endpoints because the validation on this path is its own
     // copy, independent of the human controller's.
 
-    [Theory]
-    [InlineData("feature foo")]
-    public async Task CreateWorkItem_rejects_an_illegal_branch_name(string branchName)
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-
-        var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
-        {
-            title = "bad branch",
-            description = "",
-            repositoryId = repoId.ToString(),
-            branchNameOverride = branchName,
-        }, cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-    }
-
     [Fact]
-    public async Task CreateWorkItem_persists_a_legal_branch_name_trimmed()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-
-        var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
-        {
-            title = "custom branch",
-            description = "",
-            repositoryId = repoId.ToString(),
-            branchNameOverride = "  feature/foo  ",
-        }, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
-        var itemId = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .RootElement.GetProperty("id").GetString();
-
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
-        Assert.Equal("feature/foo", detail.GetProperty("branchNameOverride").GetString());
-    }
-
-    [Fact]
-    public async Task UpdateWorkItem_rejects_an_illegal_branch_name_and_leaves_the_existing_one()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = await SeedRunAsync(factory);
-        var itemId = await CreateAsync(client, "owned", runId, repoId, branchNameOverride: "feature/foo");
-
-        var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/agent/workitems/{itemId}")
-        {
-            Content = JsonContent.Create(new { title = "edited", description = "", branchNameOverride = "feature foo" }),
-        };
-        put.ActAsRun(factory.Services, runId);
-        var resp = await client.SendAsync(put, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
-        Assert.Equal("feature/foo", detail.GetProperty("branchNameOverride").GetString());
-        Assert.Equal("owned", detail.GetProperty("title").GetString());
-    }
-
-    [Fact]
-    public async Task UpdateWorkItem_replaces_clears_and_leaves_the_branch_name_alone()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = await SeedRunAsync(factory);
-        var itemId = await CreateAsync(client, "owned", runId, repoId, branchNameOverride: "feature/foo");
-
-        var replaced = await PutAsync(client, itemId, runId, new { title = "owned", description = "", branchNameOverride = "feature/bar" });
-        Assert.Equal("feature/bar", replaced.GetProperty("branchNameOverride").GetString());
-
-        // Omitted means "not part of this edit" — a title-only save keeps it.
-        var titleOnly = await PutAsync(client, itemId, runId, new { title = "renamed", description = "" });
-        Assert.Equal("feature/bar", titleOnly.GetProperty("branchNameOverride").GetString());
-
-        // Blank is a deliberate "go back to the generated per-run name".
-        var cleared = await PutAsync(client, itemId, runId, new { title = "renamed", description = "", branchNameOverride = "" });
-        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("branchNameOverride").ValueKind);
-
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
-        Assert.Equal(JsonValueKind.Null, detail.GetProperty("branchNameOverride").ValueKind);
-    }
-
-    [Theory]
-    [InlineData("release 1.0")]
-    public async Task CreateWorkItem_rejects_an_illegal_base_branch(string baseBranch)
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-
-        var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
-        {
-            title = "bad base",
-            description = "",
-            repositoryId = repoId.ToString(),
-            baseBranchOverride = baseBranch,
-        }, cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-    }
-
-    [Fact]
-    public async Task UpdateWorkItem_replaces_clears_and_leaves_the_base_branch_alone()
+    public async Task Branch_and_base_branch_are_stored_trimmed_replaced_left_alone_and_cleared()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
@@ -285,6 +184,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
                 title = "owned",
                 description = "",
                 repositoryId = repoId.ToString(),
+                branchNameOverride = "  feature/foo  ",
                 baseBranchOverride = "  release/1.0  ",
             }),
         };
@@ -292,40 +192,71 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         var createResp = await client.SendAsync(create, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
         var itemId = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .RootElement.GetProperty("id").GetString();
+            .RootElement.GetProperty("id").GetString()!;
 
-        // An agent that may set the base has to be able to read back what stuck.
-        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
-        Assert.Equal("release/1.0", detail.GetProperty("baseBranchOverride").GetString());
+        Task<JsonElement> ReadBackAsync() =>
+            client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
+        static void AssertBranches(string? branch, string? baseBranch, JsonElement item)
+        {
+            Assert.Equal(branch, item.GetProperty("branchNameOverride").GetString());
+            Assert.Equal(baseBranch, item.GetProperty("baseBranchOverride").GetString());
+        }
 
-        var moved = await PutAsync(client, itemId!, runId, new { title = "owned", description = "", baseBranchOverride = "release/2.0" });
-        Assert.Equal("release/2.0", moved.GetProperty("baseBranchOverride").GetString());
+        AssertBranches("feature/foo", "release/1.0", await ReadBackAsync());
 
-        // Omitted means "not part of this edit" — a title-only save keeps it.
-        var titleOnly = await PutAsync(client, itemId!, runId, new { title = "renamed", description = "" });
-        Assert.Equal("release/2.0", titleOnly.GetProperty("baseBranchOverride").GetString());
+        var replaced = await PutAsync(client, itemId, runId,
+            new { title = "owned", description = "", branchNameOverride = "feature/bar", baseBranchOverride = "release/2.0" });
+        AssertBranches("feature/bar", "release/2.0", replaced);
 
-        // Blank is a deliberate "go back to the repository's default branch".
-        var cleared = await PutAsync(client, itemId!, runId, new { title = "renamed", description = "", baseBranchOverride = "" });
-        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("baseBranchOverride").ValueKind);
+        // Omitted means "not part of this edit" — a title-only save keeps both.
+        var titleOnly = await PutAsync(client, itemId, runId, new { title = "renamed", description = "" });
+        AssertBranches("feature/bar", "release/2.0", titleOnly);
+
+        // Blank is a deliberate "go back to the generated per-run name" and "to the repository's default branch".
+        var noBranch = await PutAsync(client, itemId, runId, new { title = "renamed", description = "", branchNameOverride = "" });
+        AssertBranches(null, "release/2.0", noBranch);
+        var noBase = await PutAsync(client, itemId, runId, new { title = "renamed", description = "", baseBranchOverride = "" });
+        AssertBranches(null, null, noBase);
+
+        AssertBranches(null, null, await ReadBackAsync());
     }
 
-    [Fact]
-    public async Task CreateWorkItem_refuses_the_default_branch_as_the_branch_name()
+    [Theory]
+    [InlineData("branchNameOverride", "feature foo", "cannot contain spaces")]
+    [InlineData("branchNameOverride", "main", "default branch")]
+    [InlineData("baseBranchOverride", "release 1.0", "cannot contain spaces")]
+    public async Task A_refused_branch_name_is_neither_created_nor_saved(string field, string name, string reason)
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var runId = await SeedRunAsync(factory);
 
-        var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
+        var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new Dictionary<string, string>
         {
-            title = "straight to main",
-            description = "",
-            repositoryId = repoId.ToString(),
-            branchNameOverride = "main",
+            ["title"] = "bad branch",
+            ["description"] = "",
+            ["repositoryId"] = repoId.ToString(),
+            [field] = name,
         }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+        Assert.Contains(reason, await create.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-        Assert.Contains("default branch", await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var itemId = await CreateAsync(client, "owned", runId, repoId, branchNameOverride: "feature/foo");
+        await PutAsync(client, itemId, runId, new { title = "owned", description = "", baseBranchOverride = "release/1.0" });
+
+        var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/agent/workitems/{itemId}")
+        {
+            Content = JsonContent.Create(new Dictionary<string, string> { ["title"] = "edited", ["description"] = "", [field] = name }),
+        };
+        put.ActAsRun(factory.Services, runId);
+        var update = await client.SendAsync(put, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
+        Assert.Contains(reason, await update.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
+        Assert.Equal("owned", detail.GetProperty("title").GetString());
+        Assert.Equal("feature/foo", detail.GetProperty("branchNameOverride").GetString());
+        Assert.Equal("release/1.0", detail.GetProperty("baseBranchOverride").GetString());
     }
 
     private async Task<JsonElement> PutAsync(HttpClient client, string itemId, Guid runId, object body)
@@ -654,21 +585,6 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     }
 
     [Fact]
-    public async Task AppendVariable_rejects_an_illegal_name()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var runId = await SeedRunAsync(factory);
-
-        var post = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/variables/bad-name/append")
-        {
-            Content = JsonContent.Create(new { text = "x" }),
-        };
-        post.ActAsRun(factory.Services, runId);
-
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(post, TestContext.Current.CancellationToken)).StatusCode);
-    }
-
-    [Fact]
     public async Task SetVariable_overwrites_an_existing_value()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
@@ -684,37 +600,29 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         Assert.Equal("final", arr[0].GetProperty("value").GetString());
     }
 
-    [Fact]
-    public async Task SetVariable_rejects_an_illegal_name()
+    public static TheoryData<string, string> RefusedVariableWrites => new()
     {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var runId = await SeedRunAsync(factory);
-
-        var put = new HttpRequestMessage(HttpMethod.Put, "/api/v1/agent/variables/bad-name")
-        {
-            Content = JsonContent.Create(new { value = "x" }),
-        };
-        put.ActAsRun(factory.Services, runId);
-        var resp = await client.SendAsync(put, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-    }
-
-    [Fact]
-    public async Task SetVariable_rejects_a_name_longer_than_the_column_bound()
-    {
-        var client = await factory.CreateAuthenticatedClientAsync();
-        var runId = await SeedRunAsync(factory);
-
+        { "PUT", "bad-name" },
         // 129 chars: pattern-shaped but one over the 128-char Name column, so it
         // must surface as a clean 400 rather than overflowing the column.
-        var tooLong = "a" + new string('b', 128);
-        var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/agent/variables/{tooLong}")
+        { "PUT", "a" + new string('b', 128) },
+        { "POST", "bad-name/append" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedVariableWrites))]
+    public async Task A_variable_write_with_a_refused_name_answers_400(string method, string route)
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var runId = await SeedRunAsync(factory);
+
+        var write = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/agent/variables/{route}")
         {
-            Content = JsonContent.Create(new { value = "x" }),
+            Content = JsonContent.Create(new { value = "x", text = "x" }),
         };
-        put.ActAsRun(factory.Services, runId);
-        var resp = await client.SendAsync(put, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        write.ActAsRun(factory.Services, runId);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(write, TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
