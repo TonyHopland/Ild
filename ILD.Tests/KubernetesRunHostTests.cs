@@ -373,8 +373,11 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         var shell = Assert.Single(_api.Execs, e => e.Pod == name && e.Tty);
         Assert.Equal(["claude", "setup-token"], shell.Command.TakeLast(2));
 
+        var violations = GuardPolicies();
         await terminal.DisposeAsync();
         Assert.Contains($"pods/{name}", _api.Deleted);
+        Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", name));
+        Assert.Empty(violations);
     }
 
     [Fact]
