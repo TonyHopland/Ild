@@ -466,7 +466,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task Moving_to_Ready_fails_when_dependencies_unmerged()
+    public async Task Moving_to_Ready_fails_when_a_dependency_is_not_done()
     {
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
@@ -475,6 +475,8 @@ public class WorkItemManagerTests
         var child = await mgr.CreateWorkItemAsync(TestActors.Human, "child", "", repoId);
         await mgr.AddDependencyAsync(TestActors.Human, child, dep);
         await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.WorkQueue);
+        await mgr.LinkPullRequestAsync(TestActors.Human, dep, "https://forgejo/pr/1");
+        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
 
         var transitioned = await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.Ready);
         Assert.False(transitioned);

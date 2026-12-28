@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vite-plus/test";
-import { editChangesOf, loopTemplateFromRequest, requestStateOf } from "./requests";
+import { describe, expect, test, vi } from "vite-plus/test";
+import { api } from "./api";
+import { editChangesOf, loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
 import { makeEditProposal, makeLoopTemplateProposal } from "../test-support";
 import { requestOfEdit, requestOfLoopTemplate } from "../test-support.requests";
 import type { AiRequest } from "../types";
@@ -147,4 +148,11 @@ describe("a loop template request", () => {
       changes: null,
     });
   });
+});
+
+test("the requests an item's runs made are asked for by requestedByWorkItemId", async () => {
+  const get = vi.spyOn(api, "get").mockResolvedValue([]);
+  await requestService.list({ requestedByWorkItemId: "wi-1" });
+  expect(get).toHaveBeenCalledWith("/requests?requestedByWorkItemId=wi-1");
+  get.mockRestore();
 });

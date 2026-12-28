@@ -524,8 +524,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <summary>
     /// Bring back a run's pod or container when <paramref name="failure"/>, met starting a command in it, shows that it stopped or
-    /// ended: with all it held. True when the command can safely be tried once more: the environment was brought back, or is
-    /// running and the command never ran. False when the failure stands.
+    /// ended: with all it held. True when the command is to be tried once more, false when the failure stands. A container host says
+    /// true when it started the container, or when the running one refused the command, which then never ran. Kubernetes says true
+    /// for any ready pod, without knowing whether the command ran.
     /// </summary>
     protected abstract Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct);
 
