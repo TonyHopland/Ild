@@ -1305,6 +1305,44 @@ public class RunChecksTests : IDisposable
         Assert.Equal(status, GitOutput("status", "--porcelain"));
     }
 
+    /// <summary>Makes <c>git add</c> fail when <paramref name="filter"/> does, run once per try on a new file; its calls count as "add".</summary>
+    private void FilterOnAdd(string filter)
+    {
+        Directory.CreateDirectory(Path.Combine(_worktree, ".git", "info"));
+        File.WriteAllText(Path.Combine(_worktree, ".git", "info", "attributes"), "*.flaky filter=flaky\n");
+        Git("config", "filter.flaky.required", "true");
+        Git("config", "filter.flaky.clean", $"echo x >> {Quote("add.count")}; {filter}");
+        Edit("new.flaky", "x\n");
+    }
+
+    [Fact]
+    public async Task A_git_add_that_fails_once_is_tried_again()
+    {
+        var run = NewRun();
+        FilterOnAdd($"[ $(wc -l < {Quote("add.count")}) -ge 2 ] && cat");
+
+        var execution = await Service().RunAsync(run, "all", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Passed, execution.State);
+        Assert.Equal(1, Count("all"));
+    }
+
+    [Fact]
+    public async Task A_git_add_that_keeps_failing_fails_the_check_with_the_last_error()
+    {
+        var run = NewRun();
+        FilterOnAdd($"echo try $(wc -l < {Quote("add.count")}) >&2; exit 1");
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().RunAsync(run, "all", ct: Ct));
+
+        Assert.Contains("Could not hash the worktree", error.Message);
+        Assert.Contains("try 3", error.Message);
+        Assert.DoesNotContain("try 1", error.Message);
+        Assert.DoesNotContain("try 2", error.Message);
+        Assert.Equal(3, Count("add"));
+        Assert.Equal(0, Count("all"));
+    }
+
     [Fact]
     public async Task The_logs_of_a_run_are_removed_with_it()
     {
