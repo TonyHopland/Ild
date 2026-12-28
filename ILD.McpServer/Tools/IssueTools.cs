@@ -21,7 +21,7 @@ public sealed class IssueTools
     [McpServerTool(Name = "get_issue")]
     [Description("Read one issue (GitHub, Forgejo or Azure DevOps user stories and bugs): title, description, state, labels, author, and every comment with its author and time, so replies that arrived since you last looked are there. Give EITHER workItemId (reads the issue that work item is linked to; refused with a message when it has no linked issue) OR issueUrl together with repositoryId (reads that issue, for example to turn a pasted link into a work item with create_workitem's issueUrl). An issueUrl must be on the repository's issue provider or code provider; a linked issue may also be on another configured provider, because a person linked it. A loop run reaches only the providers of its own repository, apart from its own item's linked issue. Read-only; the provider's credentials stay on the server.")]
     public Task<string> GetIssue(
-        [Description("A work item GUID whose linked issue to read. Leave empty when passing issueUrl.")] string? workItemId = null,
+        [Description("A work item id whose linked issue to read. Leave empty when passing issueUrl.")] string? workItemId = null,
         [Description("The issue's web address. Needs repositoryId. Leave empty when passing workItemId.")] string? issueUrl = null,
         [Description("The repository GUID whose issue or code provider holds the issue (from list_repositories). Needed with issueUrl.")] string? repositoryId = null)
         => _ild.GetRawAsync(

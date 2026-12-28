@@ -5,7 +5,8 @@ namespace ILD.McpServer.Tools;
 
 /// <summary>
 /// MCP tool that hands an agent everything it needs to author an
-/// <c>ild.config.json</c> preview config for a repository being enrolled into
+/// <c>ild.config.json</c> — its <c>preview</c>, <c>run</c> and <c>checks</c>
+/// sections — for a repository being enrolled into
 /// ILD — without that agent having the ILD source tree checked out.
 ///
 /// The returned document is the single source of truth for the schema, the
@@ -21,8 +22,9 @@ public sealed class ConfigTools
     [McpServerTool(Name = "get_preview_config_schema")]
     [Description(
         "Returns the schema, template-token reference, and a working starter for the " +
-        "ild.config.json preview config that a repository being enrolled into ILD should " +
-        "ship in its root. Call this before authoring ild.config.json — the response is " +
+        "ild.config.json that a repository being enrolled into ILD should ship in its root: " +
+        "its 'preview' (live previews), 'run' (a run's toolchains) and 'checks' (the test " +
+        "suites ILD runs) sections. Call this before authoring or editing ild.config.json — the response is " +
         "version-matched to the running ILD instance, so you do not need the ILD source. " +
         "The response is a JSON object with: summary, templateTokens, fieldReference, " +
         "schema (JSON Schema), and starter (a ready-to-edit example config).")]
@@ -30,16 +32,17 @@ public sealed class ConfigTools
 
     /// <summary>
     /// The canonical schema document. Property names and the required-field rules
-    /// here mirror <c>WorktreePreviewService</c>'s config model and
-    /// <c>ValidateProfile</c>; the starter is exercised by the round-trip test.
+    /// here mirror <c>IldWorkspaceConfig</c>, <c>ValidateProfile</c>, <c>ValidateCheck</c>
+    /// and, for <c>run</c>, <c>RunToolDetector</c>; the tests exercise the starter.
     /// </summary>
     internal const string SchemaDocument = """
     {
       "configFileName": "ild.config.json",
       "location": "the repository root of the project being enrolled",
-      "summary": "ild.config.json declares how ILD installs dependencies and runs a project inside an isolated git worktree to produce a live preview. Each profile has install steps (run once to provision the worktree) and long-running services (started for the preview). ILD assigns a free port to each service, binds it, and waits for its healthUrl before considering the preview ready.",
+      "summary": "ild.config.json declares, in three optional sections, how ILD produces a live preview of a project from an isolated git worktree ('preview'), which toolchains a loop run gets ('run') and which test suites ILD runs for it ('checks'). Each preview profile has install steps (run once to provision the worktree) and long-running services (started for the preview). ILD assigns a free port to each service, binds it, and waits for its healthUrl before considering the preview ready.",
       "howItWorks": [
-        "Place the file at the repository root; ILD reads only the 'preview' section.",
+        "Place the file at the repository root; ILD reads the 'preview', 'run' and 'checks' sections. Each is optional; a live preview needs 'preview'.",
+        "The starter shows sections to choose from. Fill in the ones the repository needs and remove every section you do not fill in: the starter's check always fails as it stands, so a copied 'checks' section fails every Check node.",
         "A profile groups 'install' steps and 'services'. 'defaultProfile' selects one when none is requested; if omitted, the first profile is used.",
         "Each service declares a 'port' alias; ILD allocates an actual free port (preferring 'suggestedPort' when free) and exposes it to that service's command/env/healthUrl as ${PORT}.",
         "Reference another service's allocated port with ${PORT:<alias>} to wire services together (e.g. a frontend proxying to the backend).",
@@ -59,7 +62,7 @@ public sealed class ConfigTools
       },
       "fieldReference": {
         "preview.defaultProfile": "Optional. Name of the profile to use by default.",
-        "preview.profiles": "Required. Map of profile name to { install, services, volumes }.",
+        "preview.profiles": "Required within 'preview'. Map of profile name to { install, services, volumes }.",
         "volumes": "Optional. Names of the profile's volumes, letters, digits and '-' only, unique regardless of case. Reference each as ${VOLUME:<name>}; naming an undeclared volume is a config error.",
         "install[].cwd": "Optional. Working directory relative to the worktree root. Defaults to the worktree root.",
         "install[].command": "Required. Shell command run once to provision the worktree (e.g. dependency install).",
@@ -78,7 +81,16 @@ public sealed class ConfigTools
         "services[].env": "Optional. Environment variables for the service; values may use any template token.",
         "run": "Optional. The toolchains a loop run gets when ILD runs it in a container or pod of its own. Without it ILD finds them: a project's mise.toml or .tool-versions, else package.json (+ .nvmrc), a .NET solution or project (+ global.json), pyproject.toml (+ .python-version), go.mod, Cargo.toml, pom.xml, at the top of the repository or one or two folders down.",
         "run.tools": "Optional. Toolchains as mise names them, a list ([\"node@22\", \"dotnet@10\", \"pnpm@9\"]) or a map ({\"node\": \"22\"}). Each wins over what was found for the same tool.",
-        "run.detect": "Optional, default true. false: the run gets only run.tools."
+        "run.detect": "Optional, default true. false: the run gets only run.tools.",
+        "run.ignoreScripts": "Optional, default false. true: tools installed for this repository alone (npm:…, cargo:…) install with their install scripts off. They are always off for the shared toolchains.",
+        "checks": "Optional. The repository's test suites by name: a run asks ILD to run them, and ILD keeps each result by the exact contents of the worktree. A name is at most 128 characters, starts with a letter or digit, holds only letters, digits, '.', '_' and '-', and is unique regardless of case.",
+        "checks.<name>.command": "Required. Shell command that runs the suite in the run's worktree and, when 'report' is set, writes the report itself. A check has no install step and a run starts from a fresh checkout, so install dependencies first: <install from the lockfile> && <run the tests>. Prefer an install that reuses what is already there, and call the project's own copy of a tool. The check's own output (reports, temporary files) must be ignored by git: a file git does not ignore that appears while it runs restarts the check.",
+        "checks.<name>.cwd": "Optional. Directory the command runs in: a relative path inside the worktree, without '..'. Defaults to the worktree root.",
+        "checks.<name>.paths": "Optional. Globs limiting the files that decide whether a stored result is still valid; without them the whole worktree counts. Each is a path without '..', relative to the worktree root, not to the check's cwd: with cwd \"frontend\", write \"frontend/src/**\".",
+        "checks.<name>.aliases": "Optional. Command lines typed out of habit that stand for the check, e.g. [\"dotnet test\", \"vp test --run\"]. A run's agent that types one word for word, in the check's cwd, gets the check instead; any other command line runs the real program. An alias naming a shell or interpreter (node, bash, python, …) is not caught.",
+        "checks.<name>.report": "Optional. The test report the command writes, which ILD reads into per-test results; needs both 'format' and 'path'.",
+        "checks.<name>.report.format": "Required within 'report'. \"junit\" or \"trx\". For TRX from dotnet test: under VSTest use --logger trx; under Microsoft.Testing.Platform (global.json) that is rejected, so use --report-xunit-trx for an xunit.v3 project, or --report-trx with the Microsoft.Testing.Extensions.TrxReport package for other frameworks.",
+        "checks.<name>.report.path": "Required within 'report'. A path without '..', relative to the worktree root, not to the check's cwd: with cwd \"frontend\", write \"frontend/test-results.xml\". Only its last segment may hold '*' or '?'."
       },
       "schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -107,12 +119,17 @@ public sealed class ConfigTools
                   { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$" } }
                 ]
               },
-              "detect": { "type": "boolean" }
+              "detect": { "type": "boolean" },
+              "ignoreScripts": { "type": "boolean" }
             },
             "additionalProperties": false
+          },
+          "checks": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "maxLength": 128 },
+            "additionalProperties": { "$ref": "#/definitions/check" }
           }
         },
-        "required": ["preview"],
         "definitions": {
           "profile": {
             "type": "object",
@@ -137,6 +154,26 @@ public sealed class ConfigTools
               "cwd": { "type": "string" },
               "command": { "type": "string", "minLength": 1 },
               "env": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "required": ["command"],
+            "additionalProperties": false
+          },
+          "check": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "string", "minLength": 1 },
+              "cwd": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "format": { "type": "string", "enum": ["junit", "trx"] },
+                  "path": { "type": "string", "minLength": 1 }
+                },
+                "required": ["format", "path"],
+                "additionalProperties": false
+              }
             },
             "required": ["command"],
             "additionalProperties": false
@@ -192,6 +229,12 @@ public sealed class ConfigTools
                 }
               ]
             }
+          }
+        },
+        "checks": {
+          "unit": {
+            "command": "echo 'TODO: replace with the command that installs dependencies, runs your tests and writes the report' && exit 1",
+            "report": { "format": "junit", "path": "TestResults/*.xml" }
           }
         }
       }

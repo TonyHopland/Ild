@@ -2,6 +2,7 @@ using ILD.Core.Services.RunHosts.Local;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts.Tools;
 using ILD.McpServer.Tools;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -121,6 +122,28 @@ public class WorktreePreviewServiceConfigSchemaTests : IDisposable
         var result = await service.InstallAsync(_worktree, cancellationToken: CancellationToken.None);
 
         Assert.True(result.Installed);
+    }
+
+    [Fact]
+    public void The_schema_has_exactly_the_top_level_sections_ILD_reads_and_requires_none()
+    {
+        var schema = ToolDocument().GetProperty("schema");
+        var parsed = typeof(IldWorkspaceConfig).GetProperties()
+            .Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
+            .Append(RunToolDetector.ConfigSection);
+
+        Assert.Equal(parsed.Order(), schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+        Assert.False(schema.TryGetProperty("required", out _));
+    }
+
+    [Fact]
+    public async Task Starter_checks_validate_through_the_real_parser()
+    {
+        WriteStarterConfig();
+
+        var checks = await new PreviewConfigLoader(LocalRunHost.Shared).LoadChecksAsync(_worktree, CancellationToken.None);
+
+        Assert.NotEmpty(checks);
     }
 
     [Fact]
