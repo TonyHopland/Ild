@@ -43,23 +43,23 @@ public sealed partial class LoopEngine
         await _notifier.PausedAsync(runId);
     }
 
-    public Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
-        => EndRunAsync(runId, reason, actorChatSessionId, keepWork: false);
+    public async Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
+        => (await EndRunAsync(runId, reason, actorChatSessionId, keepWork: false)).WorkItemId;
 
-    public async Task EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus)
+    public async Task<bool> EndLostRunAsync(Guid runId, string reason, RemoteWorkItemStatus? itemStatus)
     {
-        if (itemStatus == RemoteWorkItemStatus.Done && await TryCompleteAtItsEndAsync(runId)) return;
-        await EndRunAsync(runId, reason, actorChatSessionId: null, keepWork: true);
+        if (itemStatus == RemoteWorkItemStatus.Done && await TryCompleteAtItsEndAsync(runId)) return false;
+        return (await EndRunAsync(runId, reason, actorChatSessionId: null, keepWork: true)).Ended;
     }
 
     /// <param name="keepWork">For a run whose item nobody here can speak for: its work stays for the retention time.</param>
     /// <param name="itemToMove">Whether the item is still to be moved, which is remembered with the run's end.</param>
-    private async Task<string?> EndRunAsync(Guid runId, string reason, Guid? actorChatSessionId, bool keepWork, bool itemToMove = false)
+    private async Task<(string? WorkItemId, bool Ended)> EndRunAsync(Guid runId, string reason, Guid? actorChatSessionId, bool keepWork, bool itemToMove = false)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
         var run = await loopRunStore.GetByIdAsync(runId);
-        if (run is null) return null;
+        if (run is null) return (null, false);
 
         // Callers read a run in their own scope and stop it here in another, so
         // the engine can finish it in between. A run that has already ended
@@ -81,7 +81,7 @@ public sealed partial class LoopEngine
             }))
         {
             await EndAgentTerminalAsync(runId);
-            return run.WorkItemId;
+            return (run.WorkItemId, false);
         }
         // Before anything of the run's is removed: the terminal saves its session as it closes.
         await EndAgentTerminalAsync(runId);
@@ -101,7 +101,7 @@ public sealed partial class LoopEngine
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
-        return run.WorkItemId;
+        return (run.WorkItemId, true);
     }
 
     private Task EndAgentTerminalAsync(Guid runId)
@@ -127,7 +127,7 @@ public sealed partial class LoopEngine
         // through this same scope — EF identity resolution would hand it that
         // stale instance, and UpdateRunAsync writes every column, putting
         // Running back over the cancel we just performed.
-        var workItemId = await EndRunAsync(runId, HumanFeedbackReasons.RunCancelled, actorChatSessionId: null,
+        var (workItemId, _) = await EndRunAsync(runId, HumanFeedbackReasons.RunCancelled, actorChatSessionId: null,
             keepWork: elsewhere, itemToMove: claims && !elsewhere);
         // The item with this number on the server in use is not the run's.
         if (workItemId is null || elsewhere) return;

@@ -29,6 +29,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     private readonly ContainerRunHostOptions _options;
     private readonly DockerApiClient _api;
     private readonly ConcurrentDictionary<Guid, string> _addresses = new();
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _startGates = new();
     private bool? _podman;
 
     public ContainerRunHost(ContainerRunHostOptions options, IProcessRunner runner, ILogger? logger = null)
@@ -98,6 +99,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     protected override async Task<bool> RemoveRunAsync(Guid run, CancellationToken ct)
     {
         _addresses.TryRemove(run, out _);
+        _startGates.TryRemove(run, out _);
         await DeleteObjectsAsync(run, ct);
         return true;
     }
@@ -554,17 +556,32 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     // Stopped when ILD shut down, or by a restart of the engine or machine: started again, with all it held. Engines
     // refuse an exec into a stopped container with different statuses (Docker 409, Podman 500), so its state decides.
+    // A refused exec never ran, so in a running container, just started for another command or never stopped, it is
+    // tried once more, and a second refusal stands. A failed start of an exec is not, as the command may have run.
     protected override async Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct)
     {
-        if (failure is not DockerApiException || !await RunContainerStoppedAsync(run, ct)) return false;
-        await StartStoppedRunAsync(run, ct);
-        return true;
+        if (failure is not DockerApiException) return false;
+        var gate = _startGates.GetOrAdd(run, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var container = await _api.GetAsync($"/containers/{Escaped(RunNames.Run(run))}/json", ct, HttpStatusCode.NotFound);
+            if (IsStopped(container))
+            {
+                await StartStoppedRunAsync(run, ct);
+                return true;
+            }
+            return IsRunning(container) && failure is DockerExecRefusedException;
+        }
+        finally { gate.Release(); }
     }
 
     // Docker and Podman make the hosts file root's in each container, and root writes it without a capability.
     protected override bool HostsFileIsRoots => true;
 
     private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
+
+    private static bool IsStopped(JsonNode? inspected) => inspected?["State"]?["Status"]?.GetValue<string>() is "exited" or "stopped" or "created";
 
     public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
     {
@@ -611,12 +628,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         if (state["Status"]?.GetValue<string>() is "exited" or "dead")
             return new RunTermination(RunTerminationKind.Other, Detail: $"it exited with code {state["ExitCode"]?.GetValue<long>()}", EndedAt: finished);
         return null;
-    }
-
-    private async Task<bool> RunContainerStoppedAsync(Guid owner, CancellationToken ct)
-    {
-        var container = await _api.GetAsync($"/containers/{Escaped(RunNames.Run(owner))}/json", ct, HttpStatusCode.NotFound);
-        return container?["State"]?["Status"]?.GetValue<string>() is "exited" or "stopped" or "created";
     }
 
     private async Task StartStoppedRunAsync(Guid owner, CancellationToken ct)

@@ -524,7 +524,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <summary>
     /// Bring back a run's pod or container when <paramref name="failure"/>, met starting a command in it, shows that it stopped or
-    /// ended: with all it held, so the command is tried once more. False when that is not what happened, and the failure stands.
+    /// ended: with all it held. True when the command can safely be tried once more: the environment was brought back, or is
+    /// running and the command never ran. False when the failure stands.
     /// </summary>
     protected abstract Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct);
 

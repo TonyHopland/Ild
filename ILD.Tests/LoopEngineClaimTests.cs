@@ -246,9 +246,10 @@ public sealed class LoopEngineClaimTests : IDisposable
         _h.AddNode("cleanup", NodeType.Cleanup);
         _h.SeedRun(at);
 
-        await _h.Engine.EndLostRunAsync(_h.RunId, "Work item already Done on server", item);
+        var cancelled = await _h.Engine.EndLostRunAsync(_h.RunId, "Work item already Done on server", item);
 
         Assert.Equal(end, _h.ReloadRun().Status);
+        Assert.Equal(end == LoopRunStatus.Cancelled, cancelled);
         Assert.Single(_h.ReloadEvents(), e => e.EventType == (end == LoopRunStatus.Completed ? EventType.LoopRunCompleted : EventType.LoopRunCancelled));
     }
 

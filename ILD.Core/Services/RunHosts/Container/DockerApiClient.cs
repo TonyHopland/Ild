@@ -7,10 +7,13 @@ using System.Text.Json.Nodes;
 namespace ILD.Core.Services.RunHosts.Container;
 
 /// <summary>The Docker-compatible API answered with a status the caller did not accept.</summary>
-internal sealed class DockerApiException(HttpStatusCode status, string message) : Exception(message)
+internal class DockerApiException(HttpStatusCode status, string message) : Exception(message)
 {
     public HttpStatusCode Status { get; } = status;
 }
+
+/// <summary>The engine would not make the exec, so its command never ran.</summary>
+internal sealed class DockerExecRefusedException(HttpStatusCode status, string message) : DockerApiException(status, message);
 
 /// <summary>
 /// A client for the part of the Docker Engine API that Docker and Podman's compatibility service both serve, over the
@@ -158,10 +161,18 @@ internal sealed class DockerApiClient : IDisposable
     {
         // In the request's body, never in the command: the engine shows an exec's command to whoever can inspect it.
         var env = environment?.Select(e => $"{e.Key}={e.Value}").ToArray();
-        var created = await PostAsync(
-            $"/containers/{Uri.EscapeDataString(container)}/exec",
-            new { AttachStdin = stdin, AttachStdout = true, AttachStderr = !tty, Tty = tty, Cmd = command, User = user, Env = env },
-            ct);
+        JsonNode? created;
+        try
+        {
+            created = await PostAsync(
+                $"/containers/{Uri.EscapeDataString(container)}/exec",
+                new { AttachStdin = stdin, AttachStdout = true, AttachStderr = !tty, Tty = tty, Cmd = command, User = user, Env = env },
+                ct);
+        }
+        catch (DockerApiException ex)
+        {
+            throw new DockerExecRefusedException(ex.Status, ex.Message);
+        }
         return created?["Id"]?.GetValue<string>() ?? throw new InvalidOperationException("the engine made an exec and did not name it");
     }
 

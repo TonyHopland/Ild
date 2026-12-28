@@ -2560,6 +2560,46 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.False(_api.IsStopped(Name(_run)));
     }
 
+    [Theory]
+    [InlineData(500)]
+    [InlineData(409)]
+    public async Task Commands_that_meet_a_stopped_run_container_together_all_run_once_it_is_started_once(int refusal)
+    {
+        await CreateRunAsync();
+        _api.Stop(Name(_run));
+        _api.StoppedExecStatus = refusal;
+        var ct = TestContext.Current.CancellationToken;
+        var start = $"POST /v1.41/containers/{Name(_run)}/start";
+        var startsBefore = _api.Requests.Count(start.Equals);
+        var secondRefused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<IRunProcess>? second = null;
+        var execCreatedSinceHeld = false;
+        _api.BeforeRequest = async request =>
+        {
+            if (second is null && request == start)
+            {
+                second = Task.Run(() => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "second"), _run), ct), ct);
+                await Task.WhenAny(secondRefused.Task, second).WaitAsync(TestLimits.Wait, ct);
+            }
+            else if (second is not null)
+            {
+                execCreatedSinceHeld |= request.EndsWith($"/containers/{Name(_run)}/exec", StringComparison.Ordinal);
+                if (execCreatedSinceHeld && request.EndsWith($"/containers/{Name(_run)}/json", StringComparison.Ordinal)) secondRefused.TrySetResult();
+            }
+        };
+
+        using var first = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "first"), _run), ct);
+        using var other = await second!;
+        await first.WaitForExitAsync(ct);
+        await other.WaitForExitAsync(ct);
+
+        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(0, other.ExitCode);
+        Assert.Equal(startsBefore + 1, _api.Requests.Count(start.Equals));
+        Assert.Single(_api.Execs, e => e.Command.Contains("first"));
+        Assert.Single(_api.Execs, e => e.Command.Contains("second"));
+    }
+
     // Docker switches the exec connection to the stream with a 101, Podman answers 200.
     [Theory]
     [InlineData(101)]

@@ -510,8 +510,8 @@ public sealed class WorkItemClaims(
 
     private async Task EndAsync(IServiceProvider sp, Outcome lost, string reason)
     {
-        logger?.LogInformation("Run {RunId} lost work item {WorkItemId} and is ended: {Reason}", lost.Run.Id, lost.Run.WorkItemId, reason);
-        await sp.GetRequiredService<ILoopEngine>().EndLostRunAsync(lost.Run.Id, reason, lost.State.Status);
+        if (await sp.GetRequiredService<ILoopEngine>().EndLostRunAsync(lost.Run.Id, reason, lost.State.Status))
+            logger?.LogInformation("Run {RunId} lost work item {WorkItemId} and is ended: {Reason}", lost.Run.Id, lost.Run.WorkItemId, reason);
         var notifier = sp.GetRequiredService<IWorkItemNotifier>();
         if (lost.State.State == RemoteClaimStates.Gone)
             await notifier.WorkItemDeletedAsync(lost.Run.WorkItemId, []);
