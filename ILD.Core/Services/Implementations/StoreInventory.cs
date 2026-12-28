@@ -11,7 +11,7 @@ namespace ILD.Core.Services.Implementations;
 public sealed record InventoryItem(string Name, string Version, string? Repository, long? Bytes, DateTimeOffset? AskedAt, bool Kept);
 
 /// <summary>What the toolchain store held when last read, as Settings → Tools shows it.</summary>
-/// <param name="ReadAt">The oldest reading shown; null when nothing was read yet.</param>
+/// <param name="ReadAt">The oldest reading the three lists show; null when nothing was read yet.</param>
 /// <param name="TotalIncomplete">Whether something was never measured, so the total leaves it out.</param>
 public sealed partial record StoreInventory(
     IReadOnlyList<InventoryItem> Languages, IReadOnlyList<InventoryItem> RepositoryTools, IReadOnlyList<InventoryItem> Agents,
@@ -53,13 +53,15 @@ public sealed partial record StoreInventory(
                     Item(i, !i.Named || newest - folder.Asked > FolderLeftBehind) with { Repository = repositories.GetValueOrDefault(repository.Key) })));
         }
 
+        // A listed tool's zone is read when it is installed and may never be again, so it does not date the lists.
+        var shown = stores.Where(s => !s.Key.StartsWith("user/", StringComparison.Ordinal)).ToList();
         var read = stores.SelectMany(s => s.Items).ToList();
         var measured = stores.Where(s => s.Key.StartsWith("user/", StringComparison.Ordinal)).Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
         return new StoreInventory(
             Merged(languages), Merged(repositoryTools), Merged(agents),
-            stores.Count == 0 ? null : stores.Min(s => s.ReadAt),
+            shown.Count == 0 ? null : shown.Min(s => s.ReadAt),
             read.Sum(i => i.Bytes ?? 0) + stores.Sum(s => s.OtherBytes ?? 0),
-            read.Any(i => i.Bytes is null) || installs.Any(i => !measured.Contains($"user/{i:N}")));
+            read.Any(i => i.Bytes is null) || stores.Any(s => s.Cut || s.OtherBytes is null) || installs.Any(i => !measured.Contains($"user/{i:N}")));
     }
 
     private static InventoryItem Item(HeldItem item, bool kept) => new(item.Name, item.Version, null, item.Bytes, item.Asked, kept);

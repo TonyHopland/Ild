@@ -279,29 +279,42 @@ public static class RunToolStore
     }
 
     /// <summary>One store or listed tool's zone as the script lists it, at the folder <see cref="Dir"/>.</summary>
-    public sealed record Listed(string Dir, IReadOnlyList<HeldItem> Items, long? OtherBytes);
+    public sealed record Listed(string Dir, IReadOnlyList<HeldItem> Items, long? OtherBytes, bool Cut = false);
 
     // A repository writes its own zone, so what is listed of it is bounded.
     private const int MaxListedStores = 200, MaxListedItems = 500, MaxListedText = 100, MaxListedPath = 400;
 
-    /// <summary>What an installer's output says the store holds. <c>Complete</c> says the list was not cut short.</summary>
+    /// <summary>
+    /// What an installer's output says the store holds. <c>Complete</c> says the list was not cut short, by the script or
+    /// by these bounds; a store that something was left out of is <see cref="Listed.Cut"/>.
+    /// </summary>
     public static (IReadOnlyList<Listed> Stores, bool Complete) ParseHeld(string output)
     {
         var stores = new List<Listed>();
         var complete = false;
+        var cut = false;
         foreach (var line in JsonLines(output))
         {
             var kind = Text(line["kind"], 20);
             if (kind == "held-end") complete = true;
-            if (kind != "held" || stores.Count == MaxListedStores || Text(line["dir"], MaxListedPath) is not { Length: > 0 } dir) continue;
-            var items = (line["items"] as JsonArray ?? []).OfType<JsonObject>().Take(MaxListedItems).Select(i => new HeldItem(
+            if (kind != "held" || Text(line["dir"], MaxListedPath) is not { Length: > 0 } dir) continue;
+            if (stores.Count == MaxListedStores)
+            {
+                cut = true;
+                stores[^1] = stores[^1] with { Cut = true };
+                continue;
+            }
+            var listed = (line["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+            var tooMany = listed.Count > MaxListedItems;
+            cut |= tooMany;
+            var items = listed.Take(MaxListedItems).Select(i => new HeldItem(
                 Text(i["type"], 20), Text(i["name"], MaxListedText), Text(i["version"], MaxListedText), Text(i["path"], MaxListedPath),
                 Number(i["asked"]) is { } asked and > 0 and < 100_000_000_000 ? DateTimeOffset.FromUnixTimeSeconds(asked) : null,
                 i["named"] is JsonValue named && named.TryGetValue<bool>(out var yes) && yes,
                 Number(i["bytes"]))).ToList();
-            stores.Add(new Listed(dir, items, Number(line["other"])));
+            stores.Add(new Listed(dir, items, Number(line["other"]), tooMany));
         }
-        return (stores, complete);
+        return (stores, complete && !cut);
 
         static string Text(JsonNode? node, int max)
             => node is JsonValue value && value.TryGetValue<string>(out var text) ? text.Length <= max ? text : text[..max] : "";
@@ -910,10 +923,16 @@ public static class RunToolStore
         # -- What the store holds ----------------------------------------------------------------------------------------------
         # With ILD_TOOLS_HELD set, an install or prune ends by printing what it left, for Settings → Tools: one
         # {"kind":"held","dir","items":[{"type","name","version","path","asked","named","bytes"}],"other"} per store or listed
-        # tool's zone, then {"kind":"held-end"}. Sizes are null where not measured. A repository writes its own zone, so no
-        # link is followed here.
+        # tool's zone, then {"kind":"held-end"}. Sizes are null where not measured; so is "other", the caches, unless all is.
+        # A repository writes its own zone, so nothing reached through a link is measured.
 
         held_time() { if [ -e "$1" ] && [ ! -L "$1" ]; then stat -c %Y -- "$1"; fi; }
+
+        # The size of a folder, while the time for measuring lasts; nothing after that, so that the list itself still gets out.
+        held_size() {
+          local left=$(( held_size_seconds - SECONDS ))
+          if [ "$left" -gt 0 ]; then timeout "$left" du -sb -- "$1" 2>/dev/null | cut -f1 || true; fi
+        }
 
         held_item() {
           jq -cn --arg type "$1" --arg name "$2" --arg version "$3" --arg path "$4" --arg asked "$5" --argjson named "$6" --arg bytes "$7" \
@@ -922,9 +941,10 @@ public static class RunToolStore
 
         # One store. $2 is "all" to measure everything, else only what $held_fresh names is.
         held_store() {
-          local dir="$1" measure="$2" items m d spec version path asked bytes key base other=0 size
+          local dir="$1" measure="$2" items m d spec version path asked bytes key base other="" size real
           local -A name=() ver=() when=() named=() new=()
           items="$(mktemp)"
+          real="$(readlink -f -- "$dir")"
           for m in "$dir"/manifests/*.json; do
             [ -f "$m" ] && [ ! -L "$m" ] && [ ! -L "$dir/manifests" ] || continue
             IFS=$'\t' read -r spec version path < <(jq -r --arg installs "$dir/mise/installs/" '
@@ -946,7 +966,8 @@ public static class RunToolStore
           fi
           for path in "${!named[@]}"; do
             bytes=""
-            if [ -d "$path" ] && [ ! -L "$path" ] && { [ "$measure" = all ] || [ -n "${new[$path]:-}" ]; }; then bytes="$(size_of "$path")"; fi
+            # A manifest names the path, and a parent of it may be a link: only what is where it says is measured.
+            if [ -d "$path" ] && [ "$(readlink -f -- "$path")" = "$real${path#"$dir"}" ] && { [ "$measure" = all ] || [ -n "${new[$path]:-}" ]; }; then bytes="$(held_size "$path")"; fi
             held_item tool "${name[$path]}" "${ver[$path]}" "$path" "${when[$path]:-}" "${named[$path]}" "$bytes" >> "$items"
           done
           if [ -d "$dir/agents" ] && [ ! -L "$dir/agents" ]; then
@@ -955,21 +976,29 @@ public static class RunToolStore
               key="$(basename "$(dirname "$d")")"; version="$(basename "$d")"
               asked="$(held_time "$dir/used/$(printf 'agent-%s-%s' "$key" "$version" | tr -c 'A-Za-z0-9._@-' '_')")"
               bytes=""
-              case $'\n'"${held_fresh:-}"$'\n' in *$'\n'"$d"$'\n'*) bytes="$(size_of "$d")" ;; esac
-              if [ "$measure" = all ]; then bytes="$(size_of "$d")"; fi
+              case $'\n'"${held_fresh:-}"$'\n' in *$'\n'"$d"$'\n'*) bytes="$(held_size "$d")" ;; esac
+              if [ "$measure" = all ]; then bytes="$(held_size "$d")"; fi
               held_item agent "$key" "$version" "$d" "$asked" true "$bytes" >> "$items"
             done < <(find "$dir/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".*" -print0)
           fi
-          for d in "$dir/cache" "$dir/nuget-credprovider"; do
-            if [ -d "$d" ] && [ ! -L "$d" ]; then size="$(size_of "$d")"; other=$(( other + ${size:-0} )); fi
-          done
-          jq -cs --arg dir "$dir" --argjson other "$other" '{kind: "held", dir: $dir, items: ., other: $other}' "$items"
+          # The caches grow large and an install has someone waiting for it: only a prune measures them.
+          if [ "$measure" = all ]; then
+            other=0
+            for d in "$dir/cache" "$dir/nuget-credprovider"; do
+              if [ -d "$d" ] && [ ! -L "$d" ]; then
+                size="$(held_size "$d")"
+                if [ -z "$size" ]; then other=""; break; fi
+                other=$(( other + size ))
+              fi
+            done
+          fi
+          jq -cs --arg dir "$dir" --arg other "$other" '{kind: "held", dir: $dir, items: ., other: ($other | tonumber? // null)}' "$items"
           rm -f -- "$items"
         }
 
         # The zone of one version of a listed tool.
         held_user() {
-          held_item usertool "" "" "$1" "" true "$(size_of "$1")" | jq -c --arg dir "$1" '{kind: "held", dir: $dir, items: [.], other: 0}'
+          held_item usertool "" "" "$1" "" true "$(held_size "$1")" | jq -c --arg dir "$1" '{kind: "held", dir: $dir, items: [.], other: 0}'
         }
 
         held_folders() {
@@ -1001,11 +1030,15 @@ public static class RunToolStore
           echo '{"kind":"held-end"}'
         }
 
-        # Lists in a shell of its own, with a time limit: nothing here changes how the install or prune ends.
+        # Lists in a shell of its own, with a time limit: nothing here changes how the install or prune ends. A run or chat
+        # waits for the install of a store ($3 is new), so that one gets seconds.
         list_held() {
           [ -n "${ILD_TOOLS_HELD:-}" ] || return 0
-          held_fresh="$(printf '%s\n' "${fresh[@]}")" timeout -k 5 "${ILD_TOOLS_HELD_SECONDS:-300}" bash -c \
-            "set -euo pipefail; shopt -s inherit_errexit; $(declare -f size_of held_time held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
+          local limit=300 sizes=240
+          if [ "$3" = new ]; then limit=10; sizes=5; fi
+          held_fresh="$(printf '%s\n' "${fresh[@]}")" held_size_seconds="${ILD_TOOLS_HELD_SIZE_SECONDS:-$sizes}" \
+            timeout -k 2 "${ILD_TOOLS_HELD_SECONDS:-$limit}" bash -c \
+            "set -euo pipefail; shopt -s inherit_errexit; $(declare -f held_time held_size held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
             bash "$@" || echo "ild: what the store holds could not be listed" >&2
         }
 

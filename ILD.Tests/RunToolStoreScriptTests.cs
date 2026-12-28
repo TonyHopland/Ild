@@ -824,7 +824,37 @@ public sealed class RunToolStoreScriptTests : IDisposable
         File.WriteAllText(Path.Combine(Installs("node", "24.0"), "bin", "node"), new string('x', 5000));
         var pruned = Assert.Single(Held(Run("prune", "unused-days=30")).Stores);
         Assert.All(pruned.Items, i => Assert.NotNull(i.Bytes));
+        Assert.Null(Assert.Single(first.Stores).OtherBytes);
+        Assert.NotNull(pruned.OtherBytes);
         Assert.True(pruned.Items.Single(i => i.Version == "24.0").Bytes >= 5000);
+    }
+
+    [Fact]
+    public void Nothing_reached_through_a_link_is_measured()
+    {
+        var outside = Path.Combine(_dir, "outside", "y");
+        Directory.CreateDirectory(outside);
+        var installs = Path.Combine(Root, "mise", "installs");
+        Directory.CreateDirectory(installs);
+        Directory.CreateSymbolicLink(Path.Combine(installs, "x"), Path.GetDirectoryName(outside)!);
+        Directory.CreateDirectory(Path.Combine(Root, "manifests"));
+        File.WriteAllText(Path.Combine(Root, "manifests", "x.json"), $$"""{"spec":"x@1","version":"1","path":["{{installs}}/x/y"]}""");
+        With(("ILD_TOOLS_HELD", "1"));
+
+        var item = Assert.Single(Assert.Single(Held(Run("prune", "unused-days=30")).Stores).Items);
+
+        Assert.Equal(("x", (long?)null), (item.Name, item.Bytes));
+    }
+
+    [Fact]
+    public void Sizes_there_is_no_time_left_for_are_left_out_of_a_list_that_still_gets_out()
+    {
+        With(("ILD_TOOLS_HELD", "1"), ("ILD_TOOLS_HELD_SIZE_SECONDS", "0"));
+
+        var held = Held(Run("tool=node@24"));
+
+        Assert.True(held.Complete);
+        Assert.Null(Assert.Single(Assert.Single(held.Stores).Items).Bytes);
     }
 
     [Fact]

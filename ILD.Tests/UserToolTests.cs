@@ -115,7 +115,7 @@ public sealed class UserToolTests : IDisposable
             new HeldStore($"repo/{widgets.Id:N}/new", now, [Item("tool", "npm:prettier", "3.6.0", 5)], 0),
             new HeldStore($"repo/{widgets.Id:N}/old", now, [Item("tool", "npm:prettier", "3.0.0", null, 2)], 0),
             new HeldStore($"repo/{elsewhere:N}/x", now, [Item("tool", "cargo:just", "1.0.0", 2)], 0),
-            new HeldStore($"user/{install:N}", now, [Item("usertool", "", "", 1000)], 0),
+            new HeldStore($"user/{install:N}", now - TimeSpan.FromDays(21), [Item("usertool", "", "", 1000)], 0),
         ], [], Ct);
 
         var shown = await ShownAsync();

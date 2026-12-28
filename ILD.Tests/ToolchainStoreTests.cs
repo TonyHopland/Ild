@@ -181,7 +181,7 @@ public sealed class ToolchainStoreTests
         Assert.Equal(2, _log.Warnings.Count(w => w.Contains("Could not delete the toolchain store zone", StringComparison.Ordinal)));
     }
 
-    private static string HeldLine(string dir, long? bytes) => $$"""{"kind":"held","dir":"{{dir}}","items":[{"type":"tool","name":"node","version":"1.0.0","path":"{{dir}}/node","asked":1,"named":true,"bytes":{{bytes?.ToString() ?? "null"}}}],"other":0}""";
+    private static string HeldLine(string dir, long? bytes) => $$"""{"kind":"held","dir":"{{dir}}","items":[{"type":"tool","name":"node","version":"1.0.0","path":"{{dir}}/node","asked":1,"named":true,"bytes":{{bytes?.ToString() ?? "null"}}}],"other":{{bytes?.ToString() ?? "null"}}}""";
 
     private const string HeldEnd = """{"kind":"held-end"}""";
 
@@ -215,7 +215,7 @@ public sealed class ToolchainStoreTests
 
         var saved = Assert.Single(holdings.Saved);
         Assert.Equal($"repo/{repository:N}/{folder.Split('/')[^1]}", saved.Key);
-        Assert.Equal(42, Assert.Single(saved.Value.Items).Bytes);
+        Assert.Equal((42, 42), (Assert.Single(saved.Value.Items).Bytes, saved.Value.OtherBytes));
     }
 
     [Theory]
@@ -236,6 +236,20 @@ public sealed class ToolchainStoreTests
         await PruneAsync(NewStore(holdings: holdings));
 
         Assert.Equal([$"repo/{other:N}/bbbb"], holdings.Saved.Keys.Where(k => k.StartsWith("repo/", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(1, 500, true)]
+    [InlineData(1, 501, false)]
+    [InlineData(201, 1, false)]
+    public void A_list_cut_to_its_bounds_is_not_complete_and_says_where(int stores, int items, bool complete)
+    {
+        var line = $$"""{"kind":"held","dir":"/d","items":[{{string.Join(',', Enumerable.Repeat("{}", items))}}]}""";
+
+        var held = RunToolStore.ParseHeld(string.Join('\n', Enumerable.Repeat(line, stores).Append(HeldEnd)));
+
+        Assert.Equal(complete, held.Complete);
+        Assert.Equal(!complete, held.Stores.Any(s => s.Cut));
     }
 
     private sealed class Holdings : IStoreHoldings

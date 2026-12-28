@@ -41,9 +41,10 @@ public sealed record HeldItem(string Type, string Name, string Version, string P
 
 /// <summary>
 /// What one part of the store held when last read. <see cref="Key"/> is <c>agents</c>, <c>toolchains</c>,
-/// <c>repo/&lt;repository id&gt;/&lt;folder&gt;</c> or <c>user/&lt;install id&gt;</c>.
+/// <c>repo/&lt;repository id&gt;/&lt;folder&gt;</c> or <c>user/&lt;install id&gt;</c>. <see cref="OtherBytes"/>, the caches, is null when
+/// never measured; <see cref="Cut"/> says something was left out of the list.
 /// </summary>
-public sealed record HeldStore(string Key, DateTimeOffset ReadAt, IReadOnlyList<HeldItem> Items, long? OtherBytes);
+public sealed record HeldStore(string Key, DateTimeOffset ReadAt, IReadOnlyList<HeldItem> Items, long? OtherBytes, bool Cut = false);
 
 /// <summary>Where ILD keeps what the store held, so that it can be shown without reading the store.</summary>
 public interface IStoreHoldings

@@ -668,7 +668,7 @@ internal sealed class ToolchainStore(
                 _ => $"repo/{id:N}/{string.Join('/', below)}",
             };
             zones.Add(id);
-            read.Add(new HeldStore(key, now, store.Items, store.OtherBytes));
+            read.Add(new HeldStore(key, now, store.Items, store.OtherBytes, store.Cut));
         }
 
         var prefix = !replaces || !complete ? null : zone.Zone switch
@@ -685,7 +685,11 @@ internal sealed class ToolchainStore(
                 {
                     if (!before.TryGetValue(store.Key, out var old)) return store;
                     var sizes = old.Items.Where(i => i.Bytes is not null).GroupBy(i => i.Path).ToDictionary(g => g.Key, g => g.First().Bytes);
-                    return store with { Items = [.. store.Items.Select(i => i with { Bytes = i.Bytes ?? sizes.GetValueOrDefault(i.Path) })] };
+                    return store with
+                    {
+                        Items = [.. store.Items.Select(i => i with { Bytes = i.Bytes ?? sizes.GetValueOrDefault(i.Path) })],
+                        OtherBytes = store.OtherBytes ?? old.OtherBytes,
+                    };
                 }).ToList();
                 var remove = prefix is null ? [] : before.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && save.All(s => s.Key != k)).ToList();
                 return (save, remove);

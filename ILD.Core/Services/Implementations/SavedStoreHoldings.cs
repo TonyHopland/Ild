@@ -9,7 +9,7 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>What the toolchain store held, in ILD's database.</summary>
 public sealed class SavedStoreHoldings(IServiceScopeFactory scopes) : IStoreHoldings
 {
-    private sealed record Content(IReadOnlyList<HeldItem> Items, long? OtherBytes);
+    private sealed record Content(IReadOnlyList<HeldItem> Items, long? OtherBytes, bool Cut);
 
     public async Task<IReadOnlyList<HeldStore>> ReadAsync(CancellationToken ct)
     {
@@ -21,7 +21,7 @@ public sealed class SavedStoreHoldings(IServiceScopeFactory scopes) : IStoreHold
         => [.. rows.Select(row =>
         {
             var content = JsonSerializer.Deserialize<Content>(row.Json)!;
-            return new HeldStore(row.Key, new DateTimeOffset(DateTime.SpecifyKind(row.ReadAt, DateTimeKind.Utc)), content.Items, content.OtherBytes);
+            return new HeldStore(row.Key, new DateTimeOffset(DateTime.SpecifyKind(row.ReadAt, DateTimeKind.Utc)), content.Items, content.OtherBytes, content.Cut);
         })];
 
     public async Task WriteAsync(IReadOnlyList<HeldStore> save, IReadOnlyList<string> remove, CancellationToken ct)
@@ -31,7 +31,7 @@ public sealed class SavedStoreHoldings(IServiceScopeFactory scopes) : IStoreHold
         {
             Key = s.Key,
             ReadAt = s.ReadAt.UtcDateTime,
-            Json = JsonSerializer.Serialize(new Content(s.Items, s.OtherBytes)),
+            Json = JsonSerializer.Serialize(new Content(s.Items, s.OtherBytes, s.Cut)),
         }).ToList();
         await scope.ServiceProvider.GetRequiredService<IStoreHoldingStore>().WriteAsync(rows, remove, ct);
     }
