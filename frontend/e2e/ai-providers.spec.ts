@@ -94,6 +94,48 @@ test.describe("AI providers and their agents", () => {
     },
   );
 
+  test("an open menu low on a narrow desktop lies over the chat button", async ({
+    server,
+    page,
+  }) => {
+    server.agents.push(
+      ...[2, 3, 4, 5, 6].map((n) => ({
+        ...server.agents[0],
+        id: `agent-${n}`,
+        name: `Agent ${n}`,
+        isDefault: false,
+      })),
+    );
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.goto("/settings/ai-providers");
+
+    const more = page.getByRole("button", { name: "More actions for agent Agent 3" });
+    await more.evaluate((button) => {
+      const main = button.closest(".app-main")!;
+      main.scrollTop +=
+        button.getBoundingClientRect().bottom - (main.getBoundingClientRect().bottom - 170);
+    });
+    await more.click();
+
+    const remove = page.getByRole("menuitem", { name: "Delete" });
+    const chat = await box(page.getByRole("button", { name: "Open chat" }));
+    const item = await box(remove);
+    const overlap = {
+      left: Math.max(item.x, chat.x),
+      right: Math.min(item.x + item.width, chat.x + chat.width),
+      top: Math.max(item.y, chat.y),
+      bottom: Math.min(item.y + item.height, chat.y + chat.height),
+    };
+    expect(overlap.right).toBeGreaterThan(overlap.left);
+    expect(overlap.bottom).toBeGreaterThan(overlap.top);
+    const onTop = await remove.evaluate(
+      (element, { left, right, top, bottom }) =>
+        element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+      overlap,
+    );
+    expect(onTop).toBe(true);
+  });
+
   test("the result box follows its content up to its limit", async ({ page }) => {
     await page.goto("/settings/ai-providers");
     await page.getByRole("button", { name: "+ Add agent" }).click();

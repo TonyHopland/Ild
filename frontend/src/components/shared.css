@@ -891,6 +891,8 @@
 
 /* Wide enough for a reason on one line, where the screen has room. */
 .menu-popover-auto {
+  /* Over the floating chat button, which would otherwise cover an item of a row low on the page. */
+  z-index: calc(var(--z-chat) + 1);
   width: max-content;
   max-width: min(280px, calc(100vw - 32px));
 }
