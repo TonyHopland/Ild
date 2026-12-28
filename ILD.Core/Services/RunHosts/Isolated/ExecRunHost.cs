@@ -677,7 +677,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     {
         await SyncPreviewDataBackAsync(environment, ct);
         var request = await ReadRunRequestAsync(environment.OwnerId, ct);
-        await RemoveRunAsync(environment.OwnerId, ct);
+        if (!await RemoveRunAsync(environment.OwnerId, ct))
+            LogStillThere($"run {environment.OwnerId:N}");
         await DropCheckpointAsync(environment.OwnerId, request, ct);
         ForgetAddedAgents(environment.OwnerId);
         _terminations.TryRemove(environment.OwnerId, out _);
@@ -693,8 +694,31 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <returns>What removes, without throwing, what this call made, for a run that cannot be made ready to work in.</returns>
     protected abstract Task<Func<Task>> MakeRunAsync(RunEnvironmentRequest request, RunToolEnvironment? tools, CancellationToken ct);
 
-    /// <summary>Remove the run's pod or container and everything that was made for it.</summary>
-    protected abstract Task RemoveRunAsync(Guid run, CancellationToken ct);
+    /// <summary>Remove the run's pod or container and everything that was made for it; false when the pod is still there.</summary>
+    protected abstract Task<bool> RemoveRunAsync(Guid run, CancellationToken ct);
+
+    /// <summary>
+    /// Remove a sign-in's or an installer's pod or container and what was made for it, whether or not it started; false when the
+    /// pod is still there.
+    /// </summary>
+    protected abstract Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct);
+
+    private async Task<bool> RemoveOrLeaveToSweepAsync(string what, Func<Task<bool>> remove)
+    {
+        try
+        {
+            if (await remove()) return true;
+            LogStillThere(what);
+        }
+        catch (Exception ex) when (IsEngineFailure(ex))
+        {
+            Logger?.LogWarning(ex, "Could not remove {What} from the {Noun} host; the next sweep tries again", what, Noun);
+        }
+        return false;
+    }
+
+    protected void LogStillThere(string what)
+        => Logger?.LogWarning("The {Noun} of {What} is still there; what was made for it stays until it is gone and the next sweep tries again", Noun, what);
 
     // The run's home, with the .local/bin npm install -g writes to. When the run's Node has corepack, its shims go there
     // too, so pnpm and yarn are the versions a project's packageManager pins. A Node without corepack is no failure.
@@ -724,7 +748,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         finally
         {
             _execNames.TryRemove(id, out _);
-            await RemoveToolInstallerAsync(name);
+            await RemoveOrLeaveToSweepAsync(name, () => RemoveSideEnvironmentAsync(name, CancellationToken.None));
         }
     }
 
@@ -733,9 +757,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <paramref name="installer"/> names mounted, and a network that reaches only ILD. It carries no run label, so the sweep never takes it for a run's.
     /// </summary>
     protected abstract Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct);
-
-    /// <summary>Remove the installer and what was made for it, whether or not it started. What cannot be removed is left to the sweep.</summary>
-    protected abstract Task RemoveToolInstallerAsync(string name);
 
     /// <summary>Make the zone's storage exist before its installer mounts it (a volume on a container engine).</summary>
     protected virtual Task PrepareToolZoneAsync(RunToolMount zone, CancellationToken ct) => Task.CompletedTask;
@@ -2125,12 +2146,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Finds what ILD's objects there are in the engine, and decides nothing about them (<see cref="RunSweepPolicy"/> does).</summary>
     protected abstract Task<SweepFacts> FindLeftoverFactsAsync(CancellationToken ct);
 
-    /// <summary>Deletes what a run left in the engine; false when something of it is still there.</summary>
-    protected abstract Task<bool> DeleteRunAsync(Guid run, CancellationToken ct);
-
-    /// <summary>Deletes a sign-in's or an installer's pod or container, and an installer's network or policy; false when the pod is still there.</summary>
-    protected abstract Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct);
-
     /// <summary>Deletes the network or NetworkPolicy of a direct route.</summary>
     protected abstract Task DeleteOpenRouteAsync(string name, CancellationToken ct);
 
@@ -2160,29 +2175,26 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             throw new ArgumentException($"unknown leftover kind '{leftover.Kind}'", nameof(leftover));
         if (RunSweepPolicy.TargetOf(leftover, IsOpenRoute) is not { } target)
             return false;
-        try
+        return await RemoveOrLeaveToSweepAsync($"the leftover {leftover.Location}", () => DeleteTargetAsync(target, ct));
+    }
+
+    private async Task<bool> DeleteTargetAsync(LeftoverTarget target, CancellationToken ct)
+    {
+        switch (target)
         {
-            switch (target)
-            {
-                case LeftoverTarget.Run run:
-                    var request = await ReadRunRequestAsync(run.Id, ct);
-                    if (!await DeleteRunAsync(run.Id, ct)) return false;
-                    await DropCheckpointAsync(run.Id, request, ct);
-                    ForgetAddedAgents(run.Id);
-                    return true;
-                case LeftoverTarget.SideEnvironment side:
-                    return await DeleteSideEnvironmentAsync(side.Name, side.IsInstaller, ct);
-                case LeftoverTarget.OpenRoute route:
-                    await DeleteOpenRouteAsync(route.Name, ct);
-                    return true;
-                default:
-                    return false;
-            }
-        }
-        catch (Exception ex) when (IsEngineFailure(ex))
-        {
-            Logger?.LogWarning(ex, "Could not delete the leftover {Location} of the {Noun} host; the next sweep tries again", leftover.Location, Noun);
-            return false;
+            case LeftoverTarget.Run run:
+                var request = await ReadRunRequestAsync(run.Id, ct);
+                if (!await RemoveRunAsync(run.Id, ct)) return false;
+                await DropCheckpointAsync(run.Id, request, ct);
+                ForgetAddedAgents(run.Id);
+                return true;
+            case LeftoverTarget.SideEnvironment side:
+                return await RemoveSideEnvironmentAsync(side.Name, ct);
+            case LeftoverTarget.OpenRoute route:
+                await DeleteOpenRouteAsync(route.Name, ct);
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -2493,7 +2505,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             _execNames.TryRemove(id, out _);
             // Forgotten whether or not the removal works, so the sweep can remove what it did not.
             _signIns.TryRemove(name, out _);
-            await RemoveSignInAsync(name);
+            await RemoveOrLeaveToSweepAsync(name, () => RemoveSideEnvironmentAsync(name, CancellationToken.None));
         }
 
         try
@@ -2528,9 +2540,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <paramref name="tools"/> mounted read-only, and wait until it runs. No volume of a run or chat, and no run label.
     /// </summary>
     protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct);
-
-    /// <summary>Remove the sign-in and what was made for it, whether or not it started. Never throws: what cannot be removed is logged and left to the sweep.</summary>
-    protected abstract Task RemoveSignInAsync(string name);
 
     // The text of a login file in a sign-in environment's home, by its path relative to it; null when it is not a regular file of a size worth reading.
     private async Task<string?> ReadSignInFileAsync(Guid id, string relativePath, CancellationToken ct)

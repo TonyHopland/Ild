@@ -50,6 +50,9 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>Every delete a client asked for, as <c>kind/name</c>, in order.</summary>
     public List<string> Deleted { get; } = [];
 
+    /// <summary>The containers deleted along with their anonymous volumes.</summary>
+    public List<string> DeletedWithVolumes { get; } = [];
+
     public List<FakeDockerExec> Execs { get; } = [];
 
     /// <summary>Every request, as <c>METHOD path</c>, in order.</summary>
@@ -466,7 +469,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
                 ("GET", ["images", .. var image, "json"]) => ImageIds.TryGetValue(string.Join('/', image), out var imageId)
                     ? (200, new { Id = imageId })
                     : Failure(404, $"no such image: {string.Join('/', image)}"),
-                ("DELETE", ["containers", var name]) => DeleteContainer(name),
+                ("DELETE", ["containers", var name]) => DeleteContainer(name, request.Query),
                 ("POST", ["containers", var name, "exec"]) => CreateExec(name, request),
 
                 ("GET", ["exec", var id, "json"]) => InspectExec(id),
@@ -639,10 +642,11 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         });
     }
 
-    private (int, object?) DeleteContainer(string name)
+    private (int, object?) DeleteContainer(string name, string query)
     {
         if (!_containers.Remove(name)) return Failure(404, $"no such container: {name}");
         Deleted.Add($"containers/{name}");
+        if (query.Split('&').Contains("v=true")) DeletedWithVolumes.Add(name);
         return (204, null);
     }
 

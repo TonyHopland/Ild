@@ -95,10 +95,11 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return () => DeleteQuietlyAsync(owner, made);
     }
 
-    protected override async Task RemoveRunAsync(Guid run, CancellationToken ct)
+    protected override async Task<bool> RemoveRunAsync(Guid run, CancellationToken ct)
     {
         _addresses.TryRemove(run, out _);
         await DeleteObjectsAsync(run, ct);
+        return true;
     }
 
     /// <summary>Which of a run's objects one <see cref="CreateAsync"/> call made, as opposed to found.</summary>
@@ -465,20 +466,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             tolerateConflict: false, ct);
         await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);
         await WaitRunningAsync(name, ct);
-    }
-
-    // With its network.
-    protected override async Task RemoveToolInstallerAsync(string name)
-    {
-        try
-        {
-            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true", null, CancellationToken.None));
-            await RemoveNetworkAsync(Escaped(name), CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException)
-        {
-            Logger?.LogWarning(ex, "Could not remove the toolchain installer {Name}; the next sweep removes it", name);
-        }
     }
 
     private async Task WaitRunningAsync(string name, CancellationToken ct)
@@ -934,19 +921,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await WaitRunningAsync(name, ct);
     }
 
-    protected override async Task RemoveSignInAsync(string name)
-    {
-        try
-        {
-            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, CancellationToken.None));
-            await RemoveNetworkAsync(Escaped(name), CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException)
-        {
-            Logger?.LogWarning(ex, "Could not remove the sign-in container {Name}; the next sweep removes it", name);
-        }
-    }
-
     // -- Preview -----------------------------------------------------------------
 
     protected override async Task<string> RunAddressAsync(Guid owner, CancellationToken ct)
@@ -1001,14 +975,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return new SweepFacts(runs, sideEnvironments, openRoutes);
     }
 
-    protected override async Task<bool> DeleteRunAsync(Guid run, CancellationToken ct)
-    {
-        await DeleteObjectsAsync(run, ct);
-        _addresses.TryRemove(run, out _);
-        return true;
-    }
-
-    protected override async Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
+    protected override async Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct)
     {
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, ct));
         // A sign-in has one only when its CLI was opened to change settings; removing what is not there does nothing.
