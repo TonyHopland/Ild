@@ -29,6 +29,12 @@ function ToolForm({ tool, onSaved, onCancel }: ToolFormProps) {
   const [binFolder, setBinFolder] = useState(tool?.binFolder ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLElement>(null);
+
+  // Focus also scrolls the form into view. Only as it opens: a change of kind leaves focus where it is.
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>("input:not(:disabled), textarea")?.focus();
+  }, []);
 
   const save = async () => {
     if (busy) return;
@@ -47,7 +53,7 @@ function ToolForm({ tool, onSaved, onCancel }: ToolFormProps) {
   };
 
   return (
-    <section className="settings-card">
+    <section ref={form} className="tool-form">
       <div className="settings-card-header">
         <h3 className="settings-card-title">{tool ? `Edit ${tool.name}` : "New tool"}</h3>
       </div>
@@ -192,7 +198,7 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
         <div className="settings-error tool-error">{tool.error}</div>
       )}
       {tool.state === "Failed" && tool.log && (
-        <details className="tool-log" open>
+        <details className="tool-log">
           <summary>End of the install log</summary>
           <pre>{tool.log}</pre>
         </details>
@@ -268,6 +274,18 @@ export default function ToolsSettings() {
   }, [installing, refresh]);
 
   const open = (tool: StoreTool | null) => setEditing({ tool, key: ++openings.current });
+  const editedInList = list?.tools.some((t) => t.id === editing?.tool?.id) ?? false;
+  const form = editing && (
+    <ToolForm
+      key={editing.key}
+      tool={editing.tool}
+      onCancel={() => setEditing(null)}
+      onSaved={async () => {
+        await refresh();
+        setEditing((current) => (current === editing ? null : current));
+      }}
+    />
+  );
 
   return (
     <>
@@ -288,48 +306,48 @@ export default function ToolsSettings() {
       <section className="settings-card">
         <div className="settings-card-header">
           <h3 className="settings-card-title">Tools</h3>
-          {editing === null && (
-            <button type="button" className="btn btn-primary" onClick={() => open(null)}>
-              Add tool
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={editing !== null}
+            onClick={() => open(null)}
+          >
+            Add tool
+          </button>
         </div>
         {loadError && <div className="settings-error">{loadError}</div>}
-        {list && list.tools.length === 0 && <p className="settings-card-note">No tools yet.</p>}
+        {/* A new tool's form, or that of an entry another tab removed while it was edited. */}
+        {!editedInList && form}
+        {list && list.tools.length === 0 && !editing && (
+          <p className="settings-card-note">No tools yet.</p>
+        )}
         {list && list.tools.length > 0 && (
           <ul className="tool-list" aria-label="Tools">
-            {list.tools.map((tool) => (
-              <ToolItem
-                key={tool.id}
-                tool={tool}
-                storeOn={list.enabled}
-                onEdit={() => open(tool)}
-                onInstall={async () => {
-                  await storeToolService.install(tool.id);
-                  await refresh();
-                }}
-                onRemove={async () => {
-                  await storeToolService.remove(tool.id);
-                  setEditing((current) => (current?.tool?.id === tool.id ? null : current));
-                  await refresh();
-                }}
-              />
-            ))}
+            {list.tools.map((tool) =>
+              editing?.tool?.id === tool.id ? (
+                <li key={tool.id} className="tool-item">
+                  {form}
+                </li>
+              ) : (
+                <ToolItem
+                  key={tool.id}
+                  tool={tool}
+                  storeOn={list.enabled}
+                  onEdit={() => open(tool)}
+                  onInstall={async () => {
+                    await storeToolService.install(tool.id);
+                    await refresh();
+                  }}
+                  onRemove={async () => {
+                    await storeToolService.remove(tool.id);
+                    await refresh();
+                  }}
+                />
+              ),
+            )}
           </ul>
         )}
       </section>
-
-      {editing && (
-        <ToolForm
-          key={editing.key}
-          tool={editing.tool}
-          onCancel={() => setEditing(null)}
-          onSaved={async () => {
-            await refresh();
-            setEditing((current) => (current === editing ? null : current));
-          }}
-        />
-      )}
     </>
   );
 }

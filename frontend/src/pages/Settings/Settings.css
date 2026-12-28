@@ -630,8 +630,6 @@
 }
 
 .tool-log pre {
-  max-height: 12rem;
-  overflow: auto;
   white-space: pre-wrap;
   margin: 0.3rem 0 0;
   padding: 0.5rem;

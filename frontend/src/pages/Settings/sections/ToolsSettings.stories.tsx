@@ -39,6 +39,8 @@ export const Empty: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("No tools yet.")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Add tool" }));
+    await expect(canvas.getByLabelText("Tool")).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Add tool" })).toBeDisabled();
     await userEvent.click(canvas.getByRole("button", { name: "By script" }));
     await expect(canvas.getByLabelText("Install script")).toBeVisible();
   },
@@ -75,6 +77,7 @@ export const Failed: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("button", { name: "Retry" })).toBeEnabled();
     await expect(canvas.getByText("Version 141.0.7390.54 stays in use.")).toBeVisible();
+    await expect(canvas.getByText(/returned error: 403/)).not.toBeVisible();
   },
 };
 
@@ -101,7 +104,18 @@ export const Phone: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("button", { name: "Retry" });
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByText("End of the install log"));
+    // The log takes its full height: no scroll area inside the page.
+    const log = canvas.getByText(/returned error: 403/);
+    await expect(log.scrollHeight).toBeLessThanOrEqual(log.clientHeight);
+    await expect(getComputedStyle(log).maxHeight).toBe("none");
+
+    const [first] = canvas.getAllByRole("button", { name: "Edit" });
+    await userEvent.click(first);
+    // The form stands where the entry was, above the entry after it.
+    const items = within(canvas.getByRole("list", { name: "Tools" })).getAllByRole("listitem");
+    await expect(within(items[0]).getByLabelText("Tool")).toHaveFocus();
     // Long paths and log lines wrap or scroll in their own box, never the page.
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
