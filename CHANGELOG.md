@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **On Needs you, the number keys also answer a request, with the numbers on its buttons.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**
 - **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**
 - **A work item's Overview always shows its branch, under Base branch, also before its first run.**
