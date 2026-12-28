@@ -19,7 +19,7 @@ public sealed class RequestTools
     [McpServerTool(Name = "list_requests")]
     [Description("List what this session asked a person for and how each came out: an edit, a comment, a global variable or loop template change, an answer, a merge, a work item to create, a run to start, a pull request to open. State is pending, approved, rejected, stale (it moved on, was replaced or its action failed; failureMessage and reason say why) or withdrawn, with who decided, when, the reason a person gave and the outcome. A call that creates a request answers `request created` with its id. Only your own requests are listed. Newest first.")]
     public Task<string> ListRequests(
-        [Description("Work item id, e.g. 847: only the requests about this one.")] string? workItemId = null,
+        [Description("Only the requests about this work item (its id, a number).")] string? workItemId = null,
         [Description("Only requests in this state: pending, approved, rejected, stale or withdrawn.")] string? state = null,
         [Description("Only requests of this kind: workItemEdit, issueComment, globalVariable, loopTemplate, answerRun, merge, createWorkItem, controlRun, openPr or prComment.")] string? kind = null)
         => _ild.GetRawAsync("api/v1/agent/requests" + Query(("workItemId", workItemId), ("state", state), ("kind", kind)));

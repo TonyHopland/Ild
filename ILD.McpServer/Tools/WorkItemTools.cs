@@ -23,7 +23,7 @@ public sealed class WorkItemTools
         [Description("Title (1..512 chars).")] string title,
         [Description("Required Repository GUID. Use list_repositories to discover ids.")] string repositoryId,
         [Description("Description (markdown).")] string description = "",
-        [Description("Work item ids, e.g. 847, that this item depends on. Optional.")]
+        [Description("Optional list of work item ids (numbers) this item depends on.")]
         string[]? dependencies = null,
         [Description("Optional originating LoopRun GUID. Defaults to the ILD_LOOP_RUN_ID env var.")]
         string? createdByLoopRunId = null,
@@ -55,7 +55,7 @@ public sealed class WorkItemTools
     [ToolPermission(ToolPermissions.Edit)]
     [Description("Edit any work item: change only the fields you pass, and leave the rest as they are. What the call comes to depends on your permissions (get_permissions tells you, for a work item): a chat or a grant edits at once when its edit work items permission is Allow and the item is in its scope, and asks otherwise (also for an item it created, when that permission is Ask); a loop run edits at once an item it created, unless the work item it works on has Create follow-up work items on Ask, and asks for any other item; when it asks the answer says `request created` with the request id, nothing changes until a person approves it, and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Changes the title and description, and optionally replaces the tags (a tag that is the name of a loop picks the loop that runs the item, stored as its loopName; when the new tags name other loops than the old ones, the loop is chosen again, and tags that name none or several leave the item without one). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency, which follow the same rule.")]
     public Task<string> UpdateWorkItem(
-        [Description("Work item id, e.g. 847.")] string id,
+        [Description("Work item id (a number).")] string id,
         [Description("New title (1..512 chars). Omit to leave the title as it is.")] string? title = null,
         [Description("New description (markdown). Omit to leave it as it is; an empty string clears it.")] string? description = null,
         [Description("Optional replacement list of tags. Omit to leave tags unchanged.")]
@@ -77,15 +77,15 @@ public sealed class WorkItemTools
     [ToolPermission(ToolPermissions.Edit)]
     [Description("Delete a work item THIS session created. In a loop run that means an item whose createdByLoopRunId matches the current run (the ILD_LOOP_RUN_ID env var); in a chat session it means an item whose createdByChatSessionId matches the current chat session (the ILD_CHAT_SESSION_ID env var). You CANNOT delete pre-existing items or items created by other runs or sessions; the server rejects those with 403.")]
     public Task<string> DeleteWorkItem(
-        [Description("Work item id, e.g. 847. Must have been created by this session.")] string id)
+        [Description("Work item id (a number). Must have been created by this session.")] string id)
         => _ild.DeleteAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}");
 
     [McpServerTool(Name = "add_workitem_dependency")]
     [ToolPermission(ToolPermissions.Edit)]
     [Description("Make a work item wait on another work item: workItemId will depend on dependsOnWorkItemId. It follows the same rule as update_workitem for workItemId (the item that waits): made at once, or the answer says `request created` with the request id and a person decides; refused under Off. dependsOnWorkItemId may be any existing work item and is not changed. An edge that would create a cycle, an unknown item, or an item depending on itself is refused with 400. Adding an edge that already exists changes nothing and says so (changed=false). Returns the item's dependencies after the call, each with id, title and status.")]
     public Task<string> AddWorkItemDependency(
-        [Description("Work item id, e.g. 847: the dependent work item (the one that waits).")] string workItemId,
-        [Description("Work item id, e.g. 847: the work item it should wait on. Any existing work item.")] string dependsOnWorkItemId)
+        [Description("Work item id (a number): the dependent work item (the one that waits).")] string workItemId,
+        [Description("Work item id (a number): the work item it should wait on. Any existing work item.")] string dependsOnWorkItemId)
         => _ild.PostJsonAsync(
             $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/dependencies",
             new { dependsOnWorkItemId });
@@ -94,8 +94,8 @@ public sealed class WorkItemTools
     [ToolPermission(ToolPermissions.Edit)]
     [Description("Stop a work item from waiting on another work item: removes the edge workItemId -> dependsOnWorkItemId. It follows the same rule as update_workitem for workItemId: made at once, or the answer says `request created` with the request id and a person decides; refused under Off. dependsOnWorkItemId is not changed. Removing an edge that does not exist changes nothing and says so (changed=false). Returns the item's dependencies after the call, each with id, title and status.")]
     public Task<string> RemoveWorkItemDependency(
-        [Description("Work item id, e.g. 847: the dependent work item (the one that waits).")] string workItemId,
-        [Description("Work item id, e.g. 847: the work item it should no longer wait on.")] string dependsOnWorkItemId)
+        [Description("Work item id (a number): the dependent work item (the one that waits).")] string workItemId,
+        [Description("Work item id (a number): the work item it should no longer wait on.")] string dependsOnWorkItemId)
         => _ild.DeleteAsync(
             $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/dependencies/{Uri.EscapeDataString(dependsOnWorkItemId)}");
 }

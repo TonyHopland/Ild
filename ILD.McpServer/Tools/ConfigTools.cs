@@ -42,6 +42,7 @@ public sealed class ConfigTools
       "summary": "ild.config.json declares, in three optional sections, how ILD produces a live preview of a project from an isolated git worktree ('preview'), which toolchains a loop run gets ('run') and which test suites ILD runs for it ('checks'). Each preview profile has install steps (run once to provision the worktree) and long-running services (started for the preview). ILD assigns a free port to each service, binds it, and waits for its healthUrl before considering the preview ready.",
       "howItWorks": [
         "Place the file at the repository root; ILD reads the 'preview', 'run' and 'checks' sections. Each is optional; a live preview needs 'preview'.",
+        "The starter shows sections to choose from. Fill in the ones the repository needs and remove every section you do not fill in: the starter's check always fails as it stands, so a copied 'checks' section fails every Check node.",
         "A profile groups 'install' steps and 'services'. 'defaultProfile' selects one when none is requested; if omitted, the first profile is used.",
         "Each service declares a 'port' alias; ILD allocates an actual free port (preferring 'suggestedPort' when free) and exposes it to that service's command/env/healthUrl as ${PORT}.",
         "Reference another service's allocated port with ${PORT:<alias>} to wire services together (e.g. a frontend proxying to the backend).",

@@ -21,7 +21,7 @@ public sealed class IssueTools
     [McpServerTool(Name = "get_issue")]
     [Description("Read one issue (GitHub, Forgejo or Azure DevOps user stories and bugs): title, description, state, labels, author, and every comment with its author and time, so replies that arrived since you last looked are there. Give EITHER workItemId (reads the issue that work item is linked to; refused with a message when it has no linked issue) OR issueUrl together with repositoryId (reads that issue, for example to turn a pasted link into a work item with create_workitem's issueUrl). An issueUrl must be on the repository's issue provider or code provider; a linked issue may also be on another configured provider, because a person linked it. A loop run reaches only the providers of its own repository, apart from its own item's linked issue. Read-only; the provider's credentials stay on the server.")]
     public Task<string> GetIssue(
-        [Description("Work item id, e.g. 847, whose linked issue to read. Leave empty when passing issueUrl.")] string? workItemId = null,
+        [Description("Work item id (a number) whose linked issue to read. Leave empty when passing issueUrl.")] string? workItemId = null,
         [Description("The issue's web address. Needs repositoryId. Leave empty when passing workItemId.")] string? issueUrl = null,
         [Description("The repository GUID whose issue or code provider holds the issue (from list_repositories). Needed with issueUrl.")] string? repositoryId = null)
         => _ild.GetRawAsync(
@@ -50,7 +50,7 @@ public sealed class IssueTools
     [ToolPermission(ToolPermissions.Manage)]
     [Description("Comment on the issue a work item is linked to. What the call comes to depends on your permissions and the work item's Comment on issue permission (get_permissions tells you, for a work item): when they allow it the comment is posted at once and the answer carries its url; otherwise the answer says `request created` with the request id and NOTHING is posted until a person approves it in the work item's Action tab, exactly as written, or rejects it; when acting is off for you it is refused with the reason and no request is made. Follow a request with list_requests or get_request: it says approved, rejected or stale, and why. An approved comment appears as an ordinary comment the next time get_issue is read. Refused with a message when the work item has no linked issue or ILD has no provider for its address; a loop run may comment only on its own work item. A new request for the same work item replaces this session's earlier pending one, and a pending request goes stale if the link is removed or changed to another issue.")]
     public Task<string> CommentOnIssue(
-        [Description("Work item id, e.g. 847, whose linked issue to comment on.")] string workItemId,
+        [Description("The work item whose linked issue to comment on (its id, a number).")] string workItemId,
         [Description("The comment text (markdown, up to 8192 chars), posted exactly as written.")] string body)
         => _ild.PostJsonAsync(
             $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/issue-comments",
