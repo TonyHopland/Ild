@@ -800,6 +800,92 @@ public sealed class RunToolStoreScriptTests : IDisposable
     private static string[] Removed(string stdout)
         => [.. stdout.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).Where(l => l["kind"]!.GetValue<string>() == "removed").Select(l => l["path"]!.GetValue<string>())];
 
+    private static (IReadOnlyList<RunToolStore.Listed> Stores, bool Complete) Held((int ExitCode, string StdOut, string StdErr) result)
+    {
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        return RunToolStore.ParseHeld(result.StdOut);
+    }
+
+    [Fact]
+    public void An_install_lists_the_store_measuring_only_what_it_installed_and_a_prune_measures_everything()
+    {
+        With(("ILD_TOOLS_HELD", "1"));
+        var first = Held(Run("tool=node@24"));
+        var node = Assert.Single(Assert.Single(first.Stores).Items);
+        Assert.True(first.Complete);
+        Assert.Equal(("tool", "node", "24.0", true, true), (node.Type, node.Name, node.Version, node.Named, node.Asked is not null));
+        Assert.NotNull(node.Bytes);
+
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+        var refreshed = Assert.Single(Held(Run("tool=node@24")).Stores).Items.OrderBy(i => i.Version).ToList();
+        Assert.Equal([("24.0", false, false), ("24.5.0", true, true)], refreshed.Select(i => (i.Version, i.Named, i.Bytes is not null)));
+
+        With(("ILD_TOOLS_REFRESH_SECONDS", ""));
+        File.WriteAllText(Path.Combine(Installs("node", "24.0"), "bin", "node"), new string('x', 5000));
+        var pruned = Assert.Single(Held(Run("prune", "unused-days=30")).Stores);
+        Assert.All(pruned.Items, i => Assert.NotNull(i.Bytes));
+        Assert.Null(Assert.Single(first.Stores).OtherBytes);
+        Assert.NotNull(pruned.OtherBytes);
+        Assert.True(pruned.Items.Single(i => i.Version == "24.0").Bytes >= 5000);
+    }
+
+    [Fact]
+    public void Nothing_reached_through_a_link_is_measured()
+    {
+        var outside = Path.Combine(_dir, "outside", "y");
+        Directory.CreateDirectory(outside);
+        var installs = Path.Combine(Root, "mise", "installs");
+        Directory.CreateDirectory(installs);
+        Directory.CreateSymbolicLink(Path.Combine(installs, "x"), Path.GetDirectoryName(outside)!);
+        Directory.CreateDirectory(Path.Combine(Root, "manifests"));
+        File.WriteAllText(Path.Combine(Root, "manifests", "x.json"), $$"""{"spec":"x@1","version":"1","path":["{{installs}}/x/y"]}""");
+        With(("ILD_TOOLS_HELD", "1"));
+
+        var item = Assert.Single(Assert.Single(Held(Run("prune", "unused-days=30")).Stores).Items);
+
+        Assert.Equal(("x", (long?)null), (item.Name, item.Bytes));
+    }
+
+    [Fact]
+    public void Sizes_there_is_no_time_left_for_are_left_out_of_a_list_that_still_gets_out()
+    {
+        With(("ILD_TOOLS_HELD", "1"), ("ILD_TOOLS_HELD_SIZE_SECONDS", "0"));
+
+        var held = Held(Run("tool=node@24"));
+
+        Assert.True(held.Complete);
+        Assert.Null(Assert.Single(Assert.Single(held.Stores).Items).Bytes);
+    }
+
+    [Fact]
+    public void A_listing_that_fails_leaves_the_install_as_it_ended()
+    {
+        With(("ILD_TOOLS_HELD", "1"), ("ILD_TOOLS_HELD_SECONDS", "not-a-time"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("what the store holds could not be listed", result.StdErr);
+        Assert.False(RunToolStore.ParseHeld(result.StdOut).Complete);
+    }
+
+    [Fact]
+    public void Pruning_every_zone_lists_listed_tools_and_other_ILDs_zones_but_not_the_live_ones()
+    {
+        var claim = Path.Combine(_dir, "claim");
+        string live = Guid.NewGuid().ToString("N"), other = Guid.NewGuid().ToString("N"), tool = Guid.NewGuid().ToString("N");
+        foreach (var zone in new[] { live, other })
+            Directory.CreateDirectory(Path.Combine(claim, zone, "aaaa", "mise", "installs", "npm-prettier", "3.0.0"));
+        Directory.CreateDirectory(Path.Combine(claim, tool, "current"));
+        With(("ILD_TOOLS_ROOT", claim), ("ILD_TOOLS_HELD", "1"));
+
+        var held = Held(Run("prune", "zones", "unused-days=30", $"live={live}"));
+
+        Assert.Equal(
+            new[] { (Path.Combine(claim, other, "aaaa"), "tool"), (Path.Combine(claim, tool), "usertool") }.Order(),
+            held.Stores.Select(s => (s.Dir, Assert.Single(s.Items).Type)).Order());
+    }
+
     [Fact]
     public void A_superseded_version_nothing_uses_is_removed_and_the_current_one_stays()
     {

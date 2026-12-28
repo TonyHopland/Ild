@@ -1,0 +1,82 @@
+using System.Text.RegularExpressions;
+using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.RunHosts.Tools;
+
+namespace ILD.Core.Services.Implementations;
+
+/// <summary>
+/// A version ILD installed into the store by itself. <see cref="Kept"/> says it stays only until clean-up.
+/// <see cref="Repository"/> names the repository that asked for a repository tool, null for one this ILD does not have.
+/// </summary>
+public sealed record InventoryItem(string Name, string Version, string? Repository, long? Bytes, DateTimeOffset? AskedAt, bool Kept);
+
+/// <summary>What the toolchain store held when last read, as Settings → Tools shows it.</summary>
+/// <param name="ReadAt">The oldest reading the three lists show; null when nothing was read yet.</param>
+/// <param name="TotalIncomplete">Whether something was never measured, so the total leaves it out.</param>
+public sealed partial record StoreInventory(
+    IReadOnlyList<InventoryItem> Languages, IReadOnlyList<InventoryItem> RepositoryTools, IReadOnlyList<InventoryItem> Agents,
+    DateTimeOffset? ReadAt, long TotalBytes, bool TotalIncomplete)
+{
+    // Every ILD asks for the agent versions it installs once a day.
+    private static readonly TimeSpan AgentAskedWithin = TimeSpan.FromHours(25);
+
+    // A repository may use several sets of specs side by side; one left behind by a day has been replaced.
+    private static readonly TimeSpan FolderLeftBehind = TimeSpan.FromDays(1);
+
+    /// <param name="repositories">The names of this ILD's repositories.</param>
+    /// <param name="installs">The installed listed tools' installs, each of which the total should know the size of.</param>
+    public static StoreInventory From(IReadOnlyList<HeldStore> stores, IReadOnlyDictionary<Guid, string> repositories, IReadOnlyList<Guid> installs, DateTimeOffset now)
+    {
+        var languages = new List<(Guid Repository, InventoryItem Item)>();
+        var repositoryTools = new List<(Guid Repository, InventoryItem Item)>();
+        var agents = new List<(Guid Repository, InventoryItem Item)>();
+
+        foreach (var store in stores)
+        {
+            if (store.Key == "toolchains")
+                languages.AddRange(store.Items.Select(i => (Guid.Empty, Item(i, !i.Named))));
+            else if (store.Key == "agents")
+                agents.AddRange(store.Items.Select(i => (Guid.Empty, i.Type == "agent"
+                    ? new InventoryItem(ManagedAgentCatalog.Find(i.Name)?.DisplayName ?? i.Name, Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
+                        i.Asked is { } asked && now - asked > AgentAskedWithin)
+                    : Item(i, !i.Named))));
+        }
+
+        var folders = stores.Select(s => (Store: s, Parts: s.Key.Split('/')))
+            .Where(f => f.Parts is ["repo", _, _] && Guid.TryParseExact(f.Parts[1], "N", out _))
+            .Select(f => (f.Store, Repository: Guid.ParseExact(f.Parts[1], "N"), Asked: f.Store.Items.Max(i => i.Asked)));
+        foreach (var repository in folders.GroupBy(f => f.Repository))
+        {
+            var newest = repository.Max(f => f.Asked);
+            foreach (var folder in repository)
+                repositoryTools.AddRange(folder.Store.Items.Select(i => (repository.Key,
+                    Item(i, !i.Named || newest - folder.Asked > FolderLeftBehind) with { Repository = repositories.GetValueOrDefault(repository.Key) })));
+        }
+
+        // A listed tool's zone is read when it is installed and may never be again, so it does not date the lists.
+        var shown = stores.Where(s => !s.Key.StartsWith("user/", StringComparison.Ordinal)).ToList();
+        var read = stores.SelectMany(s => s.Items).ToList();
+        var measured = stores.Where(s => s.Key.StartsWith("user/", StringComparison.Ordinal)).Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
+        return new StoreInventory(
+            Merged(languages), Merged(repositoryTools), Merged(agents),
+            shown.Count == 0 ? null : shown.Min(s => s.ReadAt),
+            read.Sum(i => i.Bytes ?? 0) + stores.Sum(s => s.OtherBytes ?? 0),
+            read.Any(i => i.Bytes is null) || stores.Any(s => s.Cut || s.OtherBytes is null) || installs.Any(i => !measured.Contains($"user/{i:N}")));
+    }
+
+    private static InventoryItem Item(HeldItem item, bool kept) => new(item.Name, item.Version, null, item.Bytes, item.Asked, kept);
+
+    // The same version in several folders of a repository is one row, with the space they take together.
+    private static List<InventoryItem> Merged(IEnumerable<(Guid Repository, InventoryItem Item)> items)
+        => [.. items.GroupBy(i => (i.Repository, i.Item.Name, i.Item.Version))
+            .Select(g => g.First().Item with
+            {
+                Bytes = g.Any(i => i.Item.Bytes is null) ? null : g.Sum(i => i.Item.Bytes),
+                AskedAt = g.Max(i => i.Item.AskedAt),
+                Kept = g.All(i => i.Item.Kept),
+            })
+            .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenByDescending(i => i.AskedAt).ThenBy(i => i.Version, StringComparer.Ordinal).ThenBy(i => i.Repository, StringComparer.Ordinal)];
+
+    [GeneratedRegex("-(linux|darwin)_(amd64|arm64)(_musl)?$")]
+    private static partial Regex Platform();
+}

@@ -73,8 +73,12 @@ internal sealed class ToolchainStore(
     InstallerRefusals? refusals,
     ILogger? logger,
     Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? userTools = null,
-    IRetiredInstalls? retired = null)
+    IRetiredInstalls? retired = null,
+    IStoreHoldings? holdings = null)
 {
+    private static readonly TimeSpan HoldingsSaveLimit = TimeSpan.FromSeconds(5);
+    private readonly SemaphoreSlim _holdingsGate = new(1, 1);
+
     // As long as the script's supersede_grace: a run made just before may still be on its way to mount the old version.
     private static readonly TimeSpan RetiredGrace = TimeSpan.FromDays(2);
 
@@ -248,6 +252,7 @@ internal sealed class ToolchainStore(
                     $"ILD_TOOL_BIN={request.BinFolder}",
                     .. request.Installed ? new[] { "ILD_TOOL_INSTALLED=1", $"ILD_TOOL_INSTALLED_VERSION={request.InstalledVersion}" } : [],
                     .. installerNetwork(scope),
+                    .. Listing,
                 ];
                 using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.UserToolScript(byName ? null : request.Script)));
                 logger?.LogInformation("Installing the tool {Tool} into the toolchain store, {Zone}", request.Name, engine.ZoneName(zone));
@@ -275,6 +280,7 @@ internal sealed class ToolchainStore(
 
                 installed = true;
                 _checkedTools[zone.Id] = time.GetUtcNow();
+                await RecordHeldAsync(zone, result.StdOut, replaces: true);
                 return new UserToolResult(UserToolOutcome.Installed, new RunUserTool(request.Name, zone.Id, made.Version, made.Path, made.Variables), Log: log);
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -408,7 +414,7 @@ internal sealed class ToolchainStore(
             var installer = new ToolInstaller(
                 zone,
                 toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, settings.Refresh, settings.MinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. installerNetwork(scope)]);
+                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, settings.Refresh, settings.MinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. installerNetwork(scope), .. Listing]);
             refusals?.Begin(scope);
             RunToolEnvironment environment;
             try
@@ -455,6 +461,7 @@ internal sealed class ToolchainStore(
         LogInstallerNotes(result.StdErr);
         foreach (var (spec, from, to) in RunToolStore.ParseRefreshed(result.StdOut))
             logger?.LogInformation("The toolchain store moved {Spec} from {From} to {To}; runs already started keep {From}", spec, from, to, from);
+        await RecordHeldAsync(installer.Writable, result.StdOut, replaces: false);
         return RunToolStore.Parse(result.StdOut, root);
     }
 
@@ -499,7 +506,7 @@ internal sealed class ToolchainStore(
         {
             try
             {
-                var output = await PruneZoneAsync(zone, root, arguments, keep, ct);
+                var output = await PruneZoneAsync(zone, root, arguments, keep, list: true, ct);
                 removed.AddRange(output.Removed);
                 return output;
             }
@@ -534,12 +541,15 @@ internal sealed class ToolchainStore(
                 // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
                 var left = await TryPruneAsync(new RunToolMount(all), root, RunToolStore.PruneArguments("zones", days, live));
                 zones = left?.Present ?? [];
+                if (left?.Listed is { } listed) await DropHeldAsync(kind, id => !zones.Contains(id) && !listed.Contains(id));
             }
             else
             {
                 try
                 {
                     zones = await engine.ListZonesAsync(kind, ct);
+                    var there = zones;
+                    await DropHeldAsync(kind, id => !there.Contains(id));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
@@ -587,14 +597,16 @@ internal sealed class ToolchainStore(
             IReadOnlyList<Guid> left;
             if (engine.ZonesAreOneMount)
                 left = (await PruneZoneAsync(new RunToolMount(RunToolZone.UserTools), RunToolStore.UserToolsRoot,
-                    RunToolStore.PruneArguments("zones", 0, gone: gone), [], ct)).Present;
+                    RunToolStore.PruneArguments("zones", 0, gone: gone), [], list: false, ct)).Present;
             else
             {
                 foreach (var id in (await engine.ListZonesAsync(RunToolZone.UserTool, ct)).Intersect(gone))
                     await TryDeleteZoneAsync(new RunToolMount(RunToolZone.UserTool, id), ct);
                 left = await engine.ListZonesAsync(RunToolZone.UserTool, ct);
             }
-            await retired.ForgetAsync([.. gone.Except(left)], ct);
+            var removed = gone.Except(left).ToList();
+            await retired.ForgetAsync(removed, ct);
+            await DropHeldAsync(RunToolZone.UserTool, removed.Contains);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
@@ -603,11 +615,11 @@ internal sealed class ToolchainStore(
     }
 
     private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
-        RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, CancellationToken ct)
+        RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, bool list, CancellationToken ct)
     {
         await engine.PrepareZoneAsync(zone, ct);
         // Nothing to download, so no egress proxy: the installer's network reaches only ILD.
-        var installer = new ToolInstaller(zone, null, RunToolStore.InstallerEnvironment(root, true));
+        var installer = new ToolInstaller(zone, null, [.. RunToolStore.InstallerEnvironment(root, true), .. list ? Listing : []]);
         using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.PruneScript(keep)));
         var result = await runInInstaller(installer, [.. ScriptFromStdin, .. arguments], script, ct);
         if (!result.Success)
@@ -616,6 +628,108 @@ internal sealed class ToolchainStore(
         var pruned = RunToolStore.ParsePruned(result.StdOut);
         foreach (var item in pruned)
             logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
-        return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut));
+        var listed = list ? await RecordHeldAsync(zone, result.StdOut, replaces: true) : null;
+        return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut), listed);
+    }
+
+    // -- What the store holds ----------------------------------------------------
+
+    private IReadOnlyList<string> Listing => holdings is null ? [] : ["ILD_TOOLS_HELD=1"];
+
+    /// <summary>
+    /// Saves what an installer that mounted <paramref name="zone"/> listed under where it mounts it. With
+    /// <paramref name="replaces"/> the list is all the zone holds, so what was saved of it and is not listed is dropped.
+    /// Returns the zones listed when the list is complete, else null. Never throws.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>?> RecordHeldAsync(RunToolMount zone, string output, bool replaces)
+    {
+        if (holdings is null) return null;
+        var root = zone.MountPath;
+        var (listed, complete) = RunToolStore.ParseHeld(output);
+        var now = time.GetUtcNow();
+        var zones = new HashSet<Guid>();
+        var read = new List<HeldStore>();
+        foreach (var store in listed)
+        {
+            if (store.Dir != root && !store.Dir.StartsWith(root + "/", StringComparison.Ordinal)) continue;
+            var below = store.Dir[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var id = zone.Id;
+            // Every zone of a kind is mounted: the first folder is whose zone it is.
+            if (zone.Zone is RunToolZone.Repositories or RunToolZone.UserTools)
+            {
+                if (below.Length == 0 || !Guid.TryParseExact(below[0], "N", out id)) continue;
+                below = below[1..];
+            }
+            var key = zone.Zone switch
+            {
+                RunToolZone.Agents => "agents",
+                RunToolZone.Toolchains => "toolchains",
+                _ when store.Items.Any(i => i.Type == "usertool") => $"user/{id:N}",
+                _ => $"repo/{id:N}/{string.Join('/', below)}",
+            };
+            zones.Add(id);
+            read.Add(new HeldStore(key, now, store.Items, store.OtherBytes, store.Cut));
+        }
+
+        var prefix = !replaces || !complete ? null : zone.Zone switch
+        {
+            RunToolZone.Repository => $"repo/{zone.Id:N}/",
+            RunToolZone.UserTool => $"user/{zone.Id:N}",
+            _ => null,
+        };
+        if (read.Count > 0 || prefix is not null)
+            await ChangeHeldAsync(saved =>
+            {
+                var before = saved.ToDictionary(s => s.Key, StringComparer.Ordinal);
+                var save = read.Select(store =>
+                {
+                    if (!before.TryGetValue(store.Key, out var old)) return store;
+                    var sizes = old.Items.Where(i => i.Bytes is not null).GroupBy(i => i.Path).ToDictionary(g => g.Key, g => g.First().Bytes);
+                    return store with
+                    {
+                        Items = [.. store.Items.Select(i => i with { Bytes = i.Bytes ?? sizes.GetValueOrDefault(i.Path) })],
+                        OtherBytes = store.OtherBytes ?? old.OtherBytes,
+                    };
+                }).ToList();
+                var remove = prefix is null ? [] : before.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && save.All(s => s.Key != k)).ToList();
+                return (save, remove);
+            });
+        return complete ? zones : null;
+    }
+
+    /// <summary>Drops what was saved of the repositories' or listed tools' zones that are <paramref name="gone"/>. Never throws.</summary>
+    private Task DropHeldAsync(RunToolZone kind, Func<Guid, bool> gone)
+    {
+        var prefix = kind == RunToolZone.UserTool ? "user/" : "repo/";
+        return ChangeHeldAsync(saved => ([], [.. saved.Select(s => s.Key).Where(k =>
+            k.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParseExact(k.Split('/')[1], "N", out var id) && gone(id))]));
+    }
+
+    // The list is only shown: saving it never fails, and hardly delays, what installed or pruned.
+    private async Task ChangeHeldAsync(Func<IReadOnlyList<HeldStore>, (IReadOnlyList<HeldStore> Save, IReadOnlyList<string> Remove)> change)
+    {
+        if (holdings is null) return;
+        try
+        {
+            using var limit = new CancellationTokenSource(HoldingsSaveLimit);
+            async Task SaveAsync()
+            {
+                await _holdingsGate.WaitAsync(limit.Token);
+                try
+                {
+                    var (save, remove) = change(await holdings.ReadAsync(limit.Token));
+                    if (save.Count > 0 || remove.Count > 0) await holdings.WriteAsync(save, remove, limit.Token);
+                }
+                finally
+                {
+                    _holdingsGate.Release();
+                }
+            }
+            await SaveAsync().WaitAsync(limit.Token);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not save what the toolchain store holds; Settings → Tools shows what was saved before");
+        }
     }
 }

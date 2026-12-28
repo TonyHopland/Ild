@@ -34,6 +34,26 @@ public interface IRetiredInstalls
     Task ForgetAsync(IReadOnlyCollection<Guid> installs, CancellationToken ct);
 }
 
+/// <summary>One thing the store holds: a tool or agent version, or a listed tool's install (<see cref="Type"/> <c>tool</c>, <c>agent</c> or <c>usertool</c>).</summary>
+/// <param name="Named">Whether a manifest names it, so that runs still get it.</param>
+/// <param name="Bytes">Null when never measured.</param>
+public sealed record HeldItem(string Type, string Name, string Version, string Path, DateTimeOffset? Asked, bool Named, long? Bytes);
+
+/// <summary>
+/// What one part of the store held when last read. <see cref="Key"/> is <c>agents</c>, <c>toolchains</c>,
+/// <c>repo/&lt;repository id&gt;/&lt;folder&gt;</c> or <c>user/&lt;install id&gt;</c>. <see cref="OtherBytes"/>, the caches, is null when
+/// never measured; <see cref="Cut"/> says something was left out of the list.
+/// </summary>
+public sealed record HeldStore(string Key, DateTimeOffset ReadAt, IReadOnlyList<HeldItem> Items, long? OtherBytes, bool Cut = false);
+
+/// <summary>Where ILD keeps what the store held, so that it can be shown without reading the store.</summary>
+public interface IStoreHoldings
+{
+    Task<IReadOnlyList<HeldStore>> ReadAsync(CancellationToken ct);
+
+    Task WriteAsync(IReadOnlyList<HeldStore> save, IReadOnlyList<string> remove, CancellationToken ct);
+}
+
 /// <summary>The part of the run host that keeps the tools listed in Settings in the store.</summary>
 public interface IUserToolHost
 {

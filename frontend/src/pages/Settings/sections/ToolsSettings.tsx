@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import ConfirmModal from "../../../components/ConfirmModal";
 import { storeToolService } from "../../../services/auth";
-import type { StoreTool, StoreToolKind } from "../../../types";
+import type { StoreInventoryItem, StoreTool, StoreToolKind, StoreToolList } from "../../../types";
+import { formatBytes } from "../../../utils/attachments";
+import { formatRelativeTime } from "../../../utils/relativeTime";
 import { Segmented, SettingRow } from "../controls";
 
 const POLL_MS = 3000;
@@ -10,6 +13,9 @@ function describeError(err: unknown, fallback: string): string {
   const message = (err as { message?: unknown } | null)?.message;
   return typeof message === "string" && message ? message : fallback;
 }
+
+const size = (bytes: number | null) =>
+  bytes === null ? "size not measured yet" : formatBytes(bytes);
 
 const isInstalling = (tool: StoreTool) => tool.state === "Queued" || tool.state === "Installing";
 
@@ -188,6 +194,7 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
       </div>
       <div className="tool-detail">
         {tool.spec ?? "Install script"} · <code>{tool.path}</code>
+        {tool.installed && ` · ${size(tool.bytes)}`}
       </div>
       {storeOn && tool.installed && state !== "Installed" && (
         <div className="tool-detail">
@@ -240,8 +247,99 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
   );
 }
 
+interface InstalledGroupProps {
+  title: string;
+  items: StoreInventoryItem[];
+  /** Says which repository asked for each. */
+  byRepository?: boolean;
+  children?: React.ReactNode;
+}
+
+function InstalledGroup({ title, items, byRepository, children }: InstalledGroupProps) {
+  const heading = useId();
+  const now = Date.now();
+  return (
+    <div className="installed-group">
+      <h4 className="installed-title" id={heading}>
+        {title}
+      </h4>
+      {children}
+      {items.length === 0 ? (
+        <p className="tool-detail">None.</p>
+      ) : (
+        <ul className="tool-list" aria-labelledby={heading}>
+          {items.map((item) => (
+            <li
+              key={`${item.name} ${item.version} ${item.repository} ${item.askedAt}`}
+              className="tool-item"
+            >
+              <div className="tool-head">
+                <span className="tool-name">{item.name}</span>
+                <span className="tool-version">{item.version}</span>
+                {item.kept && <span className="settings-badge">Until clean-up</span>}
+              </div>
+              {byRepository && (
+                <div className="tool-detail">
+                  {item.repository ?? "Another ILD's repository, or one removed here"}
+                </div>
+              )}
+              <div className="tool-detail">
+                {size(item.bytes)}
+                {item.askedAt && ` · last asked for ${formatRelativeTime(item.askedAt, now)}`}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** What the store holds that nobody listed: read-only, as ILD last saved it. */
+function InstalledByIld({ list }: { list: StoreToolList }) {
+  return (
+    <section className="settings-card installed-by-ild" aria-label="Installed by ILD">
+      <div className="settings-card-header">
+        <h3 className="settings-card-title">Installed by ILD</h3>
+      </div>
+      {!list.enabled ? (
+        <p className="settings-card-note">
+          The toolchain store is off, so ILD installs no languages, repository tools or agents.
+        </p>
+      ) : !list.readAt ? (
+        <p className="settings-card-note">
+          Nothing read yet. The list is filled when ILD next installs into the store or cleans it
+          up.
+        </p>
+      ) : (
+        <>
+          <p className="settings-card-note">
+            Repositories choose the languages and their tools, and what goes unused is removed by
+            itself.
+          </p>
+          <p className="installed-total">
+            The store takes {formatBytes(list.totalBytes)}
+            {list.totalIncomplete && ", not counting what is not measured yet"}.
+          </p>
+          <p className="tool-detail">Last read {new Date(list.readAt).toLocaleString()}</p>
+          <InstalledGroup title="Languages" items={list.languages} />
+          <InstalledGroup title="Repository tools" items={list.repositoryTools} byRepository />
+          <InstalledGroup title="Agents" items={list.agents}>
+            <p className="tool-detail">
+              Managed under <Link to="/settings/ai-providers">Settings → AI Providers</Link>.
+            </p>
+          </InstalledGroup>
+          <p className="tool-detail installed-image">
+            Other tools, such as git and Python, come with the runner image and change only with it.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function ToolsSettings() {
-  const [list, setList] = useState<{ enabled: boolean; tools: StoreTool[] } | null>(null);
+  const [list, setList] = useState<StoreToolList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Which form is open: a new tool's, or an entry's as it was opened, so it stays that entry's if another tab removes it.
   // The key remounts it for every opening.
@@ -348,6 +446,8 @@ export default function ToolsSettings() {
           </ul>
         )}
       </section>
+
+      {list && <InstalledByIld list={list} />}
     </>
   );
 }

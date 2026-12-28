@@ -2406,6 +2406,33 @@ export interface StoreTool {
   log: string | null;
   /** Where the tool is in a run or chat, the same for every version. */
   path: string;
+  /** Disk space of the installed version; null when not measured. */
+  bytes: number | null;
+}
+
+/** A version ILD installed into the store by itself. */
+export interface StoreInventoryItem {
+  name: string;
+  version: string;
+  /** Of a repository tool: who asked for it, null for a repository this ILD does not have. */
+  repository: string | null;
+  bytes: number | null;
+  askedAt: string | null;
+  /** Stays only until the store's clean-up. */
+  kept: boolean;
+}
+
+export interface StoreToolList {
+  enabled: boolean;
+  tools: StoreTool[];
+  languages: StoreInventoryItem[];
+  repositoryTools: StoreInventoryItem[];
+  agents: StoreInventoryItem[];
+  /** The oldest reading shown; null when the store was not read yet. */
+  readAt: string | null;
+  totalBytes: number;
+  /** Something was never measured, so the total leaves it out. */
+  totalIncomplete: boolean;
 }
 
 export type StoreToolKind = "ByName" | "ByScript";

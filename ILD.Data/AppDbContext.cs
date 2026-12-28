@@ -58,6 +58,7 @@ public class AppDbContext : DbContext
     public DbSet<PackageFeed> PackageFeeds => Set<PackageFeed>();
     public DbSet<UserTool> UserTools => Set<UserTool>();
     public DbSet<RetiredToolInstall> RetiredToolInstalls => Set<RetiredToolInstall>();
+    public DbSet<StoreHolding> StoreHoldings => Set<StoreHolding>();
     public DbSet<RepositoryPackageFeed> RepositoryPackageFeeds => Set<RepositoryPackageFeed>();
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
     public DbSet<Request> Requests => Set<Request>();

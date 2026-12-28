@@ -3,7 +3,7 @@ import { expect, spyOn, userEvent, within } from "storybook/test";
 import ToolsSettings from "./ToolsSettings";
 import "../Settings.css";
 import { storeToolService } from "../../../services/auth";
-import type { StoreTool } from "../../../types";
+import type { StoreInventoryItem, StoreTool, StoreToolList } from "../../../types";
 
 const tool = (over: Partial<StoreTool>): StoreTool => ({
   id: "t1",
@@ -18,11 +18,53 @@ const tool = (over: Partial<StoreTool>): StoreTool => ({
   error: null,
   log: null,
   path: "/opt/ild-user-tools/terraform/current",
+  bytes: 92_000_000,
   ...over,
 });
 
+const answer = (over: Partial<StoreToolList>): StoreToolList => ({
+  enabled: true,
+  tools: [],
+  languages: [],
+  repositoryTools: [],
+  agents: [],
+  readAt: null,
+  totalBytes: 0,
+  totalIncomplete: false,
+  ...over,
+});
+
+const item = (over: Partial<StoreInventoryItem>): StoreInventoryItem => ({
+  name: "node",
+  version: "24.11.0",
+  repository: null,
+  bytes: 190_000_000,
+  askedAt: new Date(Date.now() - 3_600_000).toISOString(),
+  kept: false,
+  ...over,
+});
+
+const held: Partial<StoreToolList> = {
+  languages: [
+    item({}),
+    item({ version: "24.1.0", kept: true }),
+    item({ name: "dotnet", version: "10.0.100", bytes: null }),
+  ],
+  repositoryTools: [
+    item({ name: "npm:prettier", version: "3.6.0", repository: "widgets", bytes: 8_000_000 }),
+    item({
+      name: "cargo:cargo-nextest-with-a-very-long-name-that-has-to-wrap",
+      version: "0.9.100-beta.1+build.20261228",
+    }),
+  ],
+  agents: [item({ name: "Claude Code", version: "2.1.0" }), item({})],
+  readAt: new Date(Date.now() - 7_200_000).toISOString(),
+  totalBytes: 2_400_000_000,
+  totalIncomplete: true,
+};
+
 const listed = (tools: StoreTool[]) => () => {
-  spyOn(storeToolService, "list").mockResolvedValue({ enabled: true, tools });
+  spyOn(storeToolService, "list").mockResolvedValue(answer({ tools }));
 };
 
 const meta = {
@@ -83,15 +125,59 @@ export const Failed: Story = {
 
 export const StoreOff: Story = {
   beforeEach: () => {
-    spyOn(storeToolService, "list").mockResolvedValue({
-      enabled: false,
-      tools: [tool({ state: "Queued", installed: false, version: null })],
-    });
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({
+        enabled: false,
+        tools: [tool({ state: "Queued", installed: false, version: null })],
+      }),
+    );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(canvas.queryByText("Installing")).not.toBeInTheDocument();
+  },
+};
+
+export const InstalledByIld: Story = {
+  beforeEach: () => {
+    spyOn(storeToolService, "list").mockResolvedValue(answer({ ...held, tools: [tool({})] }));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const section = within(await canvas.findByRole("region", { name: "Installed by ILD" }));
+    await expect(section.getByText(/The store takes 2.2 GB, not counting/)).toBeVisible();
+    await expect(section.getByText("Another ILD's repository, or one removed here")).toBeVisible();
+    await expect(section.getByText("Until clean-up")).toBeVisible();
+    await expect(section.queryByRole("button")).not.toBeInTheDocument();
+  },
+};
+
+export const NothingReadYet: Story = {
+  beforeEach: listed([]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/Nothing read yet/)).toBeVisible();
+  },
+};
+
+export const InstalledByIldPhone: Story = {
+  beforeEach: InstalledByIld.beforeEach,
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const section = await canvas.findByRole("region", { name: "Installed by ILD" });
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    // Nothing is cut, and nothing scrolls on its own inside the page.
+    for (const element of [section, ...section.querySelectorAll<HTMLElement>("*")]) {
+      await expect(getComputedStyle(element).overflow).toBe("visible");
+      await expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+    }
   },
 };
 

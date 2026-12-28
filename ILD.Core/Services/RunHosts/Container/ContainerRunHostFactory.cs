@@ -21,6 +21,7 @@ public static class ContainerRunHostFactory
             Forwards = services?.Forwards,
             InstalledUserTools = services?.InstalledUserTools,
             RetiredUserTools = services?.RetiredUserTools,
+            StoreHoldings = services?.StoreHoldings,
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
