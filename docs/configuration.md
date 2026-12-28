@@ -409,7 +409,7 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 
 ### Checks
 
-`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results.
+`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results. `paths` and `report.path` are relative to the worktree root, not to `cwd`: with `"cwd": "frontend"`, write `frontend/src/**` and `frontend/test-results.xml`.
 
 ```json
 { "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }
