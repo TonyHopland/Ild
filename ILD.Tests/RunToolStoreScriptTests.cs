@@ -1610,4 +1610,67 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
     }
+
+    // -- Tools listed in Settings --------------------------------------------------
+
+    private (int ExitCode, string StdOut, string StdErr) RunUserScript(string script, bool installed = false)
+    {
+        _environment = new Dictionary<string, string>
+        {
+            ["ILD_TOOL_SCRIPT"] = script,
+            ["ILD_TOOL_BIN"] = "bin",
+            ["ILD_TOOL_INSTALLED"] = installed ? "1" : "",
+            ["ILD_TOOL_INSTALLED_VERSION"] = installed ? "1.0" : "",
+        };
+        return Run("usertool", "script");
+    }
+
+    private const string InstallsWidget = """
+        [ "$ILD_TOOL_INSTALLED_VERSION" != 1.0 ] || exit 200
+        mkdir -p "$ILD_TOOL_DIR/bin"; touch "$ILD_TOOL_DIR/bin/widget"; echo 1.0 > "$ILD_TOOL_VERSION_FILE"
+        """;
+
+    [Fact]
+    public void A_listed_tools_script_installs_into_current_and_reports_its_version_and_program_folder()
+    {
+        var result = RunUserScript(InstallsWidget);
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        var line = JsonNode.Parse(result.StdOut.Trim())!;
+        Assert.Equal("userTool", line["kind"]!.GetValue<string>());
+        Assert.Equal("1.0", line["version"]!.GetValue<string>());
+        Assert.Equal([$"{Root}/current/bin"], line["path"]!.AsArray().Select(p => p!.GetValue<string>()));
+        Assert.Equal(0, Run("usertool", "check").ExitCode);
+    }
+
+    [Theory]
+    [InlineData(InstallsWidget, true, 200)]
+    // Nothing newer than a version that is not there, and a command that fails with more after it.
+    [InlineData("exit 200", false, 1)]
+    [InlineData("mkdir -p \"$ILD_TOOL_DIR/bin\"; false; echo done", false, 1)]
+    public void A_listed_tools_script_that_installs_nothing_leaves_its_zone_empty(string script, bool installed, int exitCode)
+    {
+        var result = RunUserScript(script, installed);
+
+        Assert.True(result.ExitCode == exitCode, result.StdErr);
+        Assert.Equal("", result.StdOut.Trim());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Root));
+        Assert.Equal(RunToolStore.ZoneEmpty, Run("usertool", "check").ExitCode);
+    }
+
+    [Fact]
+    public void A_tool_listed_by_name_is_reached_through_current_and_installed_again_only_when_newer()
+    {
+        var first = Run("usertool", "mise", "node@latest");
+
+        Assert.True(first.ExitCode == 0, first.StdErr);
+        var line = JsonNode.Parse(first.StdOut.Trim())!;
+        Assert.Equal("1.0", line["version"]!.GetValue<string>());
+        Assert.Equal([$"{Root}/current/bin"], line["path"]!.AsArray().Select(p => p!.GetValue<string>()));
+        Assert.Equal($"{Root}/current", line["env"]!["FOO_HOME"]!.GetValue<string>());
+        Assert.True(Directory.Exists(Path.Combine(Root, "current", "bin")));
+
+        _environment = new Dictionary<string, string> { ["ILD_TOOL_INSTALLED"] = "1", ["ILD_TOOL_INSTALLED_VERSION"] = "1.0", ["FAKE_LATEST"] = "1.0" };
+        Assert.Equal(RunToolStore.NothingNewer, Run("usertool", "mise", "node@latest").ExitCode);
+    }
 }

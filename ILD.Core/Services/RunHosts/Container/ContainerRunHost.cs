@@ -399,10 +399,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return RunToolStore.ActivePaths(environment);
     }
 
-    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.RepositoriesInUseAsync(CancellationToken ct)
+    // What a zone's volume name is before the id: the kinds that have a volume each.
+    private string ZonePrefix(RunToolZone zone)
+        => new RunToolMount(zone).VolumeName(_options.ToolsVolume)[..^Guid.Empty.ToString("N").Length];
+
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.ZonesInUseAsync(RunToolZone zone, CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
-        var prefix = $"{_options.ToolsVolume}-repo-";
+        var prefix = ZonePrefix(zone);
         var used = new HashSet<Guid>();
         foreach (var listed in (await _api.GetAsync($"/containers/json?all=true&filters={filter}", ct))?.AsArray() ?? [])
         {
@@ -410,16 +414,16 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             var container = await _api.GetAsync($"/containers/{Escaped(id)}/json", ct, HttpStatusCode.NotFound);
             foreach (var bind in container?["HostConfig"]?["Binds"]?.AsArray() ?? [])
                 if (bind?.GetValue<string>() is { } text && text.StartsWith(prefix, StringComparison.Ordinal)
-                    && Guid.TryParseExact(text[prefix.Length..].Split(':')[0], "N", out var repository))
-                    used.Add(repository);
+                    && Guid.TryParseExact(text[prefix.Length..].Split(':')[0], "N", out var found))
+                    used.Add(found);
         }
         return used;
     }
 
-    async Task<IReadOnlyList<Guid>> IToolchainStoreEngine.ListRepositoryZonesAsync(CancellationToken ct)
+    async Task<IReadOnlyList<Guid>> IToolchainStoreEngine.ListZonesAsync(RunToolZone zone, CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", $"{RunPaths.RoleLabel}={RunPaths.ToolsRole}");
-        var prefix = $"{_options.ToolsVolume}-repo-";
+        var prefix = ZonePrefix(zone);
         return
         [
             .. ((await _api.GetAsync($"/volumes?filters={filter}", ct))?["Volumes"]?.AsArray() ?? [])
@@ -430,18 +434,18 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         ];
     }
 
-    // A volume a container still mounts is not deleted (the engine says so); the zone is emptied, and the next pass tries again.
-    async Task IToolchainStoreEngine.DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+    // A volume a container still mounts is not deleted (the engine says so); it is left, and a later pass tries again.
+    async Task IToolchainStoreEngine.DeleteZoneAsync(RunToolMount zone, CancellationToken ct)
     {
-        var name = new RunToolMount(RunToolZone.Repository, repository).VolumeName(_options.ToolsVolume);
+        var name = zone.VolumeName(_options.ToolsVolume);
         try
         {
             await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/volumes/{Escaped(name)}", null, ct));
-            Logger?.LogInformation("Removed the toolchain store volume {Volume} of a repository ILD no longer has", name);
+            Logger?.LogInformation("Removed the toolchain store volume {Volume}", name);
         }
         catch (DockerApiException ex) when (ex.Status == HttpStatusCode.Conflict)
         {
-            Logger?.LogInformation(ex, "The toolchain store volume {Volume} of a repository ILD no longer has is still in use; it stays for now", name);
+            Logger?.LogInformation(ex, "The toolchain store volume {Volume} is still in use; it stays for now", name);
         }
     }
 
@@ -457,6 +461,11 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         [
             $"{toolInstaller.Writable.VolumeName(_options.ToolsVolume)}:{toolInstaller.Writable.MountPath}:rw",
             .. toolInstaller.ReadOnly is { } shared ? ToolBinds([shared]) : [],
+            // An empty volume takes its owner from what the image has where it is first mounted, and a listed tool's path is not in
+            // the image: mounted at the repositories' tools too, which is, the new volume is the runner's to write.
+            .. toolInstaller.Writable.Zone == RunToolZone.UserTool
+                ? new[] { $"{toolInstaller.Writable.VolumeName(_options.ToolsVolume)}:{RunToolStore.RepositoryToolsRoot}:rw" }
+                : [],
         ];
         await CreateInternalNetworkAsync(name, labels, ct);
         var ild = await IldAddressAsync(name, "the toolchain installer", ct);
@@ -811,6 +820,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     Task IChatEngine.RemoveAsync(CancellationToken ct) => RemoveContainerAsync(ChatName, "the chat container", ct);
 
+    async Task<bool> IChatEngine.IsOutdatedAsync(CancellationToken ct)
+    {
+        if (!_options.Toolchains) return false;
+        var container = await _api.GetAsync($"/containers/{Escaped(ChatName)}/json", ct, HttpStatusCode.NotFound);
+        if (container is null || await ChatUserToolsAsync(ct) is not { } tools) return false;
+        return (container["Config"]?["Labels"]?[ChatUserToolsKey]?.GetValue<string>() ?? "") != ChatUserToolsStamp(tools);
+    }
+
     string IChatEngine.Name => ChatName;
 
     Task<bool> IChatEngine.IsUpAsync(CancellationToken ct) => ChatContainerRunningAsync(ct);
@@ -836,7 +853,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await TolerateConflictAsync(() => CreateInternalNetworkAsync(ChatName, ChatLabels(), ct));
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(ChatName)}?force=true", null, ct));
         var ild = await IldAddressAsync(ChatName, "the chat container", ct);
-        await CreateChatContainerAsync(ild, ct);
+        var tools = await ChatUserToolsAsync(ct) ?? [];
+        await CreateChatContainerAsync(ild, tools, ct);
         await _api.PostAsync($"/containers/{Escaped(ChatName)}/start", null, ct, HttpStatusCode.NotModified);
         await WaitReadyAsync(ChatName, "the chats", ct);
     }
@@ -889,14 +907,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // engine that forwards DNS out of an internal network has nowhere to forward to.
     private static string[] NameServers(bool dns) => dns ? [] : ["127.0.0.1"];
 
-    private async Task CreateChatContainerAsync(string ildAddress, CancellationToken ct)
+    private async Task CreateChatContainerAsync(string ildAddress, IReadOnlyList<RunUserTool> tools, CancellationToken ct)
     {
         // The same settings as a run's container, but no memory or CPU limit, as chats had in ILD's own container.
         var body = ContainerBody(
             env: _options.GitIdentity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"),
-            labels: new Dictionary<string, string>(ChatLabels()) { [ChatSpecStamp.Key] = await ChatSpecAsync(ct) },
+            labels: new Dictionary<string, string>(ChatLabels()) { [ChatSpecStamp.Key] = await ChatSpecAsync(ct), [ChatUserToolsKey] = ChatUserToolsStamp(tools) },
             // Every chat shares this container, so it mounts the agents and the shared toolchains, never a repository's own tools.
-            binds: new[] { $"{ChatName}:{RunPaths.ChatsRoot}:rw" }.Concat(ToolBinds(_options.Toolchains ? ChatToolZones : [])),
+            binds: new[] { $"{ChatName}:{RunPaths.ChatsRoot}:rw" }.Concat(ToolBinds(_options.Toolchains ? [.. ChatToolZones, .. tools.Select(t => t.Mount)] : [])),
             workingDirectory: RunPaths.ChatsRoot,
             placement: new Placement(ChatName, ildAddress, Dns: false, await StateOwnerOptionAsync(ct)));
         // Made by another request a moment ago, when it is there already: started by the caller.

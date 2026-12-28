@@ -2389,3 +2389,32 @@ export interface CliReview {
   warnings: string[];
   hasChanges: boolean;
 }
+
+/** A tool listed in Settings, which every run and chat gets. */
+export interface StoreTool {
+  id: string;
+  name: string;
+  kind: StoreToolKind;
+  spec: string | null;
+  script: string | null;
+  binFolder: string;
+  state: "Queued" | "Installing" | "Installed" | "Failed";
+  /** Whether a version is installed, which runs get whatever `state` says. */
+  installed: boolean;
+  version: string | null;
+  error: string | null;
+  log: string | null;
+  checkedAt: string | null;
+  /** Where the tool is in a run or chat, the same for every version. */
+  path: string;
+}
+
+export type StoreToolKind = "ByName" | "ByScript";
+
+export interface StoreToolDefinition {
+  kind: StoreToolKind;
+  name?: string;
+  spec?: string;
+  script?: string;
+  binFolder?: string;
+}

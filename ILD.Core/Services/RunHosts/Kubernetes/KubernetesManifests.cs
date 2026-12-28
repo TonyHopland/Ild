@@ -275,10 +275,13 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
     /// zones of the store's claim read-only whenever there is a store, since a pod's volumes are fixed when it is made and
     /// a chat may need toolchains later. No CPU or memory limit, as chats had in ILD's own container.
     /// </summary>
-    public V1Pod ChatPod(string? ildAddress = null, string? nameServer = null)
+    public V1Pod ChatPod(string? ildAddress = null, string? nameServer = null, IReadOnlyList<RunToolMount>? listedTools = null)
     {
         var pod = BuildPod(ChatMeta(), RunPaths.ChatsRoot, null, RunNames.Chat(options.Instance), [], options.UsesToolStore ? ChatToolZones : [], limits: false, ildAddress, dns: false, nameServer);
         pod.Metadata.Annotations = new Dictionary<string, string> { [ChatSpecStamp.Key] = ChatSpecStamp.Of(k8s.KubernetesJson.Serialize(pod.Spec)) };
+        // After the stamp: other listed tools are no reason to replace a pod work is open in.
+        foreach (var mount in ToolMounts(listedTools ?? [], readOnly: true))
+            pod.Spec.Containers[0].VolumeMounts.Add(mount);
         return pod;
     }
 

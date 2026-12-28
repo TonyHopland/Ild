@@ -2,6 +2,7 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.RunHosts.Isolated;
+using ILD.Core.Services.RunHosts.Tools;
 using ILD.Data.Enums;
 using Porta.Pty;
 
@@ -12,7 +13,7 @@ namespace ILD.Core.Services.RunHosts;
 /// but never execute: a call that would start a process there is refused. What a call is about is told by the path it
 /// names, which for a run or chat is below its directory, or by the run it is for.
 /// </summary>
-public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
 {
     public RunHostKind Kind => isolated.Kind;
 
@@ -56,6 +57,14 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
     public bool PrunesToolStore => isolated.PrunesToolStore;
 
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default) => isolated.PruneToolStoreAsync(repositories, ct);
+
+    bool IUserToolHost.Enabled => ((IUserToolHost)isolated).Enabled;
+
+    TimeSpan? IUserToolHost.Refresh => ((IUserToolHost)isolated).Refresh;
+
+    Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => ((IUserToolHost)isolated).InstallAsync(request, ct);
+
+    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => ((IUserToolHost)isolated).CheckAsync(tool, ct);
 
     // The sweep of a host with environments of its own looks at those alone; what is left on ILD's own disk is found at startup (IRunLeftovers).
     Task<IReadOnlyList<RunLeftover>> IRunSweep.ListLeftoversAsync(IReadOnlySet<Guid> liveIds, CancellationToken ct) => isolated.ListLeftoversAsync(liveIds, ct);

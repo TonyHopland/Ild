@@ -8,7 +8,7 @@ namespace ILD.Core.Services.RunHosts.Tools;
 /// last (<see cref="Fallback"/>), and the variables a toolchain needs (<c>DOTNET_ROOT</c>, <c>JAVA_HOME</c>).</summary>
 public sealed record RunToolEnvironment(
     IReadOnlyList<string> Path, IReadOnlyDictionary<string, string> Variables, IReadOnlyList<string> Installed, IReadOnlyList<string>? Fallback = null,
-    IReadOnlyList<RunToolMount>? Mounts = null)
+    IReadOnlyList<RunToolMount>? Mounts = null, IReadOnlyList<string>? Added = null)
 {
     public static readonly RunToolEnvironment None = new([], new Dictionary<string, string>(), []);
 
@@ -17,22 +17,26 @@ public sealed record RunToolEnvironment(
 
     /// <summary>
     /// What one run gets from the store's zones: the repository's tools after the core toolchains, both before the agents,
-    /// and the agents' Node last. A variable the first zone names is kept.
+    /// and the agents' Node last. A variable the first zone names is kept, and a zone's wins over a listed tool's.
     /// </summary>
-    public static RunToolEnvironment Merge(RunToolEnvironment? agents, RunToolEnvironment? toolchains, RunToolEnvironment? repository)
+    public static RunToolEnvironment Merge(RunToolEnvironment? agents, RunToolEnvironment? toolchains, RunToolEnvironment? repository, IReadOnlyList<RunUserTool>? userTools = null)
     {
         RunToolEnvironment[] parts = [.. new[] { toolchains, repository, agents }.OfType<RunToolEnvironment>()];
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var part in parts)
             foreach (var (name, value) in part.Variables)
                 variables.TryAdd(name, value);
+        var listed = userTools ?? [];
+        foreach (var (name, value) in listed.SelectMany(t => t.Variables))
+            variables.TryAdd(name, value);
         var first = parts.SelectMany(p => p.Path).Distinct(StringComparer.Ordinal).ToList();
         return new RunToolEnvironment(
             first,
             variables,
-            [.. parts.SelectMany(p => p.Installed)],
+            [.. parts.SelectMany(p => p.Installed), .. listed.Select(t => $"{t.Name}@{t.Version}")],
             [.. parts.SelectMany(p => p.Fallback ?? []).Except(first, StringComparer.Ordinal).Distinct(StringComparer.Ordinal)],
-            [.. parts.SelectMany(p => p.Zones)]);
+            [.. parts.SelectMany(p => p.Zones), .. listed.Select(t => t.Mount)],
+            [.. listed.SelectMany(t => t.Path).Distinct(StringComparer.Ordinal)]);
     }
 
     /// <summary>The variables a toolchain installer needs to find the tools already installed: their <c>PATH</c> ahead of the image's, and what they set.</summary>
@@ -49,13 +53,14 @@ public sealed record RunToolEnvironment(
     /// <summary>
     /// The environment every command in the run starts with: the toolchains first on <c>PATH</c>, then the agents, then
     /// <c>$HOME/.local/bin</c>, where <c>npm install -g</c> puts what the agent installs (the store is read-only), then
+    /// the tools listed in Settings (<see cref="Added"/>), then
     /// the <see cref="Fallback"/>: the agents' own Node, so <c>npx</c> starts the MCP servers a provider names in every
     /// run, while a project's own Node comes first. Then the image's own.
     /// </summary>
     public IReadOnlyList<string> For(string home)
     {
         var local = $"{home}/.local";
-        var path = string.Join(':', Path.Append($"{local}/bin").Concat(Fallback ?? []).Append(ImagePath).Distinct(StringComparer.Ordinal));
+        var path = string.Join(':', Path.Append($"{local}/bin").Concat(Added ?? []).Concat(Fallback ?? []).Append(ImagePath).Distinct(StringComparer.Ordinal));
         return
         [
             $"PATH={path}",
@@ -65,7 +70,7 @@ public sealed record RunToolEnvironment(
     }
 }
 
-/// <summary>The three zones of the store (docs/adr/0035-run-toolchains.md): each is written by an installer that mounts only it.</summary>
+/// <summary>The zones of the store (docs/adr/0035-run-toolchains.md): each is written by an installer that mounts only it.</summary>
 public enum RunToolZone
 {
     /// <summary>The agents' Node and the agent CLIs: ILD's own picks.</summary>
@@ -79,16 +84,27 @@ public enum RunToolZone
 
     /// <summary>Every repository's zone at once, mounted only by the installer that removes the zones of repositories ILD no longer has.</summary>
     Repositories,
+
+    /// <summary>One installed version of a tool listed in Settings.</summary>
+    UserTool,
+
+    /// <summary>Every <see cref="UserTool"/> zone at once, as <see cref="Repositories"/> is for the repositories'.</summary>
+    UserTools,
 }
 
-/// <summary>A zone as a run or installer mounts it: <see cref="RepositoryId"/> says which repository's folder for <see cref="RunToolZone.Repository"/>.</summary>
-public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
+/// <summary>
+/// A zone as a run or installer mounts it: <see cref="Id"/> says which repository's for <see cref="RunToolZone.Repository"/> and
+/// which installed version for <see cref="RunToolZone.UserTool"/>, whose <see cref="Name"/> is the tool's.
+/// </summary>
+public sealed record RunToolMount(RunToolZone Zone, Guid Id = default, string? Name = null)
 {
-    /// <summary>Where the zone is mounted. A repository's zone is always at the same path, since a container mounts only one.</summary>
+    /// <summary>Where the zone is mounted. A repository's zone is always at the same path, since a container mounts only one, and a listed tool's at its name's, whatever the version.</summary>
     public string MountPath => Zone switch
     {
         RunToolZone.Agents => RunToolStore.Root,
         RunToolZone.Toolchains => RunToolStore.ToolchainsRoot,
+        RunToolZone.UserTool => $"{RunToolStore.UserToolsRoot}/{Name ?? "orphan"}",
+        RunToolZone.UserTools => RunToolStore.UserToolsRoot,
         _ => RunToolStore.RepositoryToolsRoot,
     };
 
@@ -97,8 +113,9 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
     {
         RunToolZone.Agents => $"{agentsVolume}-agents",
         RunToolZone.Toolchains => $"{agentsVolume}-toolchains",
-        RunToolZone.Repositories => throw new InvalidOperationException("the repositories' zones are folders of one claim; there is no volume for them"),
-        _ => $"{agentsVolume}-repo-{RepositoryId:N}",
+        RunToolZone.Repositories or RunToolZone.UserTools => throw new InvalidOperationException($"the {Zone} zones are folders of one claim; there is no volume for them"),
+        RunToolZone.UserTool => $"{agentsVolume}-user-{Id:N}",
+        _ => $"{agentsVolume}-repo-{Id:N}",
     };
 
     /// <summary>The folder of the store's claim the zone is on Kubernetes, mounted as a <c>subPath</c>.</summary>
@@ -107,7 +124,9 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
         RunToolZone.Agents => "ild",
         RunToolZone.Toolchains => "toolchains",
         RunToolZone.Repositories => "repo-tools",
-        _ => $"repo-tools/{RepositoryId:N}",
+        RunToolZone.UserTool => $"user-tools/{Id:N}",
+        RunToolZone.UserTools => "user-tools",
+        _ => $"repo-tools/{Id:N}",
     };
 }
 
@@ -127,6 +146,30 @@ public static class RunToolStore
 
     /// <summary>Where the zone of the run's repository is mounted; its folders are <see cref="RepositoryFolder"/>.</summary>
     public const string RepositoryToolsRoot = "/opt/ild-repo-tools";
+
+    /// <summary>Under which each tool listed in Settings is mounted, in a folder of its name.</summary>
+    public const string UserToolsRoot = "/opt/ild-user-tools";
+
+    /// <summary>What an installer of a listed tool exits with when nothing newer than the installed version is there.</summary>
+    public const int NothingNewer = 200;
+
+    /// <summary>What the check of a listed tool's zone exits with when the zone no longer holds it.</summary>
+    public const int ZoneEmpty = 3;
+
+    /// <summary>The install script, told a listed tool's own script.</summary>
+    public static string UserToolScript(string? script) => Assigned("ILD_TOOL_SCRIPT", (script ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)) + InstallScript;
+
+    /// <summary>The path, variables and version the installer of a listed tool printed, only paths under <paramref name="root"/>; null when it printed none.</summary>
+    public static (string Version, IReadOnlyList<string> Path, IReadOnlyDictionary<string, string> Variables)? ParseUserTool(string output, string root)
+    {
+        if (JsonLines(output).LastOrDefault(i => i["kind"]?.GetValue<string>() == "userTool") is not { } item) return null;
+        var path = (item["path"] as JsonArray ?? []).Select(e => e?.GetValue<string>()).OfType<string>()
+            .Where(p => p == root || p.StartsWith(root + "/", StringComparison.Ordinal)).ToList();
+        var variables = (item["env"] as JsonObject ?? []).Where(v => v.Value is JsonValue).ToDictionary(v => v.Key, v => v.Value!.ToString(), StringComparer.Ordinal);
+        return (item["version"]?.GetValue<string>() ?? "", path, variables);
+    }
+
+    private static string Assigned(string name, string value) => $"{name}='{value.Replace("'", "'\\''", StringComparison.Ordinal)}'\n";
 
     /// <summary>
     /// The folder in a repository's zone for these specs: a short hash of the sorted specs, so when a repository changes
@@ -188,7 +231,7 @@ public static class RunToolStore
 
     /// <summary>The prune script: the install script, run with <c>prune</c>, told which paths are in use. Zone-only paths, one per line, in a single-quoted assignment.</summary>
     public static string PruneScript(IReadOnlyList<string> keep)
-        => $"ILD_KEEP='{string.Join('\n', keep).Replace("'", "'\\''", StringComparison.Ordinal)}'\n{InstallScript}";
+        => Assigned("ILD_KEEP", string.Join('\n', keep)) + InstallScript;
 
     /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for the zone of a repository ILD no longer has, <c>zones</c> for every repository's at once.</summary>
     public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null)
@@ -407,18 +450,13 @@ public static class RunToolStore
             | length > 0 and (.[0] <= $now - $days * 86400)' > /dev/null 2>&1
         }
 
-        # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
-        # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
-        # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
-        # The check is stamped either way, so a registry that is down is asked once per interval, not by every run.
-        refresh_tool() {
-          local spec="$1" m="$2" current latest installed
-          current="$(jq -r '.version' "$m")"
+        # Prints the version a loose spec resolves to now when that is newer than $2 and may be adopted; nothing otherwise, with a
+        # warning where it could not be told.
+        newer_version() {
+          local spec="$1" current="$2" latest
           # A Rust channel (stable, beta, nightly) answers its own name, not a version, so there is nothing to compare: it keeps its
           # first install, and a rust-toolchain file naming a version is how one moves.
-          case "${spec##*@}" in
-            stable|beta|nightly) jq -c --argjson at "$(date +%s)" '.resolved_at = $at' "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"; return 0 ;;
-          esac
+          case "${spec##*@}" in stable|beta|nightly) return 0 ;; esac
           # Only a version published at least ILD_TOOLS_MIN_RELEASE_AGE_DAYS ago is adopted: mise leaves out the younger ones, and one whose
           # release date it cannot tell is not adopted: mise lets such a version through, so the date of the one it answers is read from its list.
           # With none old enough (nothing printed) the version stays, quietly.
@@ -434,9 +472,22 @@ public static class RunToolStore
           elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
             if [ "$days" -gt 0 ] && ! old_enough "$spec" "$latest" "$days"; then
               echo "ild: $latest of $spec has no release date ILD can read, or is younger than $days days; keeping $current" >&2
-              jq -c --argjson at "$(date +%s)" ".resolved_at = \$at" "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"
-              return 0
+            else
+              printf '%s\n' "$latest"
             fi
+          fi
+          return 0
+        }
+
+        # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
+        # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
+        # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
+        # The check is stamped either way, so a registry that is down is asked once per interval, not by every run.
+        refresh_tool() {
+          local spec="$1" m="$2" current latest installed
+          current="$(jq -r '.version' "$m")"
+          latest="$(newer_version "$spec" "$current")"
+          if [ -n "$latest" ]; then
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
             set +e
             ( set -e
@@ -832,6 +883,74 @@ public static class RunToolStore
             zones) prune_zones "$root" "$unused_days" "${live[@]}" ;;
           esac
           rm -f -- "$keep_refs"
+          exit 0
+        fi
+
+        # -- Tools listed in Settings ----------------------------------------------------------------------------------------
+        # `usertool` mode: $root is the zone of one version of one tool, mounted alone. The tool is in $root/current, a path that
+        # is the same for every version. Success prints {"kind":"userTool","version","path":[…],"env":{…}}.
+
+        # A tool mise installs, by its spec; current links to where mise put it. With a version installed, only a newer one is installed.
+        user_tool_mise() {
+          local spec="$1" install="$1" m="$root/tool.json" latest real
+          if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then
+            if is_exact "$spec"; then exit 200; fi
+            latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")"
+            [ -n "$latest" ] || exit 200
+            install="${spec%@*}@$latest"
+          fi
+          mise install "$install" >&2
+          write_manifest "$install" "$spec" "$m"
+          if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m" >&2; fi
+          real="$(readlink -f "$(mise where "$install")")"
+          ln -sfn "${real#"$root"/}" "$root/current"
+          jq -c --arg real "$real" --arg current "$root/current" '
+            def stable: if type == "string" and (. == $real or startswith($real + "/")) then $current + .[($real | length):] else . end;
+            .path |= map(stable) | .env |= map_values(stable) | . + {kind: "userTool"}' "$m"
+        }
+
+        # A tool its own script (ILD_TOOL_SCRIPT) installs into ILD_TOOL_DIR, with its programs in the folder ILD_TOOL_BIN of it.
+        user_tool_script() {
+          local script bin version status=0
+          export ILD_TOOL_DIR="$root/current" ILD_TOOL_INSTALLED_VERSION="${ILD_TOOL_INSTALLED_VERSION:-}" ILD_TOOL_VERSION_FILE
+          ILD_TOOL_VERSION_FILE="$(mktemp)"; script="$(mktemp)"
+          printf '%s\n' "${ILD_TOOL_SCRIPT:-}" > "$script"
+          mkdir -p "$ILD_TOOL_DIR"
+          set +e
+          (cd /tmp && exec bash -euo pipefail "$script") >&2
+          status=$?
+          set -e
+          if [ "$status" -eq 200 ]; then
+            if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then exit 200; fi
+            echo "the script said nothing is newer (exit 200), but no version is installed" >&2; exit 1
+          fi
+          if [ "$status" -ne 0 ]; then echo "the install script failed with exit code $status" >&2; exit 1; fi
+          bin="$ILD_TOOL_DIR${ILD_TOOL_BIN:+/$ILD_TOOL_BIN}"
+          if [ ! -d "$bin" ]; then echo "the script made no folder ${ILD_TOOL_BIN:-.} in ILD_TOOL_DIR, which should hold the programs" >&2; exit 1; fi
+          version="$(head -n 1 "$ILD_TOOL_VERSION_FILE" 2>/dev/null | tr -d '\r' | cut -c 1-100 || true)"
+          jq -cn --arg path "$bin" --arg version "$version" '{kind: "userTool", version: $version, path: [$path], env: {}}'
+        }
+
+        # What a failed install, or one with nothing newer, left in its zone goes at once.
+        empty_unused_zone() {
+          local status=$?
+          if [ "$status" -ne 0 ]; then
+            chmod -R u+w -- "$root" 2>/dev/null || true
+            find "$root" -mindepth 1 -delete 2>/dev/null || true
+          fi
+          exit "$status"
+        }
+
+        # Says that something asked for the zone now; pruning removes one nothing has asked for in a long while.
+        stamp_zone() { mkdir -p "$root/used"; touch "$root/used/.stamp"; }
+
+        if [ "${1:-}" = usertool ]; then
+          case "$2" in
+            check) [ -e "$root/current" ] || exit 3 ;;
+            mise) trap empty_unused_zone EXIT; user_tool_mise "$3" ;;
+            script) trap empty_unused_zone EXIT; user_tool_script ;;
+          esac
+          stamp_zone
           exit 0
         fi
 

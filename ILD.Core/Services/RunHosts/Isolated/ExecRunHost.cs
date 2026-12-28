@@ -34,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -330,6 +330,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <summary>The declared forwards, read when a command or terminal starts in a run or chat; null runs with none.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<RunForward>>>? Forwards { get; init; }
+
+    /// <inheritdoc cref="ExecRunHostServices.InstalledUserTools"/>
+    public Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? InstalledUserTools { get; init; }
 
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
@@ -741,7 +744,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private ToolchainStore? _toolchains;
 
     private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
-        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger))!;
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools))!;
 
     /// <summary>
     /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
@@ -776,6 +779,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
         => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
+
+    bool IUserToolHost.Enabled => ToolchainSettings.Enabled;
+
+    TimeSpan? IUserToolHost.Refresh => ToolchainSettings.Refresh;
+
+    Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => Toolchains.InstallUserToolAsync(request, ct);
+
+    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => Toolchains.CheckUserToolAsync(tool, ct);
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
     private async Task<bool?> ConnectDirectlyAsync(ExecOwner owner, string host, int port, CancellationToken ct)
@@ -1976,6 +1987,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
 
+    /// <summary>The listed tools a chat container made now mounts; null when they cannot be read.</summary>
+    protected Task<IReadOnlyList<RunUserTool>?> ChatUserToolsAsync(CancellationToken ct) => Toolchains.UserToolsAsync(ct);
+
+    /// <summary>What a chat container records about the listed tools it mounts, to tell when it mounts others than one made now would.</summary>
+    protected const string ChatUserToolsKey = "ild.chat-tools";
+
+    protected static string ChatUserToolsStamp(IReadOnlyList<RunUserTool> tools) => string.Join(',', tools.Select(t => $"{t.Name}:{t.Install:N}"));
+
     /// <summary>The chat's folder was deleted: forget what was kept about it.</summary>
     private void ChatRemoved(Guid chat)
     {
@@ -2028,7 +2047,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// </summary>
     public async Task ReapIdleChatAsync(CancellationToken ct = default)
     {
-        if (HostsChats) await Chat.ReapIdleAsync(ct);
+        if (!HostsChats) return;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        await Chat.ReapIdleAsync(ct);
     }
 
     /// <summary>Counts the chat that holds <paramref name="chatPath"/> as busy until the result is disposed.</summary>
@@ -2043,6 +2064,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private async Task<IExecStream> OpenExecAsync(
         ExecOwner owner, IReadOnlyList<string> command, IReadOnlyDictionary<string, string>? environment, bool stdin, bool tty, CancellationToken ct)
     {
+        // Looked at before this work counts as open: a chat container made with other listed tools is replaced only when nothing runs in it.
+        if (owner.Chat) await Chat.RemoveIfOutdatedAsync(ct);
         // Counted before the stream is opened, since opening it is what makes the chat container when it is missing.
         ChatWork? work = owner.Chat ? Chat.Begin() : null;
         try
@@ -2198,7 +2221,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         {
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
-            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct);
+            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct, listedTools: false);
             await StartSignInAsync(name, id, tools, setup, ct);
             IReadOnlySet<string>? commands = null;
             if (setup is not null)

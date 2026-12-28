@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
+using ILD.Data.Enums;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.RunHosts.Tools;
 using Microsoft.Extensions.Logging;
@@ -34,17 +36,17 @@ public interface IToolchainStoreEngine
     /// <summary>The store paths in the environment of every run, chat, sign-in and installer of any ILD on this engine or namespace: what pruning must leave. Throws when the host cannot list them.</summary>
     Task<IReadOnlyList<string>> ActivePathsAsync(CancellationToken ct);
 
-    /// <summary>Whether every repository's zone is a folder of one claim, which one installer can mount whole (Kubernetes), rather than a volume each.</summary>
-    bool RepositoryZonesAreOneMount => false;
+    /// <summary>Whether the zones of a kind are folders of one claim, which one installer can mount whole (Kubernetes), rather than a volume each.</summary>
+    bool ZonesAreOneMount => false;
 
-    /// <summary>The repositories that have a zone of their own, where each is a volume of its own.</summary>
-    Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
+    /// <summary>The repositories or listed tools' installs (<paramref name="zone"/>) that have a zone of their own, where each is a volume of its own.</summary>
+    Task<IReadOnlyList<Guid>> ListZonesAsync(RunToolZone zone, CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
 
-    /// <summary>The repositories whose zone a container or pod mounts now, of any ILD: their zones are not removed, whatever this ILD's repositories are. Throws when the host cannot list them.</summary>
-    Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+    /// <summary>The zones of that kind a container or pod mounts now, of any ILD: they are not removed, whatever this ILD has. Throws when the host cannot list them.</summary>
+    Task<IReadOnlySet<Guid>> ZonesInUseAsync(RunToolZone zone, CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
-    /// <summary>Delete the emptied zone of a repository ILD no longer has; one a container still mounts is left.</summary>
-    Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Delete a zone that holds nothing anybody wants; one a container still mounts is left.</summary>
+    Task DeleteZoneAsync(RunToolMount zone, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -59,7 +61,8 @@ internal sealed class ToolchainStore(
     Func<string, IEnumerable<string>> installerNetwork,
     TimeProvider time,
     InstallerRefusals? refusals,
-    ILogger? logger)
+    ILogger? logger,
+    Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? userTools = null)
 {
     // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read
     // the rest of the script as its own input.
@@ -69,6 +72,12 @@ internal sealed class ToolchainStore(
     private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _toolsGate = new(1, 1);
     private string? _agentsNotWarmed;
+    // A gate of its own: a large download of a listed tool must not hold up a run that waits for its toolchains.
+    private readonly SemaphoreSlim _userToolGate = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _checkedTools = new();
+
+    /// <summary>The longest one install of a listed tool may take.</summary>
+    private static readonly TimeSpan UserToolInstallLimit = TimeSpan.FromHours(1);
 
     // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
     // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
@@ -90,7 +99,7 @@ internal sealed class ToolchainStore(
     /// one installed later can be added to what mounts it.
     /// </summary>
     public async Task<RunToolEnvironment?> EnvironmentAsync(
-        string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct)
+        string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct, bool listedTools = true)
     {
         if (!settings.Enabled) return null;
 
@@ -124,7 +133,176 @@ internal sealed class ToolchainStore(
                     RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
         }
 
-        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone);
+        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone, listedTools ? await UserToolsAsync(ct) : null);
+    }
+
+    // -- Tools listed in Settings --------------------------------------------------
+
+    /// <summary>
+    /// The listed tools a run or chat made now mounts: those installed whose zone holds them. Null when the list cannot be
+    /// read. Never throws otherwise: a tool that is missing never stops a run or chat.
+    /// </summary>
+    public async Task<IReadOnlyList<RunUserTool>?> UserToolsAsync(CancellationToken ct)
+    {
+        if (!settings.Enabled || userTools is null) return [];
+        IReadOnlyList<RunUserTool> installed;
+        try
+        {
+            installed = await userTools(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not read the tools listed in Settings; nothing gets them until they can be read");
+            return null;
+        }
+
+        var present = new List<RunUserTool>();
+        foreach (var tool in installed.OrderBy(t => t.Name, StringComparer.Ordinal))
+        {
+            try
+            {
+                if (await CheckUserToolAsync(tool, ct)) present.Add(tool);
+                else logger?.LogWarning("The toolchain store no longer holds the tool {Tool}; it is installed again", tool.Name);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                logger?.LogWarning(ex, "Could not check the tool {Tool} in the toolchain store, so it is left out", tool.Name);
+            }
+        }
+        return present;
+    }
+
+    /// <inheritdoc cref="IUserToolHost.CheckAsync"/>
+    public async Task<bool> CheckUserToolAsync(RunUserTool tool, CancellationToken ct)
+    {
+        if (_checkedTools.TryGetValue(tool.Install, out var at) && time.GetUtcNow() - at < TimeSpan.FromDays(1)) return true;
+        // Looked at before it is mounted: a pod whose subPath is not there never starts.
+        await engine.PrepareZoneAsync(tool.Mount, ct);
+        var installer = new ToolInstaller(tool.Mount, null, RunToolStore.InstallerEnvironment(tool.Mount.MountPath, true));
+        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
+        var result = await runInInstaller(installer, [.. ScriptFromStdin, "usertool", "check"], script, ct);
+        if (result.ExitCode == RunToolStore.ZoneEmpty) return false;
+        if (!result.Success)
+            throw new InvalidOperationException($"could not check the tool {tool.Name}: {LogTail(result.StdErr)}");
+        _checkedTools[tool.Install] = time.GetUtcNow();
+        return true;
+    }
+
+    /// <inheritdoc cref="IUserToolHost.InstallAsync"/>
+    public async Task<UserToolResult> InstallUserToolAsync(UserToolRequest request, CancellationToken ct)
+    {
+        await _userToolGate.WaitAsync(ct);
+        var zone = new RunToolMount(RunToolZone.UserTool, Guid.NewGuid(), request.Name);
+        var scope = $"tool-{request.ToolId:N}";
+        var installed = false;
+        var log = "";
+        try
+        {
+            using var limit = new CancellationTokenSource(UserToolInstallLimit, time);
+            using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+            try
+            {
+                var byName = request.Kind == UserToolKind.ByName;
+                var spec = byName ? RunTool.Parse(request.Spec)?.ToString() ?? throw new InvalidOperationException($"{request.Spec} is not a tool mise takes") : null;
+                var (shared, path) = byName ? await AgentNodeAsync(both.Token) : (null, null);
+                await engine.PrepareZoneAsync(zone, both.Token);
+                string[] environment =
+                [
+                    .. RunToolStore.InstallerEnvironment(zone.MountPath, false, minReleaseAgeDays: settings.MinReleaseAgeDays)
+                        .Where(e => !e.StartsWith("MISE_CACHE_DIR=", StringComparison.Ordinal) && !e.StartsWith("npm_config_cache=", StringComparison.Ordinal)),
+                    // Downloads stay out of the zone: every version has one of its own.
+                    "MISE_CACHE_DIR=/tmp/mise-cache",
+                    "npm_config_cache=/tmp/npm-cache",
+                    .. path is null ? [] : new[] { $"PATH={path}" },
+                    $"ILD_TOOL_BIN={request.BinFolder}",
+                    .. request.Installed ? new[] { "ILD_TOOL_INSTALLED=1", $"ILD_TOOL_INSTALLED_VERSION={request.InstalledVersion}" } : [],
+                    .. installerNetwork(scope),
+                ];
+                using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.UserToolScript(byName ? null : request.Script)));
+                logger?.LogInformation("Installing the tool {Tool} into the toolchain store, {Zone}", request.Name, engine.ZoneName(zone));
+
+                refusals?.Begin(scope);
+                RunHostOutput result;
+                IReadOnlyList<string> refused;
+                try
+                {
+                    result = await runInInstaller(new ToolInstaller(zone, shared, environment),
+                        [.. ScriptFromStdin, "usertool", .. byName ? new[] { "mise", spec! } : ["script"]], script, both.Token);
+                    refused = refusals?.Refused(scope) ?? [];
+                }
+                finally
+                {
+                    refusals?.End(scope);
+                }
+
+                log = LogTail(result.StdErr);
+                if (result.ExitCode == RunToolStore.NothingNewer && request.Installed)
+                    return new UserToolResult(UserToolOutcome.NothingNewer, Log: log);
+                if (!result.Success || RunToolStore.ParseUserTool(result.StdOut, zone.MountPath) is not { } made)
+                {
+                    var why = result.StdErr.Trim().Split('\n')[^1];
+                    return Failed(why.Length > 0 ? Redact(why) : $"the installer ended with exit code {result.ExitCode}", refused);
+                }
+
+                installed = true;
+                _checkedTools[zone.Id] = time.GetUtcNow();
+                return new UserToolResult(UserToolOutcome.Installed, new RunUserTool(request.Name, zone.Id, made.Version, made.Path, made.Variables), Log: log);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                return Failed($"the install did not finish within {UserToolInstallLimit.TotalMinutes:0} minutes", refusals?.Refused(scope) ?? []);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                logger?.LogWarning(ex, "The install of the tool {Tool} could not be run", request.Name);
+                return Failed(Redact(ex.Message), []);
+            }
+        }
+        finally
+        {
+            if (!installed) await TryDeleteZoneAsync(zone, CancellationToken.None);
+            _userToolGate.Release();
+        }
+
+        UserToolResult Failed(string why, IReadOnlyList<string> refused)
+            => new(UserToolOutcome.Failed, Error: refused.Count == 0 ? why
+                : $"{why}\nThe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network.", Log: log);
+    }
+
+    // npm's packages need a Node: the agents', read-only. A tool that needs none installs without it.
+    private async Task<(RunToolMount? Zone, string? Path)> AgentNodeAsync(CancellationToken ct)
+    {
+        try
+        {
+            var agents = await AgentsZoneAsync("A listed tool", [RunToolStore.AgentNodeArgument], ct);
+            return (new RunToolMount(RunToolZone.Agents), string.Join(':', (agents.Fallback ?? []).Append(RunToolEnvironment.ImagePath)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "A listed tool is installed without the agents' Node, which an npm package needs");
+            return (null, null);
+        }
+    }
+
+    // The end of an installer's log, without the egress proxy's credential, which a failed download prints in its URL.
+    private static string LogTail(string stderr)
+    {
+        var tail = string.Join('\n', stderr.Trim().Split('\n').TakeLast(40));
+        return Redact(tail.Length > 4000 ? tail[^4000..] : tail);
+    }
+
+    private static string Redact(string text) => Regex.Replace(text, @"(?<=://)[^/\s@'""]+@", "***@");
+
+    private async Task TryDeleteZoneAsync(RunToolMount zone, CancellationToken ct)
+    {
+        try
+        {
+            await engine.DeleteZoneAsync(zone, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not delete the toolchain store zone {Zone}; the next pass tries again", engine.ZoneName(zone));
+        }
     }
 
     /// <summary>What the agents' zone gives for <paramref name="agent"/>, installed into it first when it lacks it.</summary>
@@ -168,7 +346,7 @@ internal sealed class ToolchainStore(
     private async Task<RunToolEnvironment> ZoneAsync(
         string label, RunToolMount zone, string root, IReadOnlyList<string> arguments, bool ignoreScripts, RunToolEnvironment? toolchains, CancellationToken ct)
     {
-        var key = string.Join('\n', [zone.Zone.ToString(), zone.RepositoryId.ToString("N"), root, .. arguments]);
+        var key = string.Join('\n', [zone.Zone.ToString(), zone.Id.ToString("N"), root, .. arguments]);
         if (Known(key, out var known)) return known;
 
         await _toolsGate.WaitAsync(ct);
@@ -211,7 +389,7 @@ internal sealed class ToolchainStore(
     {
         RunToolZone.Agents => "agents",
         RunToolZone.Toolchains => "toolchains",
-        _ => $"repo-{zone.RepositoryId:N}",
+        _ => $"repo-{zone.Id:N}",
     };
 
     /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
@@ -287,56 +465,60 @@ internal sealed class ToolchainStore(
         await TryPruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
         await TryPruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
 
-        // A repository ILD has, or whose zone a container or pod mounts, is never an orphan; where that cannot be told, no zone is removed.
-        IReadOnlySet<Guid> live;
-        try
+        // A repository ILD has, a listed tool's installed version, or a zone a container or pod mounts, is never an orphan; where
+        // that cannot be told, no zone of that kind is removed.
+        async Task PruneOwnZonesAsync(RunToolZone kind, RunToolZone all, string root, Func<Task<IEnumerable<Guid>>> wanted, bool pruneLive)
         {
-            live = new HashSet<Guid>(repositories.Concat(await engine.RepositoriesInUseAsync(ct)));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            logger?.LogWarning(ex, "Could not list the repositories' zones that runs mount; the repositories' zones of the toolchain store are not pruned now");
-            return;
-        }
-
-        IReadOnlyList<Guid> zones;
-        if (engine.RepositoryZonesAreOneMount)
-        {
-            // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
-            var all = await TryPruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, live));
-            zones = all?.Present ?? [];
-        }
-        else
-        {
+            IReadOnlySet<Guid> live;
             try
             {
-                zones = await engine.ListRepositoryZonesAsync(ct);
+                live = new HashSet<Guid>((await wanted()).Concat(await engine.ZonesInUseAsync(kind, ct)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
-                logger?.LogWarning(ex, "Could not list the repositories' zones of the toolchain store; they are not pruned now");
-                zones = [];
+                logger?.LogWarning(ex, "Could not list the {Zone} zones that are wanted; those of the toolchain store are not pruned now", kind);
+                return;
             }
-        }
 
-        foreach (var repository in zones)
-        {
-            var zone = new RunToolMount(RunToolZone.Repository, repository);
-            if (live.Contains(repository))
-                await TryPruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
-            else if (!engine.RepositoryZonesAreOneMount && await TryPruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
-                && orphan.Removed.Any(p => p.EmptiedZone))
+            IReadOnlyList<Guid> zones;
+            if (engine.ZonesAreOneMount)
+            {
+                // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
+                var left = await TryPruneAsync(new RunToolMount(all), root, RunToolStore.PruneArguments("zones", days, live));
+                zones = left?.Present ?? [];
+            }
+            else
             {
                 try
                 {
-                    await engine.DeleteRepositoryZoneAsync(repository, ct);
+                    zones = await engine.ListZonesAsync(kind, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
-                    logger?.LogWarning(ex, "Could not delete the emptied toolchain store zone of repository {Repository}; the next pass tries again", repository);
+                    logger?.LogWarning(ex, "Could not list the {Zone} zones of the toolchain store; they are not pruned now", kind);
+                    zones = [];
                 }
             }
+
+            foreach (var id in zones)
+            {
+                var zone = new RunToolMount(kind, id);
+                if (live.Contains(id))
+                {
+                    if (pruneLive) await TryPruneAsync(zone, root, RunToolStore.PruneArguments("folders", days));
+                }
+                else if (!engine.ZonesAreOneMount && await TryPruneAsync(zone, zone.MountPath, RunToolStore.PruneArguments("orphan", days)) is { } orphan
+                    && orphan.Removed.Any(p => p.EmptiedZone))
+                    await TryDeleteZoneAsync(zone, ct);
+            }
         }
+
+        await PruneOwnZonesAsync(RunToolZone.Repository, RunToolZone.Repositories, RunToolStore.RepositoryToolsRoot,
+            () => Task.FromResult<IEnumerable<Guid>>(repositories), pruneLive: true);
+        // A listed tool's zone holds one version: there is nothing inside a wanted one to prune.
+        if (userTools is not null)
+            await PruneOwnZonesAsync(RunToolZone.UserTool, RunToolZone.UserTools, RunToolStore.UserToolsRoot,
+                async () => (await userTools(ct)).Select(t => t.Install), pruneLive: false);
 
         if (removed.Count > 0)
             logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));

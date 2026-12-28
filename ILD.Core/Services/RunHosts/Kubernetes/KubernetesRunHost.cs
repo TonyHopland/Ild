@@ -357,9 +357,9 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     string IToolchainStoreEngine.ZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
 
-    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.RepositoriesInUseAsync(CancellationToken ct)
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.ZonesInUseAsync(RunToolZone zone, CancellationToken ct)
     {
-        const string zones = "repo-tools/";
+        var zones = new RunToolMount(zone).SubPath[..^Guid.Empty.ToString("N").Length];
         var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
         return pods.Items
             .SelectMany(p => p.Spec?.Containers ?? [])
@@ -371,8 +371,8 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             .ToHashSet();
     }
 
-    // The repositories' zones are folders of one claim: one installer mounts them all, only to remove those of repositories ILD no longer has and list the rest.
-    bool IToolchainStoreEngine.RepositoryZonesAreOneMount => true;
+    // Zones are folders of one claim: one installer mounts all of a kind, only to remove the ones nothing wants and list the rest.
+    bool IToolchainStoreEngine.ZonesAreOneMount => true;
 
     // Every pod ILD made in the namespace, whichever ILD's: the claim is shared, so another ILD's runs name paths in it as well.
     async Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct)
@@ -564,7 +564,10 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             // A new pod starts with no direct route, whatever the one before it had.
             await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(RunNames.OpenPolicy(ChatPodName), _namespace, cancellationToken: ct));
             await CreateIfMissingAsync(() => _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.ChatPolicy(), _namespace, cancellationToken: ct));
-            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(_manifests.ChatPod(_chatIldAddress, NameServer()), _namespace, cancellationToken: ct));
+            var tools = await ChatUserToolsAsync(ct) ?? [];
+            var pod = _manifests.ChatPod(_chatIldAddress, NameServer(), [.. tools.Select(t => t.Mount)]);
+            pod.Metadata.Annotations[ChatUserToolsKey] = ChatUserToolsStamp(tools);
+            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(pod, _namespace, cancellationToken: ct));
         }
         await WaitReadyAsync(ChatPodName, "the chats", ct);
     }
@@ -644,6 +647,14 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     Task IChatEngine.RemoveAsync(CancellationToken ct)
         => IgnoreNotFoundAsync(() => _client.CoreV1.DeleteNamespacedPodAsync(ChatPodName, _namespace, new V1DeleteOptions { GracePeriodSeconds = 0 }, cancellationToken: ct));
+
+    async Task<bool> IChatEngine.IsOutdatedAsync(CancellationToken ct)
+    {
+        if (!_options.UsesToolStore || await ChatPodStateAsync(ct) is not { } pod || pod.Metadata.DeletionTimestamp is not null) return false;
+        if (await ChatUserToolsAsync(ct) is not { } tools) return false;
+        var mounted = pod.Metadata.Annotations is { } annotations && annotations.TryGetValue(ChatUserToolsKey, out var stored) ? stored : "";
+        return mounted != ChatUserToolsStamp(tools);
+    }
 
     private Task<V1Pod?> ChatPodStateAsync(CancellationToken ct) => ReadPodOrNullAsync(ChatPodName, ct);
 

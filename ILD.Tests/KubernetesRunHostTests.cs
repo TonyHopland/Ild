@@ -59,6 +59,19 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         _ => null,
     }) with { ReadyTimeout = TestLimits.Wait };
 
+    [Fact]
+    public void Listed_tools_are_mounted_read_only_in_the_chat_pod_without_making_it_another_pod()
+    {
+        var manifests = new KubernetesManifests(Options(toolsClaim: "ild-tools"), "ild-runs");
+        var listed = new RunToolMount(RunToolZone.UserTool, Guid.NewGuid(), "terraform");
+
+        var (without, with) = (manifests.ChatPod(), manifests.ChatPod(listedTools: [listed]));
+
+        Assert.Equal(without.Metadata.Annotations[ChatSpecStamp.Key], with.Metadata.Annotations[ChatSpecStamp.Key]);
+        var mount = Assert.Single(with.Spec.Containers[0].VolumeMounts, m => m.MountPath == "/opt/ild-user-tools/terraform");
+        Assert.Equal(($"user-tools/{listed.Id:N}", true), (mount.SubPath, mount.ReadOnlyProperty));
+    }
+
     private static void AssertAdaIdentity(V1Container container)
         => Assert.Equal(
             ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"],

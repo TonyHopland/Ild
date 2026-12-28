@@ -1,0 +1,155 @@
+using System.Text.RegularExpressions;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Tools;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ILD.Api.Controllers;
+
+/// <summary>
+/// The tools every run and chat gets from the toolchain store. User-only, like everything outside the agent API: no agent,
+/// run or repository changes the list.
+/// </summary>
+[ApiController]
+[Route("api/v1/store-tools")]
+public sealed partial class StoreToolsController(IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost) : ControllerBase
+{
+    public sealed class ToolRequest
+    {
+        public UserToolKind Kind { get; set; }
+
+        /// <summary>Of a script entry; a by-name entry is named by its spec.</summary>
+        public string? Name { get; set; }
+
+        public string? Spec { get; set; }
+        public string? Script { get; set; }
+        public string? BinFolder { get; set; }
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll(CancellationToken ct)
+        => Ok(new { enabled = runHost.UserTools?.Enabled == true, tools = (await tools.GetAllAsync(ct)).Select(View) });
+
+    [HttpPost]
+    public async Task<IActionResult> Create([FromBody] ToolRequest request, CancellationToken ct)
+    {
+        var (definition, problem) = Read(request);
+        if (definition is null) return BadRequest(new { error = problem });
+        definition.Id = Guid.NewGuid();
+        definition.CreatedAt = DateTime.UtcNow;
+        if ((await tools.GetAllAsync(ct)).Any(t => t.Name == definition.Name))
+            return BadRequest(new { error = NameTaken(definition.Name) });
+        try
+        {
+            await tools.AddAsync(definition, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The unique index caught what the read above could not: two saves racing.
+            return BadRequest(new { error = NameTaken(definition.Name) });
+        }
+        signal.Raise();
+        return CreatedAtAction(nameof(GetAll), View(definition));
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] ToolRequest request, CancellationToken ct)
+    {
+        if ((await tools.GetAllAsync(ct)).FirstOrDefault(t => t.Id == id) is not { } existing) return NotFound();
+        request.Kind = existing.Kind;
+        if (existing.Kind == UserToolKind.ByScript) request.Name = existing.Name;
+        var (definition, problem) = Read(request);
+        if (definition is null) return BadRequest(new { error = problem });
+        if (definition.Name != existing.Name)
+            return BadRequest(new { error = $"This entry is {existing.Name}; add another entry for {definition.Name}" });
+
+        var saved = await tools.ChangeAsync(id, t =>
+        {
+            (t.Spec, t.Script, t.BinFolder) = (definition.Spec, definition.Script, definition.BinFolder);
+            (t.State, t.Reinstall) = (UserToolState.Queued, true);
+            t.Revision++;
+            return true;
+        }, ct);
+        if (saved is null) return NotFound();
+        signal.Raise();
+        return Ok(View(saved));
+    }
+
+    /// <summary>Retries a failed install, or looks for a newer version now.</summary>
+    [HttpPost("{id:guid}/install")]
+    public async Task<IActionResult> Install(Guid id, CancellationToken ct)
+    {
+        var saved = await tools.ChangeAsync(id, t =>
+        {
+            if (t.State is UserToolState.Queued or UserToolState.Installing) return false;
+            t.State = UserToolState.Queued;
+            t.Revision++;
+            return true;
+        }, ct);
+        if (saved is not null) signal.Raise();
+        else if ((await tools.GetAllAsync(ct)).All(t => t.Id != id)) return NotFound();
+        return NoContent();
+    }
+
+    // What it installed goes with the store's clean-up, once nothing mounts it.
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+        => await tools.DeleteAsync(id, ct) ? NoContent() : NotFound();
+
+    private static (UserTool? Tool, string? Problem) Read(ToolRequest request)
+    {
+        if (request.Kind == UserToolKind.ByName)
+        {
+            var spec = request.Spec?.Trim() ?? "";
+            if (spec.Length > UserTool.MaxSpecLength || RunTool.Parse(spec) is not { } parsed)
+                return (null, "Give a mise tool spec, e.g. terraform, android-sdk or npm:prettier@3");
+            var derived = NotInName().Replace(parsed.Name, "-").Trim('-', '.');
+            if (derived.Length > UserTool.MaxNameLength) return (null, $"A tool's name is at most {UserTool.MaxNameLength} characters");
+            return (new UserTool { Kind = UserToolKind.ByName, Name = derived, Spec = spec }, null);
+        }
+
+        var name = request.Name?.Trim() ?? "";
+        if (name.Length > UserTool.MaxNameLength || !NamePattern().IsMatch(name))
+            return (null, "Give the tool a name of lower-case letters, digits, dots, dashes and underscores, e.g. chrome");
+        var script = request.Script ?? "";
+        if (string.IsNullOrWhiteSpace(script)) return (null, "Give the script that installs the tool");
+        if (script.Length > UserTool.MaxScriptLength) return (null, $"A script is at most {UserTool.MaxScriptLength / 1024} KiB");
+        var bin = (request.BinFolder?.Trim() ?? "").Trim('/');
+        if (bin == ".") bin = "";
+        if (bin.Length > UserTool.MaxBinFolderLength || !BinPattern().IsMatch(bin) || bin.Split('/').Contains(".."))
+            return (null, "Name the folder of the programs relative to the tool's folder, e.g. bin");
+        return (new UserTool { Kind = UserToolKind.ByScript, Name = name, Script = script, BinFolder = bin }, null);
+    }
+
+    private static string NameTaken(string name) => $"A tool named {name} is already listed";
+
+    private static object View(UserTool t) => new
+    {
+        id = t.Id,
+        name = t.Name,
+        kind = t.Kind,
+        spec = t.Spec,
+        script = t.Script,
+        binFolder = t.BinFolder,
+        state = t.State,
+        installed = t.InstallId is not null,
+        version = t.Version,
+        error = t.Error,
+        log = t.Log,
+        checkedAt = t.CheckedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : (DateTime?)null,
+        path = $"{RunToolStore.UserToolsRoot}/{t.Name}/current",
+    };
+
+    [GeneratedRegex("[^a-z0-9._-]+")]
+    private static partial Regex NotInName();
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9._-]*$")]
+    private static partial Regex NamePattern();
+
+    [GeneratedRegex("^[A-Za-z0-9._+/-]*$")]
+    private static partial Regex BinPattern();
+}
