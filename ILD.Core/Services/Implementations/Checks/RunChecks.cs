@@ -34,6 +34,7 @@ public sealed class RunChecks : IRunChecks
     // from a temporary index seeded by `git read-tree`. The first line is the tree, which is the hash of a check without
     // paths. Each check with paths follows as arguments, the number of its pathspecs and then those, and adds the entries
     // (mode, object, path) under them and a line holding only a dot, for TreeListing to hash.
+    // A file can vanish between git listing and reading it, so `git add` gets three tries.
     private const string TreeHashScript = """
         cd -- "$1" || exit 1
         base=$2
@@ -46,7 +47,7 @@ public sealed class RunChecks : IRunChecks
         else
           cp -- "$(git rev-parse --git-path index)" "$d/index" 2>/dev/null || GIT_INDEX_FILE="$d/index" git read-tree HEAD 2>/dev/null
           export GIT_INDEX_FILE="$d/index"
-          git add -A || exit 1
+          git add -A 2>/dev/null || { sleep 0.2; git add -A 2>/dev/null; } || { sleep 0.2; git add -A; } || exit 1
         fi
         git write-tree || exit 1
         while [ "$#" -gt 0 ]; do

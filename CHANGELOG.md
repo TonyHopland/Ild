@@ -78,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A check no longer fails when a temporary file disappears just before it starts.**
 - **A request to create a work item shows its base branch when not the default, and its branch name.**
 - **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
