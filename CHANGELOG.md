@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
 - **Resuming a halted run starts it even when the WorkItem Server does not answer at that moment.**
 - **`DO_NOT_TRACK` now reaches the agents in runs, chats and sign-ins, and blanking it turns it off.**
