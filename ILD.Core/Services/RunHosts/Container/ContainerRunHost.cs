@@ -20,7 +20,7 @@ namespace ILD.Core.Services.RunHosts.Container;
 /// its own that reaches only ILD, and all three carry the run's labels. There are no owner references: ending the
 /// run deletes the container, the volume and the network, and the sweeper deletes what a killed ILD left.
 /// </summary>
-public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IDisposable
+public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IToolchainStoreEngine, IDisposable
 {
     public const string RunLeftoverKind = "container-run";
 
@@ -364,7 +364,10 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     // -- Toolchains --------------------------------------------------------------
 
-    protected override bool UsesToolStore => _options.Toolchains;
+    protected override ToolchainStoreSettings ToolchainSettings
+        => new(_options.Toolchains, _options.ToolchainsRefresh, _options.ToolchainsMinReleaseAgeDays, _options.ToolchainsUnused);
+
+    protected override IToolchainStoreEngine ToolchainEngine => this;
 
     // The zones every chat mounts: the agents' and the shared toolchains.
     private static readonly RunToolMount[] ChatToolZones = [new(RunToolZone.Agents), new(RunToolZone.Toolchains)];
@@ -372,20 +375,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     private IEnumerable<string> ToolBinds(IEnumerable<RunToolMount> zones)
         => zones.Select(z => $"{z.VolumeName(_options.ToolsVolume)}:{z.MountPath}:ro");
 
-    protected override Task PrepareToolZoneAsync(RunToolMount zone, CancellationToken ct)
+    Task IToolchainStoreEngine.PrepareZoneAsync(RunToolMount zone, CancellationToken ct)
         => TolerateConflictAsync(() => _api.PostAsync("/volumes/create", new { Name = zone.VolumeName(_options.ToolsVolume), Labels = RunNames.Labels(instance: null, RunPaths.ToolsRole) }, ct));
 
-    protected override string ToolZoneName(RunToolMount zone) => zone.VolumeName(_options.ToolsVolume);
-
-    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
-
-    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
-
-    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
+    string IToolchainStoreEngine.ZoneName(RunToolMount zone) => zone.VolumeName(_options.ToolsVolume);
 
     // Every container ILD made on this engine, whichever ILD's, stopped ones too (a run that is parked starts again in the same environment):
     // the store is shared, so another ILD's runs name paths in it as well.
-    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    async Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
         var environment = new List<string>();
@@ -400,7 +397,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return RunToolStore.ActivePaths(environment);
     }
 
-    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.RepositoriesInUseAsync(CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
         var prefix = $"{_options.ToolsVolume}-repo-";
@@ -417,7 +414,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return used;
     }
 
-    protected override async Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct)
+    async Task<IReadOnlyList<Guid>> IToolchainStoreEngine.ListRepositoryZonesAsync(CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", $"{RunPaths.RoleLabel}={RunPaths.ToolsRole}");
         var prefix = $"{_options.ToolsVolume}-repo-";
@@ -432,7 +429,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     }
 
     // A volume a container still mounts is not deleted (the engine says so); the zone is emptied, and the next pass tries again.
-    protected override async Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+    async Task IToolchainStoreEngine.DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
     {
         var name = new RunToolMount(RunToolZone.Repository, repository).VolumeName(_options.ToolsVolume);
         try
@@ -451,7 +448,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     /// toolchains read-only for a repository's) and a network of its own that is internal and reaches only ILD, so mise and npm download through
     /// the egress proxy and nothing else. It carries no run label, so the sweep never takes it for a run's.
     /// </summary>
-    protected override async Task StartToolInstallerAsync(string name, Guid id, ToolInstaller toolInstaller, CancellationToken ct)
+    async Task IToolchainStoreEngine.StartInstallerAsync(string name, Guid id, ToolInstaller toolInstaller, CancellationToken ct)
     {
         var labels = RunNames.Labels(_options.Instance, RunPaths.ToolsRole);
         string[] binds =
@@ -822,7 +819,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await TolerateConflictAsync(() => _api.PostAsync("/volumes/create", new { Name = ChatName, Labels = ChatLabels() }, ct));
         if (_options.Toolchains)
             foreach (var zone in ChatToolZones)
-                await PrepareToolZoneAsync(zone, ct);
+                await ToolchainEngine.PrepareZoneAsync(zone, ct);
         await RemoveNetworkOutsidePoolAsync(ChatName, "the chat container", ct);
         await TolerateConflictAsync(() => CreateInternalNetworkAsync(ChatName, ChatLabels(), ct));
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(ChatName)}?force=true", null, ct));

@@ -11,7 +11,7 @@ namespace ILD.Tests.Fakes;
 /// <see cref="InMemoryExec"/> that <see cref="OnExec"/> answers, and what the engine was asked is kept in lists. For what the
 /// host does whichever engine holds its runs; what an engine does is tested against that engine's own fake.
 /// </summary>
-internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null), IDirectRouteEngine, IChatEngine
+internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null), IDirectRouteEngine, IToolchainStoreEngine, IChatEngine
 {
     public const string ChatName = "chat";
     public const string Address = "10.9.0.7";
@@ -171,10 +171,11 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
 
     protected override string IldUrl => IldAddress;
     protected override int EgressProxyPort => 3128;
-    protected override bool UsesToolStore => false;
-    protected override string ToolZoneName(RunToolMount zone) => zone.Zone.ToString();
-    protected override Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
-    protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => Task.CompletedTask;
+    protected override ToolchainStoreSettings ToolchainSettings => new(Enabled: false, Refresh: null, MinReleaseAgeDays: 0, Unused: null);
+    protected override IToolchainStoreEngine ToolchainEngine => this;
+    string IToolchainStoreEngine.ZoneName(RunToolMount zone) => zone.Zone.ToString();
+    Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+    Task IToolchainStoreEngine.StartInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => Task.CompletedTask;
     protected override IDirectRouteEngine DirectRouteEngine => this;
     Task IDirectRouteEngine.OpenAsync(ExecOwner owner, CancellationToken ct) => Task.CompletedTask;
     Task IDirectRouteEngine.CloseAsync(ExecOwner owner, CancellationToken ct) => Task.CompletedTask;

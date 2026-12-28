@@ -24,7 +24,7 @@ public abstract partial class ExecRunHost
     /// <inheritdoc cref="IRunCommands.PrepareAgentAsync"/>
     public async Task PrepareAgentAsync(string workingDirectory, ManagedAgent agent, Func<Task>? onWaiting, CancellationToken ct = default)
     {
-        if (!UsesToolStore || RunHolders.FromPath(workingDirectory, HostsChats) is not { IsOwnDisk: false } holder) return;
+        if (!ToolchainSettings.Enabled || RunHolders.FromPath(workingDirectory, HostsChats) is not { IsOwnDisk: false } holder) return;
         var owner = holder.ToExecOwner();
         // A run that has its agent keeps that version. A chat's commands each take the agents ILD has then.
         if (!owner.Chat && (AgentsAddedTo(owner.Id).ContainsKey(agent.Key) || await HasOnPathAsync(owner, agent, ct))) return;
@@ -67,7 +67,7 @@ public abstract partial class ExecRunHost
         RunToolEnvironment zone;
         try
         {
-            zone = await ToolZoneAsync($"Run {run}", new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.Arguments([], [installed]), true, null, ct);
+            zone = await Toolchains.AddAgentAsync($"Run {run}", installed, ct);
         }
         catch (InvalidOperationException ex)
         {

@@ -597,7 +597,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
         using var making = BeingMade(owner);
-        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, ct, agentsZoneAlways: true);
+        var tools = await Toolchains.EnvironmentAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, agentsZoneAlways: true, ct);
         await RememberEndingAsync(owner, ct);
         var undo = await MakeRunAsync(request, tools, ct);
         try
@@ -727,23 +727,32 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         if command -v corepack >/dev/null 2>&1; then corepack enable --install-directory "$1/.local/bin" >/dev/null 2>&1 || true; fi
         """;
 
-    /// <summary>What a toolchain installer mounts and runs with: one zone writable, the toolchains read-only when it needs them, and its environment.</summary>
-    protected sealed record ToolInstaller(RunToolMount Writable, RunToolMount? ReadOnly, IReadOnlyList<string> Environment);
+    // -- Toolchains --------------------------------------------------------------
+
+    /// <summary>The toolchain store's settings, as this host's own settings give them.</summary>
+    protected abstract ToolchainStoreSettings ToolchainSettings { get; }
+
+    /// <summary>What the host does for the toolchain store.</summary>
+    protected abstract IToolchainStoreEngine ToolchainEngine { get; }
+
+    private ToolchainStore? _toolchains;
+
+    private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger))!;
 
     /// <summary>
-    /// Run <paramref name="work"/> in a short-lived installer of the runner image that mounts only what
-    /// <paramref name="installer"/> names, with the network the host gives it, and remove it afterwards. The installer's id
-    /// is what <see cref="ExecAsync"/> takes.
+    /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
+    /// <paramref name="installer"/> names, with the network the host gives it, and remove it afterwards.
     /// </summary>
-    private async Task<T> WithToolInstallerAsync<T>(ToolInstaller installer, Func<Guid, Task<T>> work, CancellationToken ct)
+    private async Task<RunHostOutput> RunInInstallerAsync(ToolInstaller installer, IReadOnlyList<string> command, Stream stdin, CancellationToken ct)
     {
         var id = Guid.NewGuid();
         var name = RunNames.Installer(id);
         _execNames[id] = name;
         try
         {
-            await StartToolInstallerAsync(name, id, installer, ct);
-            return await work(id);
+            await ToolchainEngine.StartInstallerAsync(name, id, installer, ct);
+            return await ExecAsync(id, command, stdin, null, ct);
         }
         finally
         {
@@ -752,336 +761,18 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         }
     }
 
-    /// <summary>
-    /// Make the installer's pod or container under <paramref name="name"/> and wait until it runs: only what
-    /// <paramref name="installer"/> names mounted, and a network that reaches only ILD. It carries no run label, so the sweep never takes it for a run's.
-    /// </summary>
-    protected abstract Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct);
-
-    /// <summary>Make the zone's storage exist before its installer mounts it (a volume on a container engine).</summary>
-    protected virtual Task PrepareToolZoneAsync(RunToolMount zone, CancellationToken ct) => Task.CompletedTask;
-
-    /// <summary>Where the zone is kept, for the log.</summary>
-    protected abstract string ToolZoneName(RunToolMount zone);
-
-    private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
-
-    /// <summary>How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
-    protected virtual TimeSpan? ToolRefresh => null;
-
-    /// <summary>Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</summary>
-    protected virtual int ToolMinReleaseAgeDays => 0;
-
-    /// <summary>How long anything in the store may go unasked for before it is pruned; null when the store is never pruned (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
-    protected virtual TimeSpan? ToolUnused => null;
-
-    // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
-    // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
-    private TimeSpan ToolZoneLife => ToolRefresh is { } refresh && refresh < TimeSpan.FromDays(1) ? refresh : TimeSpan.FromDays(1);
-
-    private bool Known(string key, out RunToolEnvironment environment)
-    {
-        environment = null!;
-        if (!_toolZones.TryGetValue(key, out var entry) || Time.GetUtcNow() - entry.At >= ToolZoneLife) return false;
-        environment = entry.Environment;
-        return true;
-    }
-    private readonly SemaphoreSlim _toolsGate = new(1, 1);
-
-    /// <summary>
-    /// What a run or chat gets from the store (docs/adr/0035-run-toolchains.md), each zone installed first when it lacks
-    /// what is asked: the agents and their Node in the agents' zone, the plan's core tools in the shared toolchain zone,
-    /// and every other tool of the plan in the zone of <paramref name="repositoryId"/> alone. With no repository (a chat),
-    /// those other tools are not installed. With <paramref name="agentsZoneAlways"/> the agents' zone is there even with no agent,
-    /// so that one installed later can be added to what mounts it.
-    /// </summary>
-    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct)
-    {
-        RunToolEnvironment? agentZone = null, toolchainZone = null, repositoryZone = null;
-        if (agents.Count > 0)
-            agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.Arguments([], agents), true, null, ct);
-        else if (agentsZoneAlways)
-        {
-            try
-            {
-                agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [RunToolStore.AgentNodeArgument], true, null, ct);
-            }
-            // A run that needs no agent must still start.
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "{Owner} is made without the agents' zone of the toolchain store, so an agent installed later cannot be added to it", label);
-            }
-        }
-
-        var core = plan.Toolchains;
-        if (core.Count > 0)
-            toolchainZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.Arguments(core, []), true, null, ct);
-
-        var others = plan.RepositoryTools;
-        if (others.Count > 0)
-        {
-            if (repositoryId is not { } repository)
-                Logger?.LogInformation("{Owner} names {Tools}, which only a run's repository holds; it does not get them", label, string.Join(", ", others));
-            else
-                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts, toolchainZone?.Installed),
-                    RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
-        }
-
-        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone);
-    }
-
-    /// <summary>Whether runs and chats mount the toolchain store; where they do not, they have only what the runner image has.</summary>
-    protected abstract bool UsesToolStore { get; }
-
     /// <summary>The agent CLIs a run gets: those ILD has installed, at their versions. Replaced in tests.</summary>
     internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot());
 
-    /// <summary>
-    /// What the commands of a run or chat get from the toolchain store for <paramref name="plan"/>, with the agents ILD has
-    /// installed, each zone installed into first when it lacks them; null when there is no store. <paramref name="repositoryId"/>
-    /// is the run's repository, null for a chat.
-    /// </summary>
-    private Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, Guid? repositoryId, CancellationToken ct)
-        => ToolsForAsync(label, plan, Agents(), repositoryId, ct);
-
-    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct, bool agentsZoneAlways = false)
-        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, agentsZoneAlways, ct) : null;
-
-    private string? _agentsNotWarmed;
-
-    /// <summary>
-    /// Installs the agents ILD has into the agents' zone ahead of the first run or chat that needs them, which otherwise waits
-    /// for it. Cheap when the zone already holds them. A set that failed is not tried again until it changes: the run that
-    /// needs it reports the failure. Never throws.
-    /// </summary>
-    public async Task WarmAgentToolsAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            IReadOnlyList<RunAgent> agents = UsesToolStore ? Agents() : [];
-            if (agents.Count == 0) return;
-            var arguments = RunToolStore.Arguments([], agents);
-            var wanted = string.Join('\n', arguments);
-            if (wanted == _agentsNotWarmed) return;
-            try
-            {
-                await ToolZoneAsync("ILD", new RunToolMount(RunToolZone.Agents), RunToolStore.Root, arguments, true, null, ct);
-                _agentsNotWarmed = null;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                _agentsNotWarmed = wanted;
-                Logger?.LogWarning(ex, "Could not install the agents into the toolchain store ahead of time; the first run or chat that needs them tries again");
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger?.LogWarning(ex, "Could not read which agents ILD has installed");
-        }
-    }
-
-    private async Task<RunToolEnvironment> ToolZoneAsync(
-        string label, RunToolMount zone, string root, IReadOnlyList<string> arguments, bool ignoreScripts, RunToolEnvironment? toolchains, CancellationToken ct)
-    {
-        var key = string.Join('\n', [zone.Zone.ToString(), zone.RepositoryId.ToString("N"), root, .. arguments]);
-        if (Known(key, out var known)) return known;
-
-        await _toolsGate.WaitAsync(ct);
-        try
-        {
-            if (Known(key, out known)) return known;
-            await PrepareToolZoneAsync(zone, ct);
-            if (toolchains is not null) await PrepareToolZoneAsync(new RunToolMount(RunToolZone.Toolchains), ct);
-
-            Logger?.LogInformation("{Owner} gets {Arguments} from the {Zone} zone of the toolchain store, {Name}",
-                label, string.Join(", ", arguments), zone.Zone, ToolZoneName(zone));
-            var scope = InstallerScope(zone);
-            var installer = new ToolInstaller(
-                zone,
-                toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, ToolRefresh, ToolMinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
-            Refusals?.Begin(scope);
-            RunToolEnvironment environment;
-            try
-            {
-                environment = await WithToolInstallerAsync(installer, id => InstallToolsAsync(id, arguments, root, scope, ct), ct);
-            }
-            finally
-            {
-                Refusals?.End(scope);
-            }
-            environment = environment with { Mounts = [zone] };
-            Logger?.LogInformation("{Owner} has {Installed}", label, string.Join(", ", environment.Installed));
-            _toolZones[key] = (environment, Time.GetUtcNow());
-            return environment;
-        }
-        finally
-        {
-            _toolsGate.Release();
-        }
-    }
-
-    /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
-    private async Task<RunToolEnvironment> InstallToolsAsync(Guid installer, IReadOnlyList<string> arguments, string root, string scope, CancellationToken ct)
-    {
-        // The script goes in on stdin, read whole before it runs: as an argument it would be part of the exec's URL on
-        // Kubernetes, which a long script makes too long for the API server (414).
-        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
-        var result = await ExecAsync(installer, [.. ScriptFromStdin, .. arguments], script, null, ct);
-        if (!result.Success)
-        {
-            var tail = string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15));
-            var refused = Refusals?.Refused(scope) ?? [];
-            throw new InvalidOperationException($"could not install the run's toolchains ({string.Join(", ", arguments)}) in the toolchain store: {tail}"
-                + (refused.Count == 0 ? "" : $"\nthe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network"));
-        }
-        LogInstallerNotes(result.StdErr);
-        foreach (var (spec, from, to) in RunToolStore.ParseRefreshed(result.StdOut))
-            Logger?.LogInformation("The toolchain store moved {Spec} from {From} to {To}; runs already started keep {From}", spec, from, to, from);
-        return RunToolStore.Parse(result.StdOut, root);
-    }
-
-    // What the script says on stderr about itself ("ild: …": a check that could not be made, a prune that waits) is for the log.
-    private void LogInstallerNotes(string stderr)
-    {
-        foreach (var line in stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (line.StartsWith("ild: ", StringComparison.Ordinal))
-                Logger?.LogWarning("Toolchain store: {Note}", line[5..]);
-    }
-
-    // -- Pruning the store -------------------------------------------------------
+    /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
+    public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
     /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
-    public bool PrunesToolStore => UsesToolStore && ToolUnused is not null;
+    public bool PrunesToolStore => Toolchains.Prunes;
 
-    /// <summary>The store paths in the environment of every run, chat, sign-in and installer of any ILD on this engine or namespace: what pruning must leave. Throws when the host cannot list them.</summary>
-    protected abstract Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct);
-
-    /// <summary>Whether every repository's zone is a folder of one claim, which one installer can mount whole (Kubernetes), rather than a volume each.</summary>
-    protected virtual bool RepositoryZonesAreOneMount => false;
-
-    /// <summary>The repositories that have a zone of their own, where each is a volume of its own.</summary>
-    protected virtual Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
-
-    /// <summary>The repositories whose zone a container or pod mounts now, of any ILD: their zones are not removed, whatever this ILD's repositories are. Throws when the host cannot list them.</summary>
-    protected virtual Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
-
-    /// <summary>Delete the emptied zone of a repository ILD no longer has; one a container still mounts is left.</summary>
-    protected virtual Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct) => Task.CompletedTask;
-
-    /// <summary>
-    /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
-    /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
-    /// that mounts only it. Nothing is pruned when the paths in use cannot be listed. Never throws.
-    /// </summary>
-    public async Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
-    {
-        if (!PrunesToolStore) return;
-        IReadOnlyList<string> keep;
-        try
-        {
-            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse(), .. AddedAgentPaths()];
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            Logger?.LogWarning(ex, "Could not list what runs use of the toolchain store, so it is not pruned now");
-            return;
-        }
-
-        var days = (int)Math.Ceiling(ToolUnused!.Value.TotalDays);
-        var removed = new List<RunToolStore.Pruned>();
-        async Task<RunToolStore.PruneOutput?> PruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
-        {
-            try
-            {
-                var output = await PruneZoneAsync(zone, root, arguments, keep, ct);
-                removed.AddRange(output.Removed);
-                return output;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, ToolZoneName(zone));
-                return null;
-            }
-        }
-
-        await PruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
-        await PruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
-
-        // A repository ILD has, or whose zone a container or pod mounts, is never an orphan; where that cannot be told, no zone is removed.
-        IReadOnlySet<Guid> live;
-        try
-        {
-            live = new HashSet<Guid>(repositories.Concat(await RepositoriesInUseAsync(ct)));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            Logger?.LogWarning(ex, "Could not list the repositories' zones that runs mount; the repositories' zones of the toolchain store are not pruned now");
-            return;
-        }
-
-        IReadOnlyList<Guid> zones;
-        if (RepositoryZonesAreOneMount)
-        {
-            // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
-            var all = await PruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, live));
-            zones = all?.Present ?? [];
-        }
-        else
-        {
-            try
-            {
-                zones = await ListRepositoryZonesAsync(ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "Could not list the repositories' zones of the toolchain store; they are not pruned now");
-                zones = [];
-            }
-        }
-
-        foreach (var repository in zones)
-        {
-            var zone = new RunToolMount(RunToolZone.Repository, repository);
-            if (live.Contains(repository))
-                await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
-            else if (!RepositoryZonesAreOneMount && await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
-                && orphan.Removed.Any(p => p.EmptiedZone))
-            {
-                try
-                {
-                    await DeleteRepositoryZoneAsync(repository, ct);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-                {
-                    Logger?.LogWarning(ex, "Could not delete the emptied toolchain store zone of repository {Repository}; the next pass tries again", repository);
-                }
-            }
-        }
-
-        if (removed.Count > 0)
-            Logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
-    }
-
-    private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
-        RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, CancellationToken ct)
-    {
-        await PrepareToolZoneAsync(zone, ct);
-        // Nothing to download, so no egress proxy: the installer's network reaches only ILD.
-        var installer = new ToolInstaller(zone, null, RunToolStore.InstallerEnvironment(root, true));
-        return await WithToolInstallerAsync(installer, async id =>
-        {
-            using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.PruneScript(keep)));
-            var result = await ExecAsync(id, [.. ScriptFromStdin, .. arguments], script, null, ct);
-            if (!result.Success)
-                throw new InvalidOperationException($"the prune of the toolchain store failed: {string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15))}");
-            LogInstallerNotes(result.StdErr);
-            var pruned = RunToolStore.ParsePruned(result.StdOut);
-            foreach (var item in pruned)
-                Logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
-            return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut));
-        }, ct);
-    }
+    /// <inheritdoc/>
+    public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
+        => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
     private async Task<bool?> ConnectDirectlyAsync(ExecOwner owner, string host, int port, CancellationToken ct)
@@ -1515,14 +1206,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             throw;
         }
     }
-
-    /// <summary>The name an installer is known by to the egress proxy and the Network Log: its zone, which a repository's is followed by its id.</summary>
-    private static string InstallerScope(RunToolMount zone) => zone.Zone switch
-    {
-        RunToolZone.Agents => "agents",
-        RunToolZone.Toolchains => "toolchains",
-        _ => $"repo-{zone.RepositoryId:N}",
-    };
 
     /// <summary>
     /// What points an installer's downloads at the egress proxy under the installers' scope: its network reaches only ILD, so
@@ -2229,7 +1912,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Adds what the repository at <paramref name="basePath"/> needs to the chat's toolchains, installing them now.</summary>
     public async Task AddChatToolsAsync(string chatPath, string basePath, CancellationToken ct = default)
     {
-        if (!UsesToolStore || RunPaths.ChatOf(chatPath) is not { } chat) return;
+        if (!ToolchainSettings.Enabled || RunPaths.ChatOf(chatPath) is not { } chat) return;
 
         // The installer runs in another container, so nothing in the chat's own would show this work.
         using var hold = HoldChat(chatPath);
@@ -2267,12 +1950,12 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>The variables (<c>NAME=value</c>) every command of the chat starts with besides its caller's: its toolchains on <c>PATH</c>.</summary>
     private async Task<IReadOnlyList<string>> ChatEnvironmentAsync(Guid chat, CancellationToken ct)
     {
-        if (!UsesToolStore) return [];
+        if (!ToolchainSettings.Enabled) return [];
 
         List<RunTool> tools;
         var known = ChatToolsOf(chat);
         lock (known) tools = [.. known];
-        var tooling = await ToolsForAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), null, ct);
+        var tooling = await Toolchains.EnvironmentAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), Agents(), repositoryId: null, agentsZoneAlways: false, ct);
         var environment = tooling?.For(RunPaths.ChatHome(chat)) ?? [];
         // The chat container's own environment names none of this (each command is given its PATH), so what has been handed to a chat is remembered here.
         foreach (var path in RunToolStore.ActivePaths(environment))
@@ -2512,7 +2195,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         {
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
-            var tools = await ToolsForAsync("The provider sign-in", new RunToolPlan([], []), agents, null, ct);
+            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct);
             await StartSignInAsync(name, id, tools, setup, ct);
             IReadOnlySet<string>? commands = null;
             if (setup is not null)
@@ -2555,11 +2238,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private static IReadOnlyList<string> SignInTerminalCommand(string command, IReadOnlyList<string> arguments)
         => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && { [ ! -f .ild/env ] || { . ./.ild/env; rm -f .ild/env; }; } && exec env TERM=xterm-256color \"$@\"", "sh",
             Path.IsPathRooted(command) ? Path.GetFileName(command) : command, .. arguments];
-
-    // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read
-    // the rest of the script as its own input.
-    private static readonly string[] ScriptFromStdin =
-        ["/bin/bash", "-c", "f=$(mktemp) && cat > \"$f\" && exec bash \"$f\" \"$@\"", "bash"];
 
     /// <summary>The PATH ILD's own scripts run with in a run: the system's directories only, none the agent writes to.</summary>
     internal const string FixedPath = "/usr/sbin:/usr/bin:/sbin:/bin";
