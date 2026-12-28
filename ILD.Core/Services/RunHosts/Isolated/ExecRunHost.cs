@@ -334,6 +334,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ExecRunHostServices.InstalledUserTools"/>
     public Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? InstalledUserTools { get; init; }
 
+    /// <inheritdoc cref="ExecRunHostServices.RetiredUserTools"/>
+    public IRetiredInstalls? RetiredUserTools { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
 
@@ -744,7 +747,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private ToolchainStore? _toolchains;
 
     private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
-        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools))!;
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools))!;
 
     /// <summary>
     /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what

@@ -72,8 +72,12 @@ internal sealed class ToolchainStore(
     TimeProvider time,
     InstallerRefusals? refusals,
     ILogger? logger,
-    Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? userTools = null)
+    Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? userTools = null,
+    IRetiredInstalls? retired = null)
 {
+    // As long as the script's supersede_grace: a run made just before may still be on its way to mount the old version.
+    private static readonly TimeSpan RetiredGrace = TimeSpan.FromDays(2);
+
     // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read
     // the rest of the script as its own input.
     private static readonly string[] ScriptFromStdin =
@@ -464,18 +468,20 @@ internal sealed class ToolchainStore(
 
     // -- Pruning -----------------------------------------------------------------
 
-    /// <summary>Whether the store is pruned: runs use it and pruning is not switched off.</summary>
-    public bool Prunes => settings.Enabled && settings.Unused is not null;
+    /// <summary>Whether there is anything to prune: runs use the store, and pruning is on or listed tools leave installs behind.</summary>
+    public bool Prunes => settings.Enabled && (settings.Unused is not null || retired is not null);
 
     /// <summary>
     /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
     /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
-    /// that mounts only it. Nothing is pruned when the paths in use cannot be listed: the engine's, or those
+    /// that mounts only it. Listed tools' retired installs go first, also with pruning off, which leaves everything else. Nothing more is pruned when the paths in use cannot be listed: the engine's, or those
     /// <paramref name="hostPaths"/> knows of, which no environment of the engine's need name. Never throws.
     /// </summary>
     public async Task PruneAsync(IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
     {
         if (!Prunes) return;
+        await RemoveRetiredInstallsAsync(ct);
+        if (settings.Unused is not { } unused) return;
         IReadOnlyList<string> keep;
         try
         {
@@ -487,7 +493,7 @@ internal sealed class ToolchainStore(
             return;
         }
 
-        var days = (int)Math.Ceiling(settings.Unused!.Value.TotalDays);
+        var days = (int)Math.Ceiling(unused.TotalDays);
         var removed = new List<RunToolStore.Pruned>();
         async Task<RunToolStore.PruneOutput?> TryPruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
         {
@@ -564,6 +570,36 @@ internal sealed class ToolchainStore(
 
         if (removed.Count > 0)
             logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
+    }
+
+    // The zones of listed tools' installs this ILD made and let go, but for those a container or pod still mounts.
+    private async Task RemoveRetiredInstallsAsync(CancellationToken ct)
+    {
+        if (retired is null) return;
+        try
+        {
+            var due = await retired.RetiredBeforeAsync(time.GetUtcNow() - RetiredGrace, ct);
+            if (due.Count == 0) return;
+            var mounted = await engine.ZonesInUseAsync(RunToolZone.UserTool, ct);
+            var gone = due.Where(id => !mounted.Contains(id)).ToList();
+            if (gone.Count == 0) return;
+
+            IReadOnlyList<Guid> left;
+            if (engine.ZonesAreOneMount)
+                left = (await PruneZoneAsync(new RunToolMount(RunToolZone.UserTools), RunToolStore.UserToolsRoot,
+                    RunToolStore.PruneArguments("zones", 0, gone: gone), [], ct)).Present;
+            else
+            {
+                foreach (var id in (await engine.ListZonesAsync(RunToolZone.UserTool, ct)).Intersect(gone))
+                    await TryDeleteZoneAsync(new RunToolMount(RunToolZone.UserTool, id), ct);
+                left = await engine.ListZonesAsync(RunToolZone.UserTool, ct);
+            }
+            await retired.ForgetAsync([.. gone.Except(left)], ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not remove the listed tools' replaced versions from the toolchain store; the next pass tries again");
+        }
     }
 
     private async Task<RunToolStore.PruneOutput> PruneZoneAsync(

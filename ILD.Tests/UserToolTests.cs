@@ -133,6 +133,8 @@ public sealed class UserToolTests : IDisposable
 
         var overtaken = await StoredAsync();
         Assert.Equal((UserToolState.Queued, "1.0"), (overtaken.State, overtaken.Version));
+        // The result nothing took is let go; the version still in use is not.
+        Assert.NotEqual(overtaken.InstallId, Assert.Single(await _store.RetiredBeforeAsync(DateTime.MaxValue, Ct)));
 
         _host.Answer = request => Task.FromResult(StubHost.Installed(request, "1.9"));
         await _worker.PassAsync(Ct);

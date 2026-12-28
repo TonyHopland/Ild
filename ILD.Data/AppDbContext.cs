@@ -57,6 +57,7 @@ public class AppDbContext : DbContext
     public DbSet<NetworkForwardEntry> NetworkForwardEntries => Set<NetworkForwardEntry>();
     public DbSet<PackageFeed> PackageFeeds => Set<PackageFeed>();
     public DbSet<UserTool> UserTools => Set<UserTool>();
+    public DbSet<RetiredToolInstall> RetiredToolInstalls => Set<RetiredToolInstall>();
     public DbSet<RepositoryPackageFeed> RepositoryPackageFeeds => Set<RepositoryPackageFeed>();
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
     public DbSet<Request> Requests => Set<Request>();

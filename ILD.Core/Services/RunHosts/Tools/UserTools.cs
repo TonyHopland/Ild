@@ -24,6 +24,16 @@ public enum UserToolOutcome
 /// <summary>How an install of a listed tool ended. <see cref="Tool"/> is set when it installed a version, <see cref="Error"/> when it failed.</summary>
 public sealed record UserToolResult(UserToolOutcome Outcome, RunUserTool? Tool = null, string? Error = null, string Log = "");
 
+/// <summary>The listed tools' installs this ILD made and no longer wants, which pruning removes.</summary>
+public interface IRetiredInstalls
+{
+    /// <summary>Those let go at or before <paramref name="before"/>.</summary>
+    Task<IReadOnlyList<Guid>> RetiredBeforeAsync(DateTimeOffset before, CancellationToken ct);
+
+    /// <summary>Drops the records of installs whose zones are gone.</summary>
+    Task ForgetAsync(IReadOnlyCollection<Guid> installs, CancellationToken ct);
+}
+
 /// <summary>The part of the run host that keeps the tools listed in Settings in the store.</summary>
 public interface IUserToolHost
 {

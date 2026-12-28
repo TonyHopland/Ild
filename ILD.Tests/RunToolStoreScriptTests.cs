@@ -1028,6 +1028,13 @@ public sealed class RunToolStoreScriptTests : IDisposable
         }
         With(("ILD_TOOLS_ROOT", claim));
 
+        var replaced = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(claim, replaced, "current"));
+        // With pruning off, only what ILD let go is removed, however fresh.
+        Assert.Contains(Path.Combine(claim, replaced), Removed(Run("prune", "zones", "unused-days=0", $"gone={replaced}").StdOut));
+        Assert.False(Directory.Exists(Path.Combine(claim, replaced)));
+        Assert.True(Directory.Exists(Path.Combine(claim, gone)));
+
         var result = Run("prune", "zones", "unused-days=30", $"live={live}");
 
         Assert.True(result.ExitCode == 0, result.StdErr);

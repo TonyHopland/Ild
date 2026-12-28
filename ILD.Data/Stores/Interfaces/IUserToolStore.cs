@@ -15,5 +15,15 @@ public interface IUserToolStore
     /// </summary>
     Task<UserTool?> ChangeAsync(Guid id, Func<UserTool, bool> change, CancellationToken ct = default);
 
+    /// <summary>Removes the entry and retires what it had installed.</summary>
     Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Records an install no entry took. <see cref="ChangeAsync"/> records the one an entry lets go itself.</summary>
+    Task RetireAsync(Guid install, CancellationToken ct = default);
+
+    /// <summary>The retired installs let go at or before <paramref name="before"/> (UTC).</summary>
+    Task<IReadOnlyList<Guid>> RetiredBeforeAsync(DateTime before, CancellationToken ct = default);
+
+    /// <summary>Drops the records of installs whose zones are gone.</summary>
+    Task ForgetRetiredAsync(IReadOnlyCollection<Guid> installs, CancellationToken ct = default);
 }

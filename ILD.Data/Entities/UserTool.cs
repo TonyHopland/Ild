@@ -46,6 +46,7 @@ public class UserTool
     public bool Reinstall { get; set; }
 
     /// <summary>The installed version's zone in the store; null when none is installed.</summary>
+    [ConcurrencyCheck]
     public Guid? InstallId { get; set; }
 
     [MaxLength(100)]

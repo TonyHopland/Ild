@@ -2162,6 +2162,19 @@ namespace ILD.Data.Migrations
                     b.ToTable("Requests");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.RetiredToolInstall", b =>
+                {
+                    b.Property<Guid>("InstallId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RetiredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("InstallId");
+
+                    b.ToTable("RetiredToolInstalls");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2293,6 +2306,7 @@ namespace ILD.Data.Migrations
                         .HasColumnType("text");
 
                     b.Property<Guid?>("InstallId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<int>("Kind")

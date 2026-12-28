@@ -234,13 +234,14 @@ public static class RunToolStore
         => Assigned("ILD_KEEP", string.Join('\n', keep)) + InstallScript;
 
     /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for a zone of its own this ILD no longer lists (a removed repository's, or a listed tool's install), <c>zones</c> for every such zone at once.</summary>
-    public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null)
+    public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null, IEnumerable<Guid>? gone = null)
         =>
         [
             "prune",
             $"unused-days={unusedDays}",
             .. mode.Length == 0 ? [] : new[] { mode },
             .. (live ?? []).Select(id => $"live={id:N}"),
+            .. (gone ?? []).Select(id => $"gone={id:N}"),
         ];
 
     /// <summary>What a prune said: what it removed, and the repositories' zones it left (the <c>zones</c> mode).</summary>
@@ -846,13 +847,19 @@ public static class RunToolStore
 
         # Every repository zone, or listed tool's, when the claim is mounted at its repo-tools or user-tools folder: one not named live
         # (ILD no longer has it, and no pod mounts it) and not asked for in the unused period is emptied and removed; the others are only listed, for
-        # ILD to prune each through a mount of its own, as a run has it.
+        # ILD to prune each through a mount of its own, as a run has it. One named in $gone, which ILD made and let go, is removed
+        # whatever its age, and listed if it stays.
         prune_zones() {
           local top="$1" unused_days="$2" d name; shift 2
           clear_trash "$top"
           for d in "$top"/*/; do
             d="${d%/}"; name="$(basename "$d")"
             [ -d "$d" ] && [ ! -L "$d" ] || continue
+            if [[ " ${gone[*]} " = *" $name "* ]]; then
+              empty_zone "$d" || echo "ild: $d could not be emptied; it is tried again at the next pass" >&2
+              if rmdir "$d" 2>/dev/null; then emit_removed "$d" 0; else jq -cn --arg id "$name" '{kind: "present", id: $id}'; fi
+              continue
+            fi
             case " $* " in
               *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
               *) if [ "$unused_days" -gt 0 ] && ! seed_zone "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
@@ -865,7 +872,7 @@ public static class RunToolStore
 
         if [ "${1:-}" = prune ]; then
           shift
-          unused_days=0; mode=store; live=()
+          unused_days=0; mode=store; live=(); gone=()
           for arg in "$@"; do
             case "$arg" in
               unused-days=*) unused_days="${arg#unused-days=}" ;;
@@ -873,6 +880,7 @@ public static class RunToolStore
               orphan) mode=orphan ;;
               zones) mode=zones ;;
               live=*) live+=("${arg#live=}") ;;
+              gone=*) gone+=("${arg#gone=}") ;;
             esac
           done
           [[ "$unused_days" =~ ^[0-9]+$ ]] || { echo "ild: unused-days is '$unused_days', not a number of days" >&2; exit 2; }

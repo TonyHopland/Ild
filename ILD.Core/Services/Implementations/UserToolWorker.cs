@@ -23,6 +23,22 @@ public sealed class UserToolSignal
     public Task WaitAsync(TimeSpan atMost, CancellationToken ct) => _changed.WaitAsync(atMost, ct);
 }
 
+/// <summary>The retired installs in ILD's database.</summary>
+public sealed class RetiredToolInstalls(IServiceScopeFactory scopes) : IRetiredInstalls
+{
+    public async Task<IReadOnlyList<Guid>> RetiredBeforeAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IUserToolStore>().RetiredBeforeAsync(before.UtcDateTime, ct);
+    }
+
+    public async Task ForgetAsync(IReadOnlyCollection<Guid> installs, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IUserToolStore>().ForgetRetiredAsync(installs, ct);
+    }
+}
+
 /// <summary>
 /// Keeps the tools listed in Settings in the toolchain store: installs what is new or was asked for, looks for newer
 /// versions, and tells pruning what is installed. One install at a time.
@@ -111,7 +127,7 @@ public sealed class UserToolWorker(
         var result = await host!.InstallAsync(new UserToolRequest(
             tool.Id, tool.Name, tool.Kind, tool.Spec, tool.Script, tool.BinFolder, tool.InstallId is not null && !tool.Reinstall, tool.Version), ct);
 
-        await store.ChangeAsync(id, t =>
+        var recorded = await store.ChangeAsync(id, t =>
         {
             // Edited or asked for again meanwhile: it is queued, and this result is of what it was.
             if (t.Revision != revision) return false;
@@ -129,6 +145,7 @@ public sealed class UserToolWorker(
             }
             return true;
         }, ct);
+        if (recorded is null && result.Tool is { } unwanted) await store.RetireAsync(unwanted.Install, ct);
         if (result.Outcome == UserToolOutcome.Failed)
             logger.LogWarning("Could not install the tool {Tool}: {Error}", tool.Name, result.Error);
     }

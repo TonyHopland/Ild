@@ -138,6 +138,7 @@ public static class ServiceCollectionExtensions
                     return rows.Select(r => new RunForward(r.LocalPort, r.Host, r.Port)).ToList();
                 },
                 InstalledUserTools = ct => UserToolWorker.InstalledAsync(sp.GetRequiredService<IServiceScopeFactory>(), ct),
+                RetiredUserTools = new RetiredToolInstalls(sp.GetRequiredService<IServiceScopeFactory>()),
             };
             return RunHostSelection.For(kind == RunHostKind.Kubernetes
                 ? KubernetesRunHostFactory.Create(local, name => config[name], runner, loggers, RetainedRuns(sp), credentials, services)

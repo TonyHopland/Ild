@@ -1,9 +1,12 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Enums;
+using ILD.Data.Entities;
+using ILD.Data.Stores;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -87,6 +90,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
             InstalledUserTools = services?.InstalledUserTools,
+            RetiredUserTools = services?.RetiredUserTools,
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
@@ -3312,6 +3316,43 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Single(prunes, p => p.Command.Contains("orphan"));
         Assert.DoesNotContain(old, _api.Volumes());
         Assert.Contains(VolumeOf(listed), _api.Volumes());
+    }
+
+    [Fact]
+    public async Task A_replaced_version_goes_two_days_on_once_nothing_mounts_it_with_pruning_off_and_after_a_restart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var db = new TestDb();
+        var time = new ManualTimeProvider();
+        using var database = new ServiceCollection().AddSingleton<IUserToolStore>(new UserToolStore(db.Context, time)).BuildServiceProvider();
+        var scopes = database.GetRequiredService<IServiceScopeFactory>();
+        var store = database.GetRequiredService<IUserToolStore>();
+        var (old, replacement) = (Listed("terraform"), Listed("terraform"));
+        await store.AddAsync(new UserTool { Id = Guid.NewGuid(), Name = "terraform", InstallId = old.Install }, ct);
+        ContainerRunHost Start() => NewHost(Options() with { ToolchainsUnused = null }, [Claude], time: time, services: new()
+        {
+            InstalledUserTools = c => UserToolWorker.InstalledAsync(scopes, c),
+            RetiredUserTools = new RetiredToolInstalls(scopes),
+        });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        _api.SeedToolsVolume(VolumeOf(old));
+        _api.SeedToolsVolume(VolumeOf(replacement));
+        using var before = Start();
+        var run = await CreateRunAsync(before, _run, MakeBaseRepository());
+        var tool = Assert.Single(await store.GetAllAsync(ct));
+        await store.ChangeAsync(tool.Id, t => { t.InstallId = replacement.Install; return true; }, ct);
+
+        using var after = Start();
+        Assert.True(after.PrunesToolStore);
+        time.Advance(TimeSpan.FromDays(3));
+        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.Contains(VolumeOf(old), _api.Volumes());
+
+        await after.DeleteAsync(run, ct);
+        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.DoesNotContain(VolumeOf(old), _api.Volumes());
+        Assert.Contains(VolumeOf(replacement), _api.Volumes());
+        Assert.Empty(await store.RetiredBeforeAsync(DateTime.MaxValue, ct));
     }
 
     [Fact]
