@@ -323,10 +323,11 @@ describe("edit proposals in the detail view", () => {
     });
     vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
       filter.requestedByWorkItemId
-        ? [requestOfEdit(makeProposal("Edit at step one", "exec-1"))].map((r) => ({
-            ...r,
-            createdAt: "2026-09-26T10:00:00Z",
-          }))
+        ? [
+            requestOfEdit(
+              makeProposal("Edit at step one", "exec-1", { createdAt: "2026-09-26T10:00:00Z" }),
+            ),
+          ]
         : [
             templateRequest("Template at step two", "exec-2", "2026-09-26T10:30:00Z"),
             { ...comment, requester: { ...comment.requester, runNodeId: "exec-1" } },
