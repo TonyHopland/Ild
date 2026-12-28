@@ -85,6 +85,9 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>What starting an exec answers before the raw stream: Docker's 101 (the default) or Podman's 200.</summary>
     public int HijackStatus { get; set; } = 101;
 
+    /// <summary>The status an exec start is refused with, before any stream, when set.</summary>
+    public int? ExecStartFailure { get; set; }
+
     /// <summary>What a container's <c>stats</c> answers; an empty object when null.</summary>
     public JsonNode? Stats { get; set; }
 
@@ -690,6 +693,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         if (exec is null)
         {
             await RespondAsync(network, 404, new { message = $"no such exec instance: {id}" });
+            return;
+        }
+
+        if (ExecStartFailure is { } failure)
+        {
+            await RespondAsync(network, failure, new { message = "the exec would not start" });
             return;
         }
 

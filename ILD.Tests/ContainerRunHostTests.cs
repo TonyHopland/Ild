@@ -2560,6 +2560,20 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.False(_api.IsStopped(Name(_run)));
     }
 
+    [Fact]
+    public async Task A_command_whose_exec_fails_to_start_in_a_running_container_is_not_tried_again()
+    {
+        await CreateRunAsync();
+        _api.ExecStartFailure = 500;
+        var ct = TestContext.Current.CancellationToken;
+
+        var failure = await Assert.ThrowsAsync<RunUnreachableException>(
+            () => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "make-it"), _run), ct));
+
+        Assert.Contains("the exec would not start", failure.Message);
+        Assert.Single(_api.Execs, e => e.Command.Contains("make-it"));
+    }
+
     [Theory]
     [InlineData(500)]
     [InlineData(409)]
@@ -2568,6 +2582,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync();
         _api.Stop(Name(_run));
         _api.StoppedExecStatus = refusal;
+        // Not running for a while after its start: a second command let past the first one's wait would start it again.
+        _api.ContainerReadsBeforeRunning = 50;
         var ct = TestContext.Current.CancellationToken;
         var start = $"POST /v1.41/containers/{Name(_run)}/start";
         var startsBefore = _api.Requests.Count(start.Equals);

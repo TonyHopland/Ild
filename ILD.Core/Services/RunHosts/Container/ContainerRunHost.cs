@@ -557,7 +557,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // Stopped when ILD shut down, or by a restart of the engine or machine: started again, with all it held. Engines
     // refuse an exec into a stopped container with different statuses (Docker 409, Podman 500), so its state decides.
     // A refused exec never ran, so in a running container, just started for another command or never stopped, it is
-    // tried once more, and a second refusal stands. A failed start of an exec is not, as the command may have run.
+    // tried once more, and a second refusal stands. In a running container a failed start of an exec is not, as the
+    // command may have run; in a stopped one it is tried again after the start.
     protected override async Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct)
     {
         if (failure is not DockerApiException) return false;

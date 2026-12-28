@@ -111,11 +111,11 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                 {
                     // Work item no longer exists on server — cancel the orphan
                     // run so a later restart can't resurrect it.
-                    await engine.EndLostRunAsync(run.Id, "Work item no longer exists on server", itemStatus: null);
+                    var cancelled = await engine.EndLostRunAsync(run.Id, "Work item no longer exists on server", itemStatus: null);
                     cleaned++;
                     _log.LogInformation(
-                        "Startup reconcile: work item {WorkItemId} for run {RunId} not found on server — run cancelled",
-                        run.WorkItemId, run.Id);
+                        "Startup reconcile: work item {WorkItemId} for run {RunId} not found on server — run {Outcome}",
+                        run.WorkItemId, run.Id, Outcome(cancelled));
                     continue;
                 }
 
@@ -187,22 +187,22 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
                         // Finished elsewhere, or by this run, which stopped before it
                         // recorded its own end and is then completed. Ended either
                         // way, so it isn't resurrected by a later restart.
-                        await engine.EndLostRunAsync(run.Id, "Work item already Done on server", wi.Status);
+                        var cancelledStale = await engine.EndLostRunAsync(run.Id, "Work item already Done on server", wi.Status);
                         cleaned++;
                         _log.LogInformation(
-                            "Startup reconcile: work item {WorkItemId} is Done on server — cancelled stale run {RunId}",
-                            run.WorkItemId, run.Id);
+                            "Startup reconcile: work item {WorkItemId} is Done on server — stale run {RunId} {Outcome}",
+                            run.WorkItemId, run.Id, Outcome(cancelledStale));
                         break;
 
                     default:
                         // Backlog, WorkQueue, Ready — a person reset the item and it
                         // will be handed out as a fresh run. Cancel the local
                         // run so two loops never fight over one work item.
-                        await engine.EndLostRunAsync(run.Id, $"Server reset work item to {wi.Status}", wi.Status);
+                        var cancelledSuperseded = await engine.EndLostRunAsync(run.Id, $"Server reset work item to {wi.Status}", wi.Status);
                         cleaned++;
                         _log.LogInformation(
-                            "Startup reconcile: work item {WorkItemId} in {Status} — cancelled superseded run {RunId}",
-                            run.WorkItemId, wi.Status, run.Id);
+                            "Startup reconcile: work item {WorkItemId} in {Status} — superseded run {RunId} {Outcome}",
+                            run.WorkItemId, wi.Status, run.Id, Outcome(cancelledSuperseded));
                         break;
                 }
             }
@@ -224,4 +224,6 @@ public sealed class RemoteWorkItemStartupReconciler : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private static string Outcome(bool cancelled) => cancelled ? "cancelled" : "had already finished";
 }
