@@ -175,7 +175,9 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
     <li className="tool-item">
       <div className="tool-head">
         <span className="tool-name">{tool.name}</span>
-        <span className={`settings-badge tool-state-${state.toLowerCase().replace(" ", "-")}`}>{state}</span>
+        <span className={`settings-badge tool-state-${state.toLowerCase().replace(" ", "-")}`}>
+          {state}
+        </span>
         {tool.version && <span className="tool-version">{tool.version}</span>}
       </div>
       <div className="tool-detail">
