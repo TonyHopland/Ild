@@ -164,6 +164,14 @@ a.proposal-heading {
   min-width: 0;
 }
 
+.request-branches {
+  margin-bottom: 0.4rem;
+}
+
+.request-branches dd {
+  overflow-wrap: anywhere;
+}
+
 .edit-proposal-dependencies {
   margin: 0;
   padding: 0;

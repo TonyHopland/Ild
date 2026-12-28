@@ -388,6 +388,15 @@ function useRepositoryLookup(enabled: boolean): RepositoryLookup {
   return lookup;
 }
 
+const BranchRow = ({ label, branch }: { label: string; branch: string }) => (
+  <>
+    <dt>{label}</dt>
+    <dd>
+      <code>{branch}</code>
+    </dd>
+  </>
+);
+
 function CreateWorkItemContent({
   request,
   repositories: provided,
@@ -411,6 +420,10 @@ function CreateWorkItemContent({
   const repository = payload.repositoryId
     ? repositoryName(payload.repositoryId, repositories, loaded)
     : null;
+  const base = payload.baseBranchOverride;
+  const chosen = repositories.find((r) => r.id === payload.repositoryId);
+  const defaultBase = chosen && (chosen.defaultBranch?.trim() || "main");
+  const showBase = !!base && (failed || (loaded && base !== defaultBase));
   return (
     <>
       <Rationale text={payload.rationale} />
@@ -419,6 +432,14 @@ function CreateWorkItemContent({
       ) : (
         repository && <p className="request-subject">In {repository}</p>
       )}
+      {(showBase || payload.branchNameOverride) && (
+        <dl className="edit-proposal-fields request-branches">
+          {showBase && <BranchRow label="Base branch" branch={base} />}
+          {payload.branchNameOverride && (
+            <BranchRow label="Branch name" branch={payload.branchNameOverride} />
+          )}
+        </dl>
+      )}
       {payload.description ? (
         <MarkdownRenderer content={payload.description} />
       ) : (
@@ -426,17 +447,6 @@ function CreateWorkItemContent({
       )}
       <Chips label="Tags" values={payload.tags} />
       <Chips label="Depends on" values={payload.dependencies?.map((d) => `#${d}`)} />
-      {payload.branchNameOverride && (
-        <p>
-          On branch <code>{payload.branchNameOverride}</code>
-          {payload.baseBranchOverride && (
-            <>
-              {", base "}
-              <code>{payload.baseBranchOverride}</code>
-            </>
-          )}
-        </p>
-      )}
       {payload.issueUrl && (
         <p>
           Linked issue: <ExternalLink href={payload.issueUrl} />
