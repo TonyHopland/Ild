@@ -19,6 +19,8 @@ public static class ContainerRunHostFactory
             Credentials = credentials ?? ILD.Core.Services.Implementations.Network.EgressCredentials.Random(),
             RetainedRuns = retainedRuns ?? (_ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>())),
             Forwards = services?.Forwards,
+            InstalledUserTools = services?.InstalledUserTools,
+            RetiredUserTools = services?.RetiredUserTools,
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,

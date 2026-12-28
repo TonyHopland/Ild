@@ -3,6 +3,7 @@ import IldSettings from "./sections/IldSettings";
 import UserSettings from "./sections/UserSettings";
 import NetworkSettings from "./sections/NetworkSettings";
 import PackageFeedsSettings from "./sections/PackageFeedsSettings";
+import ToolsSettings from "./sections/ToolsSettings";
 import LoggingSettings from "./sections/LoggingSettings";
 import WorkItemServerSettings from "./sections/WorkItemServerSettings";
 import StorageSettings from "./sections/StorageSettings";
@@ -67,6 +68,12 @@ const SECTIONS = [
     label: "Package feeds",
     icon: "M21 8 12 3 3 8v8l9 5 9-5V8Zm-18 0 9 5 9-5M12 13v8",
     Component: PackageFeedsSettings,
+  },
+  {
+    id: "tools",
+    label: "Tools",
+    icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3 2.5-2.5Z",
+    Component: ToolsSettings,
   },
   {
     id: "logging",

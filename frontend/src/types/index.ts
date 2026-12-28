@@ -2027,7 +2027,7 @@ export interface NetworkLogEntry {
   timestamp: string;
   decision: NetworkDecision;
   aiProviderId: string | null;
-  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`) whose installer made the connection. */
+  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`, `tool-<id>`) whose installer made the connection. */
   installer?: string | null;
   /** Why ILD refused it when the lists were not the reason: `loopback` or `protected: <name>`. */
   reason?: string | null;
@@ -2388,4 +2388,32 @@ export interface CliReview {
   notKept: CliNotKept[];
   warnings: string[];
   hasChanges: boolean;
+}
+
+/** A tool listed in Settings, which every run and chat gets. */
+export interface StoreTool {
+  id: string;
+  name: string;
+  kind: StoreToolKind;
+  spec: string | null;
+  script: string | null;
+  binFolder: string;
+  state: "Queued" | "Installing" | "Installed" | "Failed";
+  /** Whether a version is installed, which runs get whatever `state` says. */
+  installed: boolean;
+  version: string | null;
+  error: string | null;
+  log: string | null;
+  /** Where the tool is in a run or chat, the same for every version. */
+  path: string;
+}
+
+export type StoreToolKind = "ByName" | "ByScript";
+
+export interface StoreToolDefinition {
+  kind: StoreToolKind;
+  name?: string;
+  spec?: string;
+  script?: string;
+  binFolder?: string;
 }

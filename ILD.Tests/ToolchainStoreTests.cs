@@ -178,7 +178,7 @@ public sealed class ToolchainStoreTests
         await PruneAsync(NewStore());
 
         Assert.Equal(2, _runs.Count(r => r.Command.Contains("orphan")));
-        Assert.Equal(2, _log.Warnings.Count(w => w.Contains("Could not delete the emptied toolchain store zone", StringComparison.Ordinal)));
+        Assert.Equal(2, _log.Warnings.Count(w => w.Contains("Could not delete the toolchain store zone", StringComparison.Ordinal)));
     }
 
     private sealed class Engine : IToolchainStoreEngine
@@ -190,12 +190,12 @@ public sealed class ToolchainStoreTests
         public Task StartInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => throw new NotSupportedException();
         public string ZoneName(RunToolMount zone) => zone.Zone.ToString();
         public Task<IReadOnlyList<string>> ActivePathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult(RepositoryZones);
+        public Task<IReadOnlyList<Guid>> ListZonesAsync(RunToolZone zone, CancellationToken ct) => Task.FromResult(RepositoryZones);
 
-        public Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+        public Task DeleteZoneAsync(RunToolMount zone, CancellationToken ct)
         {
             if (DeleteFails) throw new InvalidOperationException("in use");
-            Deleted.Add(repository);
+            Deleted.Add(zone.Id);
             return Task.CompletedTask;
         }
     }

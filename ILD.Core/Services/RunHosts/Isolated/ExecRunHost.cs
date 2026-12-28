@@ -34,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -330,6 +330,12 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <summary>The declared forwards, read when a command or terminal starts in a run or chat; null runs with none.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<RunForward>>>? Forwards { get; init; }
+
+    /// <inheritdoc cref="ExecRunHostServices.InstalledUserTools"/>
+    public Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? InstalledUserTools { get; init; }
+
+    /// <inheritdoc cref="ExecRunHostServices.RetiredUserTools"/>
+    public IRetiredInstalls? RetiredUserTools { get; init; }
 
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
@@ -741,7 +747,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private ToolchainStore? _toolchains;
 
     private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
-        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger))!;
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools))!;
 
     /// <summary>
     /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
@@ -755,7 +761,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         try
         {
             await ToolchainEngine.StartInstallerAsync(name, id, installer, ct);
-            return await ExecAsync(id, command, stdin, null, ct);
+            return await ExecAsync(id, command, stdin, null, ct, keepStderrEnd: installer.KeepsEndOfLog);
         }
         finally
         {
@@ -770,12 +776,20 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
     public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
-    /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
+    /// <summary>Whether the sweep prunes the store: runs use it, and pruning is on or listed tools' retired installs are to be removed.</summary>
     public bool PrunesToolStore => Toolchains.Prunes;
 
     /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
         => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
+
+    bool IUserToolHost.Enabled => ToolchainSettings.Enabled;
+
+    TimeSpan? IUserToolHost.Refresh => ToolchainSettings.Refresh;
+
+    Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => Toolchains.InstallUserToolAsync(request, ct);
+
+    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => Toolchains.CheckUserToolAsync(tool, ct);
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
     private async Task<bool?> ConnectDirectlyAsync(ExecOwner owner, string host, int port, CancellationToken ct)
@@ -1028,6 +1042,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     {
         var owner = holder.ToExecOwner();
         var psi = command.Start;
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         await using var launch = await PrepareLaunchAsync(command, owner, onProxied: () =>
         {
             if (owner.Chat && Probe is { } probe && !probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope))
@@ -1053,6 +1068,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             });
         launch.HandOver();
         return process;
+    }
+
+    // A launch is several execs, over which the chat container keeps its route and staged files: it is replaced, for
+    // other listed tools, only before the first one.
+    private async Task<ChatWork> BeginChatLaunchAsync(ExecOwner owner, CancellationToken ct)
+    {
+        if (!owner.Chat) return ChatWork.None;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        return Chat.Begin();
     }
 
     // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
@@ -1335,6 +1359,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         var hold = await TakeRouteAsync(owner, mode, ct);
         try
         {
@@ -1363,6 +1388,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var owner = holder.ToExecOwner();
 
         // The route as StartCommandAsync takes it, held until the terminal ends.
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         await using var launch = await PrepareLaunchAsync(command, owner, onProxied: null, ct);
         var (environment, readOnce) = (launch.Environment, launch.ReadOnce);
         environment.TryAdd("TERM", "xterm-256color");
@@ -1976,6 +2002,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
 
+    /// <summary>The listed tools a chat container made now mounts.</summary>
+    protected Task<ListedTools> ChatUserToolsAsync(CancellationToken ct) => Toolchains.UserToolsAsync(ct);
+
+    /// <summary>What a chat container records about the listed tools it mounts, to tell when it mounts others than one made now would.</summary>
+    protected const string ChatUserToolsKey = "ild.chat-tools";
+
+    protected static string ChatUserToolsStamp(IReadOnlyList<RunUserTool> tools) => string.Join(',', tools.Select(t => $"{t.Name}:{t.Install:N}"));
+
     /// <summary>The chat's folder was deleted: forget what was kept about it.</summary>
     private void ChatRemoved(Guid chat)
     {
@@ -2028,7 +2062,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// </summary>
     public async Task ReapIdleChatAsync(CancellationToken ct = default)
     {
-        if (HostsChats) await Chat.ReapIdleAsync(ct);
+        if (!HostsChats) return;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        await Chat.ReapIdleAsync(ct);
     }
 
     /// <summary>Counts the chat that holds <paramref name="chatPath"/> as busy until the result is disposed.</summary>
@@ -2198,7 +2234,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         {
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
-            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct);
+            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct, listedTools: false);
             await StartSignInAsync(name, id, tools, setup, ct);
             IReadOnlySet<string>? commands = null;
             if (setup is not null)
@@ -2260,12 +2296,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// the output when given, otherwise it is collected as text.
     /// </summary>
     private async Task<RunHostOutput> ExecAsync(
-        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null)
+        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null, bool keepStderrEnd = false)
     {
         using var exec = await OpenExecAsync(owner, command, environment: null, stdin is not null, tty: false, ct);
         using var collected = new MemoryStream();
         using var errors = new MemoryStream();
-        using var errorsKept = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsStart = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsEnd = new TailWriteStream(StderrKeptBytes);
+        Stream errorsKept = keepStderrEnd ? errorsEnd : errorsStart;
         // Output ILD keeps stops at the limit: the command is stopped there, not read to its end and cut afterwards.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var output = Drain(exec.Stdout, stdout ?? new CappedWriteStream(collected, collectedLimit ?? ReadLimits.MaxOutputBytes), stop);
@@ -2298,9 +2336,11 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             await output;
             throw;
         }
-        var stderr = Encoding.UTF8.GetString(errors.ToArray());
-        if (errorsKept.Truncated)
+        var stderr = Encoding.UTF8.GetString(keepStderrEnd ? errorsEnd.ToArray() : errors.ToArray());
+        if (errorsStart.Truncated)
             stderr += "\n…truncated\n";
+        if (errorsEnd.Truncated)
+            stderr = "…truncated\n" + stderr;
         if (status is null)
             stderr += $"the connection to the run's {Noun} ended before the command did\n";
         return new RunHostOutput(status ?? ExecRunProcess.ConnectionLostExitCode, Encoding.UTF8.GetString(collected.ToArray()), stderr);

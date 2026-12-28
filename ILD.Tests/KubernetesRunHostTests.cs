@@ -59,6 +59,19 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         _ => null,
     }) with { ReadyTimeout = TestLimits.Wait };
 
+    [Fact]
+    public void Listed_tools_are_mounted_read_only_in_the_chat_pod_without_making_it_another_pod()
+    {
+        var manifests = new KubernetesManifests(Options(toolsClaim: "ild-tools"), "ild-runs");
+        var listed = new RunToolMount(RunToolZone.UserTool, Guid.NewGuid(), "terraform");
+
+        var (without, with) = (manifests.ChatPod(), manifests.ChatPod(listedTools: [listed]));
+
+        Assert.Equal(without.Metadata.Annotations[ChatSpecStamp.Key], with.Metadata.Annotations[ChatSpecStamp.Key]);
+        var mount = Assert.Single(with.Spec.Containers[0].VolumeMounts, m => m.MountPath == "/opt/ild-user-tools/terraform");
+        Assert.Equal(($"user-tools/{listed.Id:N}", true), (mount.SubPath, mount.ReadOnlyProperty));
+    }
+
     private static void AssertAdaIdentity(V1Container container)
         => Assert.Equal(
             ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"],
@@ -66,7 +79,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
     private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null)
-        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -1573,6 +1586,27 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.DoesNotContain($"persistentvolumeclaims/{ChatPodName}", _api.Deleted);
         Assert.Equal(1, _api.Created.Count(c => c == $"persistentvolumeclaims/{ChatPodName}"));
         Assert.Equal(ChatPodName, _api.Execs.Last().Pod);
+    }
+
+    [Fact]
+    public async Task A_chat_pod_is_replaced_when_the_listed_tools_change_and_its_claim_is_kept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstallers(AgentNodeLine);
+        await host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
+        await host.ReapIdleChatAsync(ct);
+        Assert.DoesNotContain($"pods/{ChatPodName}", _api.Deleted);
+        tools.Add(new RunUserTool("terraform", Guid.NewGuid(), "1.0", [], new Dictionary<string, string>()));
+
+        await host.ReapIdleChatAsync(ct);
+        await host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
+
+        Assert.Equal(2, _api.Created.Count(c => c == $"pods/{ChatPodName}"));
+        var mounts = _api.Get<V1Pod>("pods", ChatPodName)!.Spec.Containers.Single().VolumeMounts;
+        Assert.Contains(mounts, m => m.MountPath == "/opt/ild-user-tools/terraform" && m.SubPath == $"user-tools/{tools[0].Install:N}");
+        Assert.DoesNotContain($"persistentvolumeclaims/{ChatPodName}", _api.Deleted);
     }
 
     [Fact]

@@ -56,6 +56,8 @@ public class AppDbContext : DbContext
     public DbSet<NetworkLogEntry> NetworkLogEntries => Set<NetworkLogEntry>();
     public DbSet<NetworkForwardEntry> NetworkForwardEntries => Set<NetworkForwardEntry>();
     public DbSet<PackageFeed> PackageFeeds => Set<PackageFeed>();
+    public DbSet<UserTool> UserTools => Set<UserTool>();
+    public DbSet<RetiredToolInstall> RetiredToolInstalls => Set<RetiredToolInstall>();
     public DbSet<RepositoryPackageFeed> RepositoryPackageFeeds => Set<RepositoryPackageFeed>();
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
     public DbSet<Request> Requests => Set<Request>();
@@ -594,6 +596,8 @@ public class AppDbContext : DbContext
             // only in case would be one selection resolving to either.
             e.HasIndex(f => f.NormalizedName).IsUnique();
         });
+
+        modelBuilder.Entity<UserTool>(e => e.HasIndex(t => t.Name).IsUnique());
 
         modelBuilder.Entity<RepositoryPackageFeed>(e =>
         {

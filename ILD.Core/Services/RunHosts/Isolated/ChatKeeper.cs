@@ -21,6 +21,9 @@ public interface IChatEngine
     /// <summary>Remove the chat pod or container, and nothing of what it mounts.</summary>
     Task RemoveAsync(CancellationToken ct);
 
+    /// <summary>Whether the chat pod or container is there and mounts other listed tools than one made now would.</summary>
+    Task<bool> IsOutdatedAsync(CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>Whether the chat pod or container is there to remove, found without making it.</summary>
     Task<bool> ExistsAsync(CancellationToken ct);
 }
@@ -89,6 +92,39 @@ internal sealed class ChatKeeper(IChatEngine engine, TimeSpan idleTimeout, TimeP
         var now = time.GetUtcNow().UtcTicks;
         if (Interlocked.CompareExchange(ref _last, now, 0) == 0) return false;
         return now - Interlocked.Read(ref _last) >= idleTimeout.Ticks;
+    }
+
+    /// <summary>
+    /// Removes a chat container or pod that mounts other listed tools than one made now would, so the next chat work makes it
+    /// again; never while chat work is open. A failure is logged: the chat works with the one it has.
+    /// </summary>
+    public async Task RemoveIfOutdatedAsync(CancellationToken ct)
+    {
+        if (Volatile.Read(ref _open) != 0) return;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (Volatile.Read(ref _open) != 0 || !await engine.IsOutdatedAsync(ct)) return;
+            Interlocked.Exchange(ref _removing, 1);
+            try
+            {
+                if (Volatile.Read(ref _open) != 0) return;
+                await engine.RemoveAsync(ct);
+                logger?.LogInformation("Removed the chat {Noun} {Name}, to make it again with the tools listed now", noun, engine.Name);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _removing, 0);
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not replace the chat {Noun} with one that has the tools listed now", noun);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>

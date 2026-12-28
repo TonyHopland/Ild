@@ -137,6 +137,8 @@ public static class ServiceCollectionExtensions
                     var rows = await scope.ServiceProvider.GetRequiredService<INetworkForwardStore>().GetForwardsAsync(ct);
                     return rows.Select(r => new RunForward(r.LocalPort, r.Host, r.Port)).ToList();
                 },
+                InstalledUserTools = ct => UserToolWorker.InstalledAsync(sp.GetRequiredService<IServiceScopeFactory>(), ct),
+                RetiredUserTools = new RetiredToolInstalls(sp.GetRequiredService<IServiceScopeFactory>()),
             };
             return RunHostSelection.For(kind == RunHostKind.Kubernetes
                 ? KubernetesRunHostFactory.Create(local, name => config[name], runner, loggers, RetainedRuns(sp), credentials, services)
@@ -173,6 +175,13 @@ public static class ServiceCollectionExtensions
             RetainedRuns(sp),
             sp.GetService<ILogger<RunHostSweeper>>(),
             Repositories(sp)));
+        services.AddSingleton<UserToolSignal>();
+        services.AddHostedService(sp => new UserToolWorker(
+            sp.GetRequiredService<RunHostSelection>().UserTools,
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<UserToolSignal>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<UserToolWorker>>()));
         services.AddSingleton<IRemoteGitProviderAdapter, ForgejoRemoteGitProviderAdapter>();
         services.AddSingleton<IRemoteGitProviderAdapter, GitHubRemoteGitProviderAdapter>();
         services.AddSingleton<IRemoteGitProviderAdapter, AzureDevOpsRemoteGitProviderAdapter>();

@@ -9,6 +9,12 @@ public sealed record ExecRunHostServices
     /// <summary>The declared forwards, read when a command or terminal starts in a run or chat.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<RunForward>>>? Forwards { get; init; }
 
+    /// <summary>The installed versions of the tools listed in Settings, which every run and chat mounts.</summary>
+    public Func<CancellationToken, Task<IReadOnlyList<Tools.RunUserTool>>>? InstalledUserTools { get; init; }
+
+    /// <summary>The installs of listed tools this ILD no longer wants, which pruning removes.</summary>
+    public Tools.IRetiredInstalls? RetiredUserTools { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy.</summary>
     public NetworkEnforcementProbe? Probe { get; init; }
 

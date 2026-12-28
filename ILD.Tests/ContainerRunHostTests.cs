@@ -1,9 +1,12 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Enums;
+using ILD.Data.Entities;
+using ILD.Data.Stores;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -86,6 +89,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
+            InstalledUserTools = services?.InstalledUserTools,
+            RetiredUserTools = services?.RetiredUserTools,
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
@@ -3217,6 +3222,202 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
         }
         Assert.Contains(leftovers, l => l.Location == name);
+    }
+
+    // -- Tools listed in Settings ---------------------------------------------------------------------------------------------
+
+    private static RunUserTool Listed(string name)
+        => new(name, Guid.NewGuid(), "1.0", [$"/opt/ild-user-tools/{name}/current/bin"], new Dictionary<string, string> { [$"{name.ToUpperInvariant()}_HOME"] = $"/opt/ild-user-tools/{name}/current" });
+
+    private static ExecRunHostServices Listing(params RunUserTool[] tools)
+        => new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>(tools) };
+
+    private static string VolumeOf(RunUserTool tool) => $"ild-tools-user-{tool.Install:N}";
+
+    // The installer that looks whether a tool's zone still holds it answers that one of them does not.
+    private void AnswerMissing(RunUserTool gone)
+    {
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("check") || !_api.Container(e.Container)!["HostConfig"]!.ToJsonString().Contains(VolumeOf(gone), StringComparison.Ordinal)) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            await e.ExitAsync(RunToolStore.ZoneEmpty);
+        };
+    }
+
+    [Fact]
+    public async Task A_run_mounts_each_listed_tool_read_only_with_it_on_path_and_starts_without_one_the_store_lost()
+    {
+        var (terraform, gone) = (Listed("terraform"), Listed("gone"));
+        using var host = NewHost(Options(), [Claude], services: Listing(terraform, gone));
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        AnswerMissing(gone);
+
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+
+        var container = _api.Container(Name(_run))!;
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(container));
+        Assert.DoesNotContain(BindsOf(container), b => b.StartsWith(VolumeOf(gone), StringComparison.Ordinal));
+        var env = container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).ToList();
+        Assert.Contains($"/.local/bin:/opt/ild-user-tools/terraform/current/bin:/opt/ild-tools/mise/installs/node/24/bin:", env.Single(e => e.StartsWith("PATH=", StringComparison.Ordinal)));
+        Assert.Contains("TERRAFORM_HOME=/opt/ild-user-tools/terraform/current", env);
+    }
+
+    [Fact]
+    public async Task A_listed_tool_is_installed_with_only_its_own_new_zone_writable_and_a_failed_install_removes_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var refusals = new InstallerRefusals();
+        var tool = Guid.NewGuid();
+        using var host = NewHost(Options(), [Claude], services: new() { Refusals = refusals });
+        AnswerInstaller(AgentNodeLine);
+        var inner = _api.OnExec;
+        List<string> binds = [];
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("usertool")) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            binds = BindsOf(_api.Container(e.Container)!).ToList();
+            refusals.Note($"tool-{tool:N}", "downloads.example", 443);
+            // More than ILD keeps of a command's stderr, and then why, followed by what mise adds after it.
+            await e.WriteStderrAsync(string.Concat(Enumerable.Repeat("downloading\n", 8_000))
+                + "curl: (22) through http://installer:secret@ild.example:3128 failed\n"
+                + "mise ERROR Version: 1\nmise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n");
+            await e.ExitAsync(22);
+        };
+
+        var result = await ((IUserToolHost)host).InstallAsync(new UserToolRequest(tool, "widget", UserToolKind.ByScript, null, "false", "", false, null), ct);
+
+        Assert.Equal(UserToolOutcome.Failed, result.Outcome);
+        Assert.DoesNotContain("secret", result.Log + result.Error);
+        Assert.StartsWith("curl: (22) through http://***@ild.example:3128 failed\n", result.Error);
+        Assert.Contains("refused downloads.example:443; allow these hosts in the Installers scope", result.Error);
+        Assert.EndsWith("for more information", result.Log);
+        var volume = binds[0].Split(':')[0];
+        Assert.StartsWith("ild-tools-user-", volume);
+        // Also where the image has a folder of the runner's, so that the new volume is the runner's.
+        Assert.Equal([$"{volume}:/opt/ild-user-tools/widget:rw", $"{volume}:/opt/ild-repo-tools:rw"], binds);
+        Assert.DoesNotContain(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task Pruning_removes_the_zone_of_a_version_no_longer_listed_and_keeps_the_listed_one()
+    {
+        var listed = Listed("terraform");
+        var old = $"ild-tools-user-{Guid.NewGuid():N}";
+        using var host = NewHost(Options(), [Claude], services: Listing(listed));
+        _api.SeedToolsVolume(old);
+        _api.SeedToolsVolume(VolumeOf(listed));
+        var prunes = AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-user-tools/orphan","bytes":1}""" : "");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+
+        Assert.Single(prunes, p => p.Command.Contains("orphan"));
+        Assert.DoesNotContain(old, _api.Volumes());
+        Assert.Contains(VolumeOf(listed), _api.Volumes());
+    }
+
+    [Fact]
+    public async Task A_replaced_version_goes_two_days_on_once_nothing_mounts_it_with_pruning_off_and_after_a_restart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var db = new TestDb();
+        var time = new ManualTimeProvider();
+        using var database = new ServiceCollection().AddSingleton<IUserToolStore>(new UserToolStore(db.Context, time)).BuildServiceProvider();
+        var scopes = database.GetRequiredService<IServiceScopeFactory>();
+        var store = database.GetRequiredService<IUserToolStore>();
+        var (old, replacement) = (Listed("terraform"), Listed("terraform"));
+        await store.AddAsync(new UserTool { Id = Guid.NewGuid(), Name = "terraform", InstallId = old.Install }, ct);
+        ContainerRunHost Start() => NewHost(Options() with { ToolchainsUnused = null }, [Claude], time: time, services: new()
+        {
+            InstalledUserTools = c => UserToolWorker.InstalledAsync(scopes, c),
+            RetiredUserTools = new RetiredToolInstalls(scopes),
+        });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        _api.SeedToolsVolume(VolumeOf(old));
+        _api.SeedToolsVolume(VolumeOf(replacement));
+        using var before = Start();
+        var run = await CreateRunAsync(before, _run, MakeBaseRepository());
+        var tool = Assert.Single(await store.GetAllAsync(ct));
+        await store.ChangeAsync(tool.Id, t => { t.InstallId = replacement.Install; return true; }, ct);
+
+        using var after = Start();
+        Assert.True(after.PrunesToolStore);
+        time.Advance(TimeSpan.FromDays(3));
+        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.Contains(VolumeOf(old), _api.Volumes());
+
+        await after.DeleteAsync(run, ct);
+        // Let go only now, so its two days have not passed.
+        var fresh = Listed("terraform");
+        await store.RetireAsync(fresh.Install, ct);
+        _api.SeedToolsVolume(VolumeOf(fresh));
+        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.DoesNotContain(VolumeOf(old), _api.Volumes());
+        Assert.Contains(VolumeOf(replacement), _api.Volumes());
+        Assert.Contains(VolumeOf(fresh), _api.Volumes());
+        Assert.Equal([fresh.Install], await store.RetiredBeforeAsync(DateTime.MaxValue, ct));
+    }
+
+    [Fact]
+    public async Task The_chat_container_is_made_again_with_a_newly_listed_tool_only_once_no_chat_work_is_open()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
+        var work = host.HoldChat(folder);
+        tools.Add(Listed("terraform"));
+
+        await host.ReapIdleChatAsync(ct);
+        Assert.DoesNotContain(BindsOf(_api.Container(ChatContainer)!), b => b.Contains("ild-user-tools", StringComparison.Ordinal));
+
+        work.Dispose();
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat), ct);
+        Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+    }
+
+    [Fact]
+    public async Task A_chat_launch_in_mode_off_after_the_list_changed_has_the_direct_route_in_the_new_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
+        tools.Add(Listed("terraform"));
+
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat, networkMode: NetworkMode.Off), ct);
+
+        Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+        Assert.Contains(host.OpenNetworkName(new ExecOwner(Guid.Empty, Chat: true)), _api.NetworksOf(ChatContainer));
+    }
+
+    [Fact]
+    public async Task A_listed_tool_that_cannot_be_checked_does_not_take_it_from_the_chat_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var terraform = Listed("terraform");
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        using (var first = NewHost(Options(), [Claude], services: Listing(terraform)))
+            await first.CreateChatFolderAsync(Guid.NewGuid(), _scratch, ct);
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("check")) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            await e.ExitAsync(1);
+        };
+
+        // Another ILD process, which has not checked it yet.
+        using var second = NewHost(Options(), [Claude], services: Listing(terraform));
+        await second.ReapIdleChatAsync(ct);
+
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
     }
 
     // -- Refreshing and pruning the store ---------------------------------------------------------------------------------
