@@ -1,6 +1,6 @@
 import { chatSession } from "./support/data";
 import { expect, test } from "./support/app";
-import { box, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
+import { box, expectNoSidewaysScroll, expectOnScreen, expectUncovered } from "./support/geometry";
 
 test.describe("AI providers and their agents", () => {
   test("a second agent with another model is chosen for a new chat", async ({ server, page }) => {
@@ -64,6 +64,21 @@ test.describe("AI providers and their agents", () => {
       const card = page.getByRole("region", { name: server.providers[0].name });
       await expectOnScreen(page, card.getByRole("button"), { scrolled: true });
       await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
+
+      for (const owner of [
+        `provider ${server.providers[0].name}`,
+        "agent A second agent with a rather long name",
+      ]) {
+        const more = card.getByRole("button", { name: `More actions for ${owner}` });
+        await more.click();
+        const menu = page.getByRole("menu");
+        const items = menu.getByRole("menuitem");
+        await expectOnScreen(page, menu);
+        await expectUncovered(items);
+        await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+      }
 
       await card.getByRole("button", { name: "+ Add agent" }).click();
       const settings = page.getByRole("group", { name: "Settings (JSON)" });
