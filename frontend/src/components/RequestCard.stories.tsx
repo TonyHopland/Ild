@@ -44,8 +44,11 @@ export const ConfirmingAMergeByKey: Story = {
     }),
   },
   play: async ({ canvasElement }) => {
-    await userEvent.keyboard("1");
-    const dialog = await within(canvasElement).findByRole("dialog", { name: "Confirm Approve" });
+    // The card may not listen yet when the story starts to play; a further press changes nothing.
+    const dialog = await waitFor(async () => {
+      await userEvent.keyboard("1");
+      return within(canvasElement).getByRole("dialog", { name: "Confirm Approve" });
+    });
     await expect(within(dialog).getByRole("button", { name: "Approve" })).toHaveFocus();
     await expect(requestService.approve).not.toHaveBeenCalled();
   },
