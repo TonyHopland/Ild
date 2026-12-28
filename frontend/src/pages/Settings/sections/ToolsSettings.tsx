@@ -145,12 +145,13 @@ function ToolForm({ tool, onSaved, onCancel }: ToolFormProps) {
 
 interface ToolItemProps {
   tool: StoreTool;
+  storeOn: boolean;
   onEdit: () => void;
   onInstall: () => Promise<void>;
   onRemove: () => Promise<void>;
 }
 
-function ToolItem({ tool, onEdit, onInstall, onRemove }: ToolItemProps) {
+function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,19 +168,20 @@ function ToolItem({ tool, onEdit, onInstall, onRemove }: ToolItemProps) {
   };
 
   const installing = isInstalling(tool);
-  const state = installing ? "Installing" : tool.state;
+  // With the store off nothing installs, so what waits for an install does not show as on its way.
+  const state = !installing ? tool.state : storeOn ? "Installing" : "Not installed";
 
   return (
     <li className="tool-item">
       <div className="tool-head">
         <span className="tool-name">{tool.name}</span>
-        <span className={`settings-badge tool-state-${state.toLowerCase()}`}>{state}</span>
+        <span className={`settings-badge tool-state-${state.toLowerCase().replace(" ", "-")}`}>{state}</span>
         {tool.version && <span className="tool-version">{tool.version}</span>}
       </div>
       <div className="tool-detail">
         {tool.spec ?? "Install script"} · <code>{tool.path}</code>
       </div>
-      {tool.installed && state !== "Installed" && (
+      {storeOn && tool.installed && state !== "Installed" && (
         <div className="tool-detail">
           {tool.version ? `Version ${tool.version}` : "The installed version"} stays in use.
         </div>
@@ -198,7 +200,7 @@ function ToolItem({ tool, onEdit, onInstall, onRemove }: ToolItemProps) {
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={busy || installing}
+          disabled={busy || installing || !storeOn}
           onClick={() => void act(onInstall, "Failed to start the install.")}
         >
           {tool.state === "Failed" ? "Retry" : "Update now"}
@@ -233,8 +235,9 @@ function ToolItem({ tool, onEdit, onInstall, onRemove }: ToolItemProps) {
 export default function ToolsSettings() {
   const [list, setList] = useState<{ enabled: boolean; tools: StoreTool[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Which form is open: a new tool's, or an entry's by its id. The key remounts it for every opening.
-  const [editing, setEditing] = useState<{ id: string | null; key: number } | null>(null);
+  // Which form is open: a new tool's, or an entry's as it was opened, so it stays that entry's if another tab removes it.
+  // The key remounts it for every opening.
+  const [editing, setEditing] = useState<{ tool: StoreTool | null; key: number } | null>(null);
   const openings = useRef(0);
   const latestLoad = useRef(0);
 
@@ -262,8 +265,7 @@ export default function ToolsSettings() {
     return () => clearInterval(timer);
   }, [installing, refresh]);
 
-  const open = (id: string | null) => setEditing({ id, key: ++openings.current });
-  const edited = editing && (list?.tools.find((t) => t.id === editing.id) ?? null);
+  const open = (tool: StoreTool | null) => setEditing({ tool, key: ++openings.current });
 
   return (
     <>
@@ -298,14 +300,15 @@ export default function ToolsSettings() {
               <ToolItem
                 key={tool.id}
                 tool={tool}
-                onEdit={() => open(tool.id)}
+                storeOn={list.enabled}
+                onEdit={() => open(tool)}
                 onInstall={async () => {
                   await storeToolService.install(tool.id);
                   await refresh();
                 }}
                 onRemove={async () => {
                   await storeToolService.remove(tool.id);
-                  setEditing((current) => (current?.id === tool.id ? null : current));
+                  setEditing((current) => (current?.tool?.id === tool.id ? null : current));
                   await refresh();
                 }}
               />
@@ -317,7 +320,7 @@ export default function ToolsSettings() {
       {editing && (
         <ToolForm
           key={editing.key}
-          tool={edited}
+          tool={editing.tool}
           onCancel={() => setEditing(null)}
           onSaved={async () => {
             await refresh();

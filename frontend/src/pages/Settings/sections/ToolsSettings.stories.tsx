@@ -17,7 +17,6 @@ const tool = (over: Partial<StoreTool>): StoreTool => ({
   version: "1.14.2",
   error: null,
   log: null,
-  checkedAt: "2026-01-01T00:00:00Z",
   path: "/opt/ild-user-tools/terraform/current",
   ...over,
 });
@@ -81,7 +80,15 @@ export const Failed: Story = {
 
 export const StoreOff: Story = {
   beforeEach: () => {
-    spyOn(storeToolService, "list").mockResolvedValue({ enabled: false, tools: [tool({})] });
+    spyOn(storeToolService, "list").mockResolvedValue({
+      enabled: false,
+      tools: [tool({ state: "Queued", installed: false, version: null })],
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Not installed")).toBeVisible();
+    await expect(canvas.queryByText("Installing")).not.toBeInTheDocument();
   },
 };
 

@@ -16,7 +16,17 @@ namespace ILD.Core.Services.RunHosts.Isolated;
 public sealed record ToolchainStoreSettings(bool Enabled, TimeSpan? Refresh, int MinReleaseAgeDays, TimeSpan? Unused);
 
 /// <summary>What a toolchain installer mounts and runs with: one zone writable, the toolchains read-only when it needs them, and its environment.</summary>
-public sealed record ToolInstaller(RunToolMount Writable, RunToolMount? ReadOnly, IReadOnlyList<string> Environment);
+public sealed record ToolInstaller(RunToolMount Writable, RunToolMount? ReadOnly, IReadOnlyList<string> Environment)
+{
+    /// <summary>Whether a log too long to keep whole keeps its end, where a failed install says why.</summary>
+    public bool KeepsEndOfLog { get; init; }
+}
+
+/// <summary>
+/// The listed tools a run or chat made now mounts. <paramref name="Certain"/> is false when the list, or one of its tools,
+/// could not be read, so what is mounted already is not judged by them.
+/// </summary>
+public sealed record ListedTools(IReadOnlyList<RunUserTool> Present, bool Certain);
 
 /// <summary>What the engine does for the toolchain store.</summary>
 public interface IToolchainStoreEngine
@@ -73,6 +83,10 @@ internal sealed class ToolchainStore(
     private readonly SemaphoreSlim _toolsGate = new(1, 1);
     private string? _agentsNotWarmed;
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _checkedTools = new();
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _failedChecks = new();
+
+    // A check that could not be made can take the whole ready timeout, so not every run start and launch repeats it.
+    private static readonly TimeSpan FailedCheckLife = TimeSpan.FromMinutes(5);
 
     /// <summary>The longest one install of a listed tool may take.</summary>
     private static readonly TimeSpan UserToolInstallLimit = TimeSpan.FromHours(1);
@@ -131,30 +145,32 @@ internal sealed class ToolchainStore(
                     RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
         }
 
-        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone, listedTools ? await UserToolsAsync(ct) : null);
+        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone, listedTools ? (await UserToolsAsync(ct)).Present : null);
     }
 
     // -- Tools listed in Settings --------------------------------------------------
 
     /// <summary>
-    /// The listed tools a run or chat made now mounts: those installed whose zone holds them. Null when the list cannot be
-    /// read. Never throws otherwise: a tool that is missing never stops a run or chat.
+    /// The listed tools a run or chat made now mounts: those installed whose zone holds them. Never throws unless
+    /// <paramref name="ct"/> is cancelled: a tool that is missing never stops a run or chat.
     /// </summary>
-    public async Task<IReadOnlyList<RunUserTool>?> UserToolsAsync(CancellationToken ct)
+    public async Task<ListedTools> UserToolsAsync(CancellationToken ct)
     {
-        if (!settings.Enabled || userTools is null) return [];
+        if (!settings.Enabled || userTools is null) return new ListedTools([], true);
         IReadOnlyList<RunUserTool> installed;
         try
         {
             installed = await userTools(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        // An engine's own timeout is a cancellation too: only the caller's stops the run or chat.
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not read the tools listed in Settings; nothing gets them until they can be read");
-            return null;
+            return new ListedTools([], false);
         }
 
         var present = new List<RunUserTool>();
+        var certain = true;
         foreach (var tool in installed.OrderBy(t => t.Name, StringComparer.Ordinal))
         {
             try
@@ -162,26 +178,38 @@ internal sealed class ToolchainStore(
                 if (await CheckUserToolAsync(tool, ct)) present.Add(tool);
                 else logger?.LogWarning("The toolchain store no longer holds the tool {Tool}; it is installed again", tool.Name);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
+                certain = false;
                 logger?.LogWarning(ex, "Could not check the tool {Tool} in the toolchain store, so it is left out", tool.Name);
             }
         }
-        return present;
+        return new ListedTools(present, certain);
     }
 
     /// <inheritdoc cref="IUserToolHost.CheckAsync"/>
     public async Task<bool> CheckUserToolAsync(RunUserTool tool, CancellationToken ct)
     {
         if (_checkedTools.TryGetValue(tool.Install, out var at) && time.GetUtcNow() - at < TimeSpan.FromDays(1)) return true;
-        // Looked at before it is mounted: a pod whose subPath is not there never starts.
-        await engine.PrepareZoneAsync(tool.Mount, ct);
-        var installer = new ToolInstaller(tool.Mount, null, RunToolStore.InstallerEnvironment(tool.Mount.MountPath, true));
-        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
-        var result = await runInInstaller(installer, [.. ScriptFromStdin, "usertool", "check"], script, ct);
-        if (result.ExitCode == RunToolStore.ZoneEmpty) return false;
-        if (!result.Success)
-            throw new InvalidOperationException($"could not check the tool {tool.Name}: {LogTail(result.StdErr)}");
+        if (_failedChecks.TryGetValue(tool.Install, out var failed) && time.GetUtcNow() - failed < FailedCheckLife)
+            throw new InvalidOperationException($"could not check the tool {tool.Name} a moment ago");
+        try
+        {
+            // Looked at before it is mounted: a pod whose subPath is not there never starts.
+            await engine.PrepareZoneAsync(tool.Mount, ct);
+            var installer = new ToolInstaller(tool.Mount, null, RunToolStore.InstallerEnvironment(tool.Mount.MountPath, true));
+            using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
+            var result = await runInInstaller(installer, [.. ScriptFromStdin, "usertool", "check"], script, ct);
+            if (result.ExitCode == RunToolStore.ZoneEmpty) return false;
+            if (!result.Success)
+                throw new InvalidOperationException($"could not check the tool {tool.Name}: {LogTail(result.StdErr)}");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            _failedChecks[tool.Install] = time.GetUtcNow();
+            throw;
+        }
+        _failedChecks.TryRemove(tool.Install, out _);
         _checkedTools[tool.Install] = time.GetUtcNow();
         return true;
     }
@@ -194,6 +222,7 @@ internal sealed class ToolchainStore(
         var scope = $"tool-{request.ToolId:N}";
         var installed = false;
         var log = "";
+        IReadOnlyList<string> refused = [];
         try
         {
             using var limit = new CancellationTokenSource(UserToolInstallLimit, time);
@@ -221,15 +250,14 @@ internal sealed class ToolchainStore(
 
                 refusals?.Begin(scope);
                 RunHostOutput result;
-                IReadOnlyList<string> refused;
                 try
                 {
-                    result = await runInInstaller(new ToolInstaller(zone, shared, environment),
+                    result = await runInInstaller(new ToolInstaller(zone, shared, environment) { KeepsEndOfLog = true },
                         [.. ScriptFromStdin, "usertool", .. byName ? new[] { "mise", spec! } : ["script"]], script, both.Token);
-                    refused = refusals?.Refused(scope) ?? [];
                 }
                 finally
                 {
+                    refused = refusals?.Refused(scope) ?? [];
                     refusals?.End(scope);
                 }
 
@@ -238,8 +266,7 @@ internal sealed class ToolchainStore(
                     return new UserToolResult(UserToolOutcome.NothingNewer, Log: log);
                 if (!result.Success || RunToolStore.ParseUserTool(result.StdOut, zone.MountPath) is not { } made)
                 {
-                    var why = result.StdErr.Trim().Split('\n')[^1];
-                    return Failed(why.Length > 0 ? Redact(why) : $"the installer ended with exit code {result.ExitCode}", refused);
+                    return Failed(Reason(result.StdErr) ?? $"the installer ended with exit code {result.ExitCode}");
                 }
 
                 installed = true;
@@ -248,12 +275,12 @@ internal sealed class ToolchainStore(
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
             {
-                return Failed($"the install did not finish within {UserToolInstallLimit.TotalMinutes:0} minutes", refusals?.Refused(scope) ?? []);
+                return Failed($"the install did not finish within {UserToolInstallLimit.TotalMinutes:0} minutes");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger?.LogWarning(ex, "The install of the tool {Tool} could not be run", request.Name);
-                return Failed(Redact(ex.Message), []);
+                return Failed(Redact(ex.Message));
             }
         }
         finally
@@ -261,7 +288,7 @@ internal sealed class ToolchainStore(
             if (!installed) await TryDeleteZoneAsync(zone, CancellationToken.None);
         }
 
-        UserToolResult Failed(string why, IReadOnlyList<string> refused)
+        UserToolResult Failed(string why)
             => new(UserToolOutcome.Failed, Error: refused.Count == 0 ? why
                 : $"{why}\nThe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network.", Log: log);
     }
@@ -274,7 +301,7 @@ internal sealed class ToolchainStore(
             var agents = await AgentsZoneAsync("A listed tool", [RunToolStore.AgentNodeArgument], ct);
             return (new RunToolMount(RunToolZone.Agents), string.Join(':', (agents.Fallback ?? []).Append(RunToolEnvironment.ImagePath)));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "A listed tool is installed without the agents' Node, which an npm package needs");
             return (null, null);
@@ -282,10 +309,28 @@ internal sealed class ToolchainStore(
     }
 
     // The end of an installer's log, without the egress proxy's credential, which a failed download prints in its URL.
+    // Redacted before it is cut: a cut inside the URL would leave a credential the pattern no longer knows.
     private static string LogTail(string stderr)
     {
-        var tail = string.Join('\n', stderr.Trim().Split('\n').TakeLast(40));
-        return Redact(tail.Length > 4000 ? tail[^4000..] : tail);
+        var tail = Redact(string.Join('\n', stderr.Trim().Split('\n').TakeLast(40)));
+        if (tail.Length <= 4000) return tail;
+        var from = tail.Length - 4000;
+        return tail[(char.IsLowSurrogate(tail[from]) ? from + 1 : from)..];
+    }
+
+    // The line of a failed install's log that says why: not what mise and the script add after it.
+    private static string? Reason(string stderr)
+    {
+        var lines = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l != "…truncated"
+                && !l.StartsWith("mise ERROR Run with ", StringComparison.Ordinal)
+                && !l.StartsWith("mise ERROR Version:", StringComparison.Ordinal))
+            .ToList();
+        if (lines.Count == 0) return null;
+        var why = lines[^1];
+        if (lines.Count > 1 && why.StartsWith("the install script failed ", StringComparison.Ordinal))
+            why = $"{why}: {lines[^2]}";
+        return Redact(why);
     }
 
     private static string Redact(string text) => Regex.Replace(text, @"(?<=://)[^/\s@'""]+@", "***@");

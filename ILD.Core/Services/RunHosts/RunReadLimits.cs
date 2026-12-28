@@ -177,6 +177,59 @@ public sealed class OutputCappedRunProcess : IRunProcess
 }
 
 /// <summary>A write-only stream that keeps the first <c>cap</c> bytes and discards the rest, without failing the writer: for what is only read by a person.</summary>
+/// <summary>Keeps the last <paramref name="cap"/> bytes written, from the start of a line once earlier ones were dropped.</summary>
+internal sealed class TailWriteStream(int cap) : Stream
+{
+    private readonly MemoryStream _kept = new();
+
+    public bool Truncated => _dropped || _kept.Length > cap;
+
+    private bool _dropped;
+
+    public byte[] ToArray()
+    {
+        var all = _kept.ToArray();
+        if (!Truncated) return all;
+        var from = Math.Max(0, all.Length - cap);
+        var line = Array.IndexOf(all, (byte)'\n', from);
+        return all[(line < 0 ? all.Length : line + 1)..];
+    }
+
+    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        _kept.Write(buffer);
+        if (_kept.Length <= 2L * cap) return;
+        var last = _kept.ToArray().AsSpan()[^cap..];
+        _kept.SetLength(0);
+        _kept.Write(last);
+        _dropped = true;
+    }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        Write(buffer.AsSpan(offset, count));
+        return Task.CompletedTask;
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Write(buffer.Span);
+        return ValueTask.CompletedTask;
+    }
+
+    public override void Flush() { }
+    public override bool CanRead => false;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+}
+
 internal sealed class TruncatingWriteStream(Stream inner, long cap) : Stream
 {
     private long _written;

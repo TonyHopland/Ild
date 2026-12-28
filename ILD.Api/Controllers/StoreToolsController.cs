@@ -140,7 +140,6 @@ public sealed partial class StoreToolsController(IUserToolStore tools, UserToolS
         version = t.Version,
         error = t.Error,
         log = t.Log,
-        checkedAt = t.CheckedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : (DateTime?)null,
         path = $"{RunToolStore.UserToolsRoot}/{t.Name}/current",
     };
 

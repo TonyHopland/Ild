@@ -3273,7 +3273,10 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             if (!e.Command.Contains("usertool")) { await inner(e); return; }
             await e.ReadStdinToEndAsync();
             binds = BindsOf(_api.Container(e.Container)!).ToList();
-            await e.WriteStderrAsync("curl: (22) through http://installer:secret@ild.example:3128 failed\n");
+            // More than ILD keeps of a command's stderr, and then why, followed by what mise adds after it.
+            await e.WriteStderrAsync(string.Concat(Enumerable.Repeat("downloading\n", 8_000))
+                + "curl: (22) through http://installer:secret@ild.example:3128 failed\n"
+                + "mise ERROR Version: 1\nmise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n");
             await e.ExitAsync(22);
         };
 
@@ -3281,6 +3284,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Equal(UserToolOutcome.Failed, result.Outcome);
         Assert.DoesNotContain("secret", result.Log + result.Error);
+        Assert.Equal("curl: (22) through http://***@ild.example:3128 failed", result.Error);
+        Assert.EndsWith("for more information", result.Log);
         var volume = binds[0].Split(':')[0];
         Assert.StartsWith("ild-tools-user-", volume);
         // Also where the image has a folder of the runner's, so that the new volume is the runner's.
@@ -3312,7 +3317,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var tools = new List<RunUserTool>();
         using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
         AnswerInstaller(AgentNodeLine, ClaudeLine);
-        var folder = await host.CreateChatFolderAsync(Guid.NewGuid(), _scratch, ct);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
         var work = host.HoldChat(folder);
         tools.Add(Listed("terraform"));
 
@@ -3320,8 +3326,48 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.DoesNotContain(BindsOf(_api.Container(ChatContainer)!), b => b.Contains("ild-user-tools", StringComparison.Ordinal));
 
         work.Dispose();
-        await host.CreateChatFolderAsync(Guid.NewGuid(), _scratch, ct);
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat), ct);
         Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+    }
+
+    [Fact]
+    public async Task A_chat_launch_in_mode_off_after_the_list_changed_has_the_direct_route_in_the_new_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
+        tools.Add(Listed("terraform"));
+
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat, networkMode: NetworkMode.Off), ct);
+
+        Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+        Assert.Contains(host.OpenNetworkName(new ExecOwner(Guid.Empty, Chat: true)), _api.NetworksOf(ChatContainer));
+    }
+
+    [Fact]
+    public async Task A_listed_tool_that_cannot_be_checked_does_not_take_it_from_the_chat_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var terraform = Listed("terraform");
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        using (var first = NewHost(Options(), [Claude], services: Listing(terraform)))
+            await first.CreateChatFolderAsync(Guid.NewGuid(), _scratch, ct);
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("check")) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            await e.ExitAsync(1);
+        };
+
+        // Another ILD process, which has not checked it yet.
+        using var second = NewHost(Options(), [Claude], services: Listing(terraform));
+        await second.ReapIdleChatAsync(ct);
+
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
     }
 
     // -- Refreshing and pruning the store ---------------------------------------------------------------------------------

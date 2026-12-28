@@ -564,7 +564,7 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             // A new pod starts with no direct route, whatever the one before it had.
             await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(RunNames.OpenPolicy(ChatPodName), _namespace, cancellationToken: ct));
             await CreateIfMissingAsync(() => _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.ChatPolicy(), _namespace, cancellationToken: ct));
-            var tools = await ChatUserToolsAsync(ct) ?? [];
+            var tools = (await ChatUserToolsAsync(ct)).Present;
             var pod = _manifests.ChatPod(_chatIldAddress, NameServer(), [.. tools.Select(t => t.Mount)]);
             pod.Metadata.Annotations[ChatUserToolsKey] = ChatUserToolsStamp(tools);
             await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(pod, _namespace, cancellationToken: ct));
@@ -651,7 +651,7 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     async Task<bool> IChatEngine.IsOutdatedAsync(CancellationToken ct)
     {
         if (!_options.UsesToolStore || await ChatPodStateAsync(ct) is not { } pod || pod.Metadata.DeletionTimestamp is not null) return false;
-        if (await ChatUserToolsAsync(ct) is not { } tools) return false;
+        if (await ChatUserToolsAsync(ct) is not { Certain: true, Present: var tools }) return false;
         var mounted = pod.Metadata.Annotations is { } annotations && annotations.TryGetValue(ChatUserToolsKey, out var stored) ? stored : "";
         return mounted != ChatUserToolsStamp(tools);
     }

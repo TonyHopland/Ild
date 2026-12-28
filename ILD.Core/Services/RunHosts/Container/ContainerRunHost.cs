@@ -824,7 +824,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     {
         if (!_options.Toolchains) return false;
         var container = await _api.GetAsync($"/containers/{Escaped(ChatName)}/json", ct, HttpStatusCode.NotFound);
-        if (container is null || await ChatUserToolsAsync(ct) is not { } tools) return false;
+        if (container is null || await ChatUserToolsAsync(ct) is not { Certain: true, Present: var tools }) return false;
         return (container["Config"]?["Labels"]?[ChatUserToolsKey]?.GetValue<string>() ?? "") != ChatUserToolsStamp(tools);
     }
 
@@ -853,7 +853,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await TolerateConflictAsync(() => CreateInternalNetworkAsync(ChatName, ChatLabels(), ct));
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(ChatName)}?force=true", null, ct));
         var ild = await IldAddressAsync(ChatName, "the chat container", ct);
-        var tools = await ChatUserToolsAsync(ct) ?? [];
+        var tools = (await ChatUserToolsAsync(ct)).Present;
         await CreateChatContainerAsync(ild, tools, ct);
         await _api.PostAsync($"/containers/{Escaped(ChatName)}/start", null, ct, HttpStatusCode.NotModified);
         await WaitReadyAsync(ChatName, "the chats", ct);

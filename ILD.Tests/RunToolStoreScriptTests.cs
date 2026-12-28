@@ -1674,5 +1674,25 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         _environment = new Dictionary<string, string> { ["ILD_TOOL_INSTALLED"] = "1", ["ILD_TOOL_INSTALLED_VERSION"] = "1.0", ["FAKE_LATEST"] = "1.0" };
         Assert.Equal(RunToolStore.NothingNewer, Run("usertool", "mise", "node@latest").ExitCode);
+
+        // A look that could not be made is not one that found nothing.
+        _environment = new Dictionary<string, string> { ["ILD_TOOL_INSTALLED"] = "1", ["ILD_TOOL_INSTALLED_VERSION"] = "1.0", ["FAKE_LATEST_FAIL"] = "1" };
+        var unchecked_ = Run("usertool", "mise", "node@latest");
+        Assert.True(unchecked_.ExitCode == 1, unchecked_.StdErr);
+        Assert.Contains("could not check what node@latest resolves to now", unchecked_.StdErr);
+    }
+
+    [Fact]
+    public void A_listed_tool_another_ild_looks_at_is_left_by_the_prune_of_one_that_does_not_list_it()
+    {
+        Assert.Equal(0, RunUserScript(InstallsWidget).ExitCode);
+        foreach (var entry in Directory.GetFileSystemEntries(Root, "*", SearchOption.AllDirectories).Where(e => new FileInfo(e).LinkTarget is null))
+            Age(entry, TimeSpan.FromDays(60));
+        Age(Root, TimeSpan.FromDays(60));
+        _environment = new Dictionary<string, string>();
+
+        Assert.Equal(0, Run("usertool", "check").ExitCode);
+        Assert.Equal("", Run("prune", "orphan", "unused-days=30").StdOut.Trim());
+        Assert.Equal(0, Run("usertool", "check").ExitCode);
     }
 }

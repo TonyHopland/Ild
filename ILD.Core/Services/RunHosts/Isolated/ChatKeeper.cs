@@ -117,7 +117,7 @@ internal sealed class ChatKeeper(IChatEngine engine, TimeSpan idleTimeout, TimeP
                 Interlocked.Exchange(ref _removing, 0);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not replace the chat {Noun} with one that has the tools listed now", noun);
         }

@@ -89,7 +89,7 @@ public sealed class UserToolWorker(
                     return true;
                 }, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger.LogWarning(ex, "Could not check the tool {Tool} in the toolchain store", tool.Name);
             }

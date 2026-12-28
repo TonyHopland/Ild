@@ -758,7 +758,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         try
         {
             await ToolchainEngine.StartInstallerAsync(name, id, installer, ct);
-            return await ExecAsync(id, command, stdin, null, ct);
+            return await ExecAsync(id, command, stdin, null, ct, keepStderrEnd: installer.KeepsEndOfLog);
         }
         finally
         {
@@ -1039,6 +1039,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     {
         var owner = holder.ToExecOwner();
         var psi = command.Start;
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         await using var launch = await PrepareLaunchAsync(command, owner, onProxied: () =>
         {
             if (owner.Chat && Probe is { } probe && !probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope))
@@ -1064,6 +1065,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             });
         launch.HandOver();
         return process;
+    }
+
+    // A launch is several execs, over which the chat container keeps its route and staged files: it is replaced, for
+    // other listed tools, only before the first one.
+    private async Task<ChatWork> BeginChatLaunchAsync(ExecOwner owner, CancellationToken ct)
+    {
+        if (!owner.Chat) return ChatWork.None;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        return Chat.Begin();
     }
 
     // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
@@ -1346,6 +1356,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         var hold = await TakeRouteAsync(owner, mode, ct);
         try
         {
@@ -1374,6 +1385,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var owner = holder.ToExecOwner();
 
         // The route as StartCommandAsync takes it, held until the terminal ends.
+        using var chat = await BeginChatLaunchAsync(owner, ct);
         await using var launch = await PrepareLaunchAsync(command, owner, onProxied: null, ct);
         var (environment, readOnce) = (launch.Environment, launch.ReadOnce);
         environment.TryAdd("TERM", "xterm-256color");
@@ -1987,8 +1999,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
 
-    /// <summary>The listed tools a chat container made now mounts; null when they cannot be read.</summary>
-    protected Task<IReadOnlyList<RunUserTool>?> ChatUserToolsAsync(CancellationToken ct) => Toolchains.UserToolsAsync(ct);
+    /// <summary>The listed tools a chat container made now mounts.</summary>
+    protected Task<ListedTools> ChatUserToolsAsync(CancellationToken ct) => Toolchains.UserToolsAsync(ct);
 
     /// <summary>What a chat container records about the listed tools it mounts, to tell when it mounts others than one made now would.</summary>
     protected const string ChatUserToolsKey = "ild.chat-tools";
@@ -2064,8 +2076,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private async Task<IExecStream> OpenExecAsync(
         ExecOwner owner, IReadOnlyList<string> command, IReadOnlyDictionary<string, string>? environment, bool stdin, bool tty, CancellationToken ct)
     {
-        // Looked at before this work counts as open: a chat container made with other listed tools is replaced only when nothing runs in it.
-        if (owner.Chat) await Chat.RemoveIfOutdatedAsync(ct);
         // Counted before the stream is opened, since opening it is what makes the chat container when it is missing.
         ChatWork? work = owner.Chat ? Chat.Begin() : null;
         try
@@ -2283,12 +2293,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// the output when given, otherwise it is collected as text.
     /// </summary>
     private async Task<RunHostOutput> ExecAsync(
-        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null)
+        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null, bool keepStderrEnd = false)
     {
         using var exec = await OpenExecAsync(owner, command, environment: null, stdin is not null, tty: false, ct);
         using var collected = new MemoryStream();
         using var errors = new MemoryStream();
-        using var errorsKept = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsStart = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsEnd = new TailWriteStream(StderrKeptBytes);
+        Stream errorsKept = keepStderrEnd ? errorsEnd : errorsStart;
         // Output ILD keeps stops at the limit: the command is stopped there, not read to its end and cut afterwards.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var output = Drain(exec.Stdout, stdout ?? new CappedWriteStream(collected, collectedLimit ?? ReadLimits.MaxOutputBytes), stop);
@@ -2321,9 +2333,11 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             await output;
             throw;
         }
-        var stderr = Encoding.UTF8.GetString(errors.ToArray());
-        if (errorsKept.Truncated)
+        var stderr = Encoding.UTF8.GetString(keepStderrEnd ? errorsEnd.ToArray() : errors.ToArray());
+        if (errorsStart.Truncated)
             stderr += "\n…truncated\n";
+        if (errorsEnd.Truncated)
+            stderr = "…truncated\n" + stderr;
         if (status is null)
             stderr += $"the connection to the run's {Noun} ended before the command did\n";
         return new RunHostOutput(status ?? ExecRunProcess.ConnectionLostExitCode, Encoding.UTF8.GetString(collected.ToArray()), stderr);

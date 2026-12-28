@@ -2027,7 +2027,7 @@ export interface NetworkLogEntry {
   timestamp: string;
   decision: NetworkDecision;
   aiProviderId: string | null;
-  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`) whose installer made the connection. */
+  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`, `tool-<id>`) whose installer made the connection. */
   installer?: string | null;
   /** Why ILD refused it when the lists were not the reason: `loopback` or `protected: <name>`. */
   reason?: string | null;
@@ -2404,7 +2404,6 @@ export interface StoreTool {
   version: string | null;
   error: string | null;
   log: string | null;
-  checkedAt: string | null;
   /** Where the tool is in a run or chat, the same for every version. */
   path: string;
 }

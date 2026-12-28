@@ -233,7 +233,7 @@ public static class RunToolStore
     public static string PruneScript(IReadOnlyList<string> keep)
         => Assigned("ILD_KEEP", string.Join('\n', keep)) + InstallScript;
 
-    /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for the zone of a repository ILD no longer has, <c>zones</c> for every repository's at once.</summary>
+    /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for a zone of its own this ILD no longer lists (a removed repository's, or a listed tool's install), <c>zones</c> for every such zone at once.</summary>
     public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null)
         =>
         [
@@ -450,8 +450,8 @@ public static class RunToolStore
             | length > 0 and (.[0] <= $now - $days * 86400)' > /dev/null 2>&1
         }
 
-        # Prints the version a loose spec resolves to now when that is newer than $2 and may be adopted; nothing otherwise, with a
-        # warning where it could not be told.
+        # Prints the version a loose spec resolves to now when that is newer than $2 and may be adopted; nothing otherwise.
+        # Fails, with a warning, where it could not be told.
         newer_version() {
           local spec="$1" current="$2" latest
           # A Rust channel (stable, beta, nightly) answers its own name, not a version, so there is nothing to compare: it keeps its
@@ -465,10 +465,12 @@ public static class RunToolStore
           if [ "$days" -gt 0 ]; then age=(--minimum-release-age "${days}d"); fi
           if ! latest="$(timeout 60 mise latest "${age[@]}" "$spec")"; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+            return 1
           elif [ -z "$latest" ] && [ "$days" -gt 0 ]; then
             :
           elif [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+            return 1
           elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
             if [ "$days" -gt 0 ] && ! old_enough "$spec" "$latest" "$days"; then
               echo "ild: $latest of $spec has no release date ILD can read, or is younger than $days days; keeping $current" >&2
@@ -486,7 +488,7 @@ public static class RunToolStore
         refresh_tool() {
           local spec="$1" m="$2" current latest installed
           current="$(jq -r '.version' "$m")"
-          latest="$(newer_version "$spec" "$current")"
+          latest="$(newer_version "$spec" "$current")" || latest=""
           if [ -n "$latest" ]; then
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
             set +e
@@ -832,7 +834,7 @@ public static class RunToolStore
           find "$zone" -mindepth 1 -maxdepth 1 ! -type d -delete
         }
 
-        # The zone of a repository ILD no longer has and no container mounts, which nothing has asked for in the unused period:
+        # The zone of a repository or listed tool's install ILD no longer has and no container mounts, which nothing has asked for in the unused period:
         # emptied, and said so, for ILD to delete its volume (which fails while an installer has it mounted).
         prune_orphan_zone() {
           local zone="$1" unused_days="$2"
@@ -842,8 +844,8 @@ public static class RunToolStore
           if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
         }
 
-        # Every repository zone, when the claim is mounted at its repo-tools folder: one not named live (a repository ILD no longer
-        # has, that no pod mounts) and not asked for in the unused period is emptied and removed; the others are only listed, for
+        # Every repository zone, or listed tool's, when the claim is mounted at its repo-tools or user-tools folder: one not named live
+        # (ILD no longer has it, and no pod mounts it) and not asked for in the unused period is emptied and removed; the others are only listed, for
         # ILD to prune each through a mount of its own, as a run has it.
         prune_zones() {
           local top="$1" unused_days="$2" d name; shift 2
@@ -895,7 +897,7 @@ public static class RunToolStore
           local spec="$1" install="$1" m="$root/tool.json" latest real
           if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then
             if is_exact "$spec"; then exit 200; fi
-            latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")"
+            latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1
             [ -n "$latest" ] || exit 200
             install="${spec%@*}@$latest"
           fi
