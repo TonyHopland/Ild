@@ -1,6 +1,6 @@
 import { chatSession } from "./support/data";
 import { expect, test } from "./support/app";
-import { box, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
+import { box, expectNoSidewaysScroll, expectOnScreen, expectUncovered } from "./support/geometry";
 
 test.describe("AI providers and their agents", () => {
   test("a second agent with another model is chosen for a new chat", async ({ server, page }) => {
@@ -65,6 +65,21 @@ test.describe("AI providers and their agents", () => {
       await expectOnScreen(page, card.getByRole("button"), { scrolled: true });
       await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
 
+      for (const owner of [
+        `provider ${server.providers[0].name}`,
+        "agent A second agent with a rather long name",
+      ]) {
+        const more = card.getByRole("button", { name: `More actions for ${owner}` });
+        await more.click();
+        const menu = page.getByRole("menu");
+        const items = menu.getByRole("menuitem");
+        await expectOnScreen(page, menu);
+        await expectUncovered(items);
+        await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+      }
+
       await card.getByRole("button", { name: "+ Add agent" }).click();
       const settings = page.getByRole("group", { name: "Settings (JSON)" });
       const toggle = settings.getByRole("button");
@@ -78,6 +93,48 @@ test.describe("AI providers and their agents", () => {
       await expectNoSidewaysScroll(page, page.locator(".modal-content"));
     },
   );
+
+  test("an open menu low on a narrow desktop lies over the chat button", async ({
+    server,
+    page,
+  }) => {
+    server.agents.push(
+      ...[2, 3, 4, 5, 6].map((n) => ({
+        ...server.agents[0],
+        id: `agent-${n}`,
+        name: `Agent ${n}`,
+        isDefault: false,
+      })),
+    );
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.goto("/settings/ai-providers");
+
+    const more = page.getByRole("button", { name: "More actions for agent Agent 3" });
+    await more.evaluate((button) => {
+      const main = button.closest(".app-main")!;
+      main.scrollTop +=
+        button.getBoundingClientRect().bottom - (main.getBoundingClientRect().bottom - 170);
+    });
+    await more.click();
+
+    const remove = page.getByRole("menuitem", { name: "Delete" });
+    const chat = await box(page.getByRole("button", { name: "Open chat" }));
+    const item = await box(remove);
+    const overlap = {
+      left: Math.max(item.x, chat.x),
+      right: Math.min(item.x + item.width, chat.x + chat.width),
+      top: Math.max(item.y, chat.y),
+      bottom: Math.min(item.y + item.height, chat.y + chat.height),
+    };
+    expect(overlap.right).toBeGreaterThan(overlap.left);
+    expect(overlap.bottom).toBeGreaterThan(overlap.top);
+    const onTop = await remove.evaluate(
+      (element, { left, right, top, bottom }) =>
+        element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+      overlap,
+    );
+    expect(onTop).toBe(true);
+  });
 
   test("the result box follows its content up to its limit", async ({ page }) => {
     await page.goto("/settings/ai-providers");

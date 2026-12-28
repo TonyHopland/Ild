@@ -21,6 +21,7 @@ import AgentForm from "./AgentForm";
 import MoveAgentModal from "./MoveAgentModal";
 import ConfigureInCli from "./ConfigureInCli";
 import ConfirmModal from "../../components/ConfirmModal";
+import MenuButton from "../../components/MenuButton";
 import { adapterFor, isAntigravity } from "./adapters";
 
 const CREDENTIAL_PATH_LABELS: Record<CredentialPath, string> = {
@@ -216,11 +217,10 @@ export default function AiProviders() {
           );
           const providerBlocked =
             own.length > 0
-              ? "move or delete its agents first."
+              ? "Move or delete its agents first"
               : provider.inUse
-                ? "a run or chat turn is still using it."
-                : null;
-          const providerWhy = `why-provider-${provider.id}`;
+                ? "A run or chat turn is using it"
+                : undefined;
           return (
             <section key={provider.id} className="provider-card" aria-label={provider.name}>
               <div className="provider-card-header">
@@ -229,12 +229,6 @@ export default function AiProviders() {
                   <span className="provider-type">{provider.type}</span>
                 </div>
                 <div className="repo-actions">
-                  <button
-                    className="btn btn-secondary btn-small"
-                    onClick={() => setProviderForm({ provider })}
-                  >
-                    Edit
-                  </button>
                   {adapterFor(adapters, provider.type)?.canSignIn && (
                     <button
                       className="btn btn-secondary btn-small"
@@ -246,6 +240,12 @@ export default function AiProviders() {
                   )}
                   <button
                     className="btn btn-secondary btn-small"
+                    onClick={() => setProviderForm({ provider })}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-small"
                     onClick={() =>
                       setConfiguring({ kind: "provider", id: provider.id, name: provider.name })
                     }
@@ -253,20 +253,21 @@ export default function AiProviders() {
                   >
                     Configure in CLI
                   </button>
-                  <button
-                    className="btn btn-danger btn-small"
-                    disabled={providerBlocked !== null}
-                    aria-describedby={providerBlocked ? providerWhy : undefined}
-                    onClick={() => askToDeleteProvider(provider)}
-                  >
-                    Delete
-                  </button>
+                  <MenuButton
+                    label={`More actions for provider ${provider.name}`}
+                    placement="auto"
+                    small
+                    items={[
+                      {
+                        id: "delete",
+                        label: "Delete",
+                        danger: true,
+                        blockedReason: providerBlocked,
+                        onSelect: () => askToDeleteProvider(provider),
+                      },
+                    ]}
+                  />
                 </div>
-                {providerBlocked && (
-                  <div className="ap-why" id={providerWhy}>
-                    Delete: {providerBlocked}
-                  </div>
-                )}
               </div>
               <div className="provider-facts">
                 {provider.baseUrl && (
@@ -332,28 +333,6 @@ export default function AiProviders() {
               ) : (
                 <div className="provider-repos">
                   {own.map((agent) => {
-                    const why = `why-agent-${agent.id}`;
-                    const reasons = [
-                      {
-                        action: "Set as default",
-                        reason: agent.isDefault ? "this agent is the default." : null,
-                      },
-                      {
-                        action: "Move",
-                        reason: canMove ? null : `there is no other ${typeName} provider.`,
-                      },
-                      {
-                        action: "Delete",
-                        reason: agent.isDefault
-                          ? "choose another default first."
-                          : agent.inUse
-                            ? "a run or chat turn is using it."
-                            : null,
-                      },
-                    ];
-                    const [defaultBlocked, moveBlocked, deleteBlocked] = reasons.map((r, i) =>
-                      r.reason ? `${why}-${i}` : undefined,
-                    );
                     return (
                       <div key={agent.id} className="repo-row" role="group" aria-label={agent.name}>
                         <div className="repo-row-line">
@@ -383,20 +362,6 @@ export default function AiProviders() {
                           <div className="repo-actions">
                             <button
                               className="btn btn-secondary btn-small"
-                              disabled={!!defaultBlocked}
-                              aria-describedby={defaultBlocked}
-                              onClick={() =>
-                                void act(
-                                  () => aiAgentService.setDefault(agent.id),
-                                  "Setting the default agent failed.",
-                                )
-                              }
-                              title="AI nodes without a matching tag run on the default agent"
-                            >
-                              Set as default
-                            </button>
-                            <button
-                              className="btn btn-secondary btn-small"
                               onClick={() => setAgentForm({ provider, agent, agents })}
                             >
                               Edit
@@ -410,44 +375,55 @@ export default function AiProviders() {
                             >
                               Configure in CLI
                             </button>
-                            <button
-                              className="btn btn-secondary btn-small"
-                              disabled={!!moveBlocked}
-                              aria-describedby={moveBlocked}
-                              onClick={() =>
-                                setMoving({
-                                  agent,
-                                  targets: providers.filter(
-                                    (p) =>
-                                      p.id !== agent.aiProviderId &&
-                                      p.type.toLowerCase() === agent.providerType.toLowerCase(),
-                                  ),
-                                })
-                              }
-                            >
-                              Move
-                            </button>
-                            <button
-                              className="btn btn-danger btn-small"
-                              disabled={!!deleteBlocked}
-                              aria-describedby={deleteBlocked}
-                              onClick={() => void askToDeleteAgent(agent)}
-                            >
-                              Delete
-                            </button>
+                            <MenuButton
+                              label={`More actions for agent ${agent.name}`}
+                              placement="auto"
+                              small
+                              items={[
+                                {
+                                  id: "set-default",
+                                  label: "Set as default",
+                                  blockedReason: agent.isDefault
+                                    ? "Already the default"
+                                    : undefined,
+                                  title: "AI nodes without a matching tag run on the default agent",
+                                  onSelect: () =>
+                                    void act(
+                                      () => aiAgentService.setDefault(agent.id),
+                                      "Setting the default agent failed.",
+                                    ),
+                                },
+                                {
+                                  id: "move",
+                                  label: "Move",
+                                  blockedReason: canMove
+                                    ? undefined
+                                    : `No other ${typeName} provider`,
+                                  onSelect: () =>
+                                    setMoving({
+                                      agent,
+                                      targets: providers.filter(
+                                        (p) =>
+                                          p.id !== agent.aiProviderId &&
+                                          p.type.toLowerCase() === agent.providerType.toLowerCase(),
+                                      ),
+                                    }),
+                                },
+                                {
+                                  id: "delete",
+                                  label: "Delete",
+                                  danger: true,
+                                  separated: true,
+                                  blockedReason: agent.isDefault
+                                    ? "Set another default first"
+                                    : agent.inUse
+                                      ? "A run or chat turn is using it"
+                                      : undefined,
+                                  onSelect: () => void askToDeleteAgent(agent),
+                                },
+                              ]}
+                            />
                           </div>
-                          {reasons.some((r) => r.reason) && (
-                            <div className="ap-why">
-                              {reasons.map(
-                                (r, i) =>
-                                  r.reason && (
-                                    <span key={r.action} id={`${why}-${i}`}>
-                                      {r.action}: {r.reason}
-                                    </span>
-                                  ),
-                              )}
-                            </div>
-                          )}
                         </div>
                       </div>
                     );
@@ -685,23 +661,21 @@ export default function AiProviders() {
           gap: 0.5rem;
         }
 
+        /* A card that clips its content would cut off a row's open menu. */
+        .provider-list .provider-card {
+          overflow: visible;
+        }
+
         .provider-list .repo-row-line {
           grid-template-columns: 1fr auto;
-          row-gap: 0.35rem;
         }
 
         .provider-list .repo-actions {
           flex-wrap: wrap;
         }
 
-        /* A row of its own, so a reason never moves the buttons it is about. */
+        /* A launch problem, or a stored setting that is not used. */
         .provider-list .ap-why {
-          grid-column: 1 / -1;
-          flex-basis: 100%;
-          display: flex;
-          flex-wrap: wrap;
-          justify-content: flex-end;
-          gap: 0 0.75rem;
           font-size: 0.7rem;
           color: #a0a0b0;
         }
@@ -709,7 +683,6 @@ export default function AiProviders() {
         /* A problem of the whole provider is inset like the facts above it. */
         .provider-list .provider-card > .ap-why {
           padding: 0 1.25rem 0.75rem;
-          justify-content: flex-start;
           overflow-wrap: anywhere;
         }
 
@@ -726,10 +699,6 @@ export default function AiProviders() {
           /* Beside a short name only, the buttons would move from card to card. */
           .provider-list .provider-card-header .repo-actions {
             flex-basis: 100%;
-          }
-
-          .provider-list .ap-why {
-            justify-content: flex-start;
           }
 
           .provider-list .provider-facts {

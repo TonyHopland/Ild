@@ -101,6 +101,14 @@ function serve(override?: Override) {
 
 const row = async (name: string) => within(await screen.findByRole("group", { name }));
 
+async function setAsDefault(agent: string) {
+  fireEvent.click(
+    (await row(agent)).getByRole("button", { name: `More actions for agent ${agent}` }),
+  );
+  const menu = screen.getByRole("menu", { name: `More actions for agent ${agent}` });
+  return within(menu).getByRole("menuitem", { name: "Set as default" });
+}
+
 const setting = (name: string) => within(screen.getByRole("group", { name }));
 
 async function openNewAgent() {
@@ -126,13 +134,11 @@ describe("agents on the AI Providers page", () => {
     expect((await row("Sonnet")).getByText("sonnet")).toBeTruthy();
   });
 
-  test("the default agent shows Set as default disabled, and another can be made it", async () => {
+  test("Set as default is blocked for the default agent, and another can be made it", async () => {
     const { writes } = serve();
 
-    const button = async (name: string) =>
-      (await row(name)).getByRole("button", { name: "Set as default" }) as HTMLButtonElement;
-    expect((await button("Opus")).disabled).toBe(true);
-    fireEvent.click(await button("Sonnet"));
+    expect((await setAsDefault("Opus")).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(await setAsDefault("Sonnet"));
 
     await waitFor(() => expect(writes("POST", "/aiagents/a-2/set-default")).toHaveLength(1));
   });
@@ -316,7 +322,7 @@ describe("agents on the AI Providers page", () => {
   test("a refused Set as default shows why", async () => {
     serve(refusing({ error: "Another agent was made the default." }));
 
-    fireEvent.click((await row("Sonnet")).getByRole("button", { name: "Set as default" }));
+    fireEvent.click(await setAsDefault("Sonnet"));
 
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Another agent was made the default.",
