@@ -34,6 +34,23 @@ export const Pending: Story = {};
 /** As on the Needs you page: the answers carry the number of their key. */
 export const Numbered: Story = { args: { shortcuts: true } };
 
+/** The number key of Approve on a merge request asks first. */
+export const ConfirmingAMergeByKey: Story = {
+  args: {
+    shortcuts: true,
+    request: makeRequest({
+      kind: "merge",
+      payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.keyboard("1");
+    const dialog = await within(canvasElement).findByRole("dialog", { name: "Confirm Approve" });
+    await expect(within(dialog).getByRole("button", { name: "Approve" })).toHaveFocus();
+    await expect(requestService.approve).not.toHaveBeenCalled();
+  },
+};
+
 export const Approved: Story = {
   args: {
     request: {

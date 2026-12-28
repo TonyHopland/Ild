@@ -206,6 +206,7 @@ export default function RequestCard({
         }
         reject={(reason) => requestService.reject(request.id, reason)}
         approveLabel={slot.approveLabel}
+        keyConfirm={slot.keyConfirm}
         rejectConfirm={slot.rejectConfirm}
         rejectPlaceholder={slot.rejectPlaceholder}
         extraActions={

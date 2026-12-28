@@ -28,6 +28,8 @@ export interface RequestSlot {
   rejectConfirm?: string;
   /** The placeholder of the Reject reason, when the kind does not take a reason why not. */
   rejectPlaceholder?: string;
+  /** What Approve's number key asks to be confirmed with; without it the key approves at once. */
+  keyConfirm?: string;
   /** More actions beside Approve and Reject. */
   extraActions?: React.ReactNode;
   /** What an approved request came to, shown with who decided. */
@@ -539,7 +541,10 @@ export function slotOf(
         rejectPlaceholder: "What should be fixed?",
       };
     case "merge":
-      return { content: <MergeContent request={request} /> };
+      return {
+        content: <MergeContent request={request} />,
+        keyConfirm: "The pull request is merged as soon as you confirm.",
+      };
     case "prComment":
       return { content: <PrCommentContent request={request} /> };
     case "createWorkItem":

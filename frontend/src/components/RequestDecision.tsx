@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNumberShortcuts } from "../hooks/useNumberShortcuts";
+import Icon from "./Icon";
 import { confirmToneOf, outputLabel } from "./feedbackAnswers";
 import ShortcutMark from "./ShortcutMark";
 import type { RequestDraft } from "./requestDrafts";
@@ -23,6 +24,8 @@ interface RequestDecisionProps {
   onSettled: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
   /** What the approve button says. */
   approveLabel?: string;
+  /** What Approve's number key asks to be confirmed with, after its name; a click approves at once. */
+  keyConfirm?: string;
   /** What Reject asks to be confirmed with, after its name. */
   rejectConfirm?: string;
   /** What the reason box says before anything is typed. */
@@ -78,6 +81,7 @@ export default function RequestDecision({
   reject,
   onSettled,
   approveLabel = APPROVE,
+  keyConfirm,
   rejectConfirm = "It is not done, and whoever asked is told.",
   rejectPlaceholder = "Why not? (optional)",
   extraActions,
@@ -118,6 +122,23 @@ export default function RequestDecision({
     focusConfirm.current = false;
     confirmRef.current?.focus();
   }, [rejectOpen]);
+
+  const approveConfirmRef = useRef<HTMLButtonElement>(null);
+  const [approveAsked, setApproveAsked] = useState(false);
+  const confirmingApprove = pending && approveAsked;
+  // Enter confirms at once, and Escape cancels this alone, before a dialog around it sees the key.
+  useEffect(() => {
+    if (!confirmingApprove) return;
+    approveConfirmRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      setApproveAsked(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirmingApprove]);
 
   const handleApprove = async (approve: () => Promise<unknown>) => {
     setApproveBusy(true);
@@ -166,9 +187,17 @@ export default function RequestDecision({
     changeDraft({ rejectOpen: true });
   };
 
+  const confirmApprove = () => {
+    if (!approve || decisionBusy) return;
+    setApproveAsked(false);
+    void handleApprove(approve);
+  };
+
   // In the order shown, which is the order their keys count in.
   const answers = [
-    ...(pending && approve ? [() => void handleApprove(approve)] : []),
+    ...(pending && approve
+      ? [keyConfirm ? () => setApproveAsked(true) : () => void handleApprove(approve)]
+      : []),
     ...(pending && !rejectOpen ? [openReject] : []),
   ];
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -180,7 +209,7 @@ export default function RequestDecision({
 
   return (
     <>
-      {(pending || extra) && (
+      {!confirmingApprove && (pending || extra) && (
         <div ref={actionsRef} className="proposal-actions">
           {extraActionsPlacement === "first" && extra}
           {pending && approve && (
@@ -208,6 +237,37 @@ export default function RequestDecision({
             </button>
           )}
           {extraActionsPlacement === "last" && extra}
+        </div>
+      )}
+      {confirmingApprove && (
+        <div className="feedback-confirm" role="dialog" aria-label={`Confirm ${approveLabel}`}>
+          <p className="feedback-confirm-text">
+            <Icon name="alert" />
+            <strong>{approveLabel}?</strong> {keyConfirm}
+          </p>
+          <div className="proposal-actions">
+            <button
+              ref={approveConfirmRef}
+              type="button"
+              className={`btn ${confirmToneOf("OnSuccess")} btn-sm`}
+              // Enter confirms once; a held-down Enter does not.
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                if (!e.repeat) confirmApprove();
+              }}
+              onClick={confirmApprove}
+            >
+              {approveLabel}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setApproveAsked(false)}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
       {pending && rejectOpen && (
