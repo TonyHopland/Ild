@@ -176,7 +176,6 @@ public sealed class OutputCappedRunProcess : IRunProcess
     public void Dispose() => _inner.Dispose();
 }
 
-/// <summary>A write-only stream that keeps the first <c>cap</c> bytes and discards the rest, without failing the writer: for what is only read by a person.</summary>
 /// <summary>Keeps the last <paramref name="cap"/> bytes written, from the start of a line once earlier ones were dropped.</summary>
 internal sealed class TailWriteStream(int cap) : Stream
 {
@@ -230,6 +229,7 @@ internal sealed class TailWriteStream(int cap) : Stream
     public override void SetLength(long value) => throw new NotSupportedException();
 }
 
+/// <summary>A write-only stream that keeps the first <c>cap</c> bytes and discards the rest, without failing the writer: for what is only read by a person.</summary>
 internal sealed class TruncatingWriteStream(Stream inner, long cap) : Stream
 {
     private long _written;

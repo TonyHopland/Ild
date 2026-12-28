@@ -3264,7 +3264,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     public async Task A_listed_tool_is_installed_with_only_its_own_new_zone_writable_and_a_failed_install_removes_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var host = NewHost(Options(), [Claude]);
+        var refusals = new InstallerRefusals();
+        var tool = Guid.NewGuid();
+        using var host = NewHost(Options(), [Claude], services: new() { Refusals = refusals });
         AnswerInstaller(AgentNodeLine);
         var inner = _api.OnExec;
         List<string> binds = [];
@@ -3273,6 +3275,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             if (!e.Command.Contains("usertool")) { await inner(e); return; }
             await e.ReadStdinToEndAsync();
             binds = BindsOf(_api.Container(e.Container)!).ToList();
+            refusals.Note($"tool-{tool:N}", "downloads.example", 443);
             // More than ILD keeps of a command's stderr, and then why, followed by what mise adds after it.
             await e.WriteStderrAsync(string.Concat(Enumerable.Repeat("downloading\n", 8_000))
                 + "curl: (22) through http://installer:secret@ild.example:3128 failed\n"
@@ -3280,11 +3283,12 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             await e.ExitAsync(22);
         };
 
-        var result = await ((IUserToolHost)host).InstallAsync(new UserToolRequest(Guid.NewGuid(), "widget", UserToolKind.ByScript, null, "false", "", false, null), ct);
+        var result = await ((IUserToolHost)host).InstallAsync(new UserToolRequest(tool, "widget", UserToolKind.ByScript, null, "false", "", false, null), ct);
 
         Assert.Equal(UserToolOutcome.Failed, result.Outcome);
         Assert.DoesNotContain("secret", result.Log + result.Error);
-        Assert.Equal("curl: (22) through http://***@ild.example:3128 failed", result.Error);
+        Assert.StartsWith("curl: (22) through http://***@ild.example:3128 failed\n", result.Error);
+        Assert.Contains("refused downloads.example:443; allow these hosts in the Installers scope", result.Error);
         Assert.EndsWith("for more information", result.Log);
         var volume = binds[0].Split(':')[0];
         Assert.StartsWith("ild-tools-user-", volume);
