@@ -3,11 +3,11 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number): the dependent work item (the one that waits).",
+        "description": "Work item id of the dependent work item (the one that waits).",
         "type": "string"
       },
       "dependsOnWorkItemId": {
-        "description": "Work item id (a number): the work item it should wait on. Any existing work item.",
+        "description": "Work item id of the work item it should wait on. Any existing work item.",
         "type": "string"
       }
     },
@@ -145,7 +145,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "commentId": {
@@ -167,7 +167,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "The work item whose linked issue to comment on (its id, a number).",
+        "description": "The work item whose linked issue to comment on.",
         "type": "string"
       },
       "body": {
@@ -184,7 +184,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "body": {
@@ -236,7 +236,7 @@
         "default": ""
       },
       "dependencies": {
-        "description": "Optional list of work item ids (numbers) this item depends on.",
+        "description": "Optional list of work item ids this item depends on.",
         "type": [
           "array",
           "null"
@@ -305,7 +305,7 @@
     "type": "object",
     "properties": {
       "id": {
-        "description": "Work item id (a number). Must have been created by this session.",
+        "description": "Work item id. Must have been created by this session.",
         "type": "string"
       }
     },
@@ -317,7 +317,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id, as it appears on get_workitem (its id, a number).",
+        "description": "Work item id, as it appears on get_workitem.",
         "type": "string"
       },
       "attachmentId": {
@@ -427,7 +427,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context or the CI failure reason.",
+        "description": "Work item id (from the Chat Context, or the CI failure reason).",
         "type": "string"
       },
       "checkId": {
@@ -485,7 +485,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number) whose linked issue to read. Leave empty when passing issueUrl.",
+        "description": "A work item id whose linked issue to read. Leave empty when passing issueUrl.",
         "type": [
           "string",
           "null"
@@ -575,7 +575,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number). Optional: also return what each action on this work item means for you.",
+        "description": "Optional work item id: also return what each action on this work item means for you.",
         "type": [
           "string",
           "null"
@@ -588,7 +588,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context or the reason text that pointed here.",
+        "description": "Work item id (from the Chat Context, or the reason text that pointed here).",
         "type": "string"
       },
       "sinceCommit": {
@@ -608,7 +608,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -629,7 +629,7 @@
         "type": "string"
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -649,7 +649,7 @@
         "type": "string"
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -714,7 +714,7 @@
     "type": "object",
     "properties": {
       "id": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "includeConversation": {
@@ -736,7 +736,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id, as it appears on get_workitem (its id, a number).",
+        "description": "Work item id, as it appears on get_workitem.",
         "type": "string"
       },
       "attachmentId": {
@@ -753,7 +753,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       },
       "sha": {
@@ -770,7 +770,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       },
       "path": {
@@ -795,7 +795,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       },
       "limit": {
@@ -812,7 +812,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       }
     },
@@ -824,7 +824,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "The work item waiting for an answer (its id, a number).",
+        "description": "The work item waiting for an answer.",
         "type": "string"
       },
       "runId": {
@@ -862,7 +862,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "The work item waiting for an answer (its id, a number).",
+        "description": "The work item waiting for an answer.",
         "type": "string"
       },
       "runId": {
@@ -895,7 +895,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "The work item waiting for an answer (its id, a number).",
+        "description": "The work item waiting for an answer.",
         "type": "string"
       },
       "runId": {
@@ -928,7 +928,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "The work item waiting for an answer (its id, a number).",
+        "description": "The work item waiting for an answer.",
         "type": "string"
       },
       "runId": {
@@ -1015,7 +1015,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number) to scope by. Optional.",
+        "description": "Optional work item id to scope by.",
         "type": [
           "string",
           "null"
@@ -1082,7 +1082,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       }
     },
@@ -1109,7 +1109,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Only the requests about this work item (its id, a number).",
+        "description": "Only the requests about this work item.",
         "type": [
           "string",
           "null"
@@ -1222,7 +1222,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "name": {
@@ -1244,7 +1244,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       }
     },
@@ -1256,7 +1256,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       },
       "path": {
@@ -1273,11 +1273,11 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number): the dependent work item (the one that waits).",
+        "description": "Work item id of the dependent work item (the one that waits).",
         "type": "string"
       },
       "dependsOnWorkItemId": {
-        "description": "Work item id (a number): the work item it should no longer wait on.",
+        "description": "Work item id of the work item it should no longer wait on.",
         "type": "string"
       }
     },
@@ -1290,7 +1290,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "commentId": {
@@ -1312,7 +1312,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "threadId": {
@@ -1402,7 +1402,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number), from the Chat Context.",
+        "description": "Work item id (from the Chat Context).",
         "type": "string"
       },
       "pattern": {
@@ -1511,7 +1511,7 @@
         "default": true
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -1541,7 +1541,7 @@
         "default": false
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -1557,7 +1557,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -1574,7 +1574,7 @@
         "type": "string"
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -1610,7 +1610,7 @@
         "type": "string"
       },
       "workItemId": {
-        "description": "Work item id (a number). Defaults to this run's work item.",
+        "description": "Work item id. Defaults to this run's work item.",
         "type": [
           "string",
           "null"
@@ -1627,7 +1627,7 @@
     "type": "object",
     "properties": {
       "id": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "title": {
@@ -1701,7 +1701,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id, as it appears on get_workitem (its id, a number).",
+        "description": "Work item id, as it appears on get_workitem.",
         "type": "string"
       },
       "path": {
@@ -1749,7 +1749,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "Work item id (a number).",
+        "description": "Work item id.",
         "type": "string"
       },
       "writeId": {

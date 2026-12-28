@@ -29,14 +29,14 @@ public sealed class PreviewTools
     {
         var id = string.IsNullOrWhiteSpace(workItemId) ? _ild.WorkItemId : workItemId;
         if (string.IsNullOrWhiteSpace(id))
-            throw new McpException("No workItemId given and this session has no work item of its own; pass the work item id (a number).");
+            throw new McpException("No workItemId given and this session has no work item of its own; pass the work item id.");
         return Uri.EscapeDataString(id);
     }
     private static string Svc(string service) => Uri.EscapeDataString(service);
 
     [McpServerTool(Name = "get_preview")]
     [Description("Get the worktree preview status for a work item: whether it is configured, the resolved profile, and each service's state (port, health URL, public URL, local URL, agentUrl, process/exit info). To open a service yourself, use agentUrl: it is the address that works from where you run — http://127.0.0.1:<port> inside this work item's own run, otherwise http://wi-<id>.preview.ild/ (http://<hostname>.preview.ild/ for a service that has its hostname and sets no publicUrl), which your HTTP proxy (HTTP_PROXY, which ILD sets) carries to ILD; a *.localhost URL is your own machine, not ILD. A service with a \"hostname\" in ild.config.json also reads hostname, and then either hostnameUrl, the fixed address it has while it runs (http://<hostname>.preview.ild/), or hostnameTakenBy, the work item that had the name when it started. While a start is running the state is \"installing\" (with the install step) or \"starting\", and each service reads pending, starting, waitingForHealth, running or failed (with its exit code and error); a failed start keeps that failure until the preview or one of its services is next started or stopped.")]
-    public Task<string> GetPreview([Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+    public Task<string> GetPreview([Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview");
 
     [McpServerTool(Name = "start_preview")]
@@ -46,14 +46,14 @@ public sealed class PreviewTools
         [Description("Optional profile name; defaults to the config's default profile.")] string? profileName = null,
         [Description("Skip the install steps (default false).")] bool skipInstall = false,
         [Description("Wait until every service is up (default true). false returns once the start has begun; follow it with get_preview.")] bool wait = true,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PostJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/start",
             new { profileName, skipInstall, wait });
 
     [McpServerTool(Name = "stop_preview")]
     [ToolPermission(ToolPermissions.Manage)]
     [Description("Stop the worktree preview for a work item — tears down all running services. Returns the updated preview status.")]
-    public Task<string> StopPreview([Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+    public Task<string> StopPreview([Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PostJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/stop", new { });
 
     [McpServerTool(Name = "start_preview_service")]
@@ -63,7 +63,7 @@ public sealed class PreviewTools
         [Description("Service name as declared in ild.config.json.")] string service,
         [Description("Optional profile name; defaults to the config's default profile.")] string? profileName = null,
         [Description("Skip the install steps (default false).")] bool skipInstall = false,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PostJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/services/{Svc(service)}/start",
             new { profileName, skipInstall });
 
@@ -72,14 +72,14 @@ public sealed class PreviewTools
     [Description("Stop a single running preview service by name, leaving the others running. Returns the updated preview status.")]
     public Task<string> StopPreviewService(
         [Description("Service name as declared in ild.config.json.")] string service,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PostJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/services/{Svc(service)}/stop", new { });
 
     [McpServerTool(Name = "get_preview_service_config")]
     [Description("Get one service's entry from the worktree's ild.config.json as raw JSON so it can be inspected or edited in place.")]
     public Task<string> GetPreviewServiceConfig(
         [Description("Service name as declared in ild.config.json.")] string service,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/services/{Svc(service)}/config");
 
     [McpServerTool(Name = "update_preview_service_config")]
@@ -88,7 +88,7 @@ public sealed class PreviewTools
     public Task<string> UpdatePreviewServiceConfig(
         [Description("Service name as declared in ild.config.json.")] string service,
         [Description("The full service object as JSON.")] string config,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PutJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/services/{Svc(service)}/config",
             new { config });
 
@@ -96,6 +96,6 @@ public sealed class PreviewTools
     [Description("Read the tail of a preview service's captured stdout/stderr log — useful to see why a service failed to start. Returns null content when the preview was never started.")]
     public Task<string> GetPreviewLogs(
         [Description("Service name as declared in ild.config.json.")] string service,
-        [Description("Work item id (a number). Defaults to this run's work item.")] string? workItemId = null)
+        [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/logs?service={Uri.EscapeDataString(service)}");
 }
