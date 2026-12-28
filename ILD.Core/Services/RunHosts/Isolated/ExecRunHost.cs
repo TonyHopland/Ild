@@ -770,7 +770,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
     public bool PrunesToolStore => Toolchains.Prunes;
 
-    /// <inheritdoc cref="ToolchainStore.PruneAsync"/>
+    /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
         => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
 

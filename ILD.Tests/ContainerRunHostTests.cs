@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Time.Testing;
-using Microsoft.Extensions.Logging;
 using Moq;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
@@ -3268,6 +3267,16 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Empty(prunes);
         Assert.Contains(_log.Warnings, w => w.Contains("not pruned", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_setting_that_switches_pruning_off_reaches_the_store()
+    {
+        using var off = NewHost(Options() with { ToolchainsUnused = null });
+        using var on = NewHost(Options());
+
+        Assert.False(off.PrunesToolStore);
+        Assert.True(on.PrunesToolStore);
     }
 
     [Fact]
