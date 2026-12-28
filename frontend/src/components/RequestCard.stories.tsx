@@ -31,6 +31,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Pending: Story = {};
 
+/** As on the Needs you page: the answers carry the number of their key. */
+export const Numbered: Story = { args: { shortcuts: true } };
+
 export const Approved: Story = {
   args: {
     request: {

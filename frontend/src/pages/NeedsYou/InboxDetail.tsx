@@ -292,6 +292,7 @@ function RequestDetail({
         request={request}
         repositories={repositories}
         drafts={drafts}
+        shortcuts
         onSettled={(...outcome) => onSettled(request, ...outcome)}
       />
     </>
