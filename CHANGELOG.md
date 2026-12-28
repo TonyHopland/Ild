@@ -82,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A request to create a work item shows its base branch when not the default, and its branch name.**
 - **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
-- **Resuming a halted run starts it even when the WorkItem Server does not answer at that moment.**
+- **A resumed run no longer hangs when the WorkItem Server stops answering just as it starts.**
 - **`DO_NOT_TRACK` now reaches the agents in runs, chats and sign-ins, and blanking it turns it off.**
 - **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
