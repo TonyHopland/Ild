@@ -349,7 +349,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         var name = RunNames.Run(owner);
         var body = ContainerBody(
             env: new[] { $"HOME={RunPaths.HomeDirectory(owner)}" }
-                .Concat(_options.GitIdentity.Select(e => $"{e.Key}={e.Value}"))
+                .Concat(_options.GitIdentity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"))
                 .Concat(tools?.For(RunPaths.HomeDirectory(owner)) ?? []),
             labels: RunNames.Labels(_options.Instance, runId: owner),
             binds: new[] { $"{name}:{RunPaths.RunsRoot}:rw" }.Concat(ToolBinds(tools?.Zones ?? [])),
@@ -852,7 +852,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         [
             image?["Id"]?.GetValue<string>() ?? "", _options.RunnerImage, _options.IldHost, _options.ToolsVolume,
             _options.Toolchains ? "tool-zones" : "no-tools", "no-dns",
-            .. _options.GitIdentity.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => $"{e.Key}={e.Value}"),
+            .. _options.GitIdentity.Concat(_options.AgentTelemetry).OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => $"{e.Key}={e.Value}"),
         ];
         return _chatSpec = ChatSpecStamp.Of(string.Join('\n', parts));
     }
@@ -881,7 +881,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     {
         // The same settings as a run's container, but no memory or CPU limit, as chats had in ILD's own container.
         var body = ContainerBody(
-            env: _options.GitIdentity.Select(e => $"{e.Key}={e.Value}"),
+            env: _options.GitIdentity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"),
             labels: new Dictionary<string, string>(ChatLabels()) { [ChatSpecStamp.Key] = await ChatSpecAsync(ct) },
             // Every chat shares this container, so it mounts the agents and the shared toolchains, never a repository's own tools.
             binds: new[] { $"{ChatName}:{RunPaths.ChatsRoot}:rw" }.Concat(ToolBinds(_options.Toolchains ? ChatToolZones : [])),
@@ -910,7 +910,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             ild = await IldAddressAsync(name, "the provider's CLI", ct);
             if (!direct) placement = new Placement(name, ild, Dns: false);
         }
-        var body = ContainerBody(new[] { $"HOME={SignInHome}" }.Concat(tools?.For(SignInHome) ?? []), SignInLabels(), ToolBinds(tools?.Zones ?? []), placement: placement);
+        var env = new[] { $"HOME={SignInHome}" }.Concat(_options.AgentTelemetry.Select(e => $"{e.Key}={e.Value}")).Concat(tools?.For(SignInHome) ?? []);
+        var body = ContainerBody(env, SignInLabels(), ToolBinds(tools?.Zones ?? []), placement: placement);
         if (direct) ((Dictionary<string, object>)((Dictionary<string, object>)body)["HostConfig"])["ExtraHosts"] = IldHosts(ild!);
         await PostCreateAsync(name, body, tolerateConflict: false, ct);
         await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);

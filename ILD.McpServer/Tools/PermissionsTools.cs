@@ -18,6 +18,6 @@ public sealed class PermissionsTools
     [McpServerTool(Name = "get_permissions")]
     [Description("Read what you may do right now. As a chat or a grant it returns your three permissions (create new work items, edit work items, manage runs), each off, ask or allow, and your scope (own, selected or all work items). Changing a global variable or a loop template is always a request. As a loop run it returns the permissions of your own work item, which include whether you ask before creating follow-up work items. Off means the tool is refused and makes no request; ask means a call creates a request a person decides and answers that it is waiting; allow means it acts. With workItemId it also returns that work item's permissions, whether it is in your scope, and for each action on it (edit, prComment, issueComment, merge, controlRuns, answerRun, branchAndPreview) whether your call would act, ask or be refused right now, and why. Read fresh at each call, so use it when a call was refused or an operator may have changed your permissions.")]
     public Task<string> GetPermissions(
-        [Description("Optional work item GUID: also return what each action on this work item means for you.")] string? workItemId = null)
+        [Description("Optional work item id: also return what each action on this work item means for you.")] string? workItemId = null)
         => _ild.GetRawAsync("api/v1/agent/permissions" + (string.IsNullOrEmpty(workItemId) ? string.Empty : $"?workItemId={Uri.EscapeDataString(workItemId)}"));
 }

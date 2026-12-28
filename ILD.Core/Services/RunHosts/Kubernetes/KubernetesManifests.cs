@@ -339,7 +339,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
                         Env =
                         [
                             .. home is null ? [] : new[] { new V1EnvVar { Name = "HOME", Value = home } },
-                            .. options.GitIdentity.Select(e => new V1EnvVar { Name = e.Key, Value = e.Value }),
+                            .. options.GitIdentity.Concat(options.AgentTelemetry).Select(e => new V1EnvVar { Name = e.Key, Value = e.Value }),
                             .. (toolEnvironment ?? []).Select(EnvVar),
                         ],
                         SecurityContext = new V1SecurityContext
@@ -506,7 +506,12 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
                     Name = RunnerContainer,
                     Image = options.RunnerImage,
                     Command = ["/usr/bin/tini", "--", "sleep", "infinity"],
-                    Env = [new V1EnvVar { Name = "HOME", Value = home }, .. toolEnvironment.Select(EnvVar)],
+                    Env =
+                    [
+                        new V1EnvVar { Name = "HOME", Value = home },
+                        .. options.AgentTelemetry.Select(e => new V1EnvVar { Name = e.Key, Value = e.Value }),
+                        .. toolEnvironment.Select(EnvVar),
+                    ],
                     SecurityContext = new V1SecurityContext
                     {
                         AllowPrivilegeEscalation = false,

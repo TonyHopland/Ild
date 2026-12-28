@@ -40,6 +40,7 @@ public sealed record RunToolPlan(IReadOnlyList<RunTool> Tools, IReadOnlyList<str
 public static partial class RunToolDetector
 {
     public const string ConfigFileName = "ild.config.json";
+    internal const string ConfigSection = "run";
 
     /// <summary>Node's version when a project does not pin one: the newest LTS line that still ships corepack.</summary>
     public const string DefaultNodeVersion = "24";
@@ -77,7 +78,7 @@ public static partial class RunToolDetector
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
-            })?["run"];
+            })?[ConfigSection];
         }
         catch (JsonException)
         {

@@ -78,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
 - **Resuming a halted run starts it even when the WorkItem Server does not answer at that moment.**
+- **`DO_NOT_TRACK` now reaches the agents in runs, chats and sign-ins, and blanking it turns it off.**
 - **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
 - **Selections, follows and requests no longer apply to another WorkItem Server's items.**

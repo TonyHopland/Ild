@@ -41,7 +41,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_AGENT_UPDATE_COOLDOWN_DAYS`             | Days a coding-agent release must have been published before it is installed automatically (default `1`; see below)                                                                                                                                                                                                                                        |
 | `ILD_NETWORK_PROXY_PORT`                     | Port of the agent egress proxy; ILD's image sets `3128`. Under `dotnet run`, unset means no proxy ([network limits](#agent-network-limits))                                                                                                                                                                                                               |
 | `ILD_GATEWAY_TLS_PORT`                       | Port of the model gateway's HTTPS listener, which the Copilot CLI needs (default `8442`; `0` switches it off, and Copilot runs then fail). Under `dotnet run` it listens on loopback; in a container or pod it listens on all interfaces, with a certificate that names the host of `ILD_API_URL`, since runs reach it there                              |
-| `DO_NOT_TRACK`                               | Asks the agent CLIs not to send telemetry; compose sets it to `1` on ILD's container. It reaches agents only under `dotnet run`: run and chat containers and pods are not given it (see below)                                                                                                                                                            |
+| `DO_NOT_TRACK`                               | Asks the agent CLIs not to send telemetry; compose sets it to `1`. ILD passes it on to them (see below)                                                                                                                                                                                                                                                   |
 | `WORKITEM_API_KEYS`                          | Accepted bearer keys for the WorkItem Server (comma-separated)                                                                                                                                                                                                                                                                                            |
 | `WORKITEM_DATA_PATH`                         | Base data directory for WorkItem Server runtime files                                                                                                                                                                                                                                                                                                     |
 | `WORKITEM_LOG_LEVEL`                         | Serilog level for the WorkItem Server (docker compose defaults it to `ILD_LOG_LEVEL`)                                                                                                                                                                                                                                                                     |
@@ -195,19 +195,13 @@ A manifest names only the newest build, so **Update** installs that one, automat
 ## Agent telemetry
 
 Coding-agent CLIs report usage to their vendors unless `DO_NOT_TRACK` is set.
-Under `dotnet run` the agent processes inherit it from ILD's environment. Compose
-defaults it to `1` on the ILD container, but run and chat containers and pods
-are not given it, so it does not reach the agents there. It is a convention rather than an enforcement point: each CLI decides whether
-to honour it, and some carry their own switch instead — the Pi adapter sets
-`PI_TELEMETRY=0` for that reason. What can leave the container at all is settled
-by the egress limits below, not by this.
-
-Opting back in is less clean than it looks. `DO_NOT_TRACK=0` is not an off
-switch: a CLI that only checks whether the variable exists reads any value,
-including `0`, as "do not track". Blanking it (`DO_NOT_TRACK=` in your `.env`)
-passes an empty value through, which most CLIs treat as unset, and is as far as
-`.env` alone can take you. To be certain, drop the `DO_NOT_TRACK` line from the
-`ild` service in `docker-compose.yml`.
+ILD passes its own value to every container and pod it starts one in; under
+`dotnet run` they inherit it. Compose defaults it to `1`; on Kubernetes, set it
+on ILD's pod. In containers and pods, blank (`DO_NOT_TRACK=`) turns it off for
+every CLI; under `dotnet run`, unset it instead. `0` does not turn it off, as
+some only check that the variable exists. Each CLI decides whether to honour it,
+and some have their own switch — the Pi adapter sets `PI_TELEMETRY=0`. What can
+leave the container at all is settled by the egress limits below, not by this.
 
 ## Work item attachments
 
@@ -415,7 +409,7 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 
 ### Checks
 
-`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results.
+`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results. `paths` and `report.path` are relative to the worktree root, not to `cwd`: with `"cwd": "frontend"`, write `frontend/src/**` and `frontend/test-results.xml`.
 
 ```json
 { "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }

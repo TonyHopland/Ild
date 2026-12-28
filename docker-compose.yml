@@ -131,16 +131,9 @@ services:
       # it automatically, 0 to 365. See docs/configuration.md.
       - ILD_AGENT_UPDATE_COOLDOWN_DAYS=${ILD_AGENT_UPDATE_COOLDOWN_DAYS:-1}
       - ASPNETCORE_URLS=http://+:8080
-      # Asks the coding-agent CLIs not to send telemetry. Each CLI decides for
-      # itself whether to honour it; setting it is all this can do.
-      #
-      # `-` rather than `:-`, same reasoning as ILD_PREVIEW_PROXY_BASE above:
-      # `DO_NOT_TRACK=` in .env then reaches the agents as an empty value, which
-      # most CLIs read as unset. It is the closest thing to opting back in
-      # without editing this file, but not a guarantee — a CLI that only checks
-      # whether the variable is present at all sees an empty value, and `0`, as
-      # "do not track"; that one needs this line removed. See
-      # docs/configuration.md.
+      # Asks the coding-agent CLIs not to send telemetry; ILD passes it to every
+      # container it starts one in. `-`, not `:-`, so that a blank DO_NOT_TRACK=
+      # in .env stays blank and turns it off.
       - DO_NOT_TRACK=${DO_NOT_TRACK-1}
       # The identity of agent commits, which ILD passes to every run and chat
       # container. Optional: the author defaults to ILD Developer <ild@localhost>

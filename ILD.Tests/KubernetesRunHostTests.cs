@@ -55,6 +55,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         "ILD_K8S_TOOLS_CLAIM" => toolsClaim,
         "ILD_NETWORK_PROXY_PORT" => "3128",
         "GIT_AUTHOR_NAME" => "Ada",
+        "DO_NOT_TRACK" => "1",
         _ => null,
     }) with { ReadyTimeout = TestLimits.Wait };
 
@@ -187,6 +188,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Equal("registry.example/ild-runner:1", container.Image);
         Assert.Equal(["/usr/bin/tini", "--", "sleep", "infinity"], container.Command);
         AssertAdaIdentity(container);
+        Assert.Equal("1", container.Env.Single(e => e.Name == "DO_NOT_TRACK").Value);
         Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
         Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
         Assert.Equal("100m", container.Resources.Requests["cpu"].ToString());
@@ -366,6 +368,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.False(pod.Metadata.Labels.ContainsKey(RunPaths.RunLabel));
         Assert.False(pod.Spec.AutomountServiceAccountToken);
         Assert.Equal("/tmp/home", pod.Spec.Containers.Single().Env.Single(e => e.Name == "HOME").Value);
+        Assert.Equal("1", EnvOf(pod, "DO_NOT_TRACK"));
         Assert.Empty(pod.Spec.Volumes ?? []);
         var shell = Assert.Single(_api.Execs, e => e.Pod == name && e.Tty);
         Assert.Equal(["claude", "setup-token"], shell.Command.TakeLast(2));
@@ -1477,6 +1480,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Null(container.Resources.Limits);
         Assert.NotEmpty(container.Resources.Requests);
         AssertAdaIdentity(container);
+        Assert.Equal("1", container.Env.Single(e => e.Name == "DO_NOT_TRACK").Value);
         Assert.DoesNotContain(container.VolumeMounts, v => v.Name == "tools");
     }
 
