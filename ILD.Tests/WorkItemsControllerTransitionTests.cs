@@ -193,6 +193,23 @@ public class WorkItemsControllerTransitionTests
         Assert.Null(await db.LoopRuns.GetActiveByWorkItemAsync(id));
     }
 
+    [Fact]
+    public async Task A_confirmation_does_not_reopen_an_item_that_finished_while_it_was_asked()
+    {
+        var (controller, mgr, db, repoId) = Setup();
+        using var _ = db;
+
+        var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.Done);
+        SeedRun(db, id, LoopRunStatus.Completed, completed: true);
+        var runId = (await db.LoopRuns.GetLatestByWorkItemAsync(id))!.Id;
+
+        var result = await controller.Transition(
+            id, new WorkItemTransitionRequest { TargetStatus = "Backlog", ConfirmRunId = runId }, Board(mgr), TestContext.Current.CancellationToken);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(RemoteWorkItemStatus.Done, (await mgr.GetWorkItemAsync(id))!.Status);
+    }
+
     // Guard on the fix: widening the endpoint must not turn a typo into a
     // silent no-op transition.
     [Fact]

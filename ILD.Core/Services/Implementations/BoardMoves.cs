@@ -26,6 +26,8 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
         BoardConfirmation confirmed, CancellationToken ct)
     {
         if (await workItems.GetWorkItemAsync(workItemId) is not { } item) return BoardMoveOutcome.NotFound;
+        // A confirmation was given for a run at work, never to reopen an item that has finished since.
+        if (confirmed.RunId is not null && item.Status == RemoteWorkItemStatus.Done) return BoardMoveOutcome.Refused(NotAllowed);
         var spot = aboveId is not null || belowId is not null;
         // Without an entry the column is the item's own, or the status is Ready, which has none.
         var move = item.Moves!.FirstOrDefault(m => m.Column == column);
