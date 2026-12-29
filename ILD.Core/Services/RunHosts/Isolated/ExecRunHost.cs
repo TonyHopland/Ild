@@ -779,12 +779,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
     public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
-    /// <summary>Whether the sweep prunes the store: runs use it, and pruning is on or listed tools' retired installs are to be removed.</summary>
+    /// <summary>Whether the sweep prunes the store: runs use it and pruning is on.</summary>
     public bool PrunesToolStore => Toolchains.Prunes;
 
     /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
         => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
+
+    /// <inheritdoc/>
+    public Task RemoveRetiredToolsAsync(CancellationToken ct = default) => Toolchains.RemoveRetiredInstallsAsync(ct);
 
     bool IUserToolHost.Enabled => ToolchainSettings.Enabled;
 
@@ -792,7 +795,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => Toolchains.InstallUserToolAsync(request, ct);
 
-    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => Toolchains.CheckUserToolAsync(tool, ct);
+    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => Toolchains.CheckUserToolAsync(tool, ct, measure: true);
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
     private async Task<bool?> ConnectDirectlyAsync(ExecOwner owner, string host, int port, CancellationToken ct)

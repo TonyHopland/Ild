@@ -24,7 +24,7 @@ public sealed partial record StoreInventory(
     private static readonly TimeSpan FolderLeftBehind = TimeSpan.FromDays(1);
 
     /// <param name="repositories">The names of this ILD's repositories.</param>
-    /// <param name="installs">The installed listed tools' installs, each of which the total should know the size of.</param>
+    /// <param name="installs">The listed tools' installs the store holds, installed and replaced, each of which the total should know the size of.</param>
     public static StoreInventory From(IReadOnlyList<HeldStore> stores, IReadOnlyDictionary<Guid, string> repositories, IReadOnlyList<Guid> installs, DateTimeOffset now)
     {
         var languages = new List<(Guid Repository, InventoryItem Item)>();
@@ -39,7 +39,7 @@ public sealed partial record StoreInventory(
                 agents.AddRange(store.Items.Select(i => (Guid.Empty, i.Type == "agent"
                     ? new InventoryItem(ManagedAgentCatalog.Find(i.Name)?.DisplayName ?? i.Name, Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
                         i.Asked is { } asked && now - asked > AgentAskedWithin)
-                    : Item(i, !i.Named))));
+                    : Item(i.Name == "node" ? i with { Name = "Node (runs the agents)" } : i, !i.Named))));
         }
 
         var folders = stores.Select(s => (Store: s, Parts: s.Key.Split('/')))

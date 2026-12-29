@@ -79,8 +79,11 @@ internal sealed class ToolchainStore(
     private static readonly TimeSpan HoldingsSaveLimit = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _holdingsGate = new(1, 1);
 
-    // As long as the script's supersede_grace: a run made just before may still be on its way to mount the old version.
-    private static readonly TimeSpan RetiredGrace = TimeSpan.FromDays(2);
+    // A run or chat being made reads the list just before it mounts, so it may still be on its way to the old version.
+    private static readonly TimeSpan RetiredGrace = TimeSpan.FromHours(1);
+
+    // A measurement that gave no size is not repeated at every look at the list.
+    private static readonly TimeSpan MeasureRetry = TimeSpan.FromHours(1);
 
     // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read
     // the rest of the script as its own input.
@@ -92,6 +95,8 @@ internal sealed class ToolchainStore(
     private string? _agentsNotWarmed;
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _checkedTools = new();
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _failedChecks = new();
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _measured = new();
+    private readonly SemaphoreSlim _pruneGate = new(1, 1);
 
     // A check that could not be made can take the whole ready timeout, so not every run start and launch repeats it.
     private static readonly TimeSpan FailedCheckLife = TimeSpan.FromMinutes(5);
@@ -196,21 +201,27 @@ internal sealed class ToolchainStore(
     }
 
     /// <inheritdoc cref="IUserToolHost.CheckAsync"/>
-    public async Task<bool> CheckUserToolAsync(RunUserTool tool, CancellationToken ct)
+    public async Task<bool> CheckUserToolAsync(RunUserTool tool, CancellationToken ct, bool measure = false)
     {
-        if (_checkedTools.TryGetValue(tool.Install, out var at) && time.GetUtcNow() - at < TimeSpan.FromDays(1)) return true;
+        // Only the worker asks to measure: a run or chat does not wait for it.
+        measure = measure
+            && !(_measured.TryGetValue(tool.Install, out var tried) && time.GetUtcNow() - tried < MeasureRetry)
+            && await LacksSizeAsync(tool.Install, ct);
+        if (!measure && _checkedTools.TryGetValue(tool.Install, out var at) && time.GetUtcNow() - at < TimeSpan.FromDays(1)) return true;
         if (_failedChecks.TryGetValue(tool.Install, out var failed) && time.GetUtcNow() - failed < FailedCheckLife)
             throw new InvalidOperationException($"could not check the tool {tool.Name} a moment ago");
         try
         {
             // Looked at before it is mounted: a pod whose subPath is not there never starts.
             await engine.PrepareZoneAsync(tool.Mount, ct);
-            var installer = new ToolInstaller(tool.Mount, null, RunToolStore.InstallerEnvironment(tool.Mount.MountPath, true));
+            var installer = new ToolInstaller(tool.Mount, null, [.. RunToolStore.InstallerEnvironment(tool.Mount.MountPath, true), .. measure ? Listing : []]);
+            if (measure) _measured[tool.Install] = time.GetUtcNow();
             using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
             var result = await runInInstaller(installer, [.. ScriptFromStdin, "usertool", "check"], script, ct);
             if (result.ExitCode == RunToolStore.ZoneEmpty) return false;
             if (!result.Success)
                 throw new InvalidOperationException($"could not check the tool {tool.Name}: {LogTail(result.StdErr)}");
+            if (measure) await RecordHeldAsync(tool.Mount, result.StdOut, replaces: true);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
@@ -413,6 +424,7 @@ internal sealed class ToolchainStore(
             logger?.LogInformation("{Owner} gets {Arguments} from the {Zone} zone of the toolchain store, {Name}",
                 label, string.Join(", ", arguments), zone.Zone, engine.ZoneName(zone));
             var scope = InstallerScope(zone);
+            var sized = await SizedAsync(zone, root, ct);
             var installer = new ToolInstaller(
                 zone,
                 toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
@@ -422,7 +434,7 @@ internal sealed class ToolchainStore(
             bool lacksProvider;
             try
             {
-                (environment, lacksProvider) = await InstallAsync(installer, arguments, root, scope, ct);
+                (environment, lacksProvider) = await InstallAsync(installer, arguments, sized, root, scope, ct);
             }
             finally
             {
@@ -450,11 +462,12 @@ internal sealed class ToolchainStore(
     };
 
     /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
-    private async Task<(RunToolEnvironment Environment, bool LacksCredentialProvider)> InstallAsync(ToolInstaller installer, IReadOnlyList<string> arguments, string root, string scope, CancellationToken ct)
+    private async Task<(RunToolEnvironment Environment, bool LacksCredentialProvider)> InstallAsync(
+        ToolInstaller installer, IReadOnlyList<string> arguments, IReadOnlyList<string> sized, string root, string scope, CancellationToken ct)
     {
         // The script goes in on stdin, read whole before it runs: as an argument it would be part of the exec's URL on
         // Kubernetes, which a long script makes too long for the API server (414).
-        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
+        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.StoreScript(sized)));
         var result = await runInInstaller(installer, [.. ScriptFromStdin, .. arguments], script, ct);
         if (!result.Success)
         {
@@ -480,20 +493,31 @@ internal sealed class ToolchainStore(
 
     // -- Pruning -----------------------------------------------------------------
 
-    /// <summary>Whether there is anything to prune: runs use the store, and pruning is on or listed tools leave installs behind.</summary>
-    public bool Prunes => settings.Enabled && (settings.Unused is not null || retired is not null);
+    /// <summary>Whether there is anything to prune: runs use the store and pruning is on.</summary>
+    public bool Prunes => settings.Enabled && settings.Unused is not null;
 
     /// <summary>
     /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
     /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
-    /// that mounts only it. Listed tools' retired installs go first, also with pruning off, which leaves everything else. Nothing more is pruned when the paths in use cannot be listed: the engine's, or those
+    /// that mounts only it. Nothing is pruned when the paths in use cannot be listed: the engine's, or those
     /// <paramref name="hostPaths"/> knows of, which no environment of the engine's need name. Never throws.
     /// </summary>
     public async Task PruneAsync(IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
     {
-        if (!Prunes) return;
-        await RemoveRetiredInstallsAsync(ct);
-        if (settings.Unused is not { } unused) return;
+        if (!settings.Enabled || settings.Unused is not { } unused) return;
+        await _pruneGate.WaitAsync(ct);
+        try
+        {
+            await PruneUnusedAsync(unused, repositories, hostPaths, ct);
+        }
+        finally
+        {
+            _pruneGate.Release();
+        }
+    }
+
+    private async Task PruneUnusedAsync(TimeSpan unused, IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
+    {
         IReadOnlyList<string> keep;
         try
         {
@@ -587,10 +611,14 @@ internal sealed class ToolchainStore(
             logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
     }
 
-    // The zones of listed tools' installs this ILD made and let go, but for those a container or pod still mounts.
-    private async Task RemoveRetiredInstallsAsync(CancellationToken ct)
+    /// <summary>
+    /// Removes the zones of listed tools' installs this ILD made and let go, but for those a container or pod still mounts.
+    /// Starts nothing when none is due. Never throws unless <paramref name="ct"/> is cancelled.
+    /// </summary>
+    public async Task RemoveRetiredInstallsAsync(CancellationToken ct)
     {
-        if (retired is null) return;
+        if (!settings.Enabled || retired is null) return;
+        await _pruneGate.WaitAsync(ct);
         try
         {
             var due = await retired.RetiredBeforeAsync(time.GetUtcNow() - RetiredGrace, ct);
@@ -617,6 +645,10 @@ internal sealed class ToolchainStore(
         {
             logger?.LogWarning(ex, "Could not remove the listed tools' replaced versions from the toolchain store; the next pass tries again");
         }
+        finally
+        {
+            _pruneGate.Release();
+        }
     }
 
     private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
@@ -640,6 +672,38 @@ internal sealed class ToolchainStore(
     // -- What the store holds ----------------------------------------------------
 
     private IReadOnlyList<string> Listing => holdings is null ? [] : ["ILD_TOOLS_HELD=1"];
+
+    // What the saved list of the store at root already has a size of. None when it cannot be read: measuring again only takes time.
+    private async Task<IReadOnlyList<string>> SizedAsync(RunToolMount zone, string root, CancellationToken ct)
+    {
+        var key = zone.Zone switch
+        {
+            RunToolZone.Agents => "agents",
+            RunToolZone.Toolchains => "toolchains",
+            _ => $"repo/{zone.Id:N}/{root[zone.MountPath.Length..].Trim('/')}",
+        };
+        if ((await ReadHeldAsync(ct))?.FirstOrDefault(s => s.Key == key) is not { } saved) return [];
+        return [.. saved.Items.Where(i => i.Bytes is not null).Select(i => i.Path), .. saved.OtherBytes is null ? [] : new[] { root }];
+    }
+
+    private async Task<bool> LacksSizeAsync(Guid install, CancellationToken ct)
+        => await ReadHeldAsync(ct) is { } saved && !saved.Any(s => s.Key == $"user/{install:N}" && s.Items.Any(i => i.Bytes is not null));
+
+    private async Task<IReadOnlyList<HeldStore>?> ReadHeldAsync(CancellationToken ct)
+    {
+        if (holdings is null) return null;
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(HoldingsSaveLimit);
+            return await holdings.ReadAsync(limit.Token).WaitAsync(limit.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not read what was saved of the toolchain store");
+            return null;
+        }
+    }
 
     /// <summary>
     /// Saves what an installer that mounted <paramref name="zone"/> listed under where it mounts it. With

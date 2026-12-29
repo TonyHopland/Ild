@@ -44,10 +44,14 @@ public class RunHostRolesTests
         sweep.SetupGet(s => s.SweepInterval).Returns(TimeSpan.FromMinutes(10));
         var warmed = new TaskCompletionSource();
         sweep.Setup(s => s.WarmAgentToolsAsync(It.IsAny<CancellationToken>())).Callback(() => warmed.TrySetResult()).Returns(Task.CompletedTask);
+        // Also where nothing is pruned: replaced tool versions go all the same.
+        var retired = new TaskCompletionSource();
+        sweep.Setup(s => s.RemoveRetiredToolsAsync(It.IsAny<CancellationToken>())).Callback(() => retired.TrySetResult()).Returns(Task.CompletedTask);
         var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()));
 
         await sweeper.StartAsync(Ct);
         await warmed.Task.WaitAsync(TestLimits.Wait, Ct);
+        await retired.Task.WaitAsync(TestLimits.Wait, Ct);
         await sweeper.StopAsync(Ct);
 
         sweep.Verify(s => s.CheckAsync(It.IsAny<CancellationToken>()), Times.Once);

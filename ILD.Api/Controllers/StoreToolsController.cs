@@ -37,15 +37,22 @@ public sealed partial class StoreToolsController(
     {
         var listed = await tools.GetAllAsync(ct);
         var held = SavedStoreHoldings.Read(await holdings.GetAllAsync(ct));
+        var retired = await tools.GetRetiredAsync(ct);
+        long? BytesOf(Guid? install) => held.FirstOrDefault(h => h.Key == $"user/{install:N}")?.Items.FirstOrDefault()?.Bytes;
+        object? Older(string name)
+        {
+            var sizes = retired.Where(r => r.Name == name).Select(r => BytesOf(r.InstallId)).ToList();
+            return sizes.Count == 0 ? null : new { count = sizes.Count, bytes = sizes.Contains(null) ? null : sizes.Sum() };
+        }
         var inventory = StoreInventory.From(
             held,
             (await providers.GetAllRepositoriesAsync()).ToDictionary(r => r.Id, r => r.Name),
-            [.. listed.Select(t => t.InstallId).OfType<Guid>()],
+            [.. listed.Select(t => t.InstallId).OfType<Guid>(), .. retired.Select(r => r.InstallId)],
             time.GetUtcNow());
         return Ok(new
         {
             enabled = runHost.UserTools?.Enabled == true,
-            tools = listed.Select(t => View(t, held.FirstOrDefault(h => h.Key == $"user/{t.InstallId:N}")?.Items.FirstOrDefault()?.Bytes)),
+            tools = listed.Select(t => View(t, BytesOf(t.InstallId), Older(t.Name))),
             inventory.Languages,
             inventory.RepositoryTools,
             inventory.Agents,
@@ -148,9 +155,10 @@ public sealed partial class StoreToolsController(
 
     private static string NameTaken(string name) => $"A tool named {name} is already listed";
 
-    private static object View(UserTool t, long? bytes = null) => new
+    private static object View(UserTool t, long? bytes = null, object? older = null) => new
     {
         bytes,
+        older,
         id = t.Id,
         name = t.Name,
         kind = t.Kind,

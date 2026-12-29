@@ -229,6 +229,12 @@ public static class RunToolStore
         ];
     }
 
+    /// <summary>
+    /// The install script of a store, told what already has a size, which it then need not measure: the items' paths, and the
+    /// store's folder for its caches.
+    /// </summary>
+    public static string StoreScript(IReadOnlyList<string> sized) => Assigned("ILD_TOOLS_SIZED", string.Join('\n', sized)) + InstallScript;
+
     /// <summary>The prune script: the install script, run with <c>prune</c>, told which paths are in use. Zone-only paths, one per line, in a single-quoted assignment.</summary>
     public static string PruneScript(IReadOnlyList<string> keep)
         => Assigned("ILD_KEEP", string.Join('\n', keep)) + InstallScript;
@@ -992,12 +998,13 @@ public static class RunToolStore
             '{type: $type, name: $name, version: $version, path: $path, asked: ($asked | tonumber? // null), named: $named, bytes: ($bytes | tonumber? // null)}'
         }
 
-        # One store. $2 is "all" to measure everything, else only what $held_fresh names is.
+        # One store. $2 is "all" to measure everything, else only what $held_fresh names, and what $held_sized does not, is.
         held_store() {
           local dir="$1" measure="$2" items m d spec version path asked bytes key base other="" size real
           local -A name=() ver=() when=() named=() new=()
           items="$(mktemp)"
           real="$(readlink -f -- "$dir")"
+          sized() { case $'\n'"${held_sized:-}"$'\n' in *$'\n'"$1"$'\n'*) ;; *) return 1 ;; esac; }
           for m in "$dir"/manifests/*.json; do
             [ -f "$m" ] && [ ! -L "$m" ] && [ ! -L "$dir/manifests" ] || continue
             IFS=$'\t' read -r spec version path < <(jq -r --arg installs "$dir/mise/installs/" '
@@ -1020,7 +1027,7 @@ public static class RunToolStore
           for path in "${!named[@]}"; do
             bytes=""
             # A manifest names the path, and a parent of it may be a link: only what is where it says is measured.
-            if [ -d "$path" ] && [ "$(readlink -f -- "$path")" = "$real${path#"$dir"}" ] && { [ "$measure" = all ] || [ -n "${new[$path]:-}" ]; }; then bytes="$(held_size "$path")"; fi
+            if [ -d "$path" ] && [ "$(readlink -f -- "$path")" = "$real${path#"$dir"}" ] && { [ "$measure" = all ] || [ -n "${new[$path]:-}" ] || ! sized "$path"; }; then bytes="$(held_size "$path")"; fi
             held_item tool "${name[$path]}" "${ver[$path]}" "$path" "${when[$path]:-}" "${named[$path]}" "$bytes" >> "$items"
           done
           if [ -d "$dir/agents" ] && [ ! -L "$dir/agents" ]; then
@@ -1030,12 +1037,12 @@ public static class RunToolStore
               asked="$(held_time "$dir/used/$(printf 'agent-%s-%s' "$key" "$version" | tr -c 'A-Za-z0-9._@-' '_')")"
               bytes=""
               case $'\n'"${held_fresh:-}"$'\n' in *$'\n'"$d"$'\n'*) bytes="$(held_size "$d")" ;; esac
-              if [ "$measure" = all ]; then bytes="$(held_size "$d")"; fi
+              if [ -z "$bytes" ] && { [ "$measure" = all ] || ! sized "$d"; }; then bytes="$(held_size "$d")"; fi
               held_item agent "$key" "$version" "$d" "$asked" true "$bytes" >> "$items"
             done < <(find "$dir/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".*" -print0)
           fi
-          # The caches grow large and an install has someone waiting for it: only a prune measures them.
-          if [ "$measure" = all ]; then
+          # The caches grow large and an install has someone waiting for it: once they have a size, only a prune measures them.
+          if [ "$measure" = all ] || ! sized "$dir"; then
             other=0
             for d in "$dir/cache" "$dir/nuget-credprovider"; do
               if [ -d "$d" ] && [ ! -L "$d" ]; then
@@ -1089,7 +1096,7 @@ public static class RunToolStore
           [ -n "${ILD_TOOLS_HELD:-}" ] || return 0
           local limit=300 sizes=240
           if [ "$3" = new ]; then limit=10; sizes=5; fi
-          held_fresh="$(printf '%s\n' "${fresh[@]}")" held_size_seconds="${ILD_TOOLS_HELD_SIZE_SECONDS:-$sizes}" \
+          held_fresh="$(printf '%s\n' "${fresh[@]}")" held_sized="${ILD_TOOLS_SIZED:-}" held_size_seconds="${ILD_TOOLS_HELD_SIZE_SECONDS:-$sizes}" \
             timeout -k 2 "${ILD_TOOLS_HELD_SECONDS:-$limit}" bash -c \
             "set -euo pipefail; shopt -s inherit_errexit; $(declare -f held_time held_size held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
             bash "$@" || echo "ild: what the store holds could not be listed" >&2
@@ -1197,7 +1204,7 @@ public static class RunToolStore
             script) trap empty_unused_zone EXIT; user_tool_script ;;
           esac
           stamp_zone
-          if [ "$2" != check ]; then list_held user "$root" all; fi
+          list_held user "$root" all
           exit 0
         fi
 

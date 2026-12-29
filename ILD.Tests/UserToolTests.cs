@@ -107,6 +107,8 @@ public sealed class UserToolTests : IDisposable
         HeldItem Item(string type, string name, string version, long? bytes, double daysAgo = 0, bool named = true)
             => new(type, name, version, $"/{name}/{version}", now - TimeSpan.FromDays(daysAgo), named, bytes);
         var elsewhere = Guid.NewGuid();
+        var replaced = Guid.NewGuid();
+        await _store.RetireAsync(replaced, "terraform", Ct);
         var saved = new SavedStoreHoldings(new ServiceCollection().AddSingleton<IStoreHoldingStore>(new StoreHoldingStore(_db.Context)).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         await saved.WriteAsync(
         [
@@ -116,6 +118,7 @@ public sealed class UserToolTests : IDisposable
             new HeldStore($"repo/{widgets.Id:N}/old", now, [Item("tool", "npm:prettier", "3.0.0", null, 2)], 0),
             new HeldStore($"repo/{elsewhere:N}/x", now, [Item("tool", "cargo:just", "1.0.0", 2)], 0),
             new HeldStore($"user/{install:N}", now - TimeSpan.FromDays(21), [Item("usertool", "", "", 1000)], 0),
+            new HeldStore($"user/{replaced:N}", now, [Item("usertool", "", "", 300)], 0),
         ], [], Ct);
 
         var shown = await ShownAsync();
@@ -123,10 +126,12 @@ public sealed class UserToolTests : IDisposable
         string[] Rows(string group) => [.. shown.GetProperty(group).EnumerateArray().Select(i =>
             $"{i.GetProperty("name").GetString()} {i.GetProperty("version").GetString()} {i.GetProperty("repository").GetString() ?? "-"} {(i.GetProperty("kept").GetBoolean() ? "kept" : "used")}")];
         Assert.Equal(["node 24.1.0 - used", "node 24.0.0 - kept"], Rows("languages"));
-        Assert.Equal(["Antigravity CLI 1.0.0 - kept", "Claude Code 2.1.0 - used", "node 24.2.0 - used"], Rows("agents"));
+        Assert.Equal(["Antigravity CLI 1.0.0 - kept", "Claude Code 2.1.0 - used", "Node (runs the agents) 24.2.0 - used"], Rows("agents"));
         Assert.Equal(["cargo:just 1.0.0 - used", "npm:prettier 3.6.0 widgets used", "npm:prettier 3.0.0 widgets kept"], Rows("repositoryTools"));
         Assert.Equal(1000, shown.GetProperty("tools")[0].GetProperty("bytes").GetInt64());
-        Assert.Equal(1388, shown.GetProperty("totalBytes").GetInt64());
+        var older = shown.GetProperty("tools")[0].GetProperty("older");
+        Assert.Equal((1, 300), (older.GetProperty("count").GetInt32(), older.GetProperty("bytes").GetInt64()));
+        Assert.Equal(1688, shown.GetProperty("totalBytes").GetInt64());
         Assert.True(shown.GetProperty("totalIncomplete").GetBoolean());
         Assert.Equal(now - TimeSpan.FromHours(3), shown.GetProperty("readAt").GetDateTimeOffset());
     }

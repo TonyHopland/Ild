@@ -251,6 +251,28 @@ public sealed class ToolchainStoreTests
         Assert.Equal((42, 42), (Assert.Single(saved.Value.Items).Bytes, saved.Value.OtherBytes));
     }
 
+    [Fact]
+    public async Task An_installed_tool_with_no_saved_size_is_measured_once_when_the_worker_checks_it()
+    {
+        var holdings = new Holdings();
+        var store = NewStore(Defaults with { Unused = null }, holdings: holdings);
+        var tool = new RunUserTool("chrome", Guid.NewGuid(), "1", [], new Dictionary<string, string>());
+        var dir = tool.Mount.MountPath;
+        _answer = _ => Answer($$"""{"kind":"held","dir":"{{dir}}","items":[{"type":"usertool","name":"","version":"","path":"{{dir}}","bytes":9}],"other":0}""", HeldEnd);
+        Task<bool> CheckAsync(bool measure) => store.CheckUserToolAsync(tool, TestContext.Current.CancellationToken, measure);
+
+        // What a run asks measures nothing.
+        Assert.True(await CheckAsync(measure: false));
+        Assert.DoesNotContain("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+
+        Assert.True(await CheckAsync(measure: true));
+        Assert.Contains("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+        Assert.Equal(9, Assert.Single(holdings.Saved[$"user/{tool.Install:N}"].Items).Bytes);
+
+        Assert.True(await CheckAsync(measure: true));
+        Assert.Equal(2, _runs.Count);
+    }
+
     [Theory]
     // A volume for each zone (Docker, Podman), and one claim that holds them all (Kubernetes).
     [InlineData(false)]

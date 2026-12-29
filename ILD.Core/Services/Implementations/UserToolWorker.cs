@@ -153,7 +153,7 @@ public sealed class UserToolWorker(
             }
             return true;
         }, ct);
-        if (recorded is null && result.Tool is { } unwanted) await store.RetireAsync(unwanted.Install, ct);
+        if (recorded is null && result.Tool is { } unwanted) await store.RetireAsync(unwanted.Install, tool.Name, ct);
         if (result.Outcome == UserToolOutcome.Failed)
             logger.LogWarning("Could not install the tool {Tool}: {Error}", tool.Name, result.Error);
     }

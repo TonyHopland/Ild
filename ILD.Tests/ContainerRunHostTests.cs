@@ -3319,7 +3319,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_replaced_version_goes_two_days_on_once_nothing_mounts_it_with_pruning_off_and_after_a_restart()
+    public async Task A_replaced_version_goes_an_hour_on_once_nothing_mounts_it_with_pruning_off_and_after_a_restart()
     {
         var ct = TestContext.Current.CancellationToken;
         using var db = new TestDb();
@@ -3343,17 +3343,17 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await store.ChangeAsync(tool.Id, t => { t.InstallId = replacement.Install; return true; }, ct);
 
         using var after = Start();
-        Assert.True(after.PrunesToolStore);
-        time.Advance(TimeSpan.FromDays(3));
-        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.False(after.PrunesToolStore);
+        time.Advance(TimeSpan.FromHours(1));
+        await after.RemoveRetiredToolsAsync(ct);
         Assert.Contains(VolumeOf(old), _api.Volumes());
 
         await after.DeleteAsync(run, ct);
-        // Let go only now, so its two days have not passed.
+        // Let go only now, so a run being made may still be about to mount it.
         var fresh = Listed("terraform");
-        await store.RetireAsync(fresh.Install, ct);
+        await store.RetireAsync(fresh.Install, "terraform", ct);
         _api.SeedToolsVolume(VolumeOf(fresh));
-        await after.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        await after.RemoveRetiredToolsAsync(ct);
         Assert.DoesNotContain(VolumeOf(old), _api.Volumes());
         Assert.Contains(VolumeOf(replacement), _api.Volumes());
         Assert.Contains(VolumeOf(fresh), _api.Volumes());
