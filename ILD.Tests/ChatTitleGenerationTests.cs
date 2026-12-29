@@ -256,7 +256,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
         await SeedProviderAsync("Main", isDefault: true);
         await SeedProviderAsync("Fast", isDefault: false, tags: "Fast");
         await SmartTitlesAsync(on: true, tag: "Fast");
-        await _db.Settings.UpsertAsync(AppSettingKeys.AgentInstructionsChatTitle, "Start with the repository.");
+        await _db.Settings.UpsertAsync(AppSettingKeys.AgentInstructionsChatTitle, "Start with the repository.", TestContext.Current.CancellationToken);
         var id = await SeedChatAsync(laterMessages: ["SECRET-LATER-QUESTION", "SECRET-LATER-ANSWER"]);
         _titleModel = _ => Task.FromResult(NodeExecutionResult.Ok("\"Login page fix.\""));
         using var services = BuildServices();
