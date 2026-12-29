@@ -23,7 +23,8 @@ const EXAMPLE_LOOPS = [
   },
   {
     name: "Review",
-    about: "Review a co-worker's branch and post the findings on its pull request, when you say so.",
+    about:
+      "Review a co-worker's branch and post the findings on its pull request, when you say so.",
   },
 ];
 
