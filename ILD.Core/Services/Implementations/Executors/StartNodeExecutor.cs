@@ -72,6 +72,16 @@ public sealed class StartNodeExecutor : INodeExecutor
             yield return new NodeOutcome.WorktreeReady(worktreePath, branchName);
         }
 
+        if (ctx.Run.UseExistingBranch && string.IsNullOrEmpty(ctx.Run.PrUrl))
+        {
+            var watchStart = OpenPullRequest.WatchStart();
+            if (await FindOpenPullRequestUrlAsync(ctx, sp, repo, branchName) is { } prUrl)
+            {
+                yield return new NodeOutcome.PrCreated(prUrl);
+                await OpenPullRequest.WatchFromAsync(sp, ctx.Run.Id, watchStart);
+            }
+        }
+
         var config = NodeConfig.Parse<NodeConfig.Start>(ctx.Node.Config);
         // Resolved at every run start, installing or not, so what is wrong with the
         // repository's feeds is said once, up front, for every process that follows.
@@ -105,6 +115,29 @@ public sealed class StartNodeExecutor : INodeExecutor
 
         var successOutput = string.Join("; ", warnings.Select(w => $"warning: {w}").Prepend($"worktree={worktreePath}"));
         yield return new NodeOutcome.Success(EdgeType.OnSuccess, successOutput);
+    }
+
+    /// <summary>
+    /// The open pull request from the run's branch into its base branch, or null. A failed lookup is null too:
+    /// the run goes on without a link and the PR node looks again.
+    /// </summary>
+    private static async Task<string?> FindOpenPullRequestUrlAsync(
+        NodeExecutionContext ctx, IServiceProvider sp, Repository repo, string branch)
+    {
+        try
+        {
+            var found = await sp.GetRequiredService<IRemoteProvider>().FindOpenPullRequestAsync(repo.CloneUrl, branch);
+            if (found is null || !string.IsNullOrEmpty(found.Error) || !OpenPullRequest.Targets(found, RunBaseBranch.Resolve(ctx.Run, repo)))
+                return null;
+            var url = found.HtmlUrl ?? found.Url;
+            return string.IsNullOrEmpty(url) ? null : url;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            sp.GetService<ILogger<StartNodeExecutor>>()?.LogWarning(
+                "Looking up the open pull request for run {RunId} failed: {Error}", ctx.Run.Id, RepositoryManager.RedactUserInfo(ex.Message));
+            return null;
+        }
     }
 
     private static async Task<(string? Error, string? Warning)> RunInstallAsync(

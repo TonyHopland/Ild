@@ -275,6 +275,43 @@ public class PRNodeExecutorTests
         }
     }
 
+    [Fact]
+    public async Task A_run_continuing_a_branch_with_nothing_of_its_own_does_not_push_and_still_sends_what_is_queued()
+    {
+        // Someone else may have pushed to the branch meanwhile, which would refuse the push.
+        var worktree = Path.Combine(Path.GetTempPath(), "ild-pr-nothing-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(worktree);
+        try
+        {
+            var b = new PrNodeBuilder();
+            b.RepositoryManager.Setup(m => m.RemoteBranchExistsAsync(worktree, "Planning")).ReturnsAsync(true);
+            b.RepositoryManager.Setup(m => m.GetCommitsAheadCountAsync(worktree, "origin/Planning")).ReturnsAsync(0);
+            b.Run.WorktreePath = worktree;
+            b.Run.BranchName = "Planning";
+            b.Run.UseExistingBranch = true;
+            b.Run.PrUrl = ExistingPrUrl;
+            var queue = PrCommentQueueJson.Serialize([new PrQueuedWrite("w1", PrQueuedWrite.Comment, "", "Findings", null, null, DateTime.UtcNow)]);
+            var runs = new Mock<ILoopRunStore>();
+            runs.Setup(s => s.GetPrCommentQueueAsync(b.Run.Id)).ReturnsAsync(() => queue);
+            runs.Setup(s => s.TrySetPrCommentQueueAsync(b.Run.Id, It.IsAny<string?>(), It.IsAny<string?>()))
+                .Callback((Guid _, string? _, string? json) => queue = json)
+                .ReturnsAsync(true);
+            b.Runs = runs.Object;
+            b.Remote.Setup(r => r.CreatePullRequestCommentAsync(b.Repository.CloneUrl, "7", It.IsAny<string>()))
+                .ReturnsAsync(new RemotePrWriteResult(true, null, null));
+
+            var outcomes = await b.RunAsync();
+
+            Assert.Contains(outcomes, o => o is NodeOutcome.WaitingAction);
+            b.RepositoryManager.Verify(m => m.PushAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()), Times.Never);
+            b.Remote.Verify(r => r.CreatePullRequestCommentAsync(b.Repository.CloneUrl, "7", It.IsAny<string>()), Times.Once);
+        }
+        finally
+        {
+            try { Directory.Delete(worktree, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
     [Theory]
     [InlineData(RemoteWorkItemPermissionState.Allow)]
     [InlineData(RemoteWorkItemPermissionState.Ask)]

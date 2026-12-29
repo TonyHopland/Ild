@@ -111,11 +111,12 @@ describe("SetupChecklist", () => {
   test("the example loops are imported in one click and the status is read again", async () => {
     const importLoops = vi
       .spyOn(authServices.setupService, "importExampleLoops")
-      .mockResolvedValue(["Develop", "Prototype", "Ask"]);
+      .mockResolvedValue(["Develop", "Prototype", "Ask", "Review"]);
     const { onChanged } = renderChecklist(FRESH);
     expect(screen.getByText("Develop")).toBeTruthy();
     expect(screen.getByText("Prototype")).toBeTruthy();
     expect(screen.getByText("Ask")).toBeTruthy();
+    expect(screen.getByText("Review")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Import example loops" }));
 

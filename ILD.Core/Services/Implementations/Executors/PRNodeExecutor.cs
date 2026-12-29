@@ -211,7 +211,8 @@ public sealed class PRNodeExecutor : INodeExecutor
             // commit the remote already has succeeds as "up to date", so an
             // attempt whose answer was lost does no harm when repeated.
             var pushBudget = new RetryBudget();
-            while (prepError is null)
+            var needsPush = prepError is null && !await HasNothingToPushAsync(ctx, repoManager, branch);
+            while (prepError is null && needsPush)
             {
                 string? pushError;
                 var transient = false;
@@ -275,11 +276,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             var remote = sp.GetRequiredService<IRemoteProvider>();
             RemotePrResult? prResult = null;
             string? err = null;
-            // Before the call, so the window it opens cannot start after a
-            // comment that was posted while the pull request was being created.
-            // Back-dated by the skew allowance: this stamp is ILD's clock and
-            // what it is compared against is the forge's.
-            var openedAt = DateTime.UtcNow - PrCommentLedger.ClockSkewAllowance;
+            var openedAt = OpenPullRequest.WatchStart();
             var createBudget = new RetryBudget();
             // A run continuing an existing branch may well find a pull request already
             // open for it; that one is picked up rather than refused as a duplicate.
@@ -290,10 +287,10 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 // The open pull request was made before this run, perhaps against a base the item has since
                 // moved off. Pushing to it and carrying on would put the work under the wrong target.
-                if (reused.TargetBranch is { Length: > 0 } openTarget && openTarget != target)
+                if (!OpenPullRequest.Targets(reused, target))
                 {
                     yield return new NodeOutcome.Fail(EdgeType.OnFailure,
-                        $"The open pull request for '{branch}' targets '{openTarget}', but this run's base branch is '{target}'. "
+                        $"The open pull request for '{branch}' targets '{reused.TargetBranch}', but this run's base branch is '{target}'. "
                         + "Retarget or close that pull request and retry this node, or send the item back to Backlog, change its base branch and start it again.");
                     yield break;
                 }
@@ -333,21 +330,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             prUrl = prResult.HtmlUrl ?? prResult.Url ?? string.Empty;
             yield return new NodeOutcome.PrCreated(prUrl);
 
-            // Start watching from the moment this pull request existed.
-            //
-            // Without this the ledger stays null until the node posts something,
-            // and the first heartbeat then treats EVERYTHING already on the pull
-            // request as history it has seen — so anything said between creating
-            // the pull request and that first poll is never handed over. Normally
-            // that is up to one heartbeat interval; if polls fail it is unbounded.
-            // A run that predates this still arrives with no ledger and still
-            // seeds from what is there, which is right: it did not open that
-            // pull request and has no claim to have been watching it.
-            if (sp.GetService<ILoopRunStore>() is { } opening)
-            {
-                await PrCommentLedgerWriter.MutateAsync(opening, ctx.Run.Id, state =>
-                    state ?? PrCommentLedger.Empty with { WatchedFrom = openedAt });
-            }
+            await OpenPullRequest.WatchFromAsync(sp, ctx.Run.Id, openedAt);
 
             if (await HasQueuedWritesAsync(ctx, sp) && RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } createdNumber)
                 await DrainQueuedWritesAsync(ctx, sp, claim, remote, repo.CloneUrl, createdNumber);
@@ -376,6 +359,15 @@ public sealed class PRNodeExecutor : INodeExecutor
         // prompt. Falls back to the PR URL when the node has no prompt template.
         yield return new NodeOutcome.WaitingAction(HumanFeedbackReasons.PrAwaitingMerge, renderedPrompt ?? prUrl);
     }
+
+    /// <summary>
+    /// A run continuing a branch without commits of its own has nothing to send, and pushing would be refused
+    /// once someone else has pushed to the branch. The ref is checked because the count is 0 on an error too.
+    /// </summary>
+    private static async Task<bool> HasNothingToPushAsync(NodeExecutionContext ctx, IRepositoryManager repoManager, string branch)
+        => ctx.Run.UseExistingBranch
+           && await repoManager.RemoteBranchExistsAsync(ctx.Run.WorktreePath!, branch)
+           && await repoManager.GetCommitsAheadCountAsync(ctx.Run.WorktreePath!, $"origin/{branch}") == 0;
 
     /// <summary>
     /// One step's retry allowance: how many retries it has used and how long it

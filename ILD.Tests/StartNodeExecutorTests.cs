@@ -2,6 +2,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -44,7 +45,9 @@ public class StartNodeExecutorTests : IDisposable
         bool keepPreviewData = false,
         Fakes.FakeRunHost? host = null,
         RunPreparations? preparations = null,
-        IWorkItemNotifier? notifier = null)
+        IWorkItemNotifier? notifier = null,
+        IRemoteProvider? remote = null,
+        ILoopRunStore? runs = null)
     {
         var repoId = Guid.NewGuid();
         var workItem = itemRepointedTo is null
@@ -79,6 +82,8 @@ public class StartNodeExecutorTests : IDisposable
         services.AddSingleton<ILD.Core.Services.RunHosts.IRunLifecycle>(runHost).AddSingleton<ILD.Core.Services.RunHosts.IRunFiles>(runHost);
         if (preparations is not null) services.AddSingleton(preparations);
         if (notifier is not null) services.AddSingleton(notifier);
+        if (remote is not null) services.AddSingleton(remote);
+        if (runs is not null) services.AddSingleton(runs);
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["App:DataPath"] = _dataPath })
             .Build());
@@ -344,6 +349,36 @@ public class StartNodeExecutorTests : IDisposable
         mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), "origin/Planning", It.IsAny<CancellationToken>()), Times.Never);
         mgr.Verify(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning"), Times.Once);
         mgr.Verify(m => m.RebaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("main", true)]
+    [InlineData("release/1.0", false)]
+    public async Task A_run_continuing_a_branch_is_linked_at_the_start_to_its_open_pull_request_into_the_base(string target, bool linked)
+    {
+        var repoManager = HappyRepoManager();
+        repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(_baseRepo, "Planning")).ReturnsAsync(true);
+        repoManager.Setup(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning")).ReturnsAsync(true);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.FindOpenPullRequestAsync("https://example.com/o/r.git", "Planning"))
+            .ReturnsAsync(new RemotePrResult(null, "https://example.com/o/r/pull/7", RemotePrStatus.Open, null, target));
+        string? ledger = null;
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(s => s.TrySetPrCommentLedgerAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Callback((Guid _, string? _, string? json) => ledger = json)
+            .ReturnsAsync(true);
+
+        var (_, sp, run, node) = BuildContext(repoManager, remote: remote.Object, runs: runs.Object);
+        run.BranchName = "Planning";
+        run.UseExistingBranch = true;
+
+        var outcomes = new List<NodeOutcome>();
+        await foreach (var o in new StartNodeExecutor().ExecuteAsync(new NodeExecutionContext(run, node, sp, CancellationToken.None)))
+            outcomes.Add(o);
+
+        Assert.Contains(outcomes, o => o is NodeOutcome.Success);
+        Assert.Equal(linked ? ["https://example.com/o/r/pull/7"] : [], outcomes.OfType<NodeOutcome.PrCreated>().Select(o => o.PrUrl).ToArray());
+        Assert.Equal(linked, PrCommentLedgerJson.TryParse(ledger)?.WatchedFrom < DateTime.UtcNow);
     }
 
     [Fact]
