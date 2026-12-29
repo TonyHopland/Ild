@@ -465,8 +465,12 @@ public static class RunToolStore
           set -e
           cat "$log" >&2
           if [ "$status" -ne 0 ]; then
+            local outcome="has no Azure Artifacts credential provider, so a restore from a private feed fails with 401"
+            if [ "$(jq -r '.nuget // false' "$m")" = true ]; then
+              outcome="keeps the Azure Artifacts credential provider it has, as version $credprovider_version could not be installed"
+            fi
             # ILD logs the lines that start "ild: " also when the installer succeeds.
-            echo "ild: the .NET SDK $sdk has no Azure Artifacts credential provider, so a restore from a private feed fails with 401 ($(tail -n 2 "$log" | paste -sd ';' -)); a later install tries again; a whitelist has to allow api.nuget.org in the Installers scope of Settings → Network" >&2
+            echo "ild: the .NET SDK $sdk $outcome ($(tail -n 2 "$log" | paste -sd ';' -)); a later install tries again; a whitelist has to allow api.nuget.org in the Installers scope of Settings → Network" >&2
             rm -f "$log"
             return 0
           fi
@@ -1124,16 +1128,22 @@ public static class RunToolStore
 
         # A tool mise installs, by its spec; current links to where mise put it. With a version installed, only a newer one is installed.
         user_tool_mise() {
-          local spec="$1" install="$1" m="$root/tool.json" latest real
+          local spec="$1" install="$1" m="$root/tool.json" latest="" real retry=""
           if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then
-            if is_exact "$spec"; then exit 200; fi
-            latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1
-            [ -n "$latest" ] || exit 200
-            install="${spec%@*}@$latest"
+            if ! is_exact "$spec"; then latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1; fi
+            if [ -n "$latest" ]; then
+              install="${spec%@*}@$latest"
+            elif [ -n "${ILD_TOOL_LACKS_PROVIDER:-}" ]; then
+              # The same version again: it replaces the installed one only if the credential provider comes with it.
+              install="${spec%@*}@$ILD_TOOL_INSTALLED_VERSION" retry=1
+            else
+              exit 200
+            fi
           fi
           mise install "$install" >&2
           write_manifest "$install" "$spec" "$m"
           if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m" >&2; fi
+          if [ -n "$retry" ] && [ "$(jq -r '.nuget // false' "$m")" != true ]; then exit 200; fi
           real="$(readlink -f "$(mise where "$install")")"
           ln -sfn "${real#"$root"/}" "$root/current"
           # mise names an install by aliases of its own too (installs/terraform/latest), on PATH and in variables.

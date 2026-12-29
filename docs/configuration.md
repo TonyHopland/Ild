@@ -1289,8 +1289,9 @@ builds by default carries it. The store's installer downloads it from nuget.org,
 at the version and SHA-256 ILD pins, and another SDK version reuses what the
 store already has. In `whitelist` mode allow `api.nuget.org` in the Installers
 scope. A download that fails or is refused never stops a run: the SDK works
-without the provider, ILD's log says why, and a later install tries again. Until
-then a restore from a private feed fails with 401.
+without the provider, ILD's log says why, and a later install tries again (a
+`dotnet` tool listed in Settings → Tools at its next check, or on **Update
+now**). Until then a restore from a private feed fails with 401.
 
 A runner image of your own may carry the package in
 `/usr/local/share/ild/nuget-credprovider` (one `.nupkg`, as nuget.org serves it);

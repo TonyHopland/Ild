@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.RunHosts.Tools;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -63,6 +64,12 @@ public sealed class UserToolWorker(
                 JsonSerializer.Deserialize<Dictionary<string, string>>(tool.VariablesJson ?? "{}") ?? [])
             : null;
 
+    // The store puts the provider on the PATH of every listed .NET SDK that can use it, unless it could not be had.
+    private static bool LacksCredentialProvider(UserTool tool)
+        => tool.Kind == UserToolKind.ByName && RunTool.Parse(tool.Spec)?.Name == "dotnet"
+            && Installed(tool) is { } installed && NuGetCredentialProvider.FoundOnPathBy(installed.Version)
+            && !installed.Path.Any(p => p.Contains("/nuget-credprovider/", StringComparison.Ordinal));
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (host is not { Enabled: true }) return;
@@ -125,7 +132,8 @@ public sealed class UserToolWorker(
         if (await store.ChangeAsync(id, t => { t.State = UserToolState.Installing; return true; }, ct) is not { } tool) return;
         var revision = tool.Revision;
         var result = await host!.InstallAsync(new UserToolRequest(
-            tool.Id, tool.Name, tool.Kind, tool.Spec, tool.Script, tool.BinFolder, tool.InstallId is not null && !tool.Reinstall, tool.Version), ct);
+            tool.Id, tool.Name, tool.Kind, tool.Spec, tool.Script, tool.BinFolder, tool.InstallId is not null && !tool.Reinstall, tool.Version,
+            LacksCredentialProvider(tool)), ct);
 
         var recorded = await store.ChangeAsync(id, t =>
         {

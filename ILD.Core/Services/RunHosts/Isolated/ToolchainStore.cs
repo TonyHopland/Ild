@@ -251,6 +251,7 @@ internal sealed class ToolchainStore(
                     .. path is null ? [] : new[] { $"PATH={path}" },
                     $"ILD_TOOL_BIN={request.BinFolder}",
                     .. request.Installed ? new[] { "ILD_TOOL_INSTALLED=1", $"ILD_TOOL_INSTALLED_VERSION={request.InstalledVersion}" } : [],
+                    .. request.LacksCredentialProvider ? new[] { "ILD_TOOL_LACKS_PROVIDER=1" } : [],
                     .. installerNetwork(scope),
                     .. Listing,
                 ];
@@ -271,6 +272,7 @@ internal sealed class ToolchainStore(
                 }
 
                 log = LogTail(result.StdErr);
+                LogInstallerNotes(result.StdErr);
                 if (result.ExitCode == RunToolStore.NothingNewer && request.Installed)
                     return new UserToolResult(UserToolOutcome.NothingNewer, Log: log);
                 if (!result.Success || RunToolStore.ParseUserTool(result.StdOut, zone.MountPath) is not { } made)
@@ -278,7 +280,6 @@ internal sealed class ToolchainStore(
                     return Failed(Reason(result.StdErr) ?? $"the installer ended with exit code {result.ExitCode}");
                 }
 
-                LogInstallerNotes(result.StdErr);
                 installed = true;
                 _checkedTools[zone.Id] = time.GetUtcNow();
                 await RecordHeldAsync(zone, result.StdOut, replaces: true);

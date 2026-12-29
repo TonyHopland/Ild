@@ -178,6 +178,22 @@ public sealed class UserToolTests : IDisposable
         Assert.Equal(installed.InstallId, view.Install);
     }
 
+    [Theory]
+    [InlineData("dotnet@10", "10.0.100", "/opt/dotnet/bin", true)]
+    [InlineData("dotnet@10", "10.0.100", "/opt/nuget-credprovider/2.0.5/10.0.100", false)]
+    [InlineData("dotnet@8", "8.0.404", "/opt/dotnet/bin", false)]
+    public async Task Update_now_says_when_a_listed_dotnet_sdk_still_waits_for_its_credential_provider(string spec, string version, string path, bool lacks)
+    {
+        var tool = await AddAsync(spec);
+        _host.Answer = r => Task.FromResult(new UserToolResult(UserToolOutcome.Installed,
+            new RunUserTool(r.Name, Guid.NewGuid(), version, [path], new Dictionary<string, string>())));
+        await _worker.PassAsync(Ct);
+        await _controller.Install(tool.Id, Ct);
+        await _worker.PassAsync(Ct);
+
+        Assert.Equal(lacks, _host.Asked[^1].LacksCredentialProvider);
+    }
+
     [Fact]
     public async Task An_edit_while_installing_discards_that_result_and_installs_afresh()
     {

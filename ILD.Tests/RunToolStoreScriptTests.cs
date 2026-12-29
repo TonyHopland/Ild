@@ -607,6 +607,39 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
+    public void A_provider_version_that_cannot_be_downloaded_leaves_the_one_the_sdk_has_and_says_so()
+    {
+        Run("tool=dotnet@10");
+        File.Delete(ProviderPackage);
+        With(("FAKE_CURL_FAIL", "1"));
+
+        var result = Run("tool=dotnet@10");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(result.StdOut));
+        var note = Assert.Single(result.StdErr.Split('\n'), l => l.StartsWith("ild: ", StringComparison.Ordinal));
+        Assert.Contains("keeps the Azure Artifacts credential provider it has", note);
+        Assert.DoesNotContain("401 (", note);
+    }
+
+    [Fact]
+    public void A_listed_dotnet_sdk_without_the_provider_is_installed_again_only_once_it_can_be_had()
+    {
+        File.Delete(ProviderPackage);
+        With(("ILD_TOOL_INSTALLED", "1"), ("ILD_TOOL_INSTALLED_VERSION", "10.0"), ("ILD_TOOL_LACKS_PROVIDER", "1"), ("FAKE_CURL_FAIL", "1"));
+
+        var refused = Run("usertool", "mise", "dotnet@10");
+        With(("FAKE_CURL_FAIL", ""));
+        var allowed = Run("usertool", "mise", "dotnet@10");
+
+        // Nothing is printed, so the installed SDK stays in use.
+        Assert.True(refused.ExitCode == RunToolStore.NothingNewer, refused.StdErr);
+        Assert.Equal("", refused.StdOut.Trim());
+        Assert.True(allowed.ExitCode == 0, allowed.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{PinnedVersion}/10.0.100", PathOf(allowed.StdOut));
+    }
+
+    [Fact]
     public void An_sdk_older_than_9_0_200_gets_no_provider_and_says_why()
     {
         _sdk = "8.0.404";
