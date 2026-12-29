@@ -975,6 +975,11 @@ export const storeToolService = {
   remove: async (id: string): Promise<void> => {
     return api.delete<void>(`/store-tools/${id}`);
   },
+
+  /** Starts removing what was not used for two days; `list` says how it goes. */
+  cleanUp: async (): Promise<void> => {
+    return api.post<void>("/store-tools/clean-up", {});
+  },
 };
 
 export const packageFeedService = {

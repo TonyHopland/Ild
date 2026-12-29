@@ -58,6 +58,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default) => isolated.PruneToolStoreAsync(repositories, ct);
 
+    public Task<StoreCleanUpOutcome> CleanUpToolStoreAsync(IReadOnlySet<Guid> repositories, TimeSpan unused, CancellationToken ct = default)
+        => isolated.CleanUpToolStoreAsync(repositories, unused, ct);
+
     public Task RemoveRetiredToolsAsync(CancellationToken ct = default) => isolated.RemoveRetiredToolsAsync(ct);
 
     bool IUserToolHost.Enabled => ((IUserToolHost)isolated).Enabled;

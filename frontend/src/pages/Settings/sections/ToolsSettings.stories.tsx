@@ -32,6 +32,7 @@ const answer = (over: Partial<StoreToolList>): StoreToolList => ({
   readAt: null,
   totalBytes: 0,
   totalIncomplete: false,
+  cleanUp: null,
   ...over,
 });
 
@@ -147,6 +148,7 @@ export const StoreOff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Not installed")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Clean up now" })).not.toBeInTheDocument();
     await expect(canvas.queryByText("Installing")).not.toBeInTheDocument();
   },
 };
@@ -162,7 +164,8 @@ export const InstalledByIld: Story = {
     await expect(section.getByText("Another ILD's repository, or one removed here")).toBeVisible();
     await expect(section.getByText("Until clean-up")).toBeVisible();
     await expect(section.getByText("Node (runs the agents)")).toBeVisible();
-    await expect(section.queryByRole("button")).not.toBeInTheDocument();
+    // One button for the whole store, and none on the rows.
+    await expect(section.getByRole("button")).toHaveAccessibleName("Clean up now");
   },
 };
 
@@ -171,6 +174,7 @@ export const NothingReadYet: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(/Nothing read yet/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Clean up now" })).toBeEnabled();
   },
 };
 
@@ -191,6 +195,65 @@ export const InstalledByIldPhone: Story = {
       await expect(getComputedStyle(element).overflow).toBe("visible");
       await expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
     }
+  },
+};
+
+const cleanedUp = (over: Partial<NonNullable<StoreToolList["cleanUp"]>>) => ({
+  running: false,
+  finishedAt: new Date().toISOString(),
+  removed: 0,
+  freedBytes: 0,
+  error: null,
+  ...over,
+});
+
+export const CleanUpRunning: Story = {
+  beforeEach: () => {
+    spyOn(storeToolService, "list")
+      .mockResolvedValueOnce(answer(held))
+      .mockResolvedValue(answer({ ...held, cleanUp: cleanedUp({ running: true }) }));
+    spyOn(storeToolService, "cleanUp").mockResolvedValue();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Clean up now" }));
+    await expect(await canvas.findByRole("button", { name: "Cleaning up…" })).toBeDisabled();
+    await expect(storeToolService.cleanUp).toHaveBeenCalledOnce();
+  },
+};
+
+export const CleanUpDone: Story = {
+  beforeEach: () => {
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({ ...held, cleanUp: cleanedUp({ removed: 3, freedBytes: 460_000_000 }) }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("status")).toHaveTextContent("freed 438.7 MB.");
+    await expect(canvas.getByRole("button", { name: "Clean up now" })).toBeEnabled();
+  },
+};
+
+export const CleanUpFailedPhone: Story = {
+  beforeEach: () => {
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({
+        ...held,
+        cleanUp: cleanedUp({
+          error:
+            "Could not clean up ild-tools-repo-0f8fad5bd9cb469fa16570867728950e: the prune of the toolchain store failed\nCould not list the repo zones: the engine did not answer",
+        }),
+      }),
+    );
+  },
+  globals: InstalledByIldPhone.globals,
+  parameters: InstalledByIldPhone.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(/Clean-up failed .*the prune/);
+    await expect(canvas.queryByText(/there was nothing to remove/)).not.toBeInTheDocument();
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };
 

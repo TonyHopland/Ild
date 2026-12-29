@@ -44,7 +44,8 @@ public sealed class UserToolTests : IDisposable
     }
 
     private StoreToolsController NewController(AppDbContext context, UserToolSignal signal, RunHostSelection runHost)
-        => new(new UserToolStore(context), signal, runHost, new StoreHoldingStore(context), _db.Providers, _time);
+        => new(new UserToolStore(context), signal, runHost, new StoreHoldingStore(context), _db.Providers, _time,
+            new StoreCleanUp(runHost.Sweep, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), _time, CancellationToken.None));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -176,6 +176,12 @@ public static class ServiceCollectionExtensions
             RetainedRuns(sp),
             sp.GetService<ILogger<RunHostSweeper>>(),
             Repositories(sp)));
+        services.AddSingleton(sp => new StoreCleanUp(
+            sp.GetRequiredService<RunHostSelection>().Sweep,
+            Repositories(sp),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+            sp.GetService<ILogger<StoreCleanUp>>()));
         services.AddSingleton<UserToolSignal>();
         services.AddHostedService(sp => new UserToolWorker(
             sp.GetRequiredService<RunHostSelection>().UserTools,

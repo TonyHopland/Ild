@@ -3477,6 +3477,22 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_clean_up_by_hand_takes_two_days_in_every_zone_with_pruning_off_and_says_what_it_freed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options() with { ToolchainsUnused = null }, [Claude]);
+        var prunes = AnswerPrune(p => """{"kind":"removed","path":"/opt/old","bytes":1024}""");
+        _api.SeedToolsVolume($"ild-tools-repo-{Repo:N}");
+
+        var outcome = await host.CleanUpToolStoreAsync(new HashSet<Guid> { Repo }, TimeSpan.FromDays(2), ct);
+
+        Assert.Equal(3, prunes.Count);
+        Assert.All(prunes, p => Assert.Contains("unused-days=2", p.Command));
+        Assert.Equal((3, 3072L), (outcome.Removed, outcome.FreedBytes));
+        Assert.Empty(outcome.Problems);
+    }
+
+    [Fact]
     public async Task An_agent_added_to_a_run_is_kept_by_a_prune_and_nothing_is_pruned_when_it_cannot_be_read()
     {
         var ct = TestContext.Current.CancellationToken;

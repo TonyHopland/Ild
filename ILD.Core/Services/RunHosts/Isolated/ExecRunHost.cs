@@ -784,7 +784,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
-        => Toolchains.PruneAsync(repositories, () => ChatPathsInUse().Concat(AddedAgentPaths()), ct);
+        => Toolchains.PruneAsync(repositories, HostToolPaths, ct);
+
+    /// <inheritdoc/>
+    public Task<StoreCleanUpOutcome> CleanUpToolStoreAsync(IReadOnlySet<Guid> repositories, TimeSpan unused, CancellationToken ct = default)
+        => Toolchains.CleanUpAsync(unused, repositories, HostToolPaths, ct);
+
+    // The store paths in use that no environment of the engine's need name.
+    private IEnumerable<string> HostToolPaths() => ChatPathsInUse().Concat(AddedAgentPaths());
 
     /// <inheritdoc/>
     public Task RemoveRetiredToolsAsync(CancellationToken ct = default) => Toolchains.RemoveRetiredInstallsAsync(ct);

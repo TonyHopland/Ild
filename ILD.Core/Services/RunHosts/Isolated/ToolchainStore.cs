@@ -364,7 +364,7 @@ internal sealed class ToolchainStore(
         {
             await engine.DeleteZoneAsync(zone, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not delete the toolchain store zone {Zone}; the next pass tries again", engine.ZoneName(zone));
         }
@@ -484,11 +484,15 @@ internal sealed class ToolchainStore(
     }
 
     // What the script says on stderr about itself ("ild: …": a check that could not be made, a prune that waits) is for the log.
-    private void LogInstallerNotes(string stderr)
+    private IReadOnlyList<string> LogInstallerNotes(string stderr)
     {
-        foreach (var line in stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (line.StartsWith("ild: ", StringComparison.Ordinal))
-                logger?.LogWarning("Toolchain store: {Note}", line[5..]);
+        var notes = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => line.StartsWith("ild: ", StringComparison.Ordinal))
+            .Select(line => line[5..])
+            .ToList();
+        foreach (var note in notes)
+            logger?.LogWarning("Toolchain store: {Note}", note);
+        return notes;
     }
 
     // -- Pruning -----------------------------------------------------------------
@@ -505,10 +509,22 @@ internal sealed class ToolchainStore(
     public async Task PruneAsync(IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
     {
         if (!settings.Enabled || settings.Unused is not { } unused) return;
+        await PruneGatedAsync(unused, repositories, hostPaths, ct);
+    }
+
+    /// <summary>
+    /// <see cref="PruneAsync"/> on demand, with <paramref name="unused"/> as the unused period, whether or not the store is
+    /// pruned by itself. Waits for a prune under way. Says what it removed and what kept it from removing more.
+    /// </summary>
+    public async Task<StoreCleanUpOutcome> CleanUpAsync(TimeSpan unused, IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
+        => settings.Enabled ? await PruneGatedAsync(unused, repositories, hostPaths, ct) : new StoreCleanUpOutcome(0, 0, []);
+
+    private async Task<StoreCleanUpOutcome> PruneGatedAsync(TimeSpan unused, IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
+    {
         await _pruneGate.WaitAsync(ct);
         try
         {
-            await PruneUnusedAsync(unused, repositories, hostPaths, ct);
+            return await PruneUnusedAsync(unused, repositories, hostPaths, ct);
         }
         finally
         {
@@ -516,32 +532,35 @@ internal sealed class ToolchainStore(
         }
     }
 
-    private async Task PruneUnusedAsync(TimeSpan unused, IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
+    private async Task<StoreCleanUpOutcome> PruneUnusedAsync(TimeSpan unused, IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
     {
         IReadOnlyList<string> keep;
         try
         {
             keep = [.. await engine.ActivePathsAsync(ct), .. hostPaths()];
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not list what runs use of the toolchain store, so it is not pruned now");
-            return;
+            return new StoreCleanUpOutcome(0, 0, [$"Could not list what runs use of the toolchain store, so nothing was removed: {ex.Message}"]);
         }
 
         var days = (int)Math.Ceiling(unused.TotalDays);
         var removed = new List<RunToolStore.Pruned>();
+        var problems = new List<string>();
         async Task<RunToolStore.PruneOutput?> TryPruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
         {
             try
             {
                 var output = await PruneZoneAsync(zone, root, arguments, keep, list: true, ct);
                 removed.AddRange(output.Removed);
+                problems.AddRange(output.Notes);
                 return output;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, engine.ZoneName(zone));
+                problems.Add($"Could not clean up {engine.ZoneName(zone)}: {ex.Message}");
                 return null;
             }
         }
@@ -558,9 +577,10 @@ internal sealed class ToolchainStore(
             {
                 live = new HashSet<Guid>((await wanted()).Concat(await engine.ZonesInUseAsync(kind, ct)));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger?.LogWarning(ex, "Could not list the {Zone} zones that are wanted; those of the toolchain store are not pruned now", kind);
+                problems.Add($"Could not list the {kind} zones that are wanted: {ex.Message}");
                 return;
             }
 
@@ -580,9 +600,10 @@ internal sealed class ToolchainStore(
                     var there = zones;
                     await DropHeldAsync(kind, id => !there.Contains(id));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
                 {
                     logger?.LogWarning(ex, "Could not list the {Zone} zones of the toolchain store; they are not pruned now", kind);
+                    problems.Add($"Could not list the {kind} zones: {ex.Message}");
                     zones = [];
                 }
             }
@@ -607,8 +628,10 @@ internal sealed class ToolchainStore(
             await PruneOwnZonesAsync(RunToolZone.UserTool, RunToolZone.UserTools, RunToolStore.UserToolsRoot,
                 async () => (await userTools(ct)).Select(t => t.Install), pruneLive: false);
 
+        var freed = removed.Sum(r => r.Bytes);
         if (removed.Count > 0)
-            logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
+            logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(freed));
+        return new StoreCleanUpOutcome(removed.Count, freed, [.. problems.Distinct()]);
     }
 
     /// <summary>
@@ -661,12 +684,12 @@ internal sealed class ToolchainStore(
         var result = await runInInstaller(installer, [.. ScriptFromStdin, .. arguments], script, ct);
         if (!result.Success)
             throw new InvalidOperationException($"the prune of the toolchain store failed: {string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15))}");
-        LogInstallerNotes(result.StdErr);
+        var notes = LogInstallerNotes(result.StdErr);
         var pruned = RunToolStore.ParsePruned(result.StdOut);
         foreach (var item in pruned)
             logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
         var listed = list ? await RecordHeldAsync(zone, result.StdOut, replaces: true) : null;
-        return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut), listed);
+        return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut), notes, listed);
     }
 
     // -- What the store holds ----------------------------------------------------

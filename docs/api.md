@@ -107,6 +107,12 @@ A refused save on either route answers `{ error, field }`, where `field` is the 
 
 Wherever another route takes `aiProviderId`, or an item holds `aiProviderOverrideId`, the id is an agent's of this ILD; the item itself stores the agent's name. The network routes are the exception: the `aiProviderId` of a network entry or log line is a provider's, since network rules belong to the provider.
 
+## Toolchain store
+
+User-only. `GET /api/v1/store-tools` answers the tools listed in Settings → Tools and what else the store holds. Its `cleanUp` is null until a clean-up has been started by hand since ILD started, then `{ running, finishedAt, removed, freedBytes, error }`; `error` says what failed, also when something was removed all the same.
+
+`POST /api/v1/store-tools/clean-up` starts removing what the store has not been asked for in two days (see [Run toolchains](./configuration.md#run-toolchains)) and answers 202 at once, also when a clean-up is already running, in which case no second one starts. With the store off it is 409 `{ error }`. There is no agent route or MCP tool for it.
+
 ## Realtime channel
 
 State changes are broadcast over SignalR; see [Architecture → Realtime channel](./architecture.md#realtime-channel).

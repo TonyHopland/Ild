@@ -208,6 +208,37 @@ public sealed class ToolchainStoreTests
     }
 
     [Fact]
+    public async Task A_clean_up_by_hand_waits_for_a_prune_under_way()
+    {
+        var release = new TaskCompletionSource<RunHostOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _answer = _ => release.Task;
+        var store = NewStore();
+        var daily = PruneAsync(store);
+
+        var byHand = store.CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(_runs, r => r.Command.Contains("unused-days=2"));
+        release.SetResult(new RunHostOutput(0, "", "ild: a store is being installed into\n"));
+        await daily;
+        Assert.Equal(["a store is being installed into"], (await byHand).Problems);
+        Assert.Contains(_runs, r => r.Command.Contains("unused-days=2"));
+    }
+
+    [Fact]
+    public async Task An_engines_timeout_on_one_zone_keeps_what_was_freed_and_says_what_failed()
+    {
+        _engine.RepositoryZones = [Guid.NewGuid()];
+        _answer = command => command.Contains("orphan")
+            ? Task.FromException<RunHostOutput>(new TaskCanceledException("the engine did not answer"))
+            : Answer("""{"kind":"removed","path":"/opt/ild-tools/old","bytes":1024}""");
+
+        var outcome = await NewStore().CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.FreedBytes > 0);
+        Assert.Contains("the engine did not answer", Assert.Single(outcome.Problems));
+    }
+
+    [Fact]
     public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
     {
         _engine.RepositoryZones = [Guid.NewGuid(), Guid.NewGuid()];
