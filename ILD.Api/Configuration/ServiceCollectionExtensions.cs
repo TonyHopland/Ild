@@ -81,6 +81,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IActorPolicy, ActorPolicy>();
         services.AddScoped<IPermissionsDescriber, PermissionsDescriber>();
         services.AddScoped<IRunControl, RunControl>();
+        services.AddScoped<IBoardMoves, BoardMoves>();
         services.AddScoped<IGlobalVariableRequestService, GlobalVariableRequestService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
         services.AddScoped<ILoopTemplateRequestService, LoopTemplateRequestService>();

@@ -14,6 +14,10 @@ interface ConfirmModalProps {
   onCancel: () => void;
   /** Label for the confirm button. Defaults to "Delete". */
   confirmText?: string;
+  /** Whether confirming destroys something, which colours its button. Defaults to true. */
+  danger?: boolean;
+  /** Put the keyboard on Cancel when the dialog opens. */
+  focusCancel?: boolean;
 }
 
 export default function ConfirmModal({
@@ -26,6 +30,8 @@ export default function ConfirmModal({
   notes = [],
   busy = false,
   confirmText = "Delete",
+  danger = true,
+  focusCancel = false,
 }: ConfirmModalProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -64,10 +70,20 @@ export default function ConfirmModal({
           ))}
         </div>
         <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            autoFocus={focusCancel}
+            onClick={onCancel}
+          >
             Cancel
           </button>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={onConfirm}>
+          <button
+            type="button"
+            className={`btn ${danger ? "btn-danger" : "btn-primary"}`}
+            disabled={busy}
+            onClick={onConfirm}
+          >
             {confirmText}
           </button>
         </div>

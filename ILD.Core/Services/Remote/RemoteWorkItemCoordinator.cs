@@ -39,6 +39,12 @@ public interface IRemoteWorkItemCoordinator
     /// cancelled, so a claim is never left half done.
     /// </summary>
     Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="StartIgnoringRepositoryLimitAsync"/>, but refused with <see cref="HandStartResult.AtRepositoryLimit"/>
+    /// when the item's repository is at its limit, counted inside the claim gate.
+    /// </summary>
+    Task<HandStart> StartWithinRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default);
 }
 
 public enum HandStartResult
@@ -55,12 +61,14 @@ public enum HandStartResult
     ServerTooOld,
     /// <summary>Another claimed item works on the item's branch; <see cref="BranchHolds"/> has the reason.</summary>
     BranchInUse,
+    /// <summary>The item's repository has reached its parallelism limit, which the start was to keep to.</summary>
+    AtRepositoryLimit,
 }
 
 /// <param name="StartBlock">Set only when the result is <see cref="HandStartResult.Blocked"/>.</param>
 /// <param name="Refusal">Why the WorkItem Server refused the claim of a <see cref="HandStartResult.NotReady"/> item, when it did.</param>
 public readonly record struct HandStart(
-    HandStartResult Result, WorkItemStartBlock? StartBlock = null, string? Refusal = null, int SlotsInUse = 0, int SlotLimit = 0)
+    HandStartResult Result, WorkItemStartBlock? StartBlock = null, string? Refusal = null, int SlotsInUse = 0, int SlotLimit = 0, RepositoryParallelismHold? RepositoryHold = null)
 {
     public static implicit operator HandStart(HandStartResult result) => new(result);
 }
@@ -379,7 +387,14 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         }
     }
 
-    public async Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
+    public Task<HandStart> StartIgnoringRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
+        => StartByHandAsync(opts, workItemId, maxConcurrent, actor, withinRepositoryLimit: false, ct);
+
+    public Task<HandStart> StartWithinRepositoryLimitAsync(WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, CancellationToken ct = default)
+        => StartByHandAsync(opts, workItemId, maxConcurrent, actor, withinRepositoryLimit: true, ct);
+
+    private async Task<HandStart> StartByHandAsync(
+        WorkItemServerOptions opts, string workItemId, int maxConcurrent, WorkItemActor actor, bool withinRepositoryLimit, CancellationToken ct)
     {
         using var claimTurn = await _claimGate.EnterAsync(ct);
         opts = await CurrentAsync(opts, ct);
@@ -391,6 +406,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
         var item = await _client.GetAsync(opts, workItemId, CancellationToken.None);
         if (item is null) return HandStartResult.NotFound;
+        if (item.Claim is { IsHeldElsewhere: true, Holder: { } holder })
+            return new HandStart(HandStartResult.NotReady, Refusal: $"Claimed by {holder.Name}");
         if (item.Status != RemoteWorkItemStatus.Ready || await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null)
             return HandStartResult.NotReady;
         if (item.StartBlock is { } block) return new HandStart(HandStartResult.Blocked, block);
@@ -398,9 +415,12 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         var slotsInUse = (await _loopRunStore.GetActiveWorkItemIdsAsync()).Count;
         if (slotsInUse >= maxConcurrent)
             return new HandStart(HandStartResult.AtConcurrencyLimit, SlotsInUse: slotsInUse, SlotLimit: maxConcurrent);
+        if (withinRepositoryLimit && item.RepositoryId is { } repositoryId
+            && (await CountRepositorySlotsAsync(opts, [item], ct)).GetValueOrDefault(repositoryId) is { Full: true } slots)
+            return new HandStart(HandStartResult.AtRepositoryLimit, RepositoryHold: slots.ToHold());
 
         var outcome = await ClaimAndStartAsync(opts, item, actor,
-            "Started by hand, ignoring the repository parallelism limit", CancellationToken.None);
+            withinRepositoryLimit ? "Started by hand" : "Started by hand, ignoring the repository parallelism limit", CancellationToken.None);
         return outcome.Claimed || outcome.Escalated ? HandStartResult.Started
             : _branchHolds.Get(workItemId) is not null ? HandStartResult.BranchInUse
             : new HandStart(HandStartResult.NotReady, Refusal: outcome.Refusal);
@@ -434,7 +454,8 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             // item is in progress all the same and holds its repository
             // slot. The next poll will simply not see it again.
             return new ClaimOutcome(Claimed: false, Running: false, Escalated: false,
-                HoldsRepositorySlot: RepositorySlotStatuses.Contains(claim.ActualStatus), claim.Reason);
+                HoldsRepositorySlot: RepositorySlotStatuses.Contains(claim.ActualStatus),
+                claim.ClaimedBy is { } claimedBy ? $"Claimed by {claimedBy}" : claim.Reason);
         }
 
         // The raw client claim above bypasses WorkItemManager, and

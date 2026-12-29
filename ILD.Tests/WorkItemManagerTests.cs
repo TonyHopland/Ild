@@ -166,7 +166,7 @@ public class WorkItemManagerTests
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
 
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.True((await mgr.GetWorkItemAsync(id))!.PreparingContainer);
 
         preparations.End(id);
@@ -341,7 +341,7 @@ public class WorkItemManagerTests
         await mgr.AddDependencyAsync(TestActors.Human, stillWaiting, otherDep);
         await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
         await mgr.MoveAsync(TestActors.Human, stillWaiting, RemoteWorkItemStatus.WorkQueue);
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         notifier.Invocations.Clear();
 
         await mgr.CleanupToDoneAsync(TestActors.Human, dep);
@@ -376,7 +376,7 @@ public class WorkItemManagerTests
         var freed = await mgr.CreateWorkItemAsync(TestActors.Human, "freed", "", repo.Id);
         await mgr.AddDependencyAsync(TestActors.Human, freed, dep);
         await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         var readFailed = false;
         if (failing == "list read")
             ((FakeWorkItemServerClient)db.ServerClient).OnList = status =>
@@ -476,7 +476,7 @@ public class WorkItemManagerTests
         await mgr.AddDependencyAsync(TestActors.Human, child, dep);
         await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.WorkQueue);
         await mgr.LinkPullRequestAsync(TestActors.Human, dep, "https://forgejo/pr/1");
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
 
         var transitioned = await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.Ready);
         Assert.False(transitioned);
@@ -713,7 +713,7 @@ public class WorkItemManagerTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
         var run = new LoopRun
         {
@@ -776,7 +776,7 @@ public class WorkItemManagerTests
         };
         db.Context.LoopRuns.Add(run);
 
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
         run.WorktreePath = "/tmp/worktrees/test-wi";
         run.BranchName = "ild/wi-x-run-1";
         run.HumanFeedbackReason = "Node Failed";
@@ -1831,8 +1831,8 @@ public class WorkItemManagerTests
         var (id, runId, _) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
         using var terminal = holds.TryOpen(runId);
-        // Moving the card off the wait does not take the run out of the pull request heartbeat.
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        // Setting the item Running, off the wait, does not take the run out of the pull request heartbeat.
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
 
         await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
@@ -2772,8 +2772,8 @@ public class WorkItemManagerTests
     [Fact]
     public async Task Moving_to_Done_ends_the_run_parked_behind_the_item()
     {
-        // Dragging a card to Done, or picking Done from the status menu, is a
-        // human saying the work is over. The run has to end with it: the
+        // Moving an item to Done says the work is over. The run has to end with
+        // it: the
         // scheduler's Active Work Item Set is derived from live runs, so a run
         // left parked at a human gate under a Done card would be heartbeated
         // and hold a concurrency slot for the lifetime of the process.
@@ -3657,5 +3657,44 @@ public class WorkItemManagerTests
         using var _ = db;
 
         Assert.False(await mgr.UpdateAsync(TestActors.Human, "no-such-item", branchNameOverride: "feature/x"));
+    }
+
+    // The board checks its rules on one read, so a run that started after it must not be ended or left under a relabelled card.
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Done, false)]
+    [InlineData(RemoteWorkItemStatus.Done, true)]
+    [InlineData(RemoteWorkItemStatus.Backlog, true)]
+    public async Task A_board_move_does_nothing_to_a_run_the_person_did_not_agree_to_abandon(
+        RemoteWorkItemStatus column, bool agreedToAnotherRun)
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        SeedLoopRun(db, id);
+        var before = (await mgr.GetWorkItemAsync(id))!.Status;
+
+        var outcome = await mgr.MoveCardAsync(
+            TestActors.Human, id, column, agreedToAnotherRun ? Guid.NewGuid() : null, aboveId: null, belowId: null);
+
+        Assert.Equal(ReorderOutcome.RunChanged, outcome);
+        Assert.Equal(before, (await mgr.GetWorkItemAsync(id))!.Status);
+        Assert.NotNull(await db.LoopRuns.GetActiveByWorkItemAsync(id));
+    }
+
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Backlog)]
+    [InlineData(RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Ready)]
+    public async Task Only_a_board_move_takes_a_Done_item_back(RemoteWorkItemStatus column, RemoteWorkItemStatus lands)
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
+        Assert.False(await mgr.MoveAsync(TestActors.Human, id, column));
+
+        var outcome = await mgr.MoveCardAsync(TestActors.Human, id, column, abandonRunId: null, aboveId: null, belowId: null);
+
+        Assert.Equal(ReorderOutcome.Moved, outcome);
+        Assert.Equal(lands, (await mgr.GetWorkItemAsync(id))!.Status);
     }
 }

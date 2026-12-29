@@ -15,8 +15,8 @@ namespace ILD.Tests;
 
 /// <summary>
 /// POST /api/v1/workitems/{id}/transition is the single endpoint behind every
-/// board-driven status move — drag-and-drop, the keyboard move shortcut and the
-/// work-item status dropdown all post to it. Backlog is a legal destination for
+/// board-driven status move — drag-and-drop, the arrow keys and the work item
+/// dialog's moves all post to it. Backlog is a legal destination for
 /// an item that has not started: CONTEXT.md describes moving back to "Backlog"
 /// as the full reset for re-planning, and the work-item server accepts the
 /// target without complaint.
@@ -35,9 +35,7 @@ namespace ILD.Tests;
 /// </code>
 /// The item stays in Ready and the card snaps back to its column.
 ///
-/// Out of scope here: what a Backlog move should do to an item whose run is
-/// still going. That is <c>CleanupToBacklogAsync</c> / POST {id}/cleanup-to-backlog,
-/// covered by <see cref="WorkItemManagerTests"/>; nothing below asserts against it.
+/// An item whose run is still going is cleaned up by such a move, once the person agreed to abandon that run.
 /// </summary>
 public class WorkItemsControllerTransitionTests
 {
@@ -73,6 +71,9 @@ public class WorkItemsControllerTransitionTests
         return (controller, mgr, db, repo.Id);
     }
 
+    private static IBoardMoves Board(WorkItemManager mgr, IRunControl? runControl = null)
+        => new BoardMoves(mgr, runControl ?? new Mock<IRunControl>().Object, NullLogger<BoardMoves>.Instance);
+
     /// <summary>
     /// Stand an item up in <paramref name="from"/> with no run behind it — the
     /// "has not started yet" case from the bug report.
@@ -102,7 +103,7 @@ public class WorkItemsControllerTransitionTests
 
         var id = await SeedIdleItemAsync(mgr, repoId, from);
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" });
+        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" }, Board(mgr), TestContext.Current.CancellationToken);
 
         // Surface the rejection body verbatim — it is what the board shows the
         // user and what identifies the endpoint as the thing refusing.
@@ -126,9 +127,9 @@ public class WorkItemsControllerTransitionTests
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.Ready);
         SeedRun(db, id, LoopRunStatus.Completed, completed: true);
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" });
+        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" }, Board(mgr), TestContext.Current.CancellationToken);
 
-        if (result is BadRequestObjectResult bad)
+        if (result is ObjectResult bad)
             Assert.Fail($"Ready -> Backlog with a finished run was rejected: 400 {JsonSerializer.Serialize(bad.Value)}");
         Assert.Equal(RemoteWorkItemStatus.Backlog, (await mgr.GetWorkItemAsync(id))!.Status);
     }
@@ -164,41 +165,46 @@ public class WorkItemsControllerTransitionTests
         db.Context.SaveChanges();
     }
 
-    // The board move is for items that have not started. One parked at a human
-    // gate with its run still alive keeps the 400 it has always answered:
-    // relabelling the card would leave the run heartbeating underneath it,
-    // holding a concurrency slot. Stopping the run and resetting the item is
-    // CleanupToBacklogAsync / POST {id}/cleanup-to-backlog, from the modal.
+    // Relabelling the card would leave the run heartbeating underneath it, so the move abandons the run, and only
+    // once the person agreed to abandon the one that is live now: a confirmation for another one changes nothing.
     [Fact]
-    public async Task Transition_to_Backlog_is_refused_while_the_items_run_is_still_alive()
+    public async Task Transition_to_Backlog_with_a_live_run_ends_it_only_when_that_run_was_confirmed()
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _ = db;
 
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.HumanFeedback);
         SeedLiveRun(db, id);
+        var runId = (await db.LoopRuns.GetActiveByWorkItemAsync(id))!.Id;
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" });
+        var stale = await controller.Transition(
+            id, new WorkItemTransitionRequest { TargetStatus = "Backlog", ConfirmRunId = Guid.NewGuid() }, Board(mgr), TestContext.Current.CancellationToken);
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        var asked = Assert.IsType<ConflictObjectResult>(stale);
+        Assert.Contains(runId.ToString(), JsonSerializer.Serialize(asked.Value));
         Assert.Equal(RemoteWorkItemStatus.HumanFeedback, (await mgr.GetWorkItemAsync(id))!.Status);
+        Assert.NotNull(await db.LoopRuns.GetActiveByWorkItemAsync(id));
+
+        var confirmed = await controller.Transition(
+            id, new WorkItemTransitionRequest { TargetStatus = "Backlog", ConfirmRunId = runId }, Board(mgr), TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkResult>(confirmed);
+        Assert.Equal(RemoteWorkItemStatus.Backlog, (await mgr.GetWorkItemAsync(id))!.Status);
+        Assert.Null(await db.LoopRuns.GetActiveByWorkItemAsync(id));
     }
 
-    // The other half of the refusal, and the one the live-run check cannot
-    // stand in for: a finished item has no run left alive, so only the source
-    // whitelist keeps it out. Re-opening something already declared Done is a
-    // decision the board does not get to make silently — it goes back through
-    // WorkQueue like anything else entering the queue.
     [Fact]
-    public async Task Transition_to_Backlog_is_refused_from_Done_even_with_no_run_alive()
+    public async Task A_confirmation_does_not_reopen_an_item_that_finished_while_it_was_asked()
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _ = db;
 
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.Done);
-        Assert.Null(await db.LoopRuns.GetActiveByWorkItemAsync(id));
+        SeedRun(db, id, LoopRunStatus.Completed, completed: true);
+        var runId = (await db.LoopRuns.GetLatestByWorkItemAsync(id))!.Id;
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Backlog" });
+        var result = await controller.Transition(
+            id, new WorkItemTransitionRequest { TargetStatus = "Backlog", ConfirmRunId = runId }, Board(mgr), TestContext.Current.CancellationToken);
 
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Equal(RemoteWorkItemStatus.Done, (await mgr.GetWorkItemAsync(id))!.Status);
@@ -214,50 +220,71 @@ public class WorkItemsControllerTransitionTests
 
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.Ready);
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "NotAStatus" });
+        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "NotAStatus" }, Board(mgr), TestContext.Current.CancellationToken);
 
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Equal(RemoteWorkItemStatus.Ready, (await mgr.GetWorkItemAsync(id))!.Status);
     }
 
-    // Moving the card to Running by hand puts nothing behind it: only a live
-    // run can be running, and an item with none would sit in Running undriven
-    // until the server reclaimed it.
     [Theory]
-    [InlineData(RemoteWorkItemStatus.Ready, null)]
-    [InlineData(RemoteWorkItemStatus.HumanFeedback, null)]
-    [InlineData(RemoteWorkItemStatus.HumanFeedback, LoopRunStatus.Cancelled)]
-    [InlineData(RemoteWorkItemStatus.HumanFeedback, LoopRunStatus.Failed)]
-    [InlineData(RemoteWorkItemStatus.Ready, LoopRunStatus.Completed)]
-    public async Task Transition_to_Running_is_refused_when_the_item_has_no_live_run(
-        RemoteWorkItemStatus from, LoopRunStatus? previousRun)
+    [InlineData(RemoteWorkItemStatus.HumanFeedback, true)]
+    [InlineData(RemoteWorkItemStatus.Running, false)]
+    public async Task A_card_dropped_in_Backlog_lands_at_the_drop_spot(RemoteWorkItemStatus from, bool liveRun)
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _ = db;
+        var first = await mgr.CreateWorkItemAsync(TestActors.Human, "first", "", repoId);
+        var second = await mgr.CreateWorkItemAsync(TestActors.Human, "second", "", repoId);
+        var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.HumanFeedback);
+        if (liveRun) SeedLiveRun(db, id);
+        if (from == RemoteWorkItemStatus.Running) await db.Server.PutFromBeforeClaimsAsync(id, from);
 
-        var id = await SeedIdleItemAsync(mgr, repoId, from);
-        if (previousRun is { } status)
-            SeedRun(db, id, status, completed: true);
+        // The newest item is on top, so "second" is above "first".
+        var result = await controller.Reorder(id, new WorkItemReorderRequest
+        {
+            TargetStatus = "Backlog", AboveId = second, BelowId = first,
+            ConfirmRunId = (await db.LoopRuns.GetActiveByWorkItemAsync(id))?.Id,
+        }, Board(mgr), TestContext.Current.CancellationToken);
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Running" });
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal(from, (await mgr.GetWorkItemAsync(id))!.Status);
+        var moved = Assert.IsType<WorkItemView>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal(RemoteWorkItemStatus.Backlog, moved.Status);
+        Assert.InRange(moved.Priority, (await mgr.GetWorkItemAsync(second))!.Priority, (await mgr.GetWorkItemAsync(first))!.Priority);
+        Assert.Null(await db.LoopRuns.GetActiveByWorkItemAsync(id));
     }
 
-    [Fact]
-    public async Task Transition_to_Running_is_allowed_for_an_item_whose_run_is_alive()
+    // Running is where a start puts a queued item. A run that waits goes on when it is answered, not when its card
+    // is moved, and relabelling an item with no run would leave it in Running undriven.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Transition_to_Running_is_refused_from_Needs_you(bool liveRun)
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _ = db;
 
         var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.HumanFeedback);
-        SeedLiveRun(db, id);
-        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.HumanFeedback);
+        if (liveRun) SeedLiveRun(db, id);
 
-        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Running" });
+        var result = await controller.Transition(id, new WorkItemTransitionRequest { TargetStatus = "Running" }, Board(mgr), TestContext.Current.CancellationToken);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(RemoteWorkItemStatus.HumanFeedback, (await mgr.GetWorkItemAsync(id))!.Status);
+    }
+
+    [Fact]
+    public async Task Transition_of_a_Ready_item_to_Running_starts_it_within_its_repository_limit()
+    {
+        var (controller, mgr, db, repoId) = Setup();
+        using var _ = db;
+        var runControl = new Mock<IRunControl>();
+        var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.Ready);
+        runControl.Setup(r => r.StartWithinRepositoryLimitAsync(TestActors.Human, id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RunControlOutcome.Done);
+
+        var result = await controller.Transition(
+            id, new WorkItemTransitionRequest { TargetStatus = "Running" }, Board(mgr, runControl.Object), TestContext.Current.CancellationToken);
 
         Assert.IsType<OkResult>(result);
-        Assert.Equal(RemoteWorkItemStatus.Running, (await mgr.GetWorkItemAsync(id))!.Status);
+        runControl.VerifyAll();
     }
 }

@@ -23,6 +23,7 @@ const meta = {
     ],
     total: 3,
     onWorkItemUpdate: () => {},
+    onMoveCard: () => {},
     foldChoice: false,
     onFoldChange: () => {},
   },
@@ -45,5 +46,28 @@ export const SomeCannotStartHere: Story = {
     await expect(note.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       title.getBoundingClientRect().bottom,
     );
+  },
+};
+
+const dragged = (allowed: boolean) =>
+  workItem({
+    id: "7",
+    status: WorkItemStatus.Backlog,
+    moves: [{ column: WorkItemStatus.WorkQueue, allowed }],
+  });
+
+export const CardDraggedThatItTakes: Story = {
+  args: { draggedItem: dragged(true) },
+  play: async ({ canvasElement }) => {
+    const column = canvasElement.querySelector(".taskboard-column")!;
+    await expect(getComputedStyle(column).opacity).toBe("1");
+  },
+};
+
+export const CardDraggedThatItRefuses: Story = {
+  args: { draggedItem: dragged(false) },
+  play: async ({ canvasElement }) => {
+    const column = canvasElement.querySelector(".taskboard-column")!;
+    await expect(getComputedStyle(column).opacity).toBe("0.4");
   },
 };

@@ -35,7 +35,7 @@ function makeItem(overrides: Partial<WorkItem> = {}): WorkItem {
 }
 
 describe("a card of an item another ILD holds", () => {
-  test("names the ILD, and is neither dragged nor moved by keyboard", () => {
+  test("names the ILD, is not dragged, and leaves arrow keys to the board to answer", () => {
     const onMove = vi.fn();
     render(<WorkItemCard workItem={makeItem({ claim: heldBy("Gaming PC") })} onMove={onMove} />);
 
@@ -43,7 +43,7 @@ describe("a card of an item another ILD holds", () => {
     expect(screen.getByText("Last seen 2 min ago")).toBeTruthy();
     expect(card.getAttribute("draggable")).toBe("false");
     fireEvent.keyDown(card, { key: "ArrowRight" });
-    expect(onMove).not.toHaveBeenCalled();
+    expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), "next");
   });
 
   test("says that the ILD of a lapsed item stopped answering", () => {

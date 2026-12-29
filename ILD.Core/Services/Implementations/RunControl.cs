@@ -22,11 +22,19 @@ public sealed class RunControl(
     BranchHolds branchHolds,
     ILogger<RunControl> logger) : IRunControl
 {
-    public async Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
+    public Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
+        => StartAsync(actor, workItemId, withinRepositoryLimit: false, ct);
+
+    public Task<RunControlOutcome> StartWithinRepositoryLimitAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default)
+        => StartAsync(actor, workItemId, withinRepositoryLimit: true, ct);
+
+    private async Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, bool withinRepositoryLimit, CancellationToken ct)
     {
         var opts = await serverOptions.ResolveForWorkItemAsync(workItemId, ct);
         var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(ct);
-        var start = await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct);
+        var start = withinRepositoryLimit
+            ? await coordinator.StartWithinRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct)
+            : await coordinator.StartIgnoringRepositoryLimitAsync(opts, workItemId, maxConcurrent, actor, ct);
         switch (start.Result)
         {
             case HandStartResult.NotFound:
@@ -42,6 +50,8 @@ public sealed class RunControl(
             case HandStartResult.AtConcurrencyLimit:
                 return RunControlOutcome.Refused($"No free slot: {start.SlotsInUse} of {start.SlotLimit} are in use. "
                     + "Wait for one, or change \"Max concurrent running work items\" in Settings → General.");
+            case HandStartResult.AtRepositoryLimit:
+                return new RunControlOutcome(RunControlResult.PastRepositoryLimit, WorkItemMoveRules.RepositoryLimitReached(start.RepositoryHold!));
             case HandStartResult.ShuttingDown:
                 return RunControlOutcome.Refused("ILD is shutting down.");
         }

@@ -110,7 +110,9 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
     public async Task A_parked_item_without_a_loop_is_not_queued_and_stays_parked()
     {
         var id = await host.CreateAsync();
-        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "HumanFeedback")).StatusCode);
+        using (var scope = host.Factory.Services.CreateScope())
+            Assert.True(await scope.ServiceProvider.GetRequiredService<IWorkItemManager>()
+                .ParkWithoutRunAsync(TestActors.Human, id, "Waits for a person"));
 
         await AssertNeedsLoopAsync(await host.MoveAsync(id, "WorkQueue"));
 

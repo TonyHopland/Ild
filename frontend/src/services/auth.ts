@@ -250,6 +250,12 @@ const workItemRequests = new Map<
   { inFlight?: Promise<WorkItem>; queued?: Promise<WorkItem> }
 >();
 
+/** What the person agreed to with a move on the taskboard. */
+export interface MoveConfirmation {
+  confirmRunId?: string;
+  confirmRepositoryLimit?: boolean;
+}
+
 export const workItemService = {
   getAll: async (opts?: { skip?: number; take?: number }): Promise<WorkItem[]> => {
     return api.get<WorkItem[]>(`/workitems${pageQuery(opts)}`);
@@ -473,8 +479,12 @@ export const workItemService = {
     return api.post<void>(`/workitems/${id}/cleanup-to-backlog`, {});
   },
 
-  transition: async (id: string, targetStatus: string): Promise<void> => {
-    return api.post<void>(`/workitems/${id}/transition`, { targetStatus });
+  transition: async (
+    id: string,
+    targetStatus: string,
+    confirmation?: MoveConfirmation,
+  ): Promise<void> => {
+    return api.post<void>(`/workitems/${id}/transition`, { targetStatus, ...confirmation });
   },
 
   /**
@@ -502,8 +512,14 @@ export const workItemService = {
   },
 
   /** Moves an item to a status and reads it back as the server now holds it. */
-  moveTo: async (id: string, targetStatus: string): Promise<WorkItem> => {
-    await workItemService.transition(id, targetStatus);
+  moveTo: async (
+    id: string,
+    targetStatus: string,
+    confirmation?: MoveConfirmation,
+  ): Promise<WorkItem> => {
+    await (confirmation
+      ? workItemService.transition(id, targetStatus, confirmation)
+      : workItemService.transition(id, targetStatus));
     return workItemService.getById(id);
   },
 
@@ -514,7 +530,7 @@ export const workItemService = {
    */
   reorder: async (
     id: string,
-    spot: { aboveId?: string; belowId?: string; targetStatus?: string },
+    spot: { aboveId?: string; belowId?: string; targetStatus?: string } & MoveConfirmation,
   ): Promise<WorkItem> => {
     return api.post<WorkItem>(`/workitems/${id}/reorder`, spot);
   },

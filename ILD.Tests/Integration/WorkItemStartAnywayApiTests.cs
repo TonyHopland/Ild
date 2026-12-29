@@ -169,6 +169,28 @@ public class WorkItemStartAnywayApiTests
         host.Engine.Verify(e => e.StartRunAsync(It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // No pass has run, so the card shows no hold: the start has to count the repository itself.
+    [Fact]
+    public async Task A_card_moved_to_Running_starts_past_its_repository_limit_only_once_that_is_confirmed()
+    {
+        await using var host = await new Host().StartAsync();
+        var holder = await host.CreateAsync("holds the slot", "Ready");
+        Assert.Equal(HttpStatusCode.OK, (await host.StartAnywayAsync(holder)).StatusCode);
+        var ready = await host.CreateAsync("dragged", "Ready");
+
+        var asked = await host.Human.PostAsJsonAsync($"/api/v1/workitems/{ready}/transition", new { targetStatus = "Running" }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+        Assert.Equal("pastRepositoryLimit", (await ReadJsonAsync(asked)).GetProperty("confirm").GetString());
+        Assert.Equal("Ready", await host.StatusOfAsync(ready));
+
+        var confirmed = await host.Human.PostAsJsonAsync(
+            $"/api/v1/workitems/{ready}/transition", new { targetStatus = "Running", confirmRepositoryLimit = true }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal("Running", await host.StatusOfAsync(ready));
+    }
+
     /// <summary>
     /// The scheduler resolves its coordinator in a scope of its own and a request
     /// in another, so the gate only serializes them if every scope shares it.

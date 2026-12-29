@@ -42,18 +42,15 @@ public interface IWorkItemManager
     Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
 
     /// <summary>
-    /// Move a card to a drop spot on the board, given the cards directly above
-    /// and below it in its column. With a card above, the item lands directly
-    /// after it in the whole board's order (every status), the card below only
-    /// being checked to exist; otherwise directly before the card below. The
-    /// WorkItem server places it in one transaction, renumbering the whole board
-    /// in the same order when no number is left between the neighbours.
-    /// A <paramref name="targetStatus"/> other than the item's own moves it there
-    /// as <see cref="MoveAsync"/> does, with the server's write placing it too, so
-    /// it lands in place in its new column or does not move. The item is announced
+    /// Move a card to a drop spot in its column, given the cards directly above
+    /// and below it. With a card above, the item lands directly after it in the
+    /// whole board's order (every status), the card below only being checked to
+    /// exist; otherwise directly before the card below. The WorkItem server
+    /// places it in one transaction, renumbering the whole board in the same
+    /// order when no number is left between the neighbours. The item is announced
     /// once; a renumber is announced once for the whole board.
     /// </summary>
-    Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null);
+    Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId);
 
     /// <summary>
     /// Server-authoritative listing. Queries the WorkItemServer and merges
@@ -108,12 +105,21 @@ public interface IWorkItemManager
     /// </summary>
     Task<BacklogSummary> GetBacklogSummaryAsync(Guid? repositoryId);
     /// <summary>
-    /// A human moving the item to a column: a drag to it, the keyboard move or
-    /// the status menu. Each status has its own rule; false when the rule refuses
-    /// the move. Backlog refuses an item with a live run, which is
-    /// <see cref="CleanupToBacklogAsync"/>'s job.
+    /// Move the item to a status by that status's own rule; false when the rule refuses the move. A person's move on the
+    /// taskboard goes through <see cref="IBoardMoves"/>; agents queue with this. Backlog refuses an item with a live run,
+    /// which is <see cref="CleanupToBacklogAsync"/>'s job, nothing here moves an item to Running or Human Feedback, and
+    /// a Done item goes back to Backlog or the Work queue only by <see cref="MoveCardAsync"/>.
     /// </summary>
     Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus);
+
+    /// <summary>
+    /// A person's move of a card, already allowed by the taskboard's rules. With <paramref name="abandonRunId"/> the item
+    /// is cleaned up to Backlog or Done; without one no run is ended. <see cref="ReorderOutcome.RunChanged"/>, with nothing
+    /// done, when the item's run is not the one that says. A drop spot places the card as <see cref="ReorderAsync"/> does, with
+    /// the server's write that changes the column, so it lands in place or does not move.
+    /// </summary>
+    Task<ReorderOutcome> MoveCardAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, Guid? abandonRunId, string? aboveId, string? belowId);
 
     /// <summary>
     /// Generic transition entry point. Mirrors the remote server transition contract.
@@ -410,6 +416,12 @@ public enum ReorderOutcome
 
     /// <summary>The move to the target status was refused by its rule.</summary>
     TransitionRefused,
+
+    /// <summary>The item's run is not the one the board move was agreed for; nothing changed.</summary>
+    RunChanged,
+
+    /// <summary>The run was ended for the move, which was then refused.</summary>
+    RunEndedNotMoved,
 }
 
 /// <summary>

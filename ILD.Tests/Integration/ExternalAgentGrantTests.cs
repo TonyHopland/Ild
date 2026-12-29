@@ -671,6 +671,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{newer}/reorder", new { aboveId = older });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await ReadAsync(response)).TryGetProperty("moves", out _));
         Assert.True(await PriorityAsync(older) < await PriorityAsync(newer));
         // The server does not track priority in an item's history, so the grant's activity is where the reorder shows.
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));

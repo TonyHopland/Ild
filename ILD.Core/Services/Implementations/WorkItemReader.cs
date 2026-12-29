@@ -21,6 +21,7 @@ internal sealed class WorkItemReader
     private readonly RepositoryParallelismHolds _repositoryHolds;
     private readonly ConcurrencyLimitHolds _concurrencyHolds;
     private readonly BranchHolds? _branchHolds;
+    private readonly ILocalNameBook _nameBook;
     private readonly RunPreparations _runPreparations;
     private readonly WorkItemPermissionDefaults _permissions;
 
@@ -37,8 +38,10 @@ internal sealed class WorkItemReader
         ConcurrencyLimitHolds concurrencyHolds,
         RunPreparations runPreparations,
         WorkItemPermissionDefaults permissions,
-        BranchHolds? branchHolds)
+        BranchHolds? branchHolds,
+        ILocalNameBook nameBook)
     {
+        _nameBook = nameBook;
         _server = server;
         _options = options;
         _loopRunStore = loopRunStore;
@@ -73,15 +76,18 @@ internal sealed class WorkItemReader
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var view = await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults, OthersLastSeen(opts));
+            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id), defaults, OthersLastSeen(opts), LoopNames());
         _permissions.SendDefaults(opts, defaults);
         return view;
     }
 
+    /// <summary>This ILD's loops and agents, read once however many items ask.</summary>
+    private Lazy<Task<LocalNames>> LoopNames() => new(() => _nameBook.ReadAsync());
+
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
         WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests,
-        WorkItemPermissionDefaults.PermissionDefaults defaults, Lazy<Task<DateTime?>> othersLastSeen)
+        WorkItemPermissionDefaults.PermissionDefaults defaults, Lazy<Task<DateTime?>> othersLastSeen, Lazy<Task<LocalNames>> loopNames)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         runs = await RunsSpeakingForAsync(remote, runs, othersLastSeen);
@@ -92,6 +98,9 @@ internal sealed class WorkItemReader
         if (currentRun is null && remote.StatusReason is { } reason && reason != view.StatusReason)
             (view.StatusReason, view.StatusReasonAt) = (reason, null);
         view.PendingRequestCount = pendingRequests;
+        var live = runs.FirstOrDefault(r => r.Status is LoopRunStatus.Running or LoopRunStatus.WaitingHuman);
+        var canQueue = view.LoopName is not null || (await loopNames.Value).LoopsTagged(view.Tags).Count > 0;
+        view.Moves = WorkItemMoveRules.For(view, live?.Id, canQueue);
         view.Permissions ??= await _permissions.ReadAsDefaultsAsync(remote, defaults);
         if (view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
@@ -144,9 +153,10 @@ internal sealed class WorkItemReader
         var views = new List<WorkItemView>(page.Count);
         var defaults = new WorkItemPermissionDefaults.PermissionDefaults();
         var othersLastSeen = OthersLastSeen(opts);
+        var loopNames = LoopNames();
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults, othersLastSeen));
+                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id), defaults, othersLastSeen, loopNames));
         _permissions.SendDefaults(opts, defaults);
         return new WorkItemPage(views, matching.Count);
     }

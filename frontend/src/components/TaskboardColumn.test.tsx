@@ -2,16 +2,27 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, createEvent, fireEvent, waitFor } from "@testing-library/react";
 import { Profiler, useState, type ComponentProps } from "react";
 import BoardColumn from "./TaskboardColumn";
+import { useBoardMoves } from "../pages/Taskboard/useBoardMoves";
 
 type ColumnProps = ComponentProps<typeof BoardColumn>;
 
 /** The column as the board drives it, holding the fold choice the board would keep. */
 function TaskboardColumn(
-  props: Omit<ColumnProps, "foldChoice" | "onFoldChange"> & Partial<ColumnProps>,
+  props: Omit<ColumnProps, "foldChoice" | "onFoldChange" | "onMoveCard"> & Partial<ColumnProps>,
 ) {
   const [choice, setChoice] = useState<boolean | null>(props.foldChoice ?? null);
+  const moves = useBoardMoves({
+    findItem: () => undefined,
+    onMoved: (moved, placedAfter) =>
+      props.onWorkItemPlaced
+        ? props.onWorkItemPlaced(moved, placedAfter)
+        : props.onWorkItemUpdate(moved),
+    onError: (message) => props.onError?.(message),
+    onRefused: () => {},
+  });
   return (
     <BoardColumn
+      onMoveCard={(move) => void moves.move(move)}
       {...props}
       foldChoice={choice}
       onFoldChange={(folded) => {
@@ -974,7 +985,7 @@ describe("TaskboardColumn drop line", () => {
     expect(screen.getByRole("button", { name: "Done: 1 item. Show column" })).toBeTruthy();
   });
 
-  test("a folded column opened by a drag stays open across child leaves and folds back on leaving", () => {
+  test("a drag over a folded column marks it and leaves it folded", () => {
     render(
       <TaskboardColumn
         status={WorkItemStatus.Done}
@@ -985,27 +996,13 @@ describe("TaskboardColumn drop line", () => {
         onError={vi.fn()}
       />,
     );
-    layOutWithGaps(["a", "b"]);
     const strip = screen.getByRole("button", { name: "Done: 2 items. Show column" });
 
     drag("dragEnter", strip, { clientY: 30 });
     drag("dragOver", strip, { clientY: 30 });
-    expect(screen.queryByRole("button", { name: /Show column/ })).toBeNull();
 
-    drag("dragEnter", card("a"), { clientY: 30 });
-    drag("dragOver", card("a"), { clientY: 30 });
-    drag("dragEnter", titleOf("a"), { clientY: 30 });
-    drag("dragLeave", card("a"), { clientY: 30, relatedTarget: titleOf("a") });
-    drag("dragEnter", card("a"), { clientY: 30 });
-    drag("dragLeave", titleOf("a"), { clientY: 30, relatedTarget: card("a") });
-    expect(screen.queryByRole("button", { name: /Show column/ })).toBeNull();
-    expect(lineIn(columnOfStatus(WorkItemStatus.Done))).toBe(0);
-
-    drag("dragLeave", columnOfStatus(WorkItemStatus.Done), {
-      clientY: 30,
-      relatedTarget: document.body,
-    });
     expect(screen.getByRole("button", { name: "Done: 2 items. Show column" })).toBeTruthy();
+    expect(columnOfStatus(WorkItemStatus.Done).className).toContain("drag-over");
   });
 
   const targets: [string, () => Element][] = [

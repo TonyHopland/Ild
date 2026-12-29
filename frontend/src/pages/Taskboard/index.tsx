@@ -18,10 +18,8 @@ import { useSchedulerState } from "../../hooks/useSchedulerState";
 import { useChangeRefused } from "../../hooks/useChangeRefused";
 import { useLatest } from "../../hooks/useLatest";
 import { CLAIM_REFRESH_MS, holderElsewhere } from "../../utils/claim";
-import { errorMessage } from "../../utils/errorMessage";
 import { EMPTY_TASKBOARD_FILTER, type TaskboardFilter } from "../../utils/taskboardFilter";
 import {
-  columnOf,
   findLoadedItem,
   TASKBOARD_COLUMNS,
   waitingElsewhereIn,
@@ -29,6 +27,9 @@ import {
   type TaskboardColumnKey,
 } from "../../utils/taskboardColumns";
 import { useTaskboardColumns } from "./useTaskboardColumns";
+import { useBoardMoves } from "./useBoardMoves";
+import { keyMove } from "../../utils/boardMoves";
+import { workItemStatusLabel } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import "./Taskboard.css";
 
@@ -178,7 +179,12 @@ export default function Taskboard() {
       const loaded = findItem(workItemId);
       if (loaded) {
         applyItem(
-          { ...loaded, status: WorkItemStatus.HumanFeedback, humanFeedbackReason: reason },
+          {
+            ...loaded,
+            status: WorkItemStatus.HumanFeedback,
+            humanFeedbackReason: reason,
+            moves: undefined,
+          },
           { countAsNew: false },
         );
       }
@@ -194,7 +200,7 @@ export default function Taskboard() {
       // status never lingers behind the event.
       const loaded = findItem(workItemId);
       if (loaded) {
-        applyItem({ ...loaded, status: newStatus }, { countAsNew: false });
+        applyItem({ ...loaded, status: newStatus, moves: undefined }, { countAsNew: false });
       }
       syncWorkItem(workItemId, { itemChanged: true });
       delayedTimers.push(setTimeout(() => syncWorkItem(workItemId, { itemChanged: false }), 500));
@@ -415,18 +421,69 @@ export default function Taskboard() {
 
   const [announcement, setAnnouncement] = useState("");
 
+  const { move: moveCard, dialog: moveDialog } = useBoardMoves({
+    findItem,
+    onMoved: (moved, placedAfter, spot) =>
+      spot ? handleWorkItemPlaced(moved, placedAfter) : handleWorkItemUpdate(moved),
+    onError: setErrorText,
+    onRefused: (id) => syncWorkItem(id, { itemChanged: true }),
+  });
+
+  // The card being dragged, so that each column can say whether it takes it. Looked up as it stands now.
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const draggedItem = draggedId ? (findLoadedItem(columns, draggedId) ?? null) : null;
+  useEffect(() => {
+    if (!draggedId) return;
+    // As in a column, a mousemove says that a drag whose card was removed is over.
+    const ends = ["dragend", "drop", "mousemove"];
+    const clear = () => setDraggedId(null);
+    for (const end of ends) window.addEventListener(end, clear);
+    return () => {
+      for (const end of ends) window.removeEventListener(end, clear);
+    };
+  }, [draggedId]);
+
+  // A card moved by key keeps the focus. A folded column it lands in opens until
+  // the focus leaves it, without changing the user's choice.
+  const [openedColumn, setOpenedColumn] = useState<TaskboardColumnKey | null>(null);
+  // State, so that the effect runs once the move has been rendered.
+  const [focusDue, setFocusDue] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    // Focus the person has put somewhere since stays there, and a card not shown by now is let go.
+    if (!focusDue || document.activeElement !== document.body) return;
+    document
+      .querySelector<HTMLElement>(`[data-work-item-id="${CSS.escape(focusDue.id)}"]`)
+      ?.focus();
+  }, [focusDue]);
+  useEffect(() => {
+    if (!openedColumn) return;
+    const leave = (e: FocusEvent) => {
+      const target = e.target as Element;
+      if (target.closest("[data-move-dialog]")) return;
+      if (target.closest("[data-status]")?.getAttribute("data-status") !== openedColumn) {
+        setOpenedColumn(null);
+      }
+    };
+    document.addEventListener("focusin", leave);
+    return () => document.removeEventListener("focusin", leave);
+  }, [openedColumn]);
+
   const handleMoveWorkItem = async (workItem: WorkItem, direction: "prev" | "next") => {
-    const currentIndex = TASKBOARD_COLUMNS.findIndex((c) => c.key === columnOf(workItem.status));
-    if (currentIndex < 0) return;
-    const nextIndex = direction === "next" ? currentIndex + 1 : currentIndex - 1;
-    if (nextIndex < 0 || nextIndex >= TASKBOARD_COLUMNS.length) return;
-    const target = TASKBOARD_COLUMNS[nextIndex];
-    try {
-      handleWorkItemUpdate(await workItemService.moveTo(workItem.id, target.key));
-      setAnnouncement(`${workItem.title} moved to ${target.label}`);
-    } catch (error) {
-      setErrorText(errorMessage(error, "Failed to move work item."));
+    const next = keyMove(workItem, direction);
+    if (next.column === null) {
+      setAnnouncement(`${workItem.title} stays. ${next.reason}`);
+      return;
     }
+    const moved = await moveCard({ id: workItem.id, column: next.column, byKey: true });
+    // Also when nothing moved: a cancelled question left the focus on a button that is gone.
+    setFocusDue({ id: workItem.id });
+    if (!moved) return;
+    setOpenedColumn(next.column);
+    if (isMobile) setMobileColumn(next.column);
+    const skipped = next.skipped.map(workItemStatusLabel).join(" and ");
+    setAnnouncement(
+      `${workItem.title} moved to ${workItemStatusLabel(next.column)}${skipped && `, skipping ${skipped}`}`,
+    );
   };
 
   // Centres the picked column's tab. The picker first renders once both the
@@ -526,14 +583,20 @@ export default function Taskboard() {
                   onWorkItemClick={handleCardClick}
                   onError={(msg) => setErrorText(msg)}
                   onMoveWorkItem={handleMoveWorkItem}
+                  onMoveCard={(move) => void moveCard(move)}
+                  draggedItem={draggedItem}
+                  onCardDragStart={(item) => setDraggedId(item.id)}
                   loopTemplateNames={loopTemplateNames}
                   repositoryName={repositoryNameOf}
                   repositoryDefaults={repositoryDefaultsOf}
                   onLoadMore={() => loadMore(key)}
                   loadingMore={column.loadingMore}
                   alone={isMobile}
-                  foldChoice={foldedColumns.choices[key] ?? null}
-                  onFoldChange={(folded) => foldedColumns.setFolded(key, folded)}
+                  foldChoice={openedColumn === key ? false : (foldedColumns.choices[key] ?? null)}
+                  onFoldChange={(folded) => {
+                    setOpenedColumn(null);
+                    foldedColumns.setFolded(key, folded);
+                  }}
                   schedulerPaused={schedulerPaused}
                 />
               );
@@ -541,6 +604,7 @@ export default function Taskboard() {
           )}
         </div>
       )}
+      {moveDialog}
       {/* Existing items open in the tabbed detail dialog, keyed by the URL so the
           link matches the open item; a new item opens the same dialog with no
           work item, which renders its creation form. */}

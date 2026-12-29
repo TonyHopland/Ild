@@ -49,7 +49,20 @@ export interface WorkItemPermissions {
   createWorkItems: WorkItemPermissionState;
 }
 
+/** What moving a card to a column does, as the server decides it. */
+export interface WorkItemMove {
+  column: WorkItemStatus;
+  allowed: boolean;
+  /** Why it is not allowed, or what the confirmation is about. */
+  reason?: string | null;
+  confirm?: "endsRun" | "pastRepositoryLimit" | null;
+  /** The run the move abandons, with `endsRun`. */
+  runId?: string | null;
+}
+
 export interface WorkItem {
+  /** One entry for every column but the item's own; absent while what was read is out of date. */
+  moves?: WorkItemMove[];
   id: string;
   title: string;
   description: string;
@@ -105,9 +118,8 @@ export interface WorkItem {
   pullRequestBranch: string | null;
   humanFeedbackReason: string | null;
   /**
-   * Why the item waits on a person when no run says so: a start that failed
-   * before its run existed, or a manual move to HumanFeedback with no live run.
-   * Null once a run starts.
+   * Why the item waits on a person when no run says so, such as a start that
+   * failed before its run existed. Null once a run starts.
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;

@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from "react";
 import { WorkItem, WorkItemPermissions, WorkItemStatus } from "../types";
 import { columnOf, waitingElsewhereIn, type TaskboardColumnKey } from "../utils/taskboardColumns";
 import { workItemService } from "../services/auth";
+import type { CardMove } from "../pages/Taskboard/useBoardMoves";
+import { refusesCard } from "../utils/boardMoves";
 import WorkItemCard, { WORK_ITEM_DRAG_TYPE } from "./WorkItemCard";
 import { errorMessage } from "../utils/errorMessage";
 import { itemRepositoryName } from "../utils/repositoryName";
@@ -42,6 +44,11 @@ interface TaskboardColumnProps {
   onWorkItemClick?: (workItem: WorkItem) => void;
   onError?: (message: string) => void;
   onMoveWorkItem?: (workItem: WorkItem, direction: "prev" | "next") => void;
+  // A card dropped in from another column.
+  onMoveCard: (move: CardMove) => void;
+  // The card being dragged on the board, which says whether this column can take it.
+  draggedItem?: WorkItem | null;
+  onCardDragStart?: (workItem: WorkItem) => void;
   // Fetches the column's next page; offered while fewer cards are loaded than
   // the total.
   onLoadMore?: () => void;
@@ -75,6 +82,9 @@ export default function TaskboardColumn({
   onWorkItemClick,
   onError,
   onMoveWorkItem,
+  onMoveCard,
+  draggedItem,
+  onCardDragStart,
   onLoadMore,
   loadingMore = false,
   loopTemplateNames,
@@ -93,13 +103,15 @@ export default function TaskboardColumn({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   // Any column folds to a strip and opens again from it. Until the user
   // chooses, Done and the empty columns other than Running start folded, so the
-  // busy ones get the room. A folded column opens while a card is dragged over it.
+  // busy ones get the room. A drag leaves the folds as they are.
   // Empty means no card on screen and none counted: a card a live update just
   // added shows even before the count catches up.
   const empty = total === 0 && workItems.length === 0;
   const foldedByDefault =
     status === WorkItemStatus.Done || (empty && status !== WorkItemStatus.Running);
-  const collapsed = (foldChoice ?? foldedByDefault) && !dragOver && !alone;
+  const collapsed = (foldChoice ?? foldedByDefault) && !alone;
+  const refuses = !!draggedItem && refusesCard(draggedItem, status);
+  const dragClass = refuses ? " taskboard-column--refuses" : dragOver ? " drag-over" : "";
   const hasMore = onLoadMore !== undefined && workItems.length < total;
   const elsewhere = waitingElsewhereIn(status, workItems, waitingElsewhere);
   const count = total - elsewhere;
@@ -143,7 +155,7 @@ export default function TaskboardColumn({
   // than left to the browser, which would open it in the tab when dropped.
   const handleDragOver = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
-    if (!e.dataTransfer.types.includes(WORK_ITEM_DRAG_TYPE)) {
+    if (!e.dataTransfer.types.includes(WORK_ITEM_DRAG_TYPE) || refuses) {
       e.dataTransfer.dropEffect = "none";
       return;
     }
@@ -194,38 +206,27 @@ export default function TaskboardColumn({
     clearDrag();
 
     const workItemId = e.dataTransfer.getData("text/plain");
-    if (!workItemId) return;
+    if (!workItemId || refuses) return;
 
     const fromThisColumn = workItems.some((wi) => wi.id === workItemId);
-    const others = workItems.filter((wi) => wi.id !== workItemId);
+    // A folded column shows no spot to drop at, and an empty one has none to name.
+    const others = collapsed ? [] : workItems.filter((wi) => wi.id !== workItemId);
     const position = workItems.slice(0, index).filter((wi) => wi.id !== workItemId).length;
-    if (fromThisColumn && workItems[position]?.id === workItemId) return;
-
-    // An empty column has no spot to name; any other drop is one request that
-    // places the card, moving it into this column when it came from another.
-    if (others.length === 0) {
-      try {
-        onWorkItemUpdate(await workItemService.moveTo(workItemId, status));
-      } catch (error) {
-        report(error, "Failed to update work item status.");
-      }
-      return;
-    }
+    if (fromThisColumn && (collapsed || workItems[position]?.id === workItemId)) return;
 
     const aboveId = others[position - 1]?.id;
+    const spot = others.length === 0 ? undefined : { aboveId, belowId: others[position]?.id };
+    if (!fromThisColumn) {
+      onMoveCard({ id: workItemId, column: status, spot });
+      return;
+    }
+    if (!spot) return;
     try {
-      const placed = await workItemService.reorder(workItemId, {
-        aboveId,
-        belowId: others[position]?.id,
-        ...(fromThisColumn ? {} : { targetStatus: status }),
-      });
+      const placed = await workItemService.reorder(workItemId, spot);
       if (onWorkItemPlaced) onWorkItemPlaced(placed, aboveId);
       else onWorkItemUpdate(placed);
     } catch (error) {
-      report(
-        error,
-        fromThisColumn ? "Failed to reorder work item." : "Failed to update work item status.",
-      );
+      report(error, "Failed to reorder work item.");
     }
   };
 
@@ -234,7 +235,7 @@ export default function TaskboardColumn({
     const summary = note ? `${items}, ${note}` : items;
     return (
       <div
-        className={`taskboard-column taskboard-column--collapsed${needsYou ? " taskboard-column--needs" : ""}`}
+        className={`taskboard-column taskboard-column--collapsed${dragClass}${needsYou ? " taskboard-column--needs" : ""}`}
         data-status={status}
         onDragEnter={handleDragOver}
         onDragOver={handleDragOver}
@@ -258,7 +259,7 @@ export default function TaskboardColumn({
 
   return (
     <div
-      className={`taskboard-column ${dragOver ? "drag-over" : ""}${needsYou ? " taskboard-column--needs" : ""}${alone ? " taskboard-column--alone" : ""}`}
+      className={`taskboard-column${dragClass}${needsYou ? " taskboard-column--needs" : ""}${alone ? " taskboard-column--alone" : ""}`}
       data-status={status}
       onDragEnter={handleDragOver}
       onDragOver={handleDragOver}
@@ -322,6 +323,7 @@ export default function TaskboardColumn({
             }
             onClick={onWorkItemClick}
             onMove={onMoveWorkItem}
+            onDragStart={onCardDragStart}
             loopTemplateNames={loopTemplateNames}
             repositoryName={itemRepositoryName(item, (id) => repositoryName?.(id)) ?? undefined}
             defaultPermissions={

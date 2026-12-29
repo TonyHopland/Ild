@@ -10,6 +10,8 @@ public enum RunControlResult
     Refused,
     /// <summary>The act can never apply to this run; nothing changed.</summary>
     Invalid,
+    /// <summary>The start would go past the repository's parallelism limit, which it was to keep to; nothing changed.</summary>
+    PastRepositoryLimit,
 }
 
 /// <summary>What became of a control act: done, or why not.</summary>
@@ -35,6 +37,9 @@ public interface IRunControl
     /// The same for the operator, a chat and a grant.
     /// </summary>
     Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default);
+
+    /// <summary>As <see cref="StartAsync"/>, but keeping to the repository's parallelism limit.</summary>
+    Task<RunControlOutcome> StartWithinRepositoryLimitAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default);
 
     /// <summary>
     /// A chat or a grant pauses the item's current run (ADR-0050). Unlike the operator's pause, which acts on a run by its

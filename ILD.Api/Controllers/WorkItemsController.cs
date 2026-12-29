@@ -364,10 +364,11 @@ public class WorkItemsController : ControllerBase
     /// <summary>
     /// Move a card to where it was dropped on the board, between the cards
     /// directly above and below the drop spot in its column, and into that
-    /// column when it came from another: one request, as the transition rules allow.
+    /// column when it came from another: one request, as <see cref="IBoardMoves"/> allows.
     /// </summary>
     [HttpPost("{id}/reorder")]
-    public async Task<IActionResult> Reorder(string id, [FromBody] WorkItemReorderRequest request)
+    public async Task<IActionResult> Reorder(
+        string id, [FromBody] WorkItemReorderRequest request, [FromServices] IBoardMoves boardMoves, CancellationToken cancellationToken = default)
     {
         if (SignedInUser is not { } user)
             return Unauthorized();
@@ -379,14 +380,23 @@ public class WorkItemsController : ControllerBase
             target = parsed;
         }
 
+        var confirmed = new BoardConfirmation(request.ConfirmRunId, request.ConfirmRepositoryLimit);
+        return await MoveOnBoardAsync(
+            () => boardMoves.ReorderAsync(user, id, request.AboveId, request.BelowId, target, confirmed, cancellationToken),
+            async () => await _workItemManager.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound());
+    }
+
+    private async Task<IActionResult> MoveOnBoardAsync(Func<Task<BoardMoveOutcome>> move, Func<Task<IActionResult>> moved)
+    {
         try
         {
-            return await _workItemManager.ReorderAsync(user, id, request.AboveId, request.BelowId, target) switch
+            var outcome = await move();
+            return outcome.Result switch
             {
-                ReorderOutcome.NotFound => NotFound(),
-                ReorderOutcome.InvalidNeighbour => BadRequest(new { error = "aboveId or belowId must name another work item." }),
-                ReorderOutcome.TransitionRefused => BadRequest(new { error = "Transition not allowed" }),
-                _ => await _workItemManager.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound(),
+                BoardMoveResult.Moved => await moved(),
+                BoardMoveResult.NotFound => NotFound(),
+                BoardMoveResult.NeedsConfirmation => Conflict(new BoardConfirmationNeeded(outcome.Error!, outcome.Needed!)),
+                _ => BadRequest(new { error = outcome.Error }),
             };
         }
         catch (LoopRequiredException ex)
@@ -851,22 +861,19 @@ public class WorkItemsController : ControllerBase
         });
 
 
+    /// <summary>Move a card to another column without placing it, as <see cref="IBoardMoves"/> allows.</summary>
     [HttpPost("{id}/transition")]
-    public async Task<IActionResult> Transition(string id, [FromBody] WorkItemTransitionRequest request)
+    public async Task<IActionResult> Transition(
+        string id, [FromBody] WorkItemTransitionRequest request, [FromServices] IBoardMoves boardMoves, CancellationToken cancellationToken = default)
     {
         if (ParseStatus(request.TargetStatus) is not { } target)
             return BadRequest(new { error = "Invalid target status" });
         if (SignedInUser is not { } actor)
             return Unauthorized();
-        try
-        {
-            var ok = await _workItemManager.MoveAsync(actor, id, target);
-            return ok ? Ok() : BadRequest(new { error = "Transition not allowed" });
-        }
-        catch (LoopRequiredException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        var confirmed = new BoardConfirmation(request.ConfirmRunId, request.ConfirmRepositoryLimit);
+        return await MoveOnBoardAsync(
+            () => boardMoves.MoveAsync(actor, id, target, confirmed, cancellationToken),
+            () => Task.FromResult<IActionResult>(Ok()));
     }
 
     /// <summary>

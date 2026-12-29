@@ -41,6 +41,7 @@ function renderColumn(status: WorkItemStatus, label: string, alone: boolean) {
       onWorkItemUpdate={() => {}}
       alone={alone}
       foldChoice={false}
+      onMoveCard={() => {}}
       onFoldChange={() => {}}
     />,
   );
@@ -89,6 +90,7 @@ describe("the Waiting for you column", () => {
         waitingElsewhere={waitingElsewhere}
         onWorkItemUpdate={() => {}}
         foldChoice
+        onMoveCard={() => {}}
         onFoldChange={() => {}}
       />,
     );
@@ -121,6 +123,7 @@ describe("the Work queue column's count of items this ILD cannot start", () => {
         cannotStart={props.cannotStart}
         onWorkItemUpdate={() => {}}
         foldChoice={props.folded ?? false}
+        onMoveCard={() => {}}
         onFoldChange={() => {}}
       />,
     );
