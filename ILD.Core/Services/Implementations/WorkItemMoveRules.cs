@@ -47,17 +47,16 @@ public static class WorkItemMoveRules
         return (column, item.Status) switch
         {
             (RemoteWorkItemStatus.Done or RemoteWorkItemStatus.HumanFeedback, _) => Allowed(),
-            (RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Done) => Refused("A done item cannot go back to the Backlog."),
             (RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.WaitingForIld) => Refused("ILD moves an item on from Waiting for ILD by itself."),
             (RemoteWorkItemStatus.Backlog, _) => Allowed(),
-            (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.HumanFeedback)
+            (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.HumanFeedback or RemoteWorkItemStatus.Done)
                 => canQueue ? Allowed() : Refused(LoopRequiredException.Text),
-            (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Done) => Refused("A done item cannot be queued again."),
-            (RemoteWorkItemStatus.WorkQueue, _) => Refused("Only an item in the Backlog or in Waiting for you can be queued."),
+            (RemoteWorkItemStatus.WorkQueue, _) => Refused("Only an item in the Backlog, Waiting for you or Done can be queued."),
             (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.Ready) => Start(item),
             (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.WorkQueue)
                 => Refused(item.StartBlock?.Reason ?? "Waiting on dependencies"),
-            (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.Backlog) => Refused("Move it to the Work queue first."),
+            (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.Done)
+                => Refused("Move it to the Work queue first."),
             (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.HumanFeedback) => Refused(RunGoesOn),
             _ => Refused("Only a queued item that is ready can be started."),
         };

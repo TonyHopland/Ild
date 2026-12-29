@@ -107,7 +107,8 @@ public interface IWorkItemManager
     /// <summary>
     /// Move the item to a status by that status's own rule; false when the rule refuses the move. A person's move on the
     /// taskboard goes through <see cref="IBoardMoves"/>; agents queue with this. Backlog refuses an item with a live run,
-    /// which is <see cref="CleanupToBacklogAsync"/>'s job, and nothing here moves an item to Running.
+    /// which is <see cref="CleanupToBacklogAsync"/>'s job, nothing here moves an item to Running, and
+    /// a Done item goes back to Backlog or the Work queue only by <see cref="MoveCardAsync"/>.
     /// </summary>
     Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus);
 

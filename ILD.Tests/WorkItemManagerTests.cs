@@ -3681,4 +3681,21 @@ public class WorkItemManagerTests
         Assert.Equal(before, (await mgr.GetWorkItemAsync(id))!.Status);
         Assert.NotNull(await db.LoopRuns.GetActiveByWorkItemAsync(id));
     }
+
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Backlog)]
+    [InlineData(RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Ready)]
+    public async Task Only_a_board_move_takes_a_Done_item_back(RemoteWorkItemStatus column, RemoteWorkItemStatus lands)
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
+        Assert.False(await mgr.MoveAsync(TestActors.Human, id, column));
+
+        var outcome = await mgr.MoveCardAsync(TestActors.Human, id, column, abandonRunId: null, aboveId: null, belowId: null);
+
+        Assert.Equal(ReorderOutcome.Moved, outcome);
+        Assert.Equal(lands, (await mgr.GetWorkItemAsync(id))!.Status);
+    }
 }

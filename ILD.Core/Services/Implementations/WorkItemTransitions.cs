@@ -262,7 +262,7 @@ internal sealed class WorkItemTransitions
         return moved ? ReorderOutcome.Moved : ReorderOutcome.TransitionRefused;
     }
 
-    /// <summary>The run a person agreed to abandon with a move on the board; null when the move was to end none.</summary>
+    /// <summary>Carried by a person's move on the board: the run they agreed to abandon with it, null when it was to end none.</summary>
     private sealed record RunGuard(Guid? RunId);
 
     private sealed class RunChangedException : Exception;
@@ -316,7 +316,8 @@ internal sealed class WorkItemTransitions
     /// <summary>
     /// A move of an item back to Backlog. Backlog is the full reset for
     /// re-planning, so it is reachable from every column an item can sit in
-    /// before its run starts.
+    /// before its run starts, and from Done with <paramref name="reopens"/>, which
+    /// only a person's move on the board has.
     ///
     /// An item with a live run behind it is refused here rather than quietly
     /// relabelled: the Active Work Item Set is derived from live runs, so a run
@@ -326,23 +327,25 @@ internal sealed class WorkItemTransitions
     /// <see cref="CleanupToBacklogAsync"/>, which the dialog's button and a
     /// confirmed move on the taskboard reach.
     /// </summary>
-    private async Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot, bool reopens)
     {
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (wi.Status is not (RemoteWorkItemStatus.WorkQueue
             or RemoteWorkItemStatus.Ready
-            or RemoteWorkItemStatus.HumanFeedback))
+            or RemoteWorkItemStatus.HumanFeedback)
+            && !(reopens && wi.Status == RemoteWorkItemStatus.Done))
             return false;
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) != null) return false;
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Backlog, spot: spot);
     }
 
-    private async Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> TransitionToWorkQueueAsync(WorkItemActor actor, string workItemId, DropSpot? spot, bool reopens)
     {
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
-        if (wi.Status != RemoteWorkItemStatus.Backlog && wi.Status != RemoteWorkItemStatus.HumanFeedback)
+        if (wi.Status is not (RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.HumanFeedback)
+            && !(reopens && wi.Status == RemoteWorkItemStatus.Done))
             return false;
         // Queuing gives the claim up, which would end the run; that is what Clean up is for.
         if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) != null) return false;
@@ -457,8 +460,8 @@ internal sealed class WorkItemTransitions
         WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus, DropSpot? spot, RunGuard? guard)
         => targetStatus switch
         {
-            RemoteWorkItemStatus.Backlog => TransitionToBacklogAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.WorkQueue => TransitionToWorkQueueAsync(actor, workItemId, spot),
+            RemoteWorkItemStatus.Backlog => TransitionToBacklogAsync(actor, workItemId, spot, reopens: guard is not null),
+            RemoteWorkItemStatus.WorkQueue => TransitionToWorkQueueAsync(actor, workItemId, spot, reopens: guard is not null),
             RemoteWorkItemStatus.Ready => TransitionToReadyAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, spot, guard),
             RemoteWorkItemStatus.Done => TransitionToDoneAsync(actor, workItemId, spot, guard),

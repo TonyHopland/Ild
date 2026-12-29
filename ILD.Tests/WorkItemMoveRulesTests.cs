@@ -42,7 +42,8 @@ public class WorkItemMoveRulesTests
     [InlineData(NeedsYou, Extra.LiveRun, "Backlog! Done!")]
     [InlineData(NeedsYou, Extra.None, "Backlog WorkQueue Done")]
     [InlineData(RemoteWorkItemStatus.WaitingForIld, Extra.LiveRun, "Backlog! Done!")]
-    [InlineData(Done, Extra.None, "HumanFeedback")]
+    [InlineData(Done, Extra.None, "Backlog WorkQueue HumanFeedback")]
+    [InlineData(Done, Extra.NoLoop, "Backlog HumanFeedback")]
     [InlineData(NeedsYou, Extra.HeldElsewhere, "")]
     public void A_card_can_move_to(RemoteWorkItemStatus status, Extra extra, string expected)
     {
