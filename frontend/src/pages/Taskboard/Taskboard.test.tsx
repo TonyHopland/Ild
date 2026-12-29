@@ -1658,6 +1658,59 @@ describe("Taskboard moves", () => {
     moves: moves({ column: WorkItemStatus.Running }),
   });
 
+  test.each([
+    [WorkItemStatus.Backlog, WorkItemStatus.WorkQueue],
+    [WorkItemStatus.Ready, WorkItemStatus.Running],
+  ])("Right on a %s card that cannot go on never finishes it, and says why", async (from, next) => {
+    mockBoard([
+      {
+        ...boardItem("mover", 5, from),
+        moves: moves(
+          { column: next, allowed: false, reason: "It cannot start." },
+          ...(next === WorkItemStatus.Running
+            ? []
+            : [{ column: WorkItemStatus.Running, allowed: false, reason: "Queue it first." }]),
+          { column: WorkItemStatus.HumanFeedback, allowed: false, reason: "Only ILD." },
+          { column: WorkItemStatus.WaitingForIld, allowed: false, reason: "Only ILD." },
+          { column: WorkItemStatus.Done },
+        ),
+      },
+    ]);
+    const transition = vi.spyOn(authServices.workItemService, "transition");
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    await flushPromises();
+
+    expect(transition).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("mover stays. It cannot start.");
+  });
+
+  test("Left on a Done card goes to the Backlog", async () => {
+    mockBoard([
+      {
+        ...boardItem("mover", 5, WorkItemStatus.Done),
+        moves: moves(
+          { column: WorkItemStatus.Backlog },
+          { column: WorkItemStatus.WorkQueue },
+          { column: WorkItemStatus.Running, allowed: false },
+          { column: WorkItemStatus.HumanFeedback, allowed: false },
+          { column: WorkItemStatus.WaitingForIld, allowed: false },
+        ),
+      },
+    ]);
+    const transition = vi
+      .spyOn(authServices.workItemService, "transition")
+      .mockResolvedValue(undefined);
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+
+    await waitFor(() => expect(transition).toHaveBeenCalledWith("mover", WorkItemStatus.Backlog));
+  });
+
   test("a start the server refuses at the repository limit asks to start anyway, then does", async () => {
     mockBoard([queued()]);
     const transition = vi

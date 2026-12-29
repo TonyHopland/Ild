@@ -31,19 +31,19 @@ public class WorkItemMoveRulesTests
 
     /// <summary>The columns the item can move to; "!" marks one that asks first.</summary>
     [Theory]
-    [InlineData(Backlog, Extra.None, "WorkQueue HumanFeedback Done")]
-    [InlineData(Backlog, Extra.NoLoop, "HumanFeedback Done")]
-    [InlineData(WorkQueue, Extra.None, "Backlog HumanFeedback Done")]
-    [InlineData(Ready, Extra.None, "Backlog Running HumanFeedback Done")]
-    [InlineData(Ready, Extra.RepositoryFull, "Backlog Running! HumanFeedback Done")]
-    [InlineData(Ready, Extra.Blocked, "Backlog HumanFeedback Done")]
+    [InlineData(Backlog, Extra.None, "WorkQueue Done")]
+    [InlineData(Backlog, Extra.NoLoop, "Done")]
+    [InlineData(WorkQueue, Extra.None, "Backlog Done")]
+    [InlineData(Ready, Extra.None, "Backlog Running Done")]
+    [InlineData(Ready, Extra.RepositoryFull, "Backlog Running! Done")]
+    [InlineData(Ready, Extra.Blocked, "Backlog Done")]
     [InlineData(Running, Extra.LiveRun, "Backlog! Done!")]
-    [InlineData(Running, Extra.None, "Backlog HumanFeedback Done")]
+    [InlineData(Running, Extra.None, "Backlog Done")]
     [InlineData(NeedsYou, Extra.LiveRun, "Backlog! Done!")]
     [InlineData(NeedsYou, Extra.None, "Backlog WorkQueue Done")]
     [InlineData(RemoteWorkItemStatus.WaitingForIld, Extra.LiveRun, "Backlog! Done!")]
-    [InlineData(Done, Extra.None, "Backlog WorkQueue HumanFeedback")]
-    [InlineData(Done, Extra.NoLoop, "Backlog HumanFeedback")]
+    [InlineData(Done, Extra.None, "Backlog WorkQueue")]
+    [InlineData(Done, Extra.NoLoop, "Backlog")]
     [InlineData(NeedsYou, Extra.HeldElsewhere, "")]
     public void A_card_can_move_to(RemoteWorkItemStatus status, Extra extra, string expected)
     {

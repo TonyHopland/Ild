@@ -373,31 +373,9 @@ internal sealed class WorkItemTransitions
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
     }
 
-    /// <summary>
-    /// A human moving the item to HumanFeedback by hand. The reason goes on the
-    /// live run when there is one, and is the item's own status reason when
-    /// there is not — never onto a run that has already ended.
-    /// </summary>
-    private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, DropSpot? spot, RunGuard? guard)
+    public async Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
     {
-        var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        await RequireAgreedRunAsync(guard, workItemId, live);
-        if (live is not { } active)
-            return await ParkWithoutRunAsync(actor, workItemId, HumanFeedbackReasons.Manual, spot);
-
-        await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, HumanFeedbackReasons.Manual, _logger);
-        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, HumanFeedbackReasons.Manual,
-            currentLoopRunId: active.Id,
-            humanFeedbackReason: active.Status == LoopRunStatus.WaitingHuman ? active.HumanFeedbackReason : null,
-            byRun: true);
-    }
-
-    public Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason)
-        => ParkWithoutRunAsync(actor, workItemId, reason, spot: null, byPerson: false);
-
-    private async Task<bool> ParkWithoutRunAsync(WorkItemActor actor, string workItemId, string reason, DropSpot? spot, bool byPerson = true)
-    {
-        if (!await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot, reason, byPerson: byPerson)) return false;
+        if (!await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.HumanFeedback, spot: null, reason, byPerson: false)) return false;
         await _loopRunStore.SetWorkItemStatusReasonAsync(workItemId, reason);
         return true;
     }
@@ -463,7 +441,6 @@ internal sealed class WorkItemTransitions
             RemoteWorkItemStatus.Backlog => TransitionToBacklogAsync(actor, workItemId, spot, reopens: guard is not null),
             RemoteWorkItemStatus.WorkQueue => TransitionToWorkQueueAsync(actor, workItemId, spot, reopens: guard is not null),
             RemoteWorkItemStatus.Ready => TransitionToReadyAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, spot, guard),
             RemoteWorkItemStatus.Done => TransitionToDoneAsync(actor, workItemId, spot, guard),
             _ => Task.FromResult(false),
         };

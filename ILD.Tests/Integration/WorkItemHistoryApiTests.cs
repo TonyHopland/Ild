@@ -123,7 +123,7 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
     // ── Attribution ────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A_human_in_the_UI_is_recorded_by_their_username_and_a_manual_park_carries_its_reason()
+    public async Task A_human_in_the_UI_is_recorded_by_their_username_and_a_move_to_Done_carries_its_reason()
     {
         var host = _host;
         var id = await CreateAsHumanAsync(host, "Original title");
@@ -135,8 +135,8 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
             repositoryId = host.RepositoryId.ToString(),
         }, Ct);
         Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
-        var park = await host.Human.PostAsJsonAsync($"/api/v1/workitems/{id}/transition", new { targetStatus = "HumanFeedback" }, Ct);
-        Assert.Equal(HttpStatusCode.OK, park.StatusCode);
+        var done = await host.Human.PostAsJsonAsync($"/api/v1/workitems/{id}/transition", new { targetStatus = "Done" }, Ct);
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
 
         var history = await HistoryAsync(host, id);
 
@@ -147,7 +147,7 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
         Assert.Equal(("Original title", "Renamed"), (Str(title, "oldValue"), Str(title, "newValue")));
         AssertActor(title, host.Factory.AdminUsername, "Human", null, null);
         var status = Assert.Single(history, e => Str(e, "kind") == "Changed" && Str(e, "field") == "status");
-        Assert.Equal("HumanFeedback", Str(status, "newValue"));
+        Assert.Equal("Done", Str(status, "newValue"));
         Assert.False(string.IsNullOrWhiteSpace(Str(status, "reason")));
         AssertActor(status, host.Factory.AdminUsername, "Human", null, null);
     }

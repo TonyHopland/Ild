@@ -341,7 +341,7 @@ public class WorkItemManagerTests
         await mgr.AddDependencyAsync(TestActors.Human, stillWaiting, otherDep);
         await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
         await mgr.MoveAsync(TestActors.Human, stillWaiting, RemoteWorkItemStatus.WorkQueue);
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         notifier.Invocations.Clear();
 
         await mgr.CleanupToDoneAsync(TestActors.Human, dep);
@@ -376,7 +376,7 @@ public class WorkItemManagerTests
         var freed = await mgr.CreateWorkItemAsync(TestActors.Human, "freed", "", repo.Id);
         await mgr.AddDependencyAsync(TestActors.Human, freed, dep);
         await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         var readFailed = false;
         if (failing == "list read")
             ((FakeWorkItemServerClient)db.ServerClient).OnList = status =>
@@ -476,7 +476,7 @@ public class WorkItemManagerTests
         await mgr.AddDependencyAsync(TestActors.Human, child, dep);
         await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.WorkQueue);
         await mgr.LinkPullRequestAsync(TestActors.Human, dep, "https://forgejo/pr/1");
-        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
 
         var transitioned = await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.Ready);
         Assert.False(transitioned);
@@ -713,7 +713,7 @@ public class WorkItemManagerTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
         var run = new LoopRun
         {
@@ -776,7 +776,7 @@ public class WorkItemManagerTests
         };
         db.Context.LoopRuns.Add(run);
 
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
         run.WorktreePath = "/tmp/worktrees/test-wi";
         run.BranchName = "ild/wi-x-run-1";
         run.HumanFeedbackReason = "Node Failed";
@@ -3662,7 +3662,6 @@ public class WorkItemManagerTests
     // The board checks its rules on one read, so a run that started after it must not be ended or left under a relabelled card.
     [Theory]
     [InlineData(RemoteWorkItemStatus.Done, false)]
-    [InlineData(RemoteWorkItemStatus.HumanFeedback, false)]
     [InlineData(RemoteWorkItemStatus.Done, true)]
     [InlineData(RemoteWorkItemStatus.Backlog, true)]
     public async Task A_board_move_does_nothing_to_a_run_the_person_did_not_agree_to_abandon(

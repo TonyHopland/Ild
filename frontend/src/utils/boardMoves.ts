@@ -18,7 +18,7 @@ export type KeyMove =
 
 /**
  * Where an arrow key takes a card: the nearest column in that direction that can take it. Left never
- * queues one, where it could be started again at once.
+ * queues one, where it could be started again at once, and Right never finishes one that has not started.
  */
 export function keyMove(item: WorkItem, direction: "prev" | "next"): KeyMove {
   const holder = holderElsewhere(item);
@@ -26,11 +26,14 @@ export function keyMove(item: WorkItem, direction: "prev" | "next"): KeyMove {
   const step = direction === "next" ? 1 : -1;
   const skipped: TaskboardColumnKey[] = [];
   let reason: string | null = null;
-  const from = TASKBOARD_COLUMNS.findIndex((c) => c.key === columnOf(item.status));
+  const own = columnOf(item.status);
+  const unstarted = own === WorkItemStatus.Backlog || own === WorkItemStatus.WorkQueue;
+  const from = TASKBOARD_COLUMNS.findIndex((c) => c.key === own);
   for (let i = from + step; from >= 0 && i >= 0 && i < TASKBOARD_COLUMNS.length; i += step) {
     const column = TASKBOARD_COLUMNS[i].key;
     const left = direction === "prev" && column === WorkItemStatus.WorkQueue;
-    if (!left && !refusesCard(item, column)) return { column, skipped };
+    const finishes = direction === "next" && unstarted && column === WorkItemStatus.Done;
+    if (!left && !finishes && !refusesCard(item, column)) return { column, skipped };
     if (!left) reason ??= moveTo(item, column)?.reason ?? null;
     skipped.push(column);
   }

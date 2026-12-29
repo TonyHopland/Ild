@@ -125,7 +125,7 @@ public sealed class WorkItemView
 
     /// <summary>
     /// Why the item waits on a person when no run here says so: a start that failed
-    /// before its run existed, a manual move to HumanFeedback with no live run, or what
+    /// before its run existed, or what
     /// another ILD's run waits for. Null once a run starts here.
     /// </summary>
     public string? StatusReason { get; set; }

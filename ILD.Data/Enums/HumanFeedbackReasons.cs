@@ -37,9 +37,6 @@ public static class HumanFeedbackReasons
     /// <summary>Run was cancelled and parked for cleanup.</summary>
     public const string RunCancelled = "Run Cancelled";
 
-    /// <summary>Default for manual transitions / unspecified callers.</summary>
-    public const string Manual = "manual";
-
     /// <summary>Run is parked because the current node's agent, or its provider, is at its parallel limit.</summary>
     public const string AiProviderThrottled = "AI Provider Throttled";
 

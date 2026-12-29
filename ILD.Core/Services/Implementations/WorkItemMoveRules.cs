@@ -46,7 +46,8 @@ public static class WorkItemMoveRules
 
         return (column, item.Status) switch
         {
-            (RemoteWorkItemStatus.Done or RemoteWorkItemStatus.HumanFeedback, _) => Allowed(),
+            (RemoteWorkItemStatus.Done, _) => Allowed(),
+            (RemoteWorkItemStatus.HumanFeedback, _) => Refused("Only ILD puts an item in Waiting for you, when it needs an answer."),
             (RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.WaitingForIld) => Refused("ILD moves an item on from Waiting for ILD by itself."),
             (RemoteWorkItemStatus.Backlog, _) => Allowed(),
             (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.HumanFeedback or RemoteWorkItemStatus.Done)
