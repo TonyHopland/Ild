@@ -17,6 +17,13 @@ function describeError(err: unknown, fallback: string): string {
 const size = (bytes: number | null) =>
   bytes === null ? "size not measured yet" : formatBytes(bytes);
 
+function stillKept({ count, bytes }: NonNullable<StoreTool["older"]>) {
+  const space = bytes === null ? "" : ` (${formatBytes(bytes)})`;
+  return count === 1
+    ? `An older version is still in the store${space}. It goes once no run or chat uses it.`
+    : `${count} older versions are still in the store${space}. They go once no run or chat uses them.`;
+}
+
 const isInstalling = (tool: StoreTool) => tool.state === "Queued" || tool.state === "Installing";
 
 interface ToolFormProps {
@@ -201,6 +208,7 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
           {tool.version ? `Version ${tool.version}` : "The installed version"} stays in use.
         </div>
       )}
+      {storeOn && tool.older && <div className="tool-detail">{stillKept(tool.older)}</div>}
       {tool.state === "Failed" && tool.error && (
         <div className="settings-error tool-error">{tool.error}</div>
       )}

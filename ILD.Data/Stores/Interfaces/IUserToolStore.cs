@@ -19,10 +19,13 @@ public interface IUserToolStore
     Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>Records an install no entry took. <see cref="ChangeAsync"/> records the one an entry lets go itself.</summary>
-    Task RetireAsync(Guid install, CancellationToken ct = default);
+    Task RetireAsync(Guid install, string name, CancellationToken ct = default);
 
     /// <summary>The retired installs let go at or before <paramref name="before"/> (UTC).</summary>
     Task<IReadOnlyList<Guid>> RetiredBeforeAsync(DateTime before, CancellationToken ct = default);
+
+    /// <summary>Every retired install still recorded.</summary>
+    Task<IReadOnlyList<RetiredToolInstall>> GetRetiredAsync(CancellationToken ct = default);
 
     /// <summary>Drops the records of installs whose zones are gone.</summary>
     Task ForgetRetiredAsync(IReadOnlyCollection<Guid> installs, CancellationToken ct = default);

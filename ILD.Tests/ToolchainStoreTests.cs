@@ -5,6 +5,7 @@ using ILD.Core.Services.RunHosts.Tools;
 using ILD.Data.Enums;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.Logging;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -24,16 +25,21 @@ public sealed class ToolchainStoreTests
 
     // Every command run in an installer, and what each is answered with.
     private readonly List<(ToolInstaller Installer, IReadOnlyList<string> Command)> _runs = [];
+    private readonly List<string> _scripts = [];
     private Func<IReadOnlyList<string>, Task<RunHostOutput>> _answer = _ => Answer(AgentNodeLine, ClaudeLine);
 
     private static Task<RunHostOutput> Answer(params string[] lines) => Task.FromResult(new RunHostOutput(0, string.Join('\n', lines) + "\n", ""));
 
-    private ToolchainStore NewStore(ToolchainStoreSettings? settings = null, IStoreHoldings? holdings = null)
-        => new(_engine, settings ?? Defaults, (installer, command, _, _) =>
+    private ToolchainStore NewStore(ToolchainStoreSettings? settings = null, IStoreHoldings? holdings = null, IRetiredInstalls? retired = null)
+        => new(_engine, settings ?? Defaults, (installer, command, script, _) =>
         {
-            lock (_runs) _runs.Add((installer, command));
+            lock (_runs)
+            {
+                _runs.Add((installer, command));
+                _scripts.Add(new StreamReader(script).ReadToEnd());
+            }
             return _answer(command);
-        }, _ => [], _clock, refusals: null, _log, holdings: holdings);
+        }, _ => [], _clock, refusals: null, _log, retired: retired, holdings: holdings);
 
     private static Task<RunToolEnvironment?> EnvironmentAsync(ToolchainStore store, params RunTool[] tools)
         => store.EnvironmentAsync("Run 1", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), [Claude], null, agentsZoneAlways: false, TestContext.Current.CancellationToken);
@@ -241,14 +247,53 @@ public sealed class ToolchainStoreTests
         _answer = _ => Answer(HeldLine(folder, 42), HeldEnd);
         await InstallAsync();
         Assert.Contains("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+        Assert.StartsWith("ILD_TOOLS_SIZED=''\n", _scripts[^1]);
 
         _clock.Advance(TimeSpan.FromDays(2));
         _answer = _ => Answer(HeldLine(folder, null), HeldEnd);
         await InstallAsync();
 
+        // Told what has a size, the items and the caches, so that a run does not wait for them to be measured again.
+        Assert.StartsWith($"ILD_TOOLS_SIZED='{folder}/node\n{folder}'\n", _scripts[^1]);
         var saved = Assert.Single(holdings.Saved);
         Assert.Equal($"repo/{repository:N}/{folder.Split('/')[^1]}", saved.Key);
         Assert.Equal((42, 42), (Assert.Single(saved.Value.Items).Bytes, saved.Value.OtherBytes));
+    }
+
+    [Fact]
+    public async Task With_no_replaced_version_due_looking_for_one_starts_no_installer()
+    {
+        // Where removing one takes an installer (Kubernetes).
+        _engine.ZonesAreOneMount = true;
+        var retired = new Mock<IRetiredInstalls>();
+        retired.Setup(r => r.RetiredBeforeAsync(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await NewStore(retired: retired.Object).RemoveRetiredInstallsAsync(TestContext.Current.CancellationToken);
+
+        retired.VerifyAll();
+        Assert.Empty(_runs);
+    }
+
+    [Fact]
+    public async Task An_installed_tool_with_no_saved_size_is_measured_once_when_the_worker_checks_it()
+    {
+        var holdings = new Holdings();
+        var store = NewStore(Defaults with { Unused = null }, holdings: holdings);
+        var tool = new RunUserTool("chrome", Guid.NewGuid(), "1", [], new Dictionary<string, string>());
+        var dir = tool.Mount.MountPath;
+        _answer = _ => Answer($$"""{"kind":"held","dir":"{{dir}}","items":[{"type":"usertool","name":"","version":"","path":"{{dir}}","bytes":9}],"other":0}""", HeldEnd);
+        Task<bool> CheckAsync(bool measure) => store.CheckUserToolAsync(tool, TestContext.Current.CancellationToken, measure);
+
+        // What a run asks measures nothing.
+        Assert.True(await CheckAsync(measure: false));
+        Assert.DoesNotContain("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+
+        Assert.True(await CheckAsync(measure: true));
+        Assert.Contains("ILD_TOOLS_HELD=1", _runs[^1].Installer.Environment);
+        Assert.Equal(9, Assert.Single(holdings.Saved[$"user/{tool.Install:N}"].Items).Bytes);
+
+        Assert.True(await CheckAsync(measure: true));
+        Assert.Equal(2, _runs.Count);
     }
 
     [Theory]

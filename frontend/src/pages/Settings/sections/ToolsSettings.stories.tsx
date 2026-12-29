@@ -19,6 +19,7 @@ const tool = (over: Partial<StoreTool>): StoreTool => ({
   log: null,
   path: "/opt/ild-user-tools/terraform/current",
   bytes: 92_000_000,
+  older: null,
   ...over,
 });
 
@@ -57,7 +58,10 @@ const held: Partial<StoreToolList> = {
       version: "0.9.100-beta.1+build.20261228",
     }),
   ],
-  agents: [item({ name: "Claude Code", version: "2.1.0" }), item({})],
+  agents: [
+    item({ name: "Claude Code", version: "2.1.0" }),
+    item({ name: "Node (runs the agents)" }),
+  ],
   readAt: new Date(Date.now() - 7_200_000).toISOString(),
   totalBytes: 2_400_000_000,
   totalIncomplete: true,
@@ -97,7 +101,15 @@ export const Installing: Story = {
   },
 };
 
-export const Installed: Story = { beforeEach: listed([tool({})]) };
+export const Installed: Story = {
+  beforeEach: listed([tool({ older: { count: 1, bytes: 460_000_000 } })]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(/An older version is still in the store \(438\.7 MB\)/),
+    ).toBeVisible();
+  },
+};
 
 const failed = tool({
   name: "chrome",
@@ -149,6 +161,7 @@ export const InstalledByIld: Story = {
     await expect(section.getByText(/The store takes 2.2 GB, not counting/)).toBeVisible();
     await expect(section.getByText("Another ILD's repository, or one removed here")).toBeVisible();
     await expect(section.getByText("Until clean-up")).toBeVisible();
+    await expect(section.getByText("Node (runs the agents)")).toBeVisible();
     await expect(section.queryByRole("button")).not.toBeInTheDocument();
   },
 };
@@ -182,7 +195,7 @@ export const InstalledByIldPhone: Story = {
 };
 
 export const Phone: Story = {
-  beforeEach: listed([tool({}), { ...failed, id: "t2" }]),
+  beforeEach: listed([tool({ older: { count: 2, bytes: null } }), { ...failed, id: "t2" }]),
   globals: { viewport: { value: "phone", isRotated: false } },
   parameters: {
     viewport: {
@@ -196,6 +209,12 @@ export const Phone: Story = {
     const log = canvas.getByText(/returned error: 403/);
     await expect(log.scrollHeight).toBeLessThanOrEqual(log.clientHeight);
     await expect(getComputedStyle(log).maxHeight).toBe("none");
+    await expect(
+      canvas.getByText(
+        "2 older versions are still in the store. They go once no run or chat uses them.",
+      ),
+    ).toBeVisible();
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
     const [first] = canvas.getAllByRole("button", { name: "Edit" });
     await userEvent.click(first);

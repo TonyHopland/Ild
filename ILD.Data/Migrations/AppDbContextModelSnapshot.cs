@@ -2167,6 +2167,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid>("InstallId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Name")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("RetiredAt")
                         .HasColumnType("timestamp with time zone");
 

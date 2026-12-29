@@ -2408,6 +2408,8 @@ export interface StoreTool {
   path: string;
   /** Disk space of the installed version; null when not measured. */
   bytes: number | null;
+  /** Replaced versions the store still holds; `bytes` is what they take, null when not all are measured. */
+  older: { count: number; bytes: number | null } | null;
 }
 
 /** A version ILD installed into the store by itself. */

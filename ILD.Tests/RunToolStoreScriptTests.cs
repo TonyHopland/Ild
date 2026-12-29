@@ -886,7 +886,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
-    public void An_install_lists_the_store_measuring_only_what_it_installed_and_a_prune_measures_everything()
+    public void An_install_lists_the_store_measuring_what_it_installed_or_has_no_size_and_a_prune_measures_everything()
     {
         With(("ILD_TOOLS_HELD", "1"));
         var first = Held(Run("tool=node@24"));
@@ -894,16 +894,20 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.True(first.Complete);
         Assert.Equal(("tool", "node", "24.0", true, true), (node.Type, node.Name, node.Version, node.Named, node.Asked is not null));
         Assert.NotNull(node.Bytes);
+        Assert.NotNull(Assert.Single(first.Stores).OtherBytes);
 
-        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+        With(("ILD_TOOLS_SIZED", $"{node.Path}\n{Root}"), ("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
         var refreshed = Assert.Single(Held(Run("tool=node@24")).Stores).Items.OrderBy(i => i.Version).ToList();
         Assert.Equal([("24.0", false, false), ("24.5.0", true, true)], refreshed.Select(i => (i.Version, i.Named, i.Bytes is not null)));
 
-        With(("ILD_TOOLS_REFRESH_SECONDS", ""));
+        With(("ILD_TOOLS_REFRESH_SECONDS", ""), ("ILD_TOOLS_SIZED", Installs("node", "24.5.0")));
+        var unsized = Assert.Single(Held(Run("tool=node@24")).Stores);
+        Assert.Equal([("24.0", true), ("24.5.0", false)], unsized.Items.OrderBy(i => i.Version).Select(i => (i.Version, i.Bytes is not null)));
+        Assert.NotNull(unsized.OtherBytes);
+
         File.WriteAllText(Path.Combine(Installs("node", "24.0"), "bin", "node"), new string('x', 5000));
         var pruned = Assert.Single(Held(Run("prune", "unused-days=30")).Stores);
         Assert.All(pruned.Items, i => Assert.NotNull(i.Bytes));
-        Assert.Null(Assert.Single(first.Stores).OtherBytes);
         Assert.NotNull(pruned.OtherBytes);
         Assert.True(pruned.Items.Single(i => i.Version == "24.0").Bytes >= 5000);
     }
