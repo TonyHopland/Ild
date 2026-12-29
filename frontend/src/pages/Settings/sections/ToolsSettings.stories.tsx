@@ -209,6 +209,12 @@ export const Phone: Story = {
     const log = canvas.getByText(/returned error: 403/);
     await expect(log.scrollHeight).toBeLessThanOrEqual(log.clientHeight);
     await expect(getComputedStyle(log).maxHeight).toBe("none");
+    await expect(
+      canvas.getByText(
+        "2 older versions are still in the store. They go once no run or chat uses them.",
+      ),
+    ).toBeVisible();
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
     const [first] = canvas.getAllByRole("button", { name: "Edit" });
     await userEvent.click(first);

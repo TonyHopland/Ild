@@ -673,15 +673,19 @@ internal sealed class ToolchainStore(
 
     private IReadOnlyList<string> Listing => holdings is null ? [] : ["ILD_TOOLS_HELD=1"];
 
+    // The key a store is saved under: below is its folder in the zone of the repository id.
+    private static string HeldKey(RunToolZone zone, Guid id, string below, bool userTool = false) => zone switch
+    {
+        RunToolZone.Agents => "agents",
+        RunToolZone.Toolchains => "toolchains",
+        _ when userTool => $"user/{id:N}",
+        _ => $"repo/{id:N}/{below}",
+    };
+
     // What the saved list of the store at root already has a size of. None when it cannot be read: measuring again only takes time.
     private async Task<IReadOnlyList<string>> SizedAsync(RunToolMount zone, string root, CancellationToken ct)
     {
-        var key = zone.Zone switch
-        {
-            RunToolZone.Agents => "agents",
-            RunToolZone.Toolchains => "toolchains",
-            _ => $"repo/{zone.Id:N}/{root[zone.MountPath.Length..].Trim('/')}",
-        };
+        var key = HeldKey(zone.Zone, zone.Id, root[zone.MountPath.Length..].Trim('/'));
         if ((await ReadHeldAsync(ct))?.FirstOrDefault(s => s.Key == key) is not { } saved) return [];
         return [.. saved.Items.Where(i => i.Bytes is not null).Select(i => i.Path), .. saved.OtherBytes is null ? [] : new[] { root }];
     }
@@ -729,13 +733,7 @@ internal sealed class ToolchainStore(
                 if (below.Length == 0 || !Guid.TryParseExact(below[0], "N", out id)) continue;
                 below = below[1..];
             }
-            var key = zone.Zone switch
-            {
-                RunToolZone.Agents => "agents",
-                RunToolZone.Toolchains => "toolchains",
-                _ when store.Items.Any(i => i.Type == "usertool") => $"user/{id:N}",
-                _ => $"repo/{id:N}/{string.Join('/', below)}",
-            };
+            var key = HeldKey(zone.Zone, id, string.Join('/', below), store.Items.Any(i => i.Type == "usertool"));
             zones.Add(id);
             read.Add(new HeldStore(key, now, store.Items, store.OtherBytes, store.Cut));
         }
