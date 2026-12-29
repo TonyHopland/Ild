@@ -1,7 +1,7 @@
 {
   "$schema": "ild-loop-template/v2",
-  "name": "Q&A",
-  "description": "A back-and-forth Q&A between an agent and you; press Complete to finish.",
+  "name": "Ask",
+  "description": "Ask an agent about the code and talk it through, until you press Complete. Nothing is changed.",
   "recoveryPolicy": "AutoResume",
   "nodes": [
     {
@@ -28,7 +28,7 @@
           "execute",
           "ild"
         ],
-        "sessionPlaceholder": "Q&A",
+        "sessionPlaceholder": "Ask",
         "__pos": {
           "x": -270.5,
           "y": 128.5
@@ -49,7 +49,7 @@
       "type": "Prompt",
       "label": "Workitem summary",
       "config": {
-        "prompt": "{{WorkItem.Title}}\n\n{{WorkItem.Description}}",
+        "prompt": "This is a question-and-answer session, not an implementation loop: nothing built here is reviewed, gated or tested before it lands. Investigate and answer - read code, run read-only commands, sketch designs in your reply. Do not edit or create files in the repository, commit, push, rebase, run migrations or change shared state such as a preview database or work item statuses. If the human wants something built, create a work item for it with the ild tools (tag it for an implementation loop) and say so; do not build it here.\n\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}",
         "__pos": {
           "x": -468.5,
           "y": 127
@@ -74,7 +74,7 @@
           "y": 127.5
         },
         "createWorktree": true,
-        "runInstall": true,
+        "runInstall": false,
         "outputs": [
           {
             "name": "OnSuccess"

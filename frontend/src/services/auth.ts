@@ -1493,7 +1493,7 @@ export const setupService = {
   dismiss: async (): Promise<void> => {
     await api.post<void>("/setup/dismiss", {});
   },
-  /** Creates each bundled example loop (Develop, Prototype, Q&A) that is not there yet. */
+  /** Creates each bundled example loop (Develop, Prototype, Ask) that is not there yet. */
   importExampleLoops: async (): Promise<string[]> =>
     (await api.post<{ imported: string[] }>("/setup/example-loops", {})).imported,
 };
