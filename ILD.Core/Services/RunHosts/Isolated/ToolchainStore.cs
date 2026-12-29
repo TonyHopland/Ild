@@ -364,7 +364,7 @@ internal sealed class ToolchainStore(
         {
             await engine.DeleteZoneAsync(zone, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not delete the toolchain store zone {Zone}; the next pass tries again", engine.ZoneName(zone));
         }
@@ -539,7 +539,7 @@ internal sealed class ToolchainStore(
         {
             keep = [.. await engine.ActivePathsAsync(ct), .. hostPaths()];
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
             logger?.LogWarning(ex, "Could not list what runs use of the toolchain store, so it is not pruned now");
             return new StoreCleanUpOutcome(0, 0, [$"Could not list what runs use of the toolchain store, so nothing was removed: {ex.Message}"]);
@@ -557,7 +557,7 @@ internal sealed class ToolchainStore(
                 problems.AddRange(output.Notes);
                 return output;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, engine.ZoneName(zone));
                 problems.Add($"Could not clean up {engine.ZoneName(zone)}: {ex.Message}");
@@ -577,7 +577,7 @@ internal sealed class ToolchainStore(
             {
                 live = new HashSet<Guid>((await wanted()).Concat(await engine.ZonesInUseAsync(kind, ct)));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
             {
                 logger?.LogWarning(ex, "Could not list the {Zone} zones that are wanted; those of the toolchain store are not pruned now", kind);
                 problems.Add($"Could not list the {kind} zones that are wanted: {ex.Message}");
@@ -600,7 +600,7 @@ internal sealed class ToolchainStore(
                     var there = zones;
                     await DropHeldAsync(kind, id => !there.Contains(id));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
                 {
                     logger?.LogWarning(ex, "Could not list the {Zone} zones of the toolchain store; they are not pruned now", kind);
                     problems.Add($"Could not list the {kind} zones: {ex.Message}");
