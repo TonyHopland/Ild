@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.RunHosts.Local;
@@ -77,6 +78,14 @@ public sealed class RunToolStoreScriptTests : IDisposable
                     chmod +x "$dir/nuget-plugin-microsoft-artifacts-credential-provider"; echo "credprovider $ver" >> "$FAKE_LOG" ;;
             esac
             """);
+        // curl -o <file> <url>: nuget.org's download, refused when FAKE_CURL_FAIL is set.
+        WriteExecutable("curl", """
+            #!/bin/bash
+            out=$(printf '%s\n' "$@" | grep -A1 -x -- -o | tail -1)
+            echo "curl ${@: -1}" >> "$FAKE_LOG.curl"
+            [ -n "${FAKE_CURL_FAIL:-}" ] && { echo "curl: (56) CONNECT tunnel failed, response 403" >&2; exit 56; }
+            printf 'package' > "$out"
+            """);
     }
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
@@ -107,6 +116,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     // The script looks for musl in /lib, which a test cannot change; it runs a copy of the script that looks here instead.
     private string? _muslGlob;
     private string? _sdk;
+    private string _checksum = Convert.ToHexStringLower(SHA256.HashData("package"u8));
     private IReadOnlyDictionary<string, string> _environment = new Dictionary<string, string>();
 
     private (int ExitCode, string StdOut, string StdErr) Run(params string[] arguments) => RunWithPath(null, arguments);
@@ -135,10 +145,16 @@ public sealed class RunToolStoreScriptTests : IDisposable
     private string ScriptText()
     {
         var script = RunToolStore.InstallScript.Replace("\r\n", "\n");
+        // The pinned checksum is the real package's; here it is that of what the fake curl writes.
+        const string pin = "credprovider_sha256=";
+        var at = script.IndexOf(pin, StringComparison.Ordinal) + pin.Length;
+        script = script[..at] + _checksum + script[(at + 64)..];
         if (_muslGlob is null) return script;
         Assert.Contains("'/lib/*musl*'", script);
         return script.Replace("'/lib/*musl*'", $"'{_muslGlob}'");
     }
+
+    private string[] Downloads() => File.Exists(Log + ".curl") ? File.ReadAllLines(Log + ".curl") : [];
 
     private string[] Installs() => File.Exists(Log) ? File.ReadAllLines(Log) : [];
 
@@ -527,24 +543,100 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Equal(first.StdOut, again.StdOut);
         Assert.Contains(provider, PathOf(sameSdk.StdOut));
         Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}", "dotnet@10.0"], Installs());
+        Assert.Empty(Downloads());
     }
 
+    private const string PinnedVersion = "2.0.5";
+
     [Fact]
-    public void An_image_without_the_provider_package_gives_none_and_the_sdk_gets_it_from_the_next_image_that_has_one()
+    public void Without_an_image_package_the_provider_is_downloaded_once_and_the_next_sdk_reuses_it()
     {
         File.Delete(ProviderPackage);
+        // The real dotnet keeps the package it installed from under .store, which the fake does here.
+        WriteExecutable("dotnet", """
+            #!/bin/bash
+            [ "$1" = --version ] && { echo "${FAKE_SDK:-10.0.100}"; exit; }
+            dir=$(printf '%s\n' "$@" | grep -A1 -x -- --tool-path | tail -1)
+            ver=$(printf '%s\n' "$@" | grep -A1 -x -- --version | tail -1)
+            src=$(printf '%s\n' "$@" | grep -A1 -x -- --source | tail -1)
+            id=microsoft.artifacts.credentialprovider.nuget.tool
+            mkdir -p "$dir/.store/$id/$ver/$id/$ver"
+            cp "$src/$id.$ver.nupkg" "$dir/.store/$id/$ver/$id/$ver/" || exit 1
+            printf '#!/bin/sh\n' > "$dir/nuget-plugin-microsoft-artifacts-credential-provider"
+            chmod +x "$dir/nuget-plugin-microsoft-artifacts-credential-provider"; echo "credprovider $ver" >> "$FAKE_LOG"
+            """);
+
+        var first = Run("tool=dotnet@10");
+        _sdk = "10.0.200";
+        var second = Run("tool=dotnet@10.0");
+
+        Assert.True(first.ExitCode == 0, first.StdErr);
+        Assert.True(PathOf(first.StdOut).Length == 2, first.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{PinnedVersion}/10.0.100", PathOf(first.StdOut));
+        Assert.True(second.ExitCode == 0, second.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{PinnedVersion}/10.0.200", PathOf(second.StdOut));
+        Assert.Equal([$"curl https://api.nuget.org/v3-flatcontainer/microsoft.artifacts.credentialprovider.nuget.tool/{PinnedVersion}/microsoft.artifacts.credentialprovider.nuget.tool.{PinnedVersion}.nupkg"], Downloads());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_provider_that_cannot_be_downloaded_keeps_the_sdk_says_why_and_is_tried_again(bool refused)
+    {
+        File.Delete(ProviderPackage);
+        var real = _checksum;
+        if (refused) With(("FAKE_CURL_FAIL", "1"));
+        else _checksum = new string('0', 64);
+
         var without = Run("tool=dotnet@10");
-        var stillWithout = Run("tool=dotnet@10");
-        File.WriteAllText(ProviderPackage, "");
-        var with = Run("tool=dotnet@10");
 
         Assert.True(without.ExitCode == 0, without.StdErr);
         Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin"], PathOf(without.StdOut));
-        Assert.Contains("no Azure Artifacts credential provider", without.StdErr);
-        Assert.Equal(without.StdOut, stillWithout.StdOut);
-        Assert.True(with.ExitCode == 0, with.StdErr);
-        Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(with.StdOut));
-        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
+        Assert.True(RunToolStore.LacksCredentialProvider(without.StdOut));
+        var note = Assert.Single(without.StdErr.Split('\n'), l => l.StartsWith("ild: ", StringComparison.Ordinal));
+        Assert.Contains(refused ? "response 403" : "does not match the checksum", note);
+        Assert.Contains("api.nuget.org in the Installers scope", note);
+        Assert.Equal(["dotnet@10"], Installs());
+
+        With(("FAKE_CURL_FAIL", ""));
+        _checksum = real;
+        var with = Run("tool=dotnet@10");
+
+        Assert.Contains($"{Root}/nuget-credprovider/{PinnedVersion}/10.0.100", PathOf(with.StdOut));
+        Assert.False(RunToolStore.LacksCredentialProvider(with.StdOut));
+    }
+
+    [Fact]
+    public void A_provider_version_that_cannot_be_downloaded_leaves_the_one_the_sdk_has_and_says_so()
+    {
+        Run("tool=dotnet@10");
+        File.Delete(ProviderPackage);
+        With(("FAKE_CURL_FAIL", "1"));
+
+        var result = Run("tool=dotnet@10");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(result.StdOut));
+        var note = Assert.Single(result.StdErr.Split('\n'), l => l.StartsWith("ild: ", StringComparison.Ordinal));
+        Assert.Contains("keeps the Azure Artifacts credential provider it has", note);
+        Assert.DoesNotContain("401 (", note);
+    }
+
+    [Fact]
+    public void A_listed_dotnet_sdk_without_the_provider_is_installed_again_only_once_it_can_be_had()
+    {
+        File.Delete(ProviderPackage);
+        With(("ILD_TOOL_INSTALLED", "1"), ("ILD_TOOL_INSTALLED_VERSION", "10.0"), ("ILD_TOOL_LACKS_PROVIDER", "1"), ("FAKE_CURL_FAIL", "1"));
+
+        var refused = Run("usertool", "mise", "dotnet@10");
+        With(("FAKE_CURL_FAIL", ""));
+        var allowed = Run("usertool", "mise", "dotnet@10");
+
+        // Nothing is printed, so the installed SDK stays in use.
+        Assert.True(refused.ExitCode == RunToolStore.NothingNewer, refused.StdErr);
+        Assert.Equal("", refused.StdOut.Trim());
+        Assert.True(allowed.ExitCode == 0, allowed.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{PinnedVersion}/10.0.100", PathOf(allowed.StdOut));
     }
 
     [Fact]
@@ -559,19 +651,6 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Equal(["dotnet@8"], Installs());
         Assert.Equal(result.StdOut, Run("tool=dotnet@8").StdOut);
         Assert.Equal(["dotnet@8"], Installs());
-    }
-
-    [Fact]
-    public void An_sdk_older_than_9_0_200_is_settled_on_an_image_without_the_provider_package()
-    {
-        _sdk = "8.0.404";
-        File.Delete(ProviderPackage);
-        var result = Run("tool=dotnet@8");
-
-        Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.Contains("only from SDK 9.0.200", result.StdErr);
-        Assert.DoesNotContain("this image has no", result.StdErr);
-        Assert.DoesNotContain("Azure Artifacts", Run("tool=dotnet@8").StdErr);
     }
 
     [Fact]

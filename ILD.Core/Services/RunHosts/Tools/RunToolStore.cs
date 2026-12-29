@@ -321,6 +321,12 @@ public static class RunToolStore
         static long? Number(JsonNode? node) => node is JsonValue value && value.TryGetValue<long>(out var number) && number >= 0 ? number : null;
     }
 
+    /// <summary>Whether a .NET SDK came out of an installer still waiting for its credential provider, which a later one tries again.</summary>
+    public static bool LacksCredentialProvider(string output)
+        => JsonLines(output).Any(i => i["kind"]?.GetValue<string>() == "tool"
+            && i["spec"]?.GetValue<string>().Split('@')[0] == "dotnet"
+            && i["nuget"]?.GetValue<bool>() != true);
+
     /// <summary>The toolchains an installer moved to a newer version: <c>spec</c>, <c>from</c>, <c>to</c>.</summary>
     public static IReadOnlyList<(string Spec, string From, string To)> ParseRefreshed(string output)
     {
@@ -372,10 +378,14 @@ public static class RunToolStore
         }
 
         # The Azure Artifacts credential provider. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a run into
-        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The runner image
-        # carries its package, at the one version the image's build pins; the folder is another only in tests.
+        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The package is Microsoft's,
+        # under terms that do not let ILD ship it, so it is downloaded from nuget.org at the version and SHA-256 pinned here
+        # (one package serves every architecture; to bump, change both). A runner image of one's own may carry it in the
+        # folder below, whose version then wins; the folder is another only in tests.
         credprovider_feed="${ILD_CREDPROVIDER_FEED:-/usr/local/share/ild/nuget-credprovider}"
         credprovider_package=microsoft.artifacts.credentialprovider.nuget.tool
+        credprovider_pin=2.0.5
+        credprovider_sha256=bcaf73a243dd61d1bc7d07bc2e70f297e024cfec6ccd92fb8ae138d399d31e07
 
         # The version of the credential provider this image carries, printed; nothing when it has no package. An image
         # with more than one is not guessed at: which one it means is for whoever built it to say.
@@ -390,14 +400,55 @@ public static class RunToolStore
           printf '%s\n' "${version%.nupkg}"
         }
 
+        # Puts the package of the pinned version into the folder $1: from another SDK's completed install, which keeps it, or
+        # else from nuget.org. Either is used only with the pinned checksum.
+        fetch_credprovider() {
+          local file="$credprovider_package.$credprovider_pin.nupkg" url kept
+          url="https://api.nuget.org/v3-flatcontainer/$credprovider_package/$credprovider_pin/$file"
+          for kept in "$root/nuget-credprovider/$credprovider_pin"/*/.store/"$credprovider_package/$credprovider_pin/$credprovider_package/$credprovider_pin/$file"; do
+            if [ -e "${kept%%/.store/*}/.ild-complete" ] && cp "$kept" "$1/$file" \
+              && printf '%s  %s\n' "$credprovider_sha256" "$1/$file" | sha256sum -c --status; then return 0; fi
+          done
+          curl -fsSL --connect-timeout 20 --max-time 300 -o "$1/$file" "$url" || { echo "could not download $url" >&2; return 1; }
+          printf '%s  %s\n' "$credprovider_sha256" "$1/$file" | sha256sum -c --status \
+            || { echo "what was downloaded from $url does not match the checksum ILD pins" >&2; return 1; }
+        }
+
+        # Installs the provider tool of version $2 for the SDK of manifest $1 into the folder $3, once.
+        install_credprovider() {
+          local m="$1" version="$2" dir="$3" source="$credprovider_feed"
+          mkdir -p "${dir%/*}"
+          exec 8>>"$dir.lock"; flock 8
+          [ ! -e "$dir/.ild-complete" ] || return 0
+          rm -rf "$dir"
+          if [ -z "$(image_credprovider_version)" ]; then
+            source="$(mktemp -d)"
+            # Expanded now: the local is gone when the subshell exits.
+            trap "rm -rf -- '$source'" EXIT
+            fetch_credprovider "$source"
+          fi
+          in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
+            DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+            dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
+            --version "$version" --source "$source" --tool-path "$dir"
+          [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ] || { echo "the package installed no provider command" >&2; return 1; }
+          touch "$dir/.ild-complete"
+        }
+
+        # The version of the provider a toolchain is to have: the image package's, else the pinned one.
+        wanted_credprovider_version() {
+          local image
+          image="$(image_credprovider_version)" || return 1
+          printf '%s\n' "${image:-$credprovider_pin}"
+        }
+
         # Gives a .NET toolchain the credential provider, on its PATH, where NuGet looks for nuget-plugin-* commands
-        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, from
-        # the image's package alone, and again when the image carries another version than the one the manifest records.
-        # An image without the package gives none, and the toolchain is asked again by the next installer, which may run
-        # an image that has it.
+        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, and again
+        # when the wanted version is another than the one the manifest records. A provider that cannot be had never fails
+        # the toolchain: the manifest is left as it is, so a later installer tries again.
         add_nuget_provider() {
-          local m="$1" sdk dir credprovider_version
-          credprovider_version="$(image_credprovider_version)"
+          local m="$1" sdk dir credprovider_version log status
+          credprovider_version="$(wanted_credprovider_version)"
           sdk="$(in_tool_env "$m" dotnet --version)"
           if ! printf '%s\n' "$sdk" | awk -F. '{ exit !($1 > 9 || ($1 == 9 && ($2 > 0 || $3 + 0 >= 200))) }'; then
             echo "dotnet SDK $sdk: no Azure Artifacts credential provider, which NuGet finds on PATH only from SDK 9.0.200 on" >&2
@@ -405,37 +456,39 @@ public static class RunToolStore
             mv -f "$m.nuget" "$m"
             return 0
           fi
-          if [ -z "$credprovider_version" ]; then
-            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
+          dir="$root/nuget-credprovider/$credprovider_version/$sdk"
+          log="$(mktemp)"
+          # A subshell of its own, as in refresh_tool: its errexit must hold, and its failure must not end the script.
+          set +e
+          ( set -e; install_credprovider "$m" "$credprovider_version" "$dir" ) > "$log" 2>&1
+          status=$?
+          set -e
+          cat "$log" >&2
+          if [ "$status" -ne 0 ]; then
+            local outcome="has no Azure Artifacts credential provider, so a restore from a private feed fails with 401"
+            if [ "$(jq -r '.nuget // false' "$m")" = true ]; then
+              outcome="keeps the Azure Artifacts credential provider it has, as version $credprovider_version could not be installed"
+            fi
+            # ILD logs the lines that start "ild: " also when the installer succeeds.
+            echo "ild: the .NET SDK $sdk $outcome ($(tail -n 2 "$log" | paste -sd ';' -)); a later install tries again; a whitelist has to allow api.nuget.org in the Installers scope of Settings → Network" >&2
+            rm -f "$log"
             return 0
           fi
-          dir="$root/nuget-credprovider/$credprovider_version/$sdk"
-          mkdir -p "$root/nuget-credprovider/$credprovider_version"
-          exec 8>>"$dir.lock"; flock 8
-          if [ ! -e "$dir/.ild-complete" ]; then
-            rm -rf "$dir"
-            in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
-              DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
-              dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
-              --version "$credprovider_version" --source "$credprovider_feed" --tool-path "$dir" >&2
-            [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ]
-            touch "$dir/.ild-complete"
-          fi
-          exec 8>&-
+          rm -f "$log"
           jq -c --arg dir "$dir" --arg v "$credprovider_version" --arg zone "$root/nuget-credprovider/" \
             '.path = ((.path // []) | map(select(startswith($zone) | not))) + [$dir] | .nuget = true | .credprovider = $v' "$m" > "$m.nuget"
           mv -f "$m.nuget" "$m"
         }
 
-        # A .NET manifest from before the credential provider (no "nuget" field), or one whose provider is not the image's
-        # (no recorded version counts as another), gets it once. An image without the package, or whose package is
-        # ambiguous, leaves the manifest as it is for add_nuget_provider to settle or to say so.
+        # A .NET manifest without the credential provider (no "nuget" field), or one whose provider is not the wanted one
+        # (no recorded version counts as another), gets it. An image whose package is ambiguous leaves the manifest as it is
+        # for add_nuget_provider to say so.
         needs_nuget() {
           [ "${1%%@*}" = dotnet ] || return 1
           [ "$(jq -r '.nuget // false' "$2")" != true ] && return 0
-          local image
-          image="$(image_credprovider_version 2>/dev/null)" || return 0
-          [ -n "$image" ] && [ "$image" != "$(jq -r '.credprovider // ""' "$2")" ]
+          local wanted
+          wanted="$(wanted_credprovider_version 2>/dev/null)" || return 0
+          [ "$wanted" != "$(jq -r '.credprovider // ""' "$2")" ]
         }
 
         # Records that something asked for an item now; pruning removes what has not been asked for in a long while.
@@ -1075,16 +1128,22 @@ public static class RunToolStore
 
         # A tool mise installs, by its spec; current links to where mise put it. With a version installed, only a newer one is installed.
         user_tool_mise() {
-          local spec="$1" install="$1" m="$root/tool.json" latest real
+          local spec="$1" install="$1" m="$root/tool.json" latest="" real retry=""
           if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then
-            if is_exact "$spec"; then exit 200; fi
-            latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1
-            [ -n "$latest" ] || exit 200
-            install="${spec%@*}@$latest"
+            if ! is_exact "$spec"; then latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1; fi
+            if [ -n "$latest" ]; then
+              install="${spec%@*}@$latest"
+            elif [ -n "${ILD_TOOL_LACKS_PROVIDER:-}" ]; then
+              # The same version again: it replaces the installed one only if the credential provider comes with it.
+              install="${spec%@*}@$ILD_TOOL_INSTALLED_VERSION" retry=1
+            else
+              exit 200
+            fi
           fi
           mise install "$install" >&2
           write_manifest "$install" "$spec" "$m"
           if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m" >&2; fi
+          if [ -n "$retry" ] && [ "$(jq -r '.nuget // false' "$m")" != true ]; then exit 200; fi
           real="$(readlink -f "$(mise where "$install")")"
           ln -sfn "${real#"$root"/}" "$root/current"
           # mise names an install by aliases of its own too (installs/terraform/latest), on PATH and in variables.

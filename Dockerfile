@@ -187,22 +187,6 @@ EXPOSE 8080
 ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]
 CMD ["dotnet", "ILD.Api.dll"]
 
-# The Azure Artifacts credential provider the toolchain store gives each .NET SDK (docs/adr/0035-run-toolchains.md),
-# pinned like mise: its package is downloaded from nuget.org at the pinned version, checked against the SHA-256 below
-# (one package serves every architecture) and installed once from the folder alone, as the store installs it, so a
-# version that does not exist or does not install fails the build. To bump, change the version and the sum.
-FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS credprovider
-ARG ARTIFACTS_CREDPROVIDER_VERSION=2.0.5
-ARG ARTIFACTS_CREDPROVIDER_SHA256=bcaf73a243dd61d1bc7d07bc2e70f297e024cfec6ccd92fb8ae138d399d31e07
-RUN id=microsoft.artifacts.credentialprovider.nuget.tool && \
-    package="/nuget-credprovider/$id.$ARTIFACTS_CREDPROVIDER_VERSION.nupkg" && \
-    mkdir -p /nuget-credprovider && \
-    curl -fsSL -o "$package" "https://api.nuget.org/v3-flatcontainer/$id/$ARTIFACTS_CREDPROVIDER_VERSION/$id.$ARTIFACTS_CREDPROVIDER_VERSION.nupkg" && \
-    echo "$ARTIFACTS_CREDPROVIDER_SHA256  $package" | sha256sum -c - && \
-    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
-      --version "$ARTIFACTS_CREDPROVIDER_VERSION" --source /nuget-credprovider --tool-path /tmp/credprovider-check && \
-    test -x /tmp/credprovider-check/nuget-plugin-microsoft-artifacts-credential-provider
-
 # The dotnet-ef global tool, for `dotnet ef` in a run (migrations): the runner image has no .NET SDK, so it is installed
 # here and copied in. Pinned to the EF Core major of the repository: bump it together with the Microsoft.EntityFrameworkCore.*
 # packages. Its package is downloaded from nuget.org and checked against the SHA-256 below. The tool path is the same in
@@ -221,7 +205,9 @@ RUN package="/dotnet-ef-src/dotnet-ef.$DOTNET_EF_VERSION.nupkg" && \
 # The slim image a loop run's pod or container runs under (docs/adr/0035-run-toolchains.md): an OS, the tools every
 # project uses (git, a shell, a compiler, curl, jq, ripgrep), python3 for scripted edits, dotnet-ef for migrations, socat for the declared forwards, what a browser needs and mise. No language toolchain and no coding agent: ILD
 # installs the ones a repository needs, at the versions it picks, into a shared store the run mounts read-only, so a
-# node project does not carry a .NET SDK. The same image installs them: ILD runs mise in it against the store.
+# node project does not carry a .NET SDK. Nor does it carry the Azure Artifacts credential provider for NuGet, whose
+# license does not let ILD publish it: the store downloads it from nuget.org, under Microsoft's terms
+# (docs/configuration.md). The same image installs them: ILD runs mise in it against the store.
 # The MCP server is the self-contained build, at the path the agent's MCP config names. tini is the init, which reaps
 # what a killed command leaves behind. /ild-run and /ild-chat are the runner's, so the named volume a container run host mounts there
 # starts out writable by it (a volume takes the ownership of the image directory).
@@ -275,7 +261,6 @@ RUN --mount=type=bind,source=runner-fonts.conf,target=/tmp/runner-fonts.conf \
       done; \
     fi
 COPY --from=build --chown=${RUNNER_UID}:${RUNNER_UID} /app/mcp-server-runner/ /app/
-COPY --from=credprovider /nuget-credprovider/ /usr/local/share/ild/nuget-credprovider/
 COPY --from=dotnet-ef /usr/local/share/ild/dotnet-ef/ /usr/local/share/ild/dotnet-ef/
 RUN ln -s /usr/local/share/ild/dotnet-ef/dotnet-ef /usr/local/bin/dotnet-ef
 ENV HOME=/tmp

@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **ILD now downloads Microsoft's NuGet credential provider itself; a whitelist has to allow `api.nuget.org`.**
 - **On Needs you, the number keys also answer a request, with the numbers on its buttons.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**
 - **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**

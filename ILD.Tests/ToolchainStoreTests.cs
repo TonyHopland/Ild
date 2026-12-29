@@ -2,6 +2,7 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.RunHosts.Tools;
+using ILD.Data.Enums;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.Logging;
 
@@ -115,6 +116,38 @@ public sealed class ToolchainStoreTests
         _clock.Advance(TimeSpan.FromHours(2));
         await EnvironmentAsync(store);
         Assert.Equal(2, _runs.Count);
+    }
+
+    [Fact]
+    public async Task A_zone_whose_dotnet_sdk_lacks_the_credential_provider_is_installed_into_again_after_minutes()
+    {
+        var store = NewStore();
+        _answer = command => command.Contains("tool=dotnet@10")
+            ? Answer("""{"kind":"tool","spec":"dotnet@10","version":"10.0.100","path":[],"env":{}}""")
+            : Answer(AgentNodeLine, ClaudeLine);
+
+        await EnvironmentAsync(store, new RunTool("dotnet", "10"));
+        var first = _runs.Count;
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        await EnvironmentAsync(store, new RunTool("dotnet", "10"));
+
+        // The toolchain zone's installer runs again; the agents' zone, which lacks nothing, does not.
+        Assert.Equal(first + 1, _runs.Count);
+    }
+
+    [Fact]
+    public async Task A_listed_tool_that_lacks_the_provider_is_asked_for_as_such_and_the_installers_notes_are_logged()
+    {
+        var store = NewStore();
+        _answer = _ => Task.FromResult(new RunHostOutput(RunToolStore.NothingNewer, "", "ild: the provider could not be had\n"));
+
+        var result = await store.InstallUserToolAsync(
+            new UserToolRequest(Guid.NewGuid(), "dotnet", UserToolKind.ByName, "dotnet@10", null, "", Installed: true, "10.0.100", LacksCredentialProvider: true),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(UserToolOutcome.NothingNewer, result.Outcome);
+        Assert.Contains("ILD_TOOL_LACKS_PROVIDER=1", _runs[^1].Installer.Environment);
+        Assert.Contains(_log.Warnings, w => w.Contains("the provider could not be had", StringComparison.Ordinal));
     }
 
     [Fact]
