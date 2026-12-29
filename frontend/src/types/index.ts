@@ -49,7 +49,20 @@ export interface WorkItemPermissions {
   createWorkItems: WorkItemPermissionState;
 }
 
+/** What moving a card to a column does, as the server decides it. */
+export interface WorkItemMove {
+  column: WorkItemStatus;
+  allowed: boolean;
+  /** Why it is not allowed, or what the confirmation is about. */
+  reason?: string | null;
+  confirm?: "endsRun" | "pastRepositoryLimit" | null;
+  /** The run the move abandons, with `endsRun`. */
+  runId?: string | null;
+}
+
 export interface WorkItem {
+  /** One entry for every column but the item's own; absent while what was read is out of date. */
+  moves?: WorkItemMove[];
   id: string;
   title: string;
   description: string;

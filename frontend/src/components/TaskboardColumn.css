@@ -86,6 +86,11 @@
   color: var(--text);
 }
 
+/* A column that cannot take the card being dragged steps back. */
+.taskboard-column--refuses {
+  opacity: 0.4;
+}
+
 .taskboard-column.drag-over {
   outline: 2px dashed var(--accent);
   background-color: var(--accent-soft);

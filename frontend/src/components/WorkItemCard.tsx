@@ -26,6 +26,7 @@ interface WorkItemCardProps {
   workItem: WorkItem;
   onClick?: (workItem: WorkItem) => void;
   onMove?: (workItem: WorkItem, direction: "prev" | "next") => void;
+  onDragStart?: (workItem: WorkItem) => void;
   /** Loop template names, used to mark tags that resolve to a loop. */
   loopTemplateNames?: string[];
   repositoryName?: string;
@@ -59,6 +60,7 @@ export default function WorkItemCard({
   workItem,
   onClick,
   onMove,
+  onDragStart,
   loopTemplateNames = [],
   repositoryName,
   defaultPermissions,
@@ -77,6 +79,7 @@ export default function WorkItemCard({
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData(WORK_ITEM_DRAG_TYPE, workItem.id);
     e.dataTransfer.setData("text/plain", workItem.id);
+    onDragStart?.(workItem);
   };
 
   const handleClick = () => {

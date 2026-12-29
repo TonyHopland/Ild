@@ -39,11 +39,16 @@ test("a dropped card is handed back with the card the server placed it directly 
     <TaskboardColumn
       status={WorkItemStatus.WorkQueue}
       label="Work queue"
-      workItems={[item("a", WorkItemStatus.Ready), item("b", WorkItemStatus.WorkQueue)]}
+      workItems={[
+        item("x", WorkItemStatus.Ready),
+        item("a", WorkItemStatus.Ready),
+        item("b", WorkItemStatus.WorkQueue),
+      ]}
       total={30}
       onWorkItemUpdate={onWorkItemUpdate}
       onWorkItemPlaced={onWorkItemPlaced}
       foldChoice={false}
+      onMoveCard={() => {}}
       onFoldChange={() => {}}
     />,
   );

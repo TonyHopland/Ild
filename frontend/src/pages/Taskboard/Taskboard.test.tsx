@@ -11,7 +11,14 @@ import {
   deferred,
   flushPromises,
 } from "../../test-support";
-import { NodeType, WorkItemStatus, WorkItem, Repository, LoopTemplate } from "../../types";
+import {
+  NodeType,
+  WorkItemStatus,
+  WorkItem,
+  WorkItemMove,
+  Repository,
+  LoopTemplate,
+} from "../../types";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
@@ -553,6 +560,8 @@ describe("Taskboard keyboard navigation", () => {
     card.focus();
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.keyDown(card, { key: "ArrowRight" });
+    // A move by key that starts a run asks first.
+    fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
 
     await waitFor(() => {
       expect(transitionSpy).toHaveBeenCalledWith("wi-1", WorkItemStatus.Running);
@@ -1152,6 +1161,7 @@ describe("Taskboard live changes keep server order", () => {
     const card = await screen.findByRole("button", { name: /^mover,/ });
     card.focus();
     fireEvent.keyDown(card, { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
 
     await waitFor(() => expect(cardTitles("Running")).toEqual(["u9", "mover"]));
     expect(cardTitles("Work queue")).toEqual([]);
@@ -1526,7 +1536,7 @@ describe("Taskboard Work queue column", () => {
     [WorkItemStatus.Ready, "ArrowRight", WorkItemStatus.Running, "Running"],
     [WorkItemStatus.WorkQueue, "ArrowLeft", WorkItemStatus.Backlog, "Backlog"],
     [WorkItemStatus.Ready, "ArrowLeft", WorkItemStatus.Backlog, "Backlog"],
-    [WorkItemStatus.Running, "ArrowLeft", WorkItemStatus.WorkQueue, "Work queue"],
+    [WorkItemStatus.Running, "ArrowLeft", WorkItemStatus.Backlog, "Backlog"],
   ])("%s with %s moves to %s and says so", async (from, key, target, label) => {
     mockBoard([boardItem("mover", 5, from)]);
     const transition = vi.spyOn(authServices.workItemService, "transition");
@@ -1535,6 +1545,9 @@ describe("Taskboard Work queue column", () => {
     const card = await screen.findByRole("button", { name: /^mover,/ });
     card.focus();
     fireEvent.keyDown(card, { key });
+    if (target === WorkItemStatus.Running) {
+      fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
+    }
 
     await waitFor(() => expect(transition).toHaveBeenCalledWith("mover", target));
     expect(transition).toHaveBeenCalledTimes(1);
@@ -1576,4 +1589,67 @@ describe("Taskboard Work queue column", () => {
       expect(badge("Backlog")).toBe("0");
     },
   );
+});
+
+describe("Taskboard moves", () => {
+  const moves = (...entries: Partial<WorkItemMove>[]) =>
+    entries.map((entry) => ({ allowed: true, ...entry }) as WorkItemMove);
+
+  // As the server describes an item in Needs you whose run waits.
+  const waiting = (): WorkItem => ({
+    ...boardItem("mover", 5, WorkItemStatus.HumanFeedback),
+    moves: moves(
+      { column: WorkItemStatus.Backlog, confirm: "endsRun", runId: "run-1" },
+      { column: WorkItemStatus.WorkQueue, allowed: false, reason: "Its run is still going." },
+      { column: WorkItemStatus.Running, allowed: false, reason: "A run goes on when answered." },
+      { column: WorkItemStatus.Done, confirm: "endsRun", runId: "run-1" },
+    ),
+  });
+
+  test("a column that cannot take the dragged card sends nothing", async () => {
+    seedPreferences({ [foldedColumnKey(WorkItemStatus.Running)]: "false" });
+    mockBoard([waiting()]);
+    const reorder = vi.spyOn(authServices.workItemService, "reorder");
+    const transition = vi.spyOn(authServices.workItemService, "transition");
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+    const dataTransfer = { setData: () => {}, getData: () => "mover", types: [] as string[] };
+
+    fireEvent.dragStart(card, { dataTransfer });
+    await waitFor(() =>
+      expect(columnEl("Running").className).toContain("taskboard-column--refuses"),
+    );
+    fireEvent.drop(columnEl("Running"), { dataTransfer });
+    await flushPromises();
+
+    expect(reorder).not.toHaveBeenCalled();
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  test("Left on a card in Needs you goes to Backlog, asking first, and Cancel changes nothing", async () => {
+    mockBoard([waiting()]);
+    const transition = vi
+      .spyOn(authServices.workItemService, "transition")
+      .mockResolvedValue(undefined);
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+    card.focus();
+
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(cancel);
+    await flushPromises();
+    expect(transition).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(card);
+
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    fireEvent.click(await screen.findByRole("button", { name: "Clean up → Backlog" }));
+
+    await waitFor(() =>
+      expect(transition).toHaveBeenCalledWith("mover", WorkItemStatus.Backlog, {
+        confirmRunId: "run-1",
+      }),
+    );
+  });
 });

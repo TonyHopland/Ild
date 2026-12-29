@@ -23,6 +23,7 @@ const meta = {
     ],
     total: 3,
     onWorkItemUpdate: () => {},
+    onMoveCard: () => {},
     foldChoice: false,
     onFoldChange: () => {},
   },
