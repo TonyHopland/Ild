@@ -283,6 +283,12 @@
   flex: 0 1 60%;
 }
 
+/* A table sizes its columns by their content, so a field that only fills its cell
+   would shrink to nothing; the table scrolls on a phone instead. */
+.net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
+  min-width: 11rem;
+}
+
 .settings-provider-tag .config-field {
   display: flex;
   flex-direction: column;
@@ -383,7 +389,6 @@
 }
 
 .settings-instruction textarea {
-  width: 100%;
   resize: vertical;
 }
 
@@ -443,6 +448,7 @@
 
   .settings-row-copy {
     flex: none;
+    align-self: stretch;
     min-width: 0;
   }
 
@@ -452,7 +458,11 @@
     flex-wrap: wrap;
   }
 
-  .settings-row-control:has(> .settings-input:is(input:not([type="number"]), textarea)) {
+  select.settings-input {
+    width: 100%;
+  }
+
+  .settings-row-control:has(> .settings-input:is(input:not([type="number"]), textarea, select)) {
     flex: none;
     align-self: stretch;
   }
@@ -527,8 +537,6 @@
 }
 
 .external-access-instructions {
-  width: 100%;
-  min-width: 20rem;
   font-family: monospace;
   font-size: 0.8rem;
 }
@@ -745,7 +753,6 @@
 }
 
 .tool-script {
-  width: 100%;
   box-sizing: border-box;
   font-family: monospace;
   font-size: 0.8rem;

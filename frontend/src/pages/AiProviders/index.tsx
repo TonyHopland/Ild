@@ -1,3 +1,4 @@
+import { errorMessage } from "../../utils/errorMessage";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type {
@@ -60,6 +61,7 @@ export default function AiProviders() {
     null,
   );
   const [actionError, setActionError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ agent: AiAgent; targets: AiProvider[] } | null>(null);
   const [deletion, setDeletion] = useState<{
     title: string;
@@ -93,8 +95,9 @@ export default function AiProviders() {
         agentAdapterService.getAdapters(),
       ]);
       setAdapters(adaptersResult);
+      setLoadError(null);
     } catch (error) {
-      setActionError((error as ApiError)?.message ?? "Could not load the AI providers.");
+      setLoadError(errorMessage(error, "Could not load the AI providers."));
     } finally {
       setIsLoading(false);
     }
@@ -200,6 +203,11 @@ export default function AiProviders() {
         </div>
       </div>
 
+      {loadError && (
+        <div role="alert" className="ap-form-error">
+          {loadError}
+        </div>
+      )}
       {actionError && (
         <div role="alert" className="ap-form-error">
           {actionError}

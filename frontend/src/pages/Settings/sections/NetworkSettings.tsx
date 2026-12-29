@@ -1137,6 +1137,9 @@ export default function NetworkSettings() {
         }
         .net-toolbar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .net-toolbar input[type="search"] { flex: 1; min-width: 10rem; }
+        @media (max-width: 767px) {
+          .net-toolbar input[type="search"] { flex-basis: 100%; }
+        }
         .net-group-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #a0a0b0; }
         .net-decision { font-size: 0.75rem; }
         .net-decision-blocked { color: #f87171; }
@@ -1156,7 +1159,7 @@ export default function NetworkSettings() {
           text-transform: uppercase;
           letter-spacing: 0.05em;
         }
-                .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
+        .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
         .net-host-input { flex: 1 1 auto; min-width: 0; }
         .net-field-sep, .net-fixed-host { font-family: monospace; color: #707090; }
       `}</style>

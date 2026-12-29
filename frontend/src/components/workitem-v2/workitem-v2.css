@@ -2431,6 +2431,11 @@
     flex-wrap: wrap;
   }
 
+  /* Its own line: beside the buttons it wraps to a few characters wide. */
+  .wiv2-files-viewer-path {
+    flex-basis: 100%;
+  }
+
   .wiv2-file-row {
     min-height: 40px;
   }

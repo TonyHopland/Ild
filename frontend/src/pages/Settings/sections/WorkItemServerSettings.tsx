@@ -9,6 +9,7 @@ export default function WorkItemServerSettings() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
   const [url, setUrl] = useState("");
@@ -30,6 +31,8 @@ export default function WorkItemServerSettings() {
       setPollIntervalSeconds(config.pollIntervalSeconds ?? 60);
       setGraceIntervalSeconds(config.graceIntervalSeconds ?? 5);
     } catch (err) {
+      // Saving the empty form would overwrite the stored connection.
+      setLoadFailed(true);
       setError(errorMessage(err, "Could not load the WorkItem Server settings."));
     } finally {
       setIsLoading(false);
@@ -80,7 +83,7 @@ export default function WorkItemServerSettings() {
               type="button"
               className="btn btn-primary"
               onClick={() => void handleSave()}
-              disabled={isSaving}
+              disabled={isSaving || loadFailed}
             >
               {isSaving ? "Saving..." : "Save"}
             </button>

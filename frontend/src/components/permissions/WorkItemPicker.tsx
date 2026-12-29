@@ -23,7 +23,11 @@ export function ItemTag({
         <span className="chat-listed-title">gone</span>
       ) : (
         <>
-          {item.title && <span className="chat-listed-title">{item.title}</span>}
+          {item.title && (
+            <span className="chat-listed-title" title={item.title}>
+              {item.title}
+            </span>
+          )}
           {item.status && <span className="chat-listed-status">{item.status}</span>}
         </>
       )}

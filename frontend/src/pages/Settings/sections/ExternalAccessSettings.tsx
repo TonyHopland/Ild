@@ -133,7 +133,7 @@ function IssuedAccess({
       <AccessField label="Docs (no token needed)" value={discoveryUrl(baseUrl)} />
       <SettingRow label="Instructions for the AI">
         <textarea
-          className="external-access-instructions"
+          className="settings-input external-access-instructions"
           readOnly
           rows={9}
           value={instructions}

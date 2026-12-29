@@ -17,6 +17,21 @@
   min-width: 0;
 }
 
+/* A new loop's name field takes the header's free room. */
+.loop-editor-header-title:has(> .new-template-name-input) {
+  flex: 1 1 16rem;
+}
+
+@media (max-width: 767px) {
+  .loop-editor-header-title:has(> .new-template-name-input) {
+    flex-wrap: wrap;
+  }
+
+  .loop-editor-header-title > .new-template-name-input {
+    flex-basis: 100%;
+  }
+}
+
 .loop-editor-header-name {
   margin: 0;
   font-size: 1.1rem;
@@ -101,7 +116,9 @@
   color: #e0e0e0;
   font-size: 0.8rem;
   outline: none;
-  width: 180px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
 .new-template-name-input:focus {

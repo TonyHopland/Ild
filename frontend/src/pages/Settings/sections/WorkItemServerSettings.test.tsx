@@ -75,6 +75,8 @@ describe("WorkItemServerSettings loading", () => {
     render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
 
     expect((await screen.findByRole("alert")).textContent).toBe("boom");
+    // Saving now would overwrite the stored connection with this empty form.
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     expect(urlField().value).toBe("");
     expect(keyField().value).toBe("");
     expect(pollField().value).toBe("60");

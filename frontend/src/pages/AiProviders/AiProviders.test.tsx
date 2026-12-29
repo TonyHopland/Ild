@@ -572,10 +572,34 @@ async function openAgentsPopover() {
 }
 
 describe("AI Providers page", () => {
-  test("says that the providers could not be loaded", async () => {
-    stubFetch(() => respond(500, { error: "Database is down" }));
+  test("says that loading failed, until a later load succeeds", async () => {
+    let down = true;
+    const provider = {
+      id: "ai-pi",
+      name: "pi",
+      type: "pi",
+      baseUrl: "https://llm.example.com",
+      apiKey: "",
+      model: "m",
+      createdAt: "2025-01-01T00:00:00Z",
+    };
+    stubFetch(({ method, path }) => {
+      const lower = path.toLowerCase();
+      if (method === "PUT") return respond(200, provider);
+      if (lower.endsWith("/agentadapters"))
+        return down
+          ? respond(500, { error: "Database is down" })
+          : respond(200, adapterList(["pi"]));
+      if (lower.endsWith("/aiproviders")) return respond(200, [provider]);
+      return respond(200, []);
+    });
     renderProviders();
-    expect((await screen.findByRole("alert")).textContent).toBe("Database is down");
+    expect((await screen.findByText("Database is down")).getAttribute("role")).toBe("alert");
+
+    down = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(screen.queryByText("Database is down")).toBeNull());
   });
 
   test("offers Sign in only on a provider whose type has a sign-in", async () => {

@@ -207,3 +207,15 @@ export const DeleteConfirmationNarrow: Story = {
   ...viewport("phone", 390, 844),
   play: deleteDialog,
 };
+
+export const LoadFailed: Story = {
+  ...viewport("desktop", 1440, 900),
+  beforeEach: () => {
+    spyOn(aiProviderService, "getAll").mockRejectedValue(new Error("The server did not answer."));
+  },
+  play: async ({ canvasElement }) => {
+    await expect((await within(canvasElement).findByRole("alert")).textContent).toBe(
+      "The server did not answer.",
+    );
+  },
+};
