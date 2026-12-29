@@ -144,12 +144,12 @@ ambient`) is empty (a non-root→non-root setuid does not auto-clear caps, so th
   authorship is unchanged). The repository's own hooks keep running — as the agent.
   What reaches a remote goes through a persistent bare **mirror** per remote
   (`{DataPath}/git-mirrors/<hash of the clone URL without credentials>`), owned by the
-  orchestrator: a fetch brings the remote's branches into the mirror, and the code then
+  orchestrator: a fetch brings the remote's branches and tags into the mirror, and the code then
   enters the run as a `git bundle` the orchestrator writes from the mirror (`git bundle
   create`, as the orchestrator) and streams to the agent's stdin; the agent writes it to a
   scratch file of its own and clones or fetches from that, without credentials. A fetch
   into an existing clone sends only what the clone says it lacks, falling back to a full
-  bundle, and sets the remote-tracking refs from the mirror's list of branches rather than
+  bundle, and sets the remote-tracking refs and tags from the mirror's lists rather than
   with `--prune`. The agent never reads the mirror and no path crosses between the two.
   A push is the agent writing a `git bundle` of the branch
   to its stdout, the orchestrator holding that stream in an owner-only file and
