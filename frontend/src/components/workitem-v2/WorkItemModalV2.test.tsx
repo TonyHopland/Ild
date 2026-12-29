@@ -1932,6 +1932,11 @@ describe("WorkItemModalV2", () => {
   });
 
   async function openTerminalTab() {
+    vi.spyOn(authServices.loopRunService, "getById").mockResolvedValue({
+      id: "run-1",
+      nodes: [],
+      canOpenInEditor: true,
+    } as unknown as LoopRun);
     await renderDialog(
       makeWorkItem({ currentLoopRunId: "run-1", worktreePath: "/ild-run/run1/repo" }),
     );
@@ -1958,7 +1963,7 @@ describe("WorkItemModalV2", () => {
     expect(openAppLink).toHaveBeenCalledWith(vscodeAttachUri("ild-run-run1", "/ild-run/run1/repo"));
   });
 
-  test("Open in VS Code shows why it could not open, and goes where runs have no container", async () => {
+  test("Open in VS Code shows why it could not open, a refusal for want of a container too", async () => {
     mockServices();
     vi.mocked(openAppLink).mockClear();
     const openInEditor = vi
@@ -1981,8 +1986,8 @@ describe("WorkItemModalV2", () => {
       await Promise.resolve();
     });
     expect(openInEditor).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("button", { name: "Open in VS Code" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open Terminal" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("No container.");
+    expect(screen.getByRole("button", { name: "Open in VS Code" })).toBeTruthy();
     expect(openAppLink).not.toHaveBeenCalled();
   });
 

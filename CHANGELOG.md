@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Open in VS Code is only offered where it can work, and says why when it cannot open.**
 - **A run sees the repository's current git tags, so an agent finds the latest release.**
 - **A check no longer fails when a temporary file disappears just before it starts.**
 - **A request to create a work item shows its base branch when not the default, and its branch name.**

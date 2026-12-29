@@ -488,3 +488,23 @@ test("an agent opens in the run's terminal from the Container tab", async ({ ser
   // One socket per open: a second would be refused while the first holds the run.
   expect(opened.map((url) => url.searchParams.get("agentId"))).toEqual(["agent-1"]);
 });
+
+test("a run that no editor can attach to is not offered VS Code", async ({ server, page }) => {
+  server.items = [workItem({ status: WorkItemStatus.HumanFeedback, worktreePath: "/work/tree" })];
+  server.runs = [
+    runOf({
+      status: LoopRunStatus.WaitingHuman,
+      canOpenInEditor: false,
+      nodes: visits(["start", LoopRunNodeStatus.Succeeded]),
+    }),
+  ];
+  await page.goto("/taskboard/wi-1");
+
+  await page.getByRole("tab", { name: "Container" }).click();
+
+  const panel = page.getByRole("tabpanel", { name: "Container" });
+  await expect(panel.getByRole("button", { name: "Open Terminal" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Open agent" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Open in VS Code" })).toHaveCount(0);
+  await expect(panel.getByText("Dev Containers extension")).toHaveCount(0);
+});
