@@ -294,6 +294,11 @@
   .net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
     min-width: 9rem;
   }
+
+  /* A select is as wide as its longest option, which is a repository's name. */
+  .net-table select.settings-input {
+    max-width: 18rem;
+  }
 }
 
 .settings-provider-tag .config-field {
