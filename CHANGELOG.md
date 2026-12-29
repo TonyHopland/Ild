@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **List tools in Settings → Tools for every run and chat, and see there what ILD installs itself.**
+- **Free space in the toolchain store with Clean up now in Settings → Tools.**
 - **A Ready item says when it waits for a free slot, and how many slots wait for you.**
 - **A preview service can have a fixed address: give it a `hostname` in `ild.config.json`.**
 - **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**

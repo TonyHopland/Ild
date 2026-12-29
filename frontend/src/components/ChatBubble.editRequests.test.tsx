@@ -243,7 +243,7 @@ describe("ChatBubble edit proposals", () => {
       activeTurnId: "t1",
     });
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
-    fireEvent.change(screen.getByLabelText("Rejection reason (optional)"), {
+    fireEvent.change(await screen.findByLabelText("Rejection reason (optional)"), {
       target: { value: "Too long" },
     });
 
