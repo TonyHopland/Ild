@@ -14,6 +14,7 @@ public class ExampleLoopPrToolsTests
         "Develop.json",
         "Prototype.json",
         "Ask.json",
+        "Review.json",
     };
 
     private static JsonDocument Loop(string name)
@@ -150,6 +151,7 @@ public class ExampleLoopPrToolsTests
     [InlineData("Develop.json")]
     [InlineData("Prototype.json")]
     [InlineData("Ask.json")]
+    [InlineData("Review.json")]
     public void Shipped_loops_hold_nothing_specific_to_an_instance(string file)
     {
         // The loops go to every install: no email address, host or absolute path.
@@ -171,6 +173,7 @@ public class ExampleLoopPrToolsTests
     [InlineData("Develop.json")]
     [InlineData("Prototype.json")]
     [InlineData("Ask.json")]
+    [InlineData("Review.json")]
     public void No_two_nodes_or_collapsed_boxes_of_a_shipped_loop_overlap(string file)
     {
         using var doc = Loop(file);

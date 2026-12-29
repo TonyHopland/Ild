@@ -219,7 +219,7 @@ public sealed class SetupControllerTests : IDisposable
 
         response.EnsureSuccessStatusCode();
         var imported = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("imported").EnumerateArray().Select(e => e.GetString()).ToList();
-        Assert.Equivalent(new[] { "Develop", "Prototype", "Ask" }, imported);
+        Assert.Equivalent(new[] { "Develop", "Prototype", "Ask", "Review" }, imported);
         Assert.True((await GetAsync()).GetProperty("hasLoopTemplate").GetBoolean());
 
         var again = await client.PostAsync("/api/v1/setup/example-loops", null, Ct);

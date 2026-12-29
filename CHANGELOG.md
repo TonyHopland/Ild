@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Review a co-worker's branch with the new Review loop and post the findings on their pull request.**
 - **List tools in Settings → Tools for every run and chat, and see there what ILD installs itself.**
 - **Free space in the toolchain store with Clean up now in Settings → Tools.**
 - **A Ready item says when it waits for a free slot, and how many slots wait for you.**

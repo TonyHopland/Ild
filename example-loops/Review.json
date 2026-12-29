@@ -1,0 +1,485 @@
+{
+  "$schema": "ild-loop-template/v2",
+  "name": "Review",
+  "description": "Review a co-worker's branch and, when you say so, post the findings on its open pull request. Nothing is changed. Set the work item's branch name and base branch to the pull request's, and Merge to Ask.",
+  "recoveryPolicy": "AutoResume",
+  "nodes": [
+    {
+      "id": "697a0532-7ac5-4829-9977-b344acaafd57",
+      "type": "Start",
+      "label": "Start",
+      "config": {
+        "__pos": {
+          "x": 0,
+          "y": 0
+        },
+        "createWorktree": true,
+        "runInstall": false,
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2b7f38f1-0761-419d-a0ac-2ab9ad64e4ae",
+      "type": "Prompt",
+      "label": "Review Brief",
+      "config": {
+        "__pos": {
+          "x": 260,
+          "y": 0
+        },
+        "prompt": "You are reviewing a co-worker's branch. Their code is not yours to change: edit, commit and push nothing, leave no files in the worktree (whatever is left there gets committed to their branch), and queue nothing for the pull request yet.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Review\n1. Refresh the branch: call pull_branch for work item {{WorkItem.Id}}, then `git reset --hard origin/<branch>`, where <branch> is the current one. Note the commit you now review.\n2. Read the discussion with get_pr_review, if there is a pull request. Do not repeat anything already said there, by anyone, yourself included.\n3. Compare the branch with its base branch (`baseBranchOverride` in get_workitem {{WorkItem.Id}}, otherwise the default branch): `git diff origin/<base>...HEAD`. Read as much of the surrounding code as you need.\n4. Report only real problems the branch introduces. Give each a file, a line and what goes wrong.\n\n## Reply\nA person reads your reply and decides whether it is posted. Show exactly what would be posted:\n- **Comment:** the whole text of one pull request comment, naming the reviewed commit, with your new findings. If there is nothing new, say so and propose no comment.\n- **Thread replies:** only where you have something to add to an existing thread, each with its thread and the exact text. Otherwise none.",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "70d4f512-9ad2-4ae7-a587-3035bf16dbea",
+      "type": "AI",
+      "label": "Review",
+      "config": {
+        "__pos": {
+          "x": 520,
+          "y": 0
+        },
+        "prompt": "{{Node.Input}}",
+        "aiProviderTag": "Reviewer",
+        "useSession": true,
+        "sessionPlaceholder": "reviewer",
+        "toolAllowlist": [
+          "read",
+          "execute",
+          "ild"
+        ],
+        "matchRules": [],
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "38aeea6a-401d-4f92-839b-e6ab20b0bf71",
+      "type": "Condition",
+      "label": "Pull Request Open?",
+      "config": {
+        "__pos": {
+          "x": 780,
+          "y": 0
+        },
+        "cases": [
+          {
+            "variant": "PrExists",
+            "edgeName": "has_pr"
+          }
+        ],
+        "defaultEdge": "no_pr",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "has_pr"
+          },
+          {
+            "name": "no_pr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "type": "Human",
+      "label": "Findings",
+      "config": {
+        "__pos": {
+          "x": 1040,
+          "y": 0
+        },
+        "inputLabel": "What to change (only used when you choose change)",
+        "prompt": "{{Node.Input}}",
+        "outputs": [
+          {
+            "name": "OnSuccess",
+            "visible": false
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "post",
+            "color": "#16a34a",
+            "confirm": true
+          },
+          {
+            "name": "change",
+            "default": true,
+            "color": "#40006b"
+          },
+          {
+            "name": "finish",
+            "confirm": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "42cd7aa2-3b4d-4ce4-940d-5544ce1f580b",
+      "type": "Human",
+      "label": "Findings Without Pull Request",
+      "config": {
+        "__pos": {
+          "x": 1040,
+          "y": 260
+        },
+        "inputLabel": "What to change (only used when you choose change)",
+        "prompt": "There is no open pull request for this branch, so nothing will be posted.\n\n{{Node.Input}}",
+        "outputs": [
+          {
+            "name": "OnSuccess",
+            "visible": false
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "change",
+            "default": true,
+            "color": "#40006b"
+          },
+          {
+            "name": "finish",
+            "confirm": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "2a3f2b24-a8da-41d2-9c51-4f8941670a80",
+      "type": "Prompt",
+      "label": "Change Brief",
+      "config": {
+        "__pos": {
+          "x": 780,
+          "y": -260
+        },
+        "prompt": "The person wants changes to what you showed:\n\n{{Node.Input}}\n\nRevise it, change no files and queue nothing. Reply with the whole comment and every thread reply again, exactly as they would be posted.",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "14a3dea0-0324-4a81-a2f2-70382367af16",
+      "type": "Prompt",
+      "label": "Post Brief",
+      "config": {
+        "__pos": {
+          "x": 1300,
+          "y": 0
+        },
+        "prompt": "The person approved what you showed last. Queue exactly that, and nothing else:\n- the comment, with one comment_on_pr call, if you proposed one\n- each thread reply, with reply_to_pr_review_comment\nUse work item {{WorkItem.Id}}. Resolve no threads and change no files. Reply with a line or two on what you queued.",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "78c9b507-305a-46b6-b92c-3659d6f06902",
+      "type": "AI",
+      "label": "Post Findings",
+      "config": {
+        "__pos": {
+          "x": 1560,
+          "y": 0
+        },
+        "prompt": "{{Node.Input}}",
+        "aiProviderTag": "Reviewer",
+        "useSession": true,
+        "sessionPlaceholder": "reviewer",
+        "toolAllowlist": [
+          "read",
+          "ild"
+        ],
+        "matchRules": [],
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "type": "PR",
+      "label": "Pull Request",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 0
+        },
+        "prompt": "{{Node.Input}}",
+        "outputs": [
+          {
+            "name": "OnSuccess",
+            "visible": false
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "on_rejected",
+            "reserved": true
+          },
+          {
+            "name": "on_merge_conflict",
+            "reserved": true
+          },
+          {
+            "name": "on_ci_failed",
+            "reserved": true
+          },
+          {
+            "name": "on_comment",
+            "reserved": true
+          },
+          {
+            "name": "on_approved",
+            "reserved": true
+          },
+          {
+            "name": "on_ci_passed",
+            "reserved": true
+          },
+          {
+            "name": "on_merged",
+            "reserved": true
+          },
+          {
+            "name": "on_abandoned",
+            "reserved": true
+          },
+          {
+            "name": "review_again",
+            "default": true,
+            "color": "#40006b"
+          },
+          {
+            "name": "finish",
+            "confirm": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "9c77bff2-22bf-4ca4-9955-afc3f1ead3b2",
+      "type": "Prompt",
+      "label": "Review Again Brief",
+      "config": {
+        "__pos": {
+          "x": 520,
+          "y": -260
+        },
+        "prompt": "Review the branch again, following your first instructions: refresh it first, read the discussion, and report only what is new. Change nothing and queue nothing.\n\nWhat the person said, which may be only a description of the button they pressed:\n\n{{Node.Input}}",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ]
+      }
+    },
+    {
+      "id": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "type": "Cleanup",
+      "label": "Done",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 260
+        },
+        "outputs": []
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "67e290a5-7780-466e-b022-760db561a73b",
+      "sourceNodeId": "697a0532-7ac5-4829-9977-b344acaafd57",
+      "targetNodeId": "2b7f38f1-0761-419d-a0ac-2ab9ad64e4ae",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "0186c159-efb4-4978-8e81-cb6b2bb90c56",
+      "sourceNodeId": "2b7f38f1-0761-419d-a0ac-2ab9ad64e4ae",
+      "targetNodeId": "70d4f512-9ad2-4ae7-a587-3035bf16dbea",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "41b3cfcd-d243-4b9b-bd5f-e5339c442a2b",
+      "sourceNodeId": "70d4f512-9ad2-4ae7-a587-3035bf16dbea",
+      "targetNodeId": "38aeea6a-401d-4f92-839b-e6ab20b0bf71",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "2b8cdeb5-e8bb-40be-84a8-b4a39b75103e",
+      "sourceNodeId": "38aeea6a-401d-4f92-839b-e6ab20b0bf71",
+      "targetNodeId": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "edgeType": "Custom",
+      "name": "has_pr"
+    },
+    {
+      "id": "291b00fc-1618-4be0-b3a8-8ca52ada7998",
+      "sourceNodeId": "38aeea6a-401d-4f92-839b-e6ab20b0bf71",
+      "targetNodeId": "42cd7aa2-3b4d-4ce4-940d-5544ce1f580b",
+      "edgeType": "Custom",
+      "name": "no_pr"
+    },
+    {
+      "id": "8162873d-7c06-484d-b31a-4ff5f4d99d02",
+      "sourceNodeId": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "targetNodeId": "14a3dea0-0324-4a81-a2f2-70382367af16",
+      "edgeType": "Custom",
+      "name": "post"
+    },
+    {
+      "id": "fad9d00c-4a0e-4e85-9143-f968168a7793",
+      "sourceNodeId": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "targetNodeId": "2a3f2b24-a8da-41d2-9c51-4f8941670a80",
+      "edgeType": "Custom",
+      "name": "change"
+    },
+    {
+      "id": "c533327a-b543-4e3b-b462-7269216da4b8",
+      "sourceNodeId": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "Custom",
+      "name": "finish"
+    },
+    {
+      "id": "68c76841-4560-4204-bd04-c7e6f224d832",
+      "sourceNodeId": "f6ab35fb-a5fa-4963-ba29-ca476c413168",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "0f9113f2-8d14-4595-875a-6da78b01e93e",
+      "sourceNodeId": "42cd7aa2-3b4d-4ce4-940d-5544ce1f580b",
+      "targetNodeId": "2a3f2b24-a8da-41d2-9c51-4f8941670a80",
+      "edgeType": "Custom",
+      "name": "change"
+    },
+    {
+      "id": "bd7037ec-5aff-4a1c-87a9-dbfe7c657408",
+      "sourceNodeId": "42cd7aa2-3b4d-4ce4-940d-5544ce1f580b",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "Custom",
+      "name": "finish"
+    },
+    {
+      "id": "77307c30-183c-4348-949d-11ce980704c8",
+      "sourceNodeId": "42cd7aa2-3b4d-4ce4-940d-5544ce1f580b",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "7e328ada-d6e8-464c-b33b-82f33fc2077a",
+      "sourceNodeId": "2a3f2b24-a8da-41d2-9c51-4f8941670a80",
+      "targetNodeId": "70d4f512-9ad2-4ae7-a587-3035bf16dbea",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "8694cfed-157d-4ded-8dcc-eb8f2df7476e",
+      "sourceNodeId": "14a3dea0-0324-4a81-a2f2-70382367af16",
+      "targetNodeId": "78c9b507-305a-46b6-b92c-3659d6f06902",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "98e6cd0b-4695-4fdf-b50a-93e3b4729398",
+      "sourceNodeId": "78c9b507-305a-46b6-b92c-3659d6f06902",
+      "targetNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "4f499646-5b9e-4b32-9926-fcaa6392e49c",
+      "sourceNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "targetNodeId": "9c77bff2-22bf-4ca4-9955-afc3f1ead3b2",
+      "edgeType": "Custom",
+      "name": "review_again"
+    },
+    {
+      "id": "5b3b2d67-f1d6-42d6-9975-e48f043252e8",
+      "sourceNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "Custom",
+      "name": "finish"
+    },
+    {
+      "id": "02cec183-33a5-4bfe-a400-fad3b9be2fd6",
+      "sourceNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "Custom",
+      "name": "on_merged"
+    },
+    {
+      "id": "1d2593b5-4209-4a74-97c7-e3c1d8641b18",
+      "sourceNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "Custom",
+      "name": "on_abandoned"
+    },
+    {
+      "id": "56b965d1-a316-4b31-a13c-9a42c9d30b40",
+      "sourceNodeId": "eb3694dc-4b16-4c4f-a39c-f8a3805747fa",
+      "targetNodeId": "d31d96b7-eb14-4d25-aa2b-fc4b7b17569c",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "e0af40b6-5936-4229-a68b-046643261b6d",
+      "sourceNodeId": "9c77bff2-22bf-4ca4-9955-afc3f1ead3b2",
+      "targetNodeId": "70d4f512-9ad2-4ae7-a587-3035bf16dbea",
+      "edgeType": "OnSuccess",
+      "name": null
+    }
+  ]
+}

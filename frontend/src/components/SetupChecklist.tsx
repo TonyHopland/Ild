@@ -21,6 +21,11 @@ const EXAMPLE_LOOPS = [
     about:
       "Ask an agent about the code and talk it through, until you press Complete. Nothing is changed.",
   },
+  {
+    name: "Review",
+    about:
+      "Review a co-worker's branch and post the findings on its pull request, when you say so.",
+  },
 ];
 
 interface Props {
