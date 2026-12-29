@@ -21,7 +21,7 @@ describe("Agent instructions", () => {
     const put = vi
       .spyOn(settingsService, "put")
       .mockImplementationOnce(async (key, value) => ({ key, value }))
-      .mockRejectedValueOnce(new Error("too long"));
+      .mockRejectedValueOnce({ status: 400, message: "too long" });
 
     render(<AgentInstructionsSettings />);
     const comment = "Commenting on a pull request or an issue";
@@ -39,7 +39,7 @@ describe("Agent instructions", () => {
   });
 
   test("a text that cannot be read is reported, and its box stays shut", async () => {
-    vi.spyOn(settingsService, "get").mockRejectedValue(new Error("database down"));
+    vi.spyOn(settingsService, "get").mockRejectedValue({ status: 500, message: "database down" });
 
     render(<AgentInstructionsSettings />);
 

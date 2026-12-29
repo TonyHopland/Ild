@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AgentInstructionSettingKeys, settingsService } from "../../../services/auth";
+import { errorMessage } from "../../../utils/errorMessage";
 
 const MaxLength = 500;
 
@@ -48,7 +49,7 @@ function InstructionField({ settingKey, label, use, example }: InstructionFieldP
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(`Could not load: ${err instanceof Error ? err.message : "request failed"}`);
+        setError(`Could not load: ${errorMessage(err, "request failed")}`);
       });
     return () => {
       cancelled = true;
@@ -65,7 +66,7 @@ function InstructionField({ settingKey, label, use, example }: InstructionFieldP
       // Edited again while saving: the newer draft stays.
       setDraft((current) => (current === sent ? stored.value : current));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save.");
+      setError(errorMessage(err, "Failed to save."));
     } finally {
       setSaving(false);
     }

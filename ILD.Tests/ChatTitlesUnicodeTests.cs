@@ -48,7 +48,8 @@ public class ChatTitlesUnicodeTests
         var prompt = ChatTitles.BuildPrompt(
             new string('u', ChatTitles.MaxFirstMessageLength - 1) + Emoji + "tail",
             new string('r', ChatTitles.MaxFirstReplyLength - 1) + Emoji + "tail",
-            workItemTitle: null);
+            workItemTitle: null,
+            operatorInstructions: null);
 
         AssertWellFormed(prompt);
         Assert.Contains(new string('u', ChatTitles.MaxFirstMessageLength - 1), prompt);

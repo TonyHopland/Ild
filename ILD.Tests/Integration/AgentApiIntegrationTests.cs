@@ -42,6 +42,21 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_run_reads_the_operators_instructions_a_user_saved()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.CreateAuthenticatedClientAsync();
+        (await client.PutAsJsonAsync("/api/v1/settings/agentInstructions.createWorkItem", new { value = "Name a branch." }, ct)).EnsureSuccessStatusCode();
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent/instructions");
+        req.ActAsRun(factory.Services, await SeedRunAsync(factory));
+
+        var resp = await client.SendAsync(req, ct);
+
+        var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        Assert.Equal("Name a branch.", doc.RootElement.GetProperty("createWorkItem").GetString());
+    }
+
+    [Fact]
     public async Task CreateWorkItem_stamps_run_id_from_header()
     {
         var client = await factory.CreateAuthenticatedClientAsync();

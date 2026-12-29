@@ -50,7 +50,7 @@ public static partial class ChatTitles
     }
 
     /// <summary>The title model's prompt; nothing after the first successful exchange is sent.</summary>
-    public static string BuildPrompt(string firstMessage, string firstReply, string? workItemTitle, string? operatorInstructions = null)
+    public static string BuildPrompt(string firstMessage, string firstReply, string? workItemTitle, string? operatorInstructions)
     {
         var prompt = new StringBuilder()
             .AppendLine("Write a short title for the chat below, so its user can recognise it in a list of chats.")
