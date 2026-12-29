@@ -241,19 +241,27 @@ public sealed class ToolchainStoreTests
     [Fact]
     public async Task A_clean_up_names_what_it_removed_without_paths_or_ids()
     {
-        _engine.RepositoryZones = [Guid.NewGuid()];
+        var (live, other) = (Guid.NewGuid(), Guid.NewGuid());
+        _engine.RepositoryZones = [live, Guid.NewGuid()];
+        // Two repositories with the same specs have the same folder, each in a zone of its own.
+        const string folder = "/opt/ild-repo-tools/0123456789abcdef";
+        static HeldStore Saved(Guid repository, string version)
+            => new($"repo/{repository:N}/0123456789abcdef", default, [new HeldItem("tool", "npm:prettier", version, $"{folder}/mise/installs/npm-prettier/3", null, true, 1)], 0, false);
+        var holdings = new Holdings();
+        await holdings.WriteAsync([Saved(other, "3.6.0"), Saved(live, "3.5.0")], [], TestContext.Current.CancellationToken);
         static string Line(string path) => $$"""{"kind":"removed","path":"{{path}}","bytes":1}""";
         _answer = command => command.Contains("orphan")
             ? Answer(Line("/opt/ild-repo-tools/54389fa862bf4653"))
+            : command.Contains("folders") ? Answer(Line(folder))
             : Answer(
                 Line("/opt/ild-toolchains/cache/mise"), Line("/opt/ild-toolchains/manifests/dotnet@10.json"),
                 Line("/opt/ild-toolchains/mise/installs/dotnet/10.0.100"), Line("/opt/ild-toolchains/nuget-credprovider/2.0.5/10.0.100"),
                 Line("/opt/ild-tools/agents/pi/1.11.0"));
 
-        var outcome = await NewStore().CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+        var outcome = await NewStore(holdings: holdings).CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid> { live }, () => [], TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            ["dotnet 10.0.100", "NuGet credential provider", "Pi 1.11.0", "tools of a removed repository", "download caches"],
+            ["dotnet 10.0.100", "NuGet credential provider", "Pi 1.11.0", "npm:prettier 3.5.0", "tools of a removed repository", "download caches"],
             outcome.RemovedNames);
     }
 

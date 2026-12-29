@@ -319,7 +319,7 @@ function CleanUpResult({ cleanUp }: { cleanUp: NonNullable<StoreToolList["cleanU
   return (
     <>
       {(removed > 0 || !error) && (
-        <p className="settings-card-note clean-up-result" role="status">
+        <p className="settings-card-note" role="status">
           Cleaned up {when}:{" "}
           {removed > 0
             ? `freed ${formatBytes(freedBytes)}${removedList(removedNames)}.`

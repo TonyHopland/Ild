@@ -548,8 +548,14 @@ internal sealed class ToolchainStore(
 
         var days = (int)Math.Ceiling(unused.TotalDays);
         // Read before anything goes, to name what does.
-        var held = (await ReadHeldAsync(ct) ?? []).SelectMany(s => s.Items).Where(i => i.Type != "usertool")
-            .GroupBy(i => i.Path).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var saved = await ReadHeldAsync(ct) ?? [];
+        // Every repository's zone is mounted at the same path, so a zone is named from what was saved of it alone.
+        Dictionary<string, HeldItem> HeldIn(RunToolMount zone)
+        {
+            var key = HeldKey(zone.Zone, zone.Id, "");
+            return saved.Where(s => zone.Zone == RunToolZone.Repository ? s.Key.StartsWith(key, StringComparison.Ordinal) : s.Key == key)
+                .SelectMany(s => s.Items).GroupBy(i => i.Path).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        }
         var removed = new List<RunToolStore.Pruned>();
         var names = new List<string>();
         var problems = new List<string>();
@@ -562,6 +568,7 @@ internal sealed class ToolchainStore(
                 // A whole zone goes only when nothing wants it: its folders and ids mean nothing to a person.
                 var unwanted = !arguments.Contains("zones") && !arguments.Contains("orphan") ? null
                     : zone.Zone is RunToolZone.UserTool or RunToolZone.UserTools ? "old versions of listed tools" : "tools of a removed repository";
+                var held = HeldIn(zone);
                 names.AddRange(unwanted is null
                     ? output.Removed.SelectMany(r => StoreInventory.RemovedNames(r.Path, held))
                     : output.Removed.Select(_ => unwanted));
