@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Dragging a card does what the dialog does, shows where it can go and asks before ending a run.**
 - **New installs come with an Ask loop in place of Q&A: it answers sooner and changes nothing.**
 - **ILD now downloads Microsoft's NuGet credential provider itself; a whitelist has to allow `api.nuget.org`.**
 - **On Needs you, the number keys also answer a request, with the numbers on its buttons.**

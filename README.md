@@ -55,7 +55,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ### Features
 
-**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. The tag naming the loop a card will run is highlighted.
+**Taskboard** — every work item, from backlog to done, in one view. Each card in the Work queue says why it waits or that it is ready; ILD starts the top-most item that can start, so a waiting one doesn't hold up those below it. A running card carries the node it is on and how long it has been running; a parked one says why it stopped, down to the PR's CI and review verdicts. The tag naming the loop a card will run is highlighted. Drag a card, or press Left and Right on it, to move it: that does what the work item dialog does, columns that cannot take it step back, and abandoning a live run asks first.
 
 ![Taskboard](docs/screenshots/TaskboardOverview.png)
 
