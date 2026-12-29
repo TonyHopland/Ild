@@ -27,7 +27,9 @@ public sealed partial record RunTool(string Name, string Version)
     public static RunTool? Parse(string? spec)
     {
         if (string.IsNullOrWhiteSpace(spec)) return null;
-        var at = spec.IndexOf('@');
+        // The last @, and not one that starts an npm scope (npm:@scope/name).
+        var at = spec.LastIndexOf('@');
+        if (at > 0 && spec[at - 1] is ':' or '/') at = -1;
         var name = (at < 0 ? spec : spec[..at]).Trim().ToLowerInvariant();
         var version = at < 0 ? "latest" : spec[(at + 1)..].Trim();
         return Create(name, version);

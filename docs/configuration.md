@@ -121,7 +121,7 @@ When ILD's image runs outside Kubernetes, each **loop run** gets a container, a 
 | `ILD_CONTAINER_SOCKET_GRANT`                 | Read by ILD's container entrypoint. `1` gives a socket of the host's `root` group (rootful Podman on Linux) a dedicated group (gid `ILD_CONTAINER_SOCKET_GID`) on each start, which makes ILD root-equivalent on that host. Unset, such a socket is left alone and ILD cannot open it. A Podman machine's rootful socket is `root:wheel` and needs nothing. See [Deployment](./deployment.md#the-engine-socket)                                                                                                                                                                                                                                                                                                                                                    |
 | `ILD_CONTAINER_SOCKET_GID`                   | Read by ILD's container entrypoint, with `ILD_CONTAINER_SOCKET_GRANT=1`. The gid the socket is given; default `10099`. A whole number other than `0` and ILD's own `10001`, or the entrypoint leaves the socket alone. The host sees the socket under this gid, so pick one nothing else on the host uses                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ILD_CONTAINER_RUNNER_IMAGE`                 | **Required.** The container image: compose builds the `runner` target of the Dockerfile as `localhost/ild-runner:latest` and uses it, or set the published `ild-runner` image. Runs get their toolchains and agents from the [toolchain store](#run-toolchains), which is filled with this image too. It must already be on the engine                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `ILD_CONTAINER_TOOLS_VOLUME`                 | The named volume that holds the [toolchain store](#run-toolchains), default `ild-tools`, the base name of the store's volumes (`ild-tools-agents`, `ild-tools-toolchains`, `ild-tools-repo-<repository id>`). ILD creates them; every run and every ILD on the engine shares it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `ILD_CONTAINER_TOOLS_VOLUME`                 | The named volume that holds the [toolchain store](#run-toolchains), default `ild-tools`, the base name of the store's volumes (`ild-tools-agents`, `ild-tools-toolchains`, `ild-tools-repo-<repository id>`, `ild-tools-user-<id>`). ILD creates them; every run and every ILD on the engine shares it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `ILD_RUN_TOOLCHAINS`                         | `on` (default): runs get toolchains and agents from the store. `off`: only what the runner image has, for a runner image of your own that carries them. The Kubernetes host reads it too. See also `ILD_RUN_TOOLCHAINS_REFRESH` and `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` under [Run toolchains](#run-toolchains)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `ILD_API_URL`                                | **Required.** ILD's address as the run's container reaches it; compose sets `http://ild:8080`. Its host must be a name (not `localhost`, not an IP address): each container is given that name for ILD's address on its network. The container reaches the model gateway and the MCP endpoint there                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ILD_CONTAINER_ILD_CONTAINER`                | The name of ILD's own container (compose: `ild`). ILD connects itself to each run's network and the run reaches it at its address there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -139,7 +139,7 @@ What a run gets: a named volume, an `internal` network that reaches only ILD, an
 
 ### Run toolchains
 
-In a container or a pod, a run's image has no language toolchain and no coding agent. A run gets the toolchains its repository needs, and the agents ILD has installed, from a **toolchain store** it mounts read-only ([ADR-0035](adr/0035-run-toolchains.md)). The store has three zones, and an installer writes only the zone it installs into:
+In a container or a pod, a run's image has no language toolchain and no coding agent. A run gets the toolchains its repository needs, and the agents ILD has installed, from a **toolchain store** it mounts read-only ([ADR-0035](adr/0035-run-toolchains.md)). The store has these zones, beside one for each version of a [tool listed in Settings](#tools), and an installer writes only the zone it installs into:
 
 | Zone             | Mounted at            | Holds                                                                                                                                                         | Docker / Podman volume           | Kubernetes `subPath` of the claim |
 | ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | --------------------------------- |
@@ -147,7 +147,7 @@ In a container or a pod, a run's image has no language toolchain and no coding a
 | Toolchains       | `/opt/ild-toolchains` | The mise core tools (`node`, `python`, `dotnet`, `go`, `java`, `ruby`, `rust`, `bun`, `deno`, `elixir`, `erlang`, `swift`, `zig`), shared by every repository | `ild-tools-toolchains`           | `toolchains`                      |
 | Repository tools | `/opt/ild-repo-tools` | Every other tool a repository names (`npm:prettier`, `cargo:…`, `pipx:…`, `aqua:…`, `prettier`), in a folder for its set of specs                             | `ild-tools-repo-<repository id>` | `repo-tools/<repository id>`      |
 
-A run mounts the zones it has something in, and only its own repository's. A **chat** shares one container, so it gets the agents and toolchains zones and no repository tools; ILD logs the ones it skips.
+A run mounts the zones it has something in, and only its own repository's. A **chat** shares one container, so it gets the agents and toolchains zones, the listed tools and no repository tools; ILD logs the ones it skips.
 
 - **What a run needs** is read from ILD's checkout of the base branch, in this order:
   1. `run.tools` in [`ild.config.json`](#ildconfigjson)
@@ -165,22 +165,76 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `pom.xml`, `build.gradle(.kts)`                                        | java      | `.java-version`, else 21                                                               |
 
 - **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the MCP servers a provider's [settings](#settings-json) name in every run, while a Node project's own Node comes first.
-- **Chrome** is in the runner image, at `/opt/google/chrome/chrome`, for the chrome-devtools MCP server.
+- **Chrome** is not in the runner image. Add it as a [tool](#tools), with the script there, for the chrome-devtools MCP server and browser tests.
 - **The agents ILD has installed** go into the store ahead of time, when ILD starts and within a minute of installing or updating one, so the first run or chat does not wait for them.
 - **The first run that needs a toolchain version** installs it into the store, in a short-lived installer of the runner image that mounts only the zone it writes (and the toolchains read-only, for a repository's tools) and, like a run, has a network that reaches only ILD (an `internal` network on Docker and Podman, a NetworkPolicy to ILD's proxy port on Kubernetes). It downloads through the egress proxy, which judges it under the **Installers** scope of Settings → Network, and logs it there with the zone (`agents`, `toolchains` or `repo-<id>`). ILD ships no allow list: run installs in `monitor`, then allow the hosts the log shows for the Installers scope (Settings → Network, **Add allowed hosts from the log**) before switching to `whitelist`. A refused install names the hosts and the scope to allow them in. Later runs that need the same start without it. If an install fails, the run fails with the installer's last lines and the hosts the proxy refused it.
 - **Install scripts** (npm's `postinstall`, cargo's `build.rs`) are off in the agents and toolchains zones. In a repository's own zone they run, since that zone is only ever mounted by that repository's runs; `"run": { "ignoreScripts": true }` in `ild.config.json` turns them off there too. A change to a repository's tool specs installs into a fresh folder, so what an earlier set installed is not what the new one runs.
 - **Upgrading** from a version with one store installs everything once more into the new zones; the old store contents (the `ild-tools` volume on an engine) are never mounted again and can be removed.
 - **`npm install -g`** and `cargo install` go into the run's home (`$HOME/.local`), which is on `PATH`. When the run's Node has corepack, `pnpm` and `yarn` are its shims, at the version the project's `packageManager` pins.
-- **Newer versions are picked up.** A tool that does not name an exact version (`node@24`, `dotnet@10.0`, a `TargetFramework`'s `dotnet@10`, the agents' own Node) is asked what it resolves to now, at most once per `ILD_RUN_TOOLCHAINS_REFRESH` (a day by default), by the installer of the run that asks. A newer version published at least `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` days ago is installed beside the old one and later runs get it; a run that is already going keeps the version it started with. An exact version (`global.json`'s `10.0.100`, `node@24.1.0`) is the repository's own choice and is never moved. A Rust channel (`rust@stable`, the default without a `rust-toolchain` file) is not refreshed either: it keeps its first install until the store forgets it, and naming a version in `rust-toolchain.toml` moves it. A check that cannot be made (no network, a registry down, the proxy refusing it) leaves the run on the version it has, with a warning in ILD's log. A .NET SDK follows the credential provider of the runner image the same way: runs get the new one within a day of the image changing.
-- **The store is pruned once a day** (the first pass 15 minutes after ILD starts), by a short-lived installer that mounts only the zone it prunes. It removes toolchain versions and credential provider folders no manifest names (after two days, since ILD remembers what an install gave for up to a day), agent versions ILD no longer installs (not asked for in 3 days), and the install caches; anything not asked for in `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` (30 by default) goes with its manifest, as does a repository's set-of-specs folder, and the next run that needs it installs it again. The zone of a repository ILD no longer has, and no container or pod mounts, is emptied (and its volume deleted) once nothing has asked for it for the unused period. A path an active run, sign-in or installer has in its environment is never removed, on any ILD that shares the store (the container engine or cluster lists them), and nothing is removed while the host cannot list them. A chat's container does not name its toolchains, so the ILD that handed a chat its paths keeps them for a week; another ILD on the same store relies on the two-day grace for a chat command that outlives a refresh; an install and a prune of the same store do not overlap. ILD logs each refresh and each removal, with sizes.
+- **Newer versions are picked up.** A tool that does not name an exact version (`node@24`, `dotnet@10.0`, a `TargetFramework`'s `dotnet@10`, the agents' own Node) is asked what it resolves to now, at most once per `ILD_RUN_TOOLCHAINS_REFRESH` (a day by default), by the installer of the run that asks. A newer version published at least `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` days ago is installed beside the old one and later runs get it; a run that is already going keeps the version it started with. An exact version (`global.json`'s `10.0.100`, `node@24.1.0`) is the repository's own choice and is never moved. A Rust channel (`rust@stable`, the default without a `rust-toolchain` file) is not refreshed either: it keeps its first install until the store forgets it, and naming a version in `rust-toolchain.toml` moves it. A check that cannot be made (no network, a registry down, the proxy refusing it) leaves the run on the version it has, with a warning in ILD's log. A .NET SDK follows the [credential provider](#package-feeds) ILD wants the same way: runs get a new one within a day of ILD or the image changing it.
+- **The store is pruned once a day** (the first pass 15 minutes after ILD starts), by a short-lived installer that mounts only the zone it prunes. It removes toolchain versions and credential provider folders no manifest names (after two days, since ILD remembers what an install gave for up to a day), agent versions ILD no longer installs (not asked for in 2 days), and the install caches; anything not asked for in `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` (30 by default) goes with its manifest, as does a repository's set-of-specs folder, and the next run that needs it installs it again. The zone of a repository ILD no longer has, and no container or pod mounts, is emptied (and its volume deleted) once nothing has asked for it for the unused period. A path an active run, sign-in or installer has in its environment is never removed, on any ILD that shares the store (the container engine or cluster lists them), and nothing is removed while the host cannot list them. A chat's container does not name its toolchains, so the ILD that handed a chat its paths keeps them for a week (for good with no chat idle timeout); another ILD on the same store relies on the two-day grace for a chat command that outlives a refresh; an install and a prune of the same store do not overlap. ILD logs each refresh and each removal, with sizes. To free space sooner, use **Clean up now** (see **Installed by ILD** below).
 
 | Setting | Default | |
 | --- | --- | --- |
 | `ILD_RUN_TOOLCHAINS_REFRESH` | `1d` | How often the store asks what a loose tool resolves to now: `12h`, `30m`, `3d`. `off`: tools stay at the version they were first installed at |
 | `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` | `7` | Days a version must have been published before a refresh moves a loose tool to it (`14`; `0` for no wait). The newest version that old wins; with none newer than the one installed, the tool stays. A first install is not held back, and a version with no release date in mise's list is not adopted, with a warning (mise itself lets such a version through, so ILD reads the date). Like `ILD_AGENT_UPDATE_COOLDOWN_DAYS` for agents, but a setting of its own |
-| `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` | `30` | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 3 days regardless). `off`: the store is never pruned, and grows with every version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` ones) or empty the claim to start over |
+| `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` | `30` | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days regardless). `off`: the store is never pruned by itself (only by **Clean up now**), apart from the [listed tools'](#tools) replaced and removed versions, which go within hours whatever this is, and grows with every other version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` and `ild-tools-user-…` ones) or empty the claim to start over |
 
 All three are read by the Docker/Podman and the Kubernetes hosts. Every ILD that shares a store (the same engine or namespace) must run a version with pruning before any of them has it on: an older ILD never stamps what it uses, so another one would prune it. An ILD asks the store again at least once a day whatever these settings are. Out-of-range values (a refresh over 10 years, unused days over 3650, an age over 365) stop ILD at startup, naming the setting.
+
+### Tools
+
+**Settings → Tools** lists tools every run and chat gets and ILD does not ship, such as Terraform, an Android SDK or a browser. The list is empty to begin with, and only a signed-in user changes it: no agent, run or repository does. ILD installs each entry into the [toolchain store](#run-toolchains), so it needs the store (containers or pods, `ILD_RUN_TOOLCHAINS` not `off`). Each is downloaded by your own ILD from whoever makes it, and updated there, without a new ILD image.
+
+An entry is one of two kinds:
+
+- **By name:** a mise tool spec, as in `mise.toml`: `terraform`, `android-sdk`, `npm:prettier@3`. The entry is named by the tool (`npm-prettier`).
+- **By script:** a name, a Bash script that installs the tool, and the folder that holds the programs. The script runs with `bash -euo pipefail` and these variables:
+
+| Variable                     |                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `ILD_TOOL_DIR`               | An empty folder to install into. What is installed must work from this path, which never changes  |
+| `ILD_TOOL_VERSION_FILE`      | Write the version there, for ILD to show                                                          |
+| `ILD_TOOL_INSTALLED_VERSION` | The installed version; empty on a first install and after an edit                                 |
+
+  Exit **200** to say nothing is newer than the installed version, so that a large download is not repeated each day. Any other exit but 0 is a failed install.
+
+**In runs and chats** each tool is mounted read-only at `/opt/ild-user-tools/<name>`, and `/opt/ild-user-tools/<name>/current` is the tool's folder whatever its version, so a setting such as an MCP server's argument can name a file in it. Its programs are on `PATH` after the repository's tools, the agents and `$HOME/.local/bin`: a repository's own version of a tool wins, and so do its variables. A run keeps the version it started with. A chat container is made again, when nothing runs in it, to get a changed list. A tool that is not installed, or failed, never stops a run or chat from starting.
+
+**Install and updates.** One installer at a time installs a tool, as the runner's user, with only the new version's zone writable (and the agents' zone read-only, for npm packages) and no ILD secrets. It downloads through the egress proxy under the **Installers** scope of Settings → Network, and logs there as `tool-<id>`; a refused download names the host to allow. An install may take an hour. Each entry is looked at again once per `ILD_RUN_TOOLCHAINS_REFRESH`: a by-name entry under `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` like any loose spec, a script by running it again into a fresh folder. A failed or interrupted install leaves the installed version in use. **Update now** and **Retry** do the same at once.
+
+**Clean-up.** Each installed version is a zone of its own (volume `ild-tools-user-<id>`; claim `subPath` `user-tools/<id>`). A version this ILD installed goes within about two hours of being replaced or its entry removed (as does the result of an install an edit overtook), once no container or pod mounts it: ILD looks when it starts and every 30 minutes, leaving one let go in the last hour, which a run or chat being made may still be about to mount. That needs no installer on Docker and Podman, and none on Kubernetes unless there is something to remove. It happens also with `ILD_RUN_TOOLCHAINS_UNUSED_DAYS=off`. Several ILDs can share a store with different lists: a zone another ILD made goes only once nothing mounts it and nothing has asked for it for the unused days. While an older version is still in the store, the tool's row says so, with its disk space when known.
+
+**Installed by ILD.** Below the list the page shows what else the store holds: the languages, the repositories' own tools (with the repository that asked for them) and the agents with their Node (**Node (runs the agents)**), each with its disk space and when it was last asked for, and the store's total. A version marked **Until clean-up** goes with a later prune: a language or tool version no manifest names, an agent version not asked for in 25 hours, or a repository's set of tools left behind by a newer one for over a day. Opening the page starts no container: ILD saves what an installer lists whenever it installs into or prunes the store, and the page says when that was. So a change another ILD made to a shared store shows up when this ILD next installs or prunes that zone. Whenever ILD lists a zone it measures what has no saved size; an install measures what it installed too, and only as long as a few seconds allow, since a run may be waiting for it, while a prune measures everything, the caches too. A listed tool that is installed and has no saved size is measured within minutes of ILD starting, without being installed again (a measurement that gives none is tried again after an hour). With `ILD_RUN_TOOLCHAINS_UNUSED_DAYS=off` languages, repository tools and agents get their sizes at their next install or lookup. A repository this ILD does not know is shown as another ILD's, or one removed here. Other tools, such as git and Python, come with the runner image and change only with it.
+
+**Clean up now**, the one button in that section, runs the daily prune at once with two days in place of `ILD_RUN_TOOLCHAINS_UNUSED_DAYS`, also when that is `off`; the setting does not change. It keeps what the daily prune keeps (what a run, chat or installer mounts or names, the listed tools' current versions, other ILDs' zones by the same rules), and agent versions go after two days as in the daily prune. Two days is the floor because ILD, and any other ILD that shares the store, remembers for up to a day what is installed. What is removed is downloaded again when it is needed. It never runs beside the daily prune, pressing it again while it runs does nothing, and it goes on if you leave the page. The page then shows how much was freed and what was removed, or what failed, until ILD restarts. Only a signed-in user can start it.
+
+**What the list cannot do:** install packages that need root (`apt`), or give a tool access to hardware, such as the `/dev/kvm` an Android emulator needs. A tool that needs system libraries the runner image lacks needs a [runner image of your own](deployment.md#published-images).
+
+#### Chrome
+
+No image ILD publishes or builds by default contains Chrome; the runner image keeps the libraries it needs, and the fonts. Without the toolchain store (`ILD_RUN_TOOLCHAINS=off`, or a cluster without a ReadWriteMany claim) listed tools are not installed: install Chrome in a [runner image of your own](deployment.md#published-images) instead. To give runs and chats Google's stable Chrome, add an entry **by script** named `chrome`, with the folder of the programs left empty. It downloads from Google, under [Google's terms](https://www.google.com/chrome/terms/), for amd64 and arm64, and checks the package against the checksum in Google's package list. In `whitelist` mode allow `dl.google.com` in the Installers scope.
+
+```bash
+# Google Chrome stable, downloaded from Google under Google's terms.
+repo=https://dl.google.com/linux/chrome-stable/deb
+work=$(mktemp -d)
+curl -fsSL -o "$work/Packages" "$repo/dists/stable/main/binary-$(dpkg --print-architecture)/Packages"
+# Google's list names other channels too: the stable package alone.
+entry=$(awk -v RS= '/(^|\n)Package: google-chrome-stable(\n|$)/' "$work/Packages")
+version=$(awk '$1 == "Version:" { print $2 }' <<< "$entry")
+file=$(awk '$1 == "Filename:" { print $2 }' <<< "$entry")
+sha256=$(awk '$1 == "SHA256:" { print $2 }' <<< "$entry")
+[[ -n $version && -n $file && -n $sha256 ]]
+echo "$version" > "$ILD_TOOL_VERSION_FILE"
+if [[ $version == "$ILD_TOOL_INSTALLED_VERSION" ]]; then exit 200; fi
+curl -fsSL -o "$work/chrome.deb" "$repo/$file"
+echo "$sha256  $work/chrome.deb" | sha256sum -c -
+dpkg-deb -x "$work/chrome.deb" "$work/root"
+cp -a "$work/root/opt/google/chrome/." "$ILD_TOOL_DIR/"
+```
+
+Runs and chats then have `google-chrome` on `PATH`, and the browser at `/opt/ild-user-tools/chrome/current/chrome`. The chrome-devtools MCP server looks for Chrome in `/opt/google`, so name it: `--executable-path=/opt/ild-user-tools/chrome/current/chrome`, as in the [example](#settings-json).
 
 ## Antigravity (agy)
 
@@ -861,7 +915,7 @@ Set as build args (e.g. in `.env` consumed by `docker compose build`):
 | `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                           |
 | `NPM_VERSION`          | npm installed over the one Node ships (default `12.2.3`; see below)                                            |
 | `ILD_UID` / `ILD_GID`  | uid and gid of the `ild` user ILD runs as (default 10001)                                                      |
-| `RUNNER_WITH_CHROME`   | `runner` target only: `0` builds the runner image without Chrome (default `1`)                                 |
+| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds the runner image without the libraries and fonts a browser needs (default `1`) |
 
 ILD's image is the ASP.NET runtime with git, Node and npm, and `gosu`. It has no
 .NET SDK, Chrome or second user: agents never run in it
@@ -883,10 +937,11 @@ It also carries `python3`, for scripted edits (no pip or venv), and the
 (`run.tools`, `.python-version`) still comes first on `PATH`, and `dotnet ef`
 works once the run has a .NET SDK from the store.
 
-Beside Chrome it carries Liberation, Noto Color Emoji and Symbola, so that a
+It carries no browser. It has the system libraries Chrome needs, which a
+[tool](#tools) cannot bring, and Liberation, Noto Color Emoji and Symbola, so that a
 screenshot shows `sans-serif` and `system-ui` as proportional text, and emoji and
-common symbols as glyphs. It has no CJK font. `RUNNER_WITH_CHROME=0` builds it
-without these fonts.
+common symbols as glyphs. It has no CJK font. `RUNNER_WITH_BROWSER_LIBS=0` builds
+it without the libraries and these fonts.
 
 A run does not have everything a developer machine has:
 
@@ -1228,16 +1283,25 @@ however good the PAT is.
 **In a run's container or pod, the [toolchain store](#run-toolchains) installs
 it** with each .NET SDK from 9.0.200 on: the `Microsoft.Artifacts.CredentialProvider.NuGet.Tool`
 tool, once per SDK version, on that toolchain's `PATH`, where NuGet looks for
-it. The runner image carries the tool's package in
-`/usr/local/share/ild/nuget-credprovider`, at the version the Dockerfile's
-`ARTIFACTS_CREDPROVIDER_VERSION` pins (with `ARTIFACTS_CREDPROVIDER_SHA256`, its
-checksum), and the store installs it from there without the network. A runner
-image without the package gives no provider, the installer's log says so, and
-the SDK gets it the first time a run needs it under an image that has the
-package. An older SDK does not look on `PATH`, so it gets none and the
-installer's log says so; pin 9.0.200 or later (in `global.json`, or `run.tools`)
-for a repository that restores from a private feed. A runner image of your own
-with `ILD_RUN_TOOLCHAINS=off` has to bring the provider itself (below).
+it.
+
+The provider is **Microsoft's, under Microsoft's terms**: its package contains
+libraries Microsoft does not let others distribute, so no image ILD publishes or
+builds by default carries it. The store's installer downloads it from nuget.org,
+at the version and SHA-256 ILD pins, and another SDK version reuses what the
+store already has. In `whitelist` mode allow `api.nuget.org` in the Installers
+scope. A download that fails or is refused never stops a run: the SDK works
+without the provider, ILD's log says why, and a later install tries again (a
+`dotnet` tool listed in Settings → Tools at its next check, or on **Update
+now**). Until then a restore from a private feed fails with 401.
+
+A runner image of your own may carry the package in
+`/usr/local/share/ild/nuget-credprovider` (one `.nupkg`, as nuget.org serves it);
+the store installs that version from there without the network. An older SDK
+does not look on `PATH`, so it gets none and the installer's log says so; pin
+9.0.200 or later (in `global.json`, or `run.tools`) for a repository that
+restores from a private feed. A runner image of your own with
+`ILD_RUN_TOOLCHAINS=off` has to bring the provider itself (below).
 
 Under `dotnet run`, ILD looks for the provider in its own environment, the way NuGet looks: the files
 `NUGET_PLUGIN_PATHS` names (which switch every other lookup off), else the tool's
@@ -1321,7 +1385,7 @@ A Claude Code provider with a model and two servers:
   "mcpServers": {
     "chrome-devtools": {
       "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--chrome-arg=--no-sandbox"]
+      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--executable-path=/opt/ild-user-tools/chrome/current/chrome", "--chrome-arg=--no-sandbox"]
     },
     "docs": {
       "type": "http",
@@ -1377,8 +1441,8 @@ A `$NAME` or `!command` value is kept.
   steps and chats. An explicit selection without `ild` turns ILD off.
 
 A run's [network limits](#agent-network-limits) apply to a server's address as to any
-other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs;
-the runner image has both ([Run toolchains](#run-toolchains)).
+other. The `chrome-devtools` example requires Chrome and Node/npm where the agent runs:
+Chrome is the [`chrome` tool](#chrome), and Node the agents' ([Run toolchains](#run-toolchains)).
 
 #### Settings from before this version
 

@@ -292,15 +292,18 @@ test.describe("loop editor", () => {
 
     await tool(page, "Tidy up").click();
     await expect(undo).toBeEnabled();
-    // Hovering waits for the node to stop moving: Tidy up ends by fitting the view.
-    await node(page, "Plan").hover();
-    const moved = await box(node(page, "Plan"));
-    await page.mouse.down();
-    await page.mouse.move(moved.x + moved.width / 2 + 60, moved.y + moved.height / 2 + 70, {
-      steps: 4,
-    });
-    await page.mouse.up();
-    await expect(undo).toBeDisabled();
+    // Tidy up ends by animating the view, which can start after the hover: a press then lands on
+    // the empty canvas and pans it. Such a miss leaves Undo enabled, so drag until the node is hit.
+    await expect(async () => {
+      await node(page, "Plan").hover();
+      const moved = await box(node(page, "Plan"));
+      await page.mouse.down();
+      await page.mouse.move(moved.x + moved.width / 2 + 60, moved.y + moved.height / 2 + 70, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      await expect(undo).toBeDisabled({ timeout: 1000 });
+    }).toPass();
   });
 
   test("Ctrl+F finds a node before the canvas is touched", async ({ page }) => {

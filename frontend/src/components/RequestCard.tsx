@@ -35,6 +35,8 @@ export interface RequestCardProps {
   connectedOutputs?: readonly string[];
   /** Keeps what is typed here past this card, for an owner that shows it again; the card keeps its own without. */
   drafts?: RequestDrafts;
+  /** Number the answers and press them with those keys; only for a page that shows one card at a time. */
+  shortcuts?: boolean;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -109,6 +111,7 @@ export default function RequestCard({
   itemKnown = false,
   connectedOutputs,
   drafts,
+  shortcuts,
 }: RequestCardProps) {
   const state = displayStateOf(request);
   const slot = slotOf(request, repositories, connectedOutputs);
@@ -203,6 +206,7 @@ export default function RequestCard({
         }
         reject={(reason) => requestService.reject(request.id, reason)}
         approveLabel={slot.approveLabel}
+        keyConfirm={slot.keyConfirm}
         rejectConfirm={slot.rejectConfirm}
         rejectPlaceholder={slot.rejectPlaceholder}
         extraActions={
@@ -228,6 +232,7 @@ export default function RequestCard({
             slot.extraActions
           )
         }
+        shortcuts={shortcuts}
         draft={draft}
         onDraftChange={(change) => store.update(request.id, change)}
         onSettled={(reason, decided, stillPending) => {

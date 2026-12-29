@@ -8,7 +8,7 @@ namespace ILD.Core.Services.RunHosts.Tools;
 /// last (<see cref="Fallback"/>), and the variables a toolchain needs (<c>DOTNET_ROOT</c>, <c>JAVA_HOME</c>).</summary>
 public sealed record RunToolEnvironment(
     IReadOnlyList<string> Path, IReadOnlyDictionary<string, string> Variables, IReadOnlyList<string> Installed, IReadOnlyList<string>? Fallback = null,
-    IReadOnlyList<RunToolMount>? Mounts = null)
+    IReadOnlyList<RunToolMount>? Mounts = null, IReadOnlyList<string>? Added = null)
 {
     public static readonly RunToolEnvironment None = new([], new Dictionary<string, string>(), []);
 
@@ -17,22 +17,26 @@ public sealed record RunToolEnvironment(
 
     /// <summary>
     /// What one run gets from the store's zones: the repository's tools after the core toolchains, both before the agents,
-    /// and the agents' Node last. A variable the first zone names is kept.
+    /// and the agents' Node last. A variable the first zone names is kept, and a zone's wins over a listed tool's.
     /// </summary>
-    public static RunToolEnvironment Merge(RunToolEnvironment? agents, RunToolEnvironment? toolchains, RunToolEnvironment? repository)
+    public static RunToolEnvironment Merge(RunToolEnvironment? agents, RunToolEnvironment? toolchains, RunToolEnvironment? repository, IReadOnlyList<RunUserTool>? userTools = null)
     {
         RunToolEnvironment[] parts = [.. new[] { toolchains, repository, agents }.OfType<RunToolEnvironment>()];
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var part in parts)
             foreach (var (name, value) in part.Variables)
                 variables.TryAdd(name, value);
+        var listed = userTools ?? [];
+        foreach (var (name, value) in listed.SelectMany(t => t.Variables))
+            variables.TryAdd(name, value);
         var first = parts.SelectMany(p => p.Path).Distinct(StringComparer.Ordinal).ToList();
         return new RunToolEnvironment(
             first,
             variables,
-            [.. parts.SelectMany(p => p.Installed)],
+            [.. parts.SelectMany(p => p.Installed), .. listed.Select(t => $"{t.Name}@{t.Version}")],
             [.. parts.SelectMany(p => p.Fallback ?? []).Except(first, StringComparer.Ordinal).Distinct(StringComparer.Ordinal)],
-            [.. parts.SelectMany(p => p.Zones)]);
+            [.. parts.SelectMany(p => p.Zones), .. listed.Select(t => t.Mount)],
+            [.. listed.SelectMany(t => t.Path).Distinct(StringComparer.Ordinal)]);
     }
 
     /// <summary>The variables a toolchain installer needs to find the tools already installed: their <c>PATH</c> ahead of the image's, and what they set.</summary>
@@ -49,13 +53,14 @@ public sealed record RunToolEnvironment(
     /// <summary>
     /// The environment every command in the run starts with: the toolchains first on <c>PATH</c>, then the agents, then
     /// <c>$HOME/.local/bin</c>, where <c>npm install -g</c> puts what the agent installs (the store is read-only), then
+    /// the tools listed in Settings (<see cref="Added"/>), then
     /// the <see cref="Fallback"/>: the agents' own Node, so <c>npx</c> starts the MCP servers a provider names in every
     /// run, while a project's own Node comes first. Then the image's own.
     /// </summary>
     public IReadOnlyList<string> For(string home)
     {
         var local = $"{home}/.local";
-        var path = string.Join(':', Path.Append($"{local}/bin").Concat(Fallback ?? []).Append(ImagePath).Distinct(StringComparer.Ordinal));
+        var path = string.Join(':', Path.Append($"{local}/bin").Concat(Added ?? []).Concat(Fallback ?? []).Append(ImagePath).Distinct(StringComparer.Ordinal));
         return
         [
             $"PATH={path}",
@@ -65,7 +70,7 @@ public sealed record RunToolEnvironment(
     }
 }
 
-/// <summary>The three zones of the store (docs/adr/0035-run-toolchains.md): each is written by an installer that mounts only it.</summary>
+/// <summary>The zones of the store (docs/adr/0035-run-toolchains.md): each is written by an installer that mounts only it.</summary>
 public enum RunToolZone
 {
     /// <summary>The agents' Node and the agent CLIs: ILD's own picks.</summary>
@@ -79,16 +84,27 @@ public enum RunToolZone
 
     /// <summary>Every repository's zone at once, mounted only by the installer that removes the zones of repositories ILD no longer has.</summary>
     Repositories,
+
+    /// <summary>One installed version of a tool listed in Settings.</summary>
+    UserTool,
+
+    /// <summary>Every <see cref="UserTool"/> zone at once, as <see cref="Repositories"/> is for the repositories'.</summary>
+    UserTools,
 }
 
-/// <summary>A zone as a run or installer mounts it: <see cref="RepositoryId"/> says which repository's folder for <see cref="RunToolZone.Repository"/>.</summary>
-public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
+/// <summary>
+/// A zone as a run or installer mounts it: <see cref="Id"/> says which repository's for <see cref="RunToolZone.Repository"/> and
+/// which installed version for <see cref="RunToolZone.UserTool"/>, whose <see cref="Name"/> is the tool's.
+/// </summary>
+public sealed record RunToolMount(RunToolZone Zone, Guid Id = default, string? Name = null)
 {
-    /// <summary>Where the zone is mounted. A repository's zone is always at the same path, since a container mounts only one.</summary>
+    /// <summary>Where the zone is mounted. A repository's zone is always at the same path, since a container mounts only one, and a listed tool's at its name's, whatever the version.</summary>
     public string MountPath => Zone switch
     {
         RunToolZone.Agents => RunToolStore.Root,
         RunToolZone.Toolchains => RunToolStore.ToolchainsRoot,
+        RunToolZone.UserTool => $"{RunToolStore.UserToolsRoot}/{Name ?? "orphan"}",
+        RunToolZone.UserTools => RunToolStore.UserToolsRoot,
         _ => RunToolStore.RepositoryToolsRoot,
     };
 
@@ -97,8 +113,9 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
     {
         RunToolZone.Agents => $"{agentsVolume}-agents",
         RunToolZone.Toolchains => $"{agentsVolume}-toolchains",
-        RunToolZone.Repositories => throw new InvalidOperationException("the repositories' zones are folders of one claim; there is no volume for them"),
-        _ => $"{agentsVolume}-repo-{RepositoryId:N}",
+        RunToolZone.Repositories or RunToolZone.UserTools => throw new InvalidOperationException($"the {Zone} zones are folders of one claim; there is no volume for them"),
+        RunToolZone.UserTool => $"{agentsVolume}-user-{Id:N}",
+        _ => $"{agentsVolume}-repo-{Id:N}",
     };
 
     /// <summary>The folder of the store's claim the zone is on Kubernetes, mounted as a <c>subPath</c>.</summary>
@@ -107,7 +124,9 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
         RunToolZone.Agents => "ild",
         RunToolZone.Toolchains => "toolchains",
         RunToolZone.Repositories => "repo-tools",
-        _ => $"repo-tools/{RepositoryId:N}",
+        RunToolZone.UserTool => $"user-tools/{Id:N}",
+        RunToolZone.UserTools => "user-tools",
+        _ => $"repo-tools/{Id:N}",
     };
 }
 
@@ -127,6 +146,30 @@ public static class RunToolStore
 
     /// <summary>Where the zone of the run's repository is mounted; its folders are <see cref="RepositoryFolder"/>.</summary>
     public const string RepositoryToolsRoot = "/opt/ild-repo-tools";
+
+    /// <summary>Under which each tool listed in Settings is mounted, in a folder of its name.</summary>
+    public const string UserToolsRoot = "/opt/ild-user-tools";
+
+    /// <summary>What an installer of a listed tool exits with when nothing newer than the installed version is there.</summary>
+    public const int NothingNewer = 200;
+
+    /// <summary>What the check of a listed tool's zone exits with when the zone no longer holds it.</summary>
+    public const int ZoneEmpty = 3;
+
+    /// <summary>The install script, told a listed tool's own script.</summary>
+    public static string UserToolScript(string? script) => Assigned("ILD_TOOL_SCRIPT", (script ?? "").Replace("\r\n", "\n", StringComparison.Ordinal)) + InstallScript;
+
+    /// <summary>The path, variables and version the installer of a listed tool printed, only paths under <paramref name="root"/>; null when it printed none.</summary>
+    public static (string Version, IReadOnlyList<string> Path, IReadOnlyDictionary<string, string> Variables)? ParseUserTool(string output, string root)
+    {
+        if (JsonLines(output).LastOrDefault(i => i["kind"]?.GetValue<string>() == "userTool") is not { } item) return null;
+        var path = (item["path"] as JsonArray ?? []).Select(e => e?.GetValue<string>()).OfType<string>()
+            .Where(p => p == root || p.StartsWith(root + "/", StringComparison.Ordinal)).ToList();
+        var variables = (item["env"] as JsonObject ?? []).Where(v => v.Value is JsonValue).ToDictionary(v => v.Key, v => v.Value!.ToString(), StringComparer.Ordinal);
+        return (item["version"]?.GetValue<string>() ?? "", path, variables);
+    }
+
+    private static string Assigned(string name, string value) => $"{name}='{value.Replace("'", "'\\''", StringComparison.Ordinal)}'\n";
 
     /// <summary>
     /// The folder in a repository's zone for these specs: a short hash of the sorted specs, so when a repository changes
@@ -186,22 +229,29 @@ public static class RunToolStore
         ];
     }
 
+    /// <summary>
+    /// The install script of a store, told what already has a size, which it then need not measure: the items' paths, and the
+    /// store's folder for its caches.
+    /// </summary>
+    public static string StoreScript(IReadOnlyList<string> sized) => Assigned("ILD_TOOLS_SIZED", string.Join('\n', sized)) + InstallScript;
+
     /// <summary>The prune script: the install script, run with <c>prune</c>, told which paths are in use. Zone-only paths, one per line, in a single-quoted assignment.</summary>
     public static string PruneScript(IReadOnlyList<string> keep)
-        => $"ILD_KEEP='{string.Join('\n', keep).Replace("'", "'\\''", StringComparison.Ordinal)}'\n{InstallScript}";
+        => Assigned("ILD_KEEP", string.Join('\n', keep)) + InstallScript;
 
-    /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for the zone of a repository ILD no longer has, <c>zones</c> for every repository's at once.</summary>
-    public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null)
+    /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for a zone of its own this ILD no longer lists (a removed repository's, or a listed tool's install), <c>zones</c> for every such zone at once.</summary>
+    public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null, IEnumerable<Guid>? gone = null)
         =>
         [
             "prune",
             $"unused-days={unusedDays}",
             .. mode.Length == 0 ? [] : new[] { mode },
             .. (live ?? []).Select(id => $"live={id:N}"),
+            .. (gone ?? []).Select(id => $"gone={id:N}"),
         ];
 
-    /// <summary>What a prune said: what it removed, and the repositories' zones it left (the <c>zones</c> mode).</summary>
-    public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present);
+    /// <summary>What a prune said: what it removed, the repositories' zones it left (the <c>zones</c> mode), and what it noted about itself.</summary>
+    public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present, IReadOnlyList<string> Notes, IReadOnlySet<Guid>? Listed = null);
 
     /// <summary>The repositories' zones a <c>zones</c> prune listed as remaining.</summary>
     public static IReadOnlyList<Guid> ParsePresent(string output)
@@ -233,6 +283,55 @@ public static class RunToolStore
             if (item is not null) yield return item;
         }
     }
+
+    /// <summary>One store or listed tool's zone as the script lists it, at the folder <see cref="Dir"/>.</summary>
+    public sealed record Listed(string Dir, IReadOnlyList<HeldItem> Items, long? OtherBytes, bool Cut = false);
+
+    // A repository writes its own zone, so what is listed of it is bounded.
+    private const int MaxListedStores = 200, MaxListedItems = 500, MaxListedText = 100, MaxListedPath = 400;
+
+    /// <summary>
+    /// What an installer's output says the store holds. <c>Complete</c> says the list was not cut short, by the script or
+    /// by these bounds; a store that something was left out of is <see cref="Listed.Cut"/>.
+    /// </summary>
+    public static (IReadOnlyList<Listed> Stores, bool Complete) ParseHeld(string output)
+    {
+        var stores = new List<Listed>();
+        var complete = false;
+        var cut = false;
+        foreach (var line in JsonLines(output))
+        {
+            var kind = Text(line["kind"], 20);
+            if (kind == "held-end") complete = true;
+            if (kind != "held" || Text(line["dir"], MaxListedPath) is not { Length: > 0 } dir) continue;
+            if (stores.Count == MaxListedStores)
+            {
+                cut = true;
+                stores[^1] = stores[^1] with { Cut = true };
+                continue;
+            }
+            var listed = (line["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+            var tooMany = listed.Count > MaxListedItems;
+            cut |= tooMany;
+            var items = listed.Take(MaxListedItems).Select(i => new HeldItem(
+                Text(i["type"], 20), Text(i["name"], MaxListedText), Text(i["version"], MaxListedText), Text(i["path"], MaxListedPath),
+                Number(i["asked"]) is { } asked and > 0 and < 100_000_000_000 ? DateTimeOffset.FromUnixTimeSeconds(asked) : null,
+                i["named"] is JsonValue named && named.TryGetValue<bool>(out var yes) && yes,
+                Number(i["bytes"]))).ToList();
+            stores.Add(new Listed(dir, items, Number(line["other"]), tooMany));
+        }
+        return (stores, complete && !cut);
+
+        static string Text(JsonNode? node, int max)
+            => node is JsonValue value && value.TryGetValue<string>(out var text) ? text.Length <= max ? text : text[..max] : "";
+        static long? Number(JsonNode? node) => node is JsonValue value && value.TryGetValue<long>(out var number) && number >= 0 ? number : null;
+    }
+
+    /// <summary>Whether a .NET SDK came out of an installer still waiting for its credential provider, which a later one tries again.</summary>
+    public static bool LacksCredentialProvider(string output)
+        => JsonLines(output).Any(i => i["kind"]?.GetValue<string>() == "tool"
+            && i["spec"]?.GetValue<string>().Split('@')[0] == "dotnet"
+            && i["nuget"]?.GetValue<bool>() != true);
 
     /// <summary>The toolchains an installer moved to a newer version: <c>spec</c>, <c>from</c>, <c>to</c>.</summary>
     public static IReadOnlyList<(string Spec, string From, string To)> ParseRefreshed(string output)
@@ -270,6 +369,9 @@ public static class RunToolStore
         root="${ILD_TOOLS_ROOT:-/opt/ild-tools}"
         base_path="$PATH"
 
+        # What this run installed, which an install measures, as it does what has no saved size: the manifests and agent folders.
+        fresh=()
+
         manifest_for() { printf '%s/manifests/%s.json' "$root" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_')"; }
 
         # Runs a command with the PATH and variables a manifest names, as a run would.
@@ -282,10 +384,14 @@ public static class RunToolStore
         }
 
         # The Azure Artifacts credential provider. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a run into
-        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The runner image
-        # carries its package, at the one version the image's build pins; the folder is another only in tests.
+        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The package is Microsoft's,
+        # under terms that do not let ILD ship it, so it is downloaded from nuget.org at the version and SHA-256 pinned here
+        # (one package serves every architecture; to bump, change both). A runner image of one's own may carry it in the
+        # folder below, whose version then wins; the folder is another only in tests.
         credprovider_feed="${ILD_CREDPROVIDER_FEED:-/usr/local/share/ild/nuget-credprovider}"
         credprovider_package=microsoft.artifacts.credentialprovider.nuget.tool
+        credprovider_pin=2.0.5
+        credprovider_sha256=bcaf73a243dd61d1bc7d07bc2e70f297e024cfec6ccd92fb8ae138d399d31e07
 
         # The version of the credential provider this image carries, printed; nothing when it has no package. An image
         # with more than one is not guessed at: which one it means is for whoever built it to say.
@@ -300,14 +406,55 @@ public static class RunToolStore
           printf '%s\n' "${version%.nupkg}"
         }
 
+        # Puts the package of the pinned version into the folder $1: from another SDK's completed install, which keeps it, or
+        # else from nuget.org. Either is used only with the pinned checksum.
+        fetch_credprovider() {
+          local file="$credprovider_package.$credprovider_pin.nupkg" url kept
+          url="https://api.nuget.org/v3-flatcontainer/$credprovider_package/$credprovider_pin/$file"
+          for kept in "$root/nuget-credprovider/$credprovider_pin"/*/.store/"$credprovider_package/$credprovider_pin/$credprovider_package/$credprovider_pin/$file"; do
+            if [ -e "${kept%%/.store/*}/.ild-complete" ] && cp "$kept" "$1/$file" \
+              && printf '%s  %s\n' "$credprovider_sha256" "$1/$file" | sha256sum -c --status; then return 0; fi
+          done
+          curl -fsSL --connect-timeout 20 --max-time 300 -o "$1/$file" "$url" || { echo "could not download $url" >&2; return 1; }
+          printf '%s  %s\n' "$credprovider_sha256" "$1/$file" | sha256sum -c --status \
+            || { echo "what was downloaded from $url does not match the checksum ILD pins" >&2; return 1; }
+        }
+
+        # Installs the provider tool of version $2 for the SDK of manifest $1 into the folder $3, once.
+        install_credprovider() {
+          local m="$1" version="$2" dir="$3" source="$credprovider_feed"
+          mkdir -p "${dir%/*}"
+          exec 8>>"$dir.lock"; flock 8
+          [ ! -e "$dir/.ild-complete" ] || return 0
+          rm -rf "$dir"
+          if [ -z "$(image_credprovider_version)" ]; then
+            source="$(mktemp -d)"
+            # Expanded now: the local is gone when the subshell exits.
+            trap "rm -rf -- '$source'" EXIT
+            fetch_credprovider "$source"
+          fi
+          in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
+            DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+            dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
+            --version "$version" --source "$source" --tool-path "$dir"
+          [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ] || { echo "the package installed no provider command" >&2; return 1; }
+          touch "$dir/.ild-complete"
+        }
+
+        # The version of the provider a toolchain is to have: the image package's, else the pinned one.
+        wanted_credprovider_version() {
+          local image
+          image="$(image_credprovider_version)" || return 1
+          printf '%s\n' "${image:-$credprovider_pin}"
+        }
+
         # Gives a .NET toolchain the credential provider, on its PATH, where NuGet looks for nuget-plugin-* commands
-        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, from
-        # the image's package alone, and again when the image carries another version than the one the manifest records.
-        # An image without the package gives none, and the toolchain is asked again by the next installer, which may run
-        # an image that has it.
+        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, and again
+        # when the wanted version is another than the one the manifest records. A provider that cannot be had never fails
+        # the toolchain: the manifest is left as it is, so a later installer tries again.
         add_nuget_provider() {
-          local m="$1" sdk dir credprovider_version
-          credprovider_version="$(image_credprovider_version)"
+          local m="$1" sdk dir credprovider_version log status
+          credprovider_version="$(wanted_credprovider_version)"
           sdk="$(in_tool_env "$m" dotnet --version)"
           if ! printf '%s\n' "$sdk" | awk -F. '{ exit !($1 > 9 || ($1 == 9 && ($2 > 0 || $3 + 0 >= 200))) }'; then
             echo "dotnet SDK $sdk: no Azure Artifacts credential provider, which NuGet finds on PATH only from SDK 9.0.200 on" >&2
@@ -315,37 +462,39 @@ public static class RunToolStore
             mv -f "$m.nuget" "$m"
             return 0
           fi
-          if [ -z "$credprovider_version" ]; then
-            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
+          dir="$root/nuget-credprovider/$credprovider_version/$sdk"
+          log="$(mktemp)"
+          # A subshell of its own, as in refresh_tool: its errexit must hold, and its failure must not end the script.
+          set +e
+          ( set -e; install_credprovider "$m" "$credprovider_version" "$dir" ) > "$log" 2>&1
+          status=$?
+          set -e
+          cat "$log" >&2
+          if [ "$status" -ne 0 ]; then
+            local outcome="has no Azure Artifacts credential provider, so a restore from a private feed fails with 401"
+            if [ "$(jq -r '.nuget // false' "$m")" = true ]; then
+              outcome="keeps the Azure Artifacts credential provider it has, as version $credprovider_version could not be installed"
+            fi
+            # ILD logs the lines that start "ild: " also when the installer succeeds.
+            echo "ild: the .NET SDK $sdk $outcome ($(tail -n 2 "$log" | paste -sd ';' -)); a later install tries again; a whitelist has to allow api.nuget.org in the Installers scope of Settings → Network" >&2
+            rm -f "$log"
             return 0
           fi
-          dir="$root/nuget-credprovider/$credprovider_version/$sdk"
-          mkdir -p "$root/nuget-credprovider/$credprovider_version"
-          exec 8>>"$dir.lock"; flock 8
-          if [ ! -e "$dir/.ild-complete" ]; then
-            rm -rf "$dir"
-            in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
-              DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
-              dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
-              --version "$credprovider_version" --source "$credprovider_feed" --tool-path "$dir" >&2
-            [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ]
-            touch "$dir/.ild-complete"
-          fi
-          exec 8>&-
+          rm -f "$log"
           jq -c --arg dir "$dir" --arg v "$credprovider_version" --arg zone "$root/nuget-credprovider/" \
             '.path = ((.path // []) | map(select(startswith($zone) | not))) + [$dir] | .nuget = true | .credprovider = $v' "$m" > "$m.nuget"
           mv -f "$m.nuget" "$m"
         }
 
-        # A .NET manifest from before the credential provider (no "nuget" field), or one whose provider is not the image's
-        # (no recorded version counts as another), gets it once. An image without the package, or whose package is
-        # ambiguous, leaves the manifest as it is for add_nuget_provider to settle or to say so.
+        # A .NET manifest without the credential provider (no "nuget" field), or one whose provider is not the wanted one
+        # (no recorded version counts as another), gets it. An image whose package is ambiguous leaves the manifest as it is
+        # for add_nuget_provider to say so.
         needs_nuget() {
           [ "${1%%@*}" = dotnet ] || return 1
           [ "$(jq -r '.nuget // false' "$2")" != true ] && return 0
-          local image
-          image="$(image_credprovider_version 2>/dev/null)" || return 0
-          [ -n "$image" ] && [ "$image" != "$(jq -r '.credprovider // ""' "$2")" ]
+          local wanted
+          wanted="$(wanted_credprovider_version 2>/dev/null)" || return 0
+          [ "$wanted" != "$(jq -r '.credprovider // ""' "$2")" ]
         }
 
         # Records that something asked for an item now; pruning removes what has not been asked for in a long while.
@@ -407,18 +556,13 @@ public static class RunToolStore
             | length > 0 and (.[0] <= $now - $days * 86400)' > /dev/null 2>&1
         }
 
-        # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
-        # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
-        # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
-        # The check is stamped either way, so a registry that is down is asked once per interval, not by every run.
-        refresh_tool() {
-          local spec="$1" m="$2" current latest installed
-          current="$(jq -r '.version' "$m")"
+        # Prints the version a loose spec resolves to now when that is newer than $2 and may be adopted; nothing otherwise.
+        # Fails, with a warning, where it could not be told.
+        newer_version() {
+          local spec="$1" current="$2" latest
           # A Rust channel (stable, beta, nightly) answers its own name, not a version, so there is nothing to compare: it keeps its
           # first install, and a rust-toolchain file naming a version is how one moves.
-          case "${spec##*@}" in
-            stable|beta|nightly) jq -c --argjson at "$(date +%s)" '.resolved_at = $at' "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"; return 0 ;;
-          esac
+          case "${spec##*@}" in stable|beta|nightly) return 0 ;; esac
           # Only a version published at least ILD_TOOLS_MIN_RELEASE_AGE_DAYS ago is adopted: mise leaves out the younger ones, and one whose
           # release date it cannot tell is not adopted: mise lets such a version through, so the date of the one it answers is read from its list.
           # With none old enough (nothing printed) the version stays, quietly.
@@ -427,16 +571,31 @@ public static class RunToolStore
           if [ "$days" -gt 0 ]; then age=(--minimum-release-age "${days}d"); fi
           if ! latest="$(timeout 60 mise latest "${age[@]}" "$spec")"; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+            return 1
           elif [ -z "$latest" ] && [ "$days" -gt 0 ]; then
             :
           elif [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+            return 1
           elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
             if [ "$days" -gt 0 ] && ! old_enough "$spec" "$latest" "$days"; then
               echo "ild: $latest of $spec has no release date ILD can read, or is younger than $days days; keeping $current" >&2
-              jq -c --argjson at "$(date +%s)" ".resolved_at = \$at" "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"
-              return 0
+            else
+              printf '%s\n' "$latest"
             fi
+          fi
+          return 0
+        }
+
+        # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
+        # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
+        # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
+        # The check is stamped either way, so a registry that is down is asked once per interval, not by every run.
+        refresh_tool() {
+          local spec="$1" m="$2" current latest installed
+          current="$(jq -r '.version' "$m")"
+          latest="$(newer_version "$spec" "$current")" || latest=""
+          if [ -n "$latest" ]; then
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
             set +e
             ( set -e
@@ -449,6 +608,7 @@ public static class RunToolStore
               mark_superseded "$m"
               jq -cn --arg spec "$spec" --arg from "$current" --arg to "$(jq -r '.version' "$m.tmp")" '{kind: "refreshed", spec: $spec, from: $from, to: $to}'
               mv -f "$m.tmp" "$m"
+              fresh+=("$m")
               return 0
             fi
             rm -f "$m.tmp"
@@ -471,6 +631,7 @@ public static class RunToolStore
               write_manifest "$spec" "$spec" "$m.tmp"
               if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi
               mv -f "$m.tmp" "$m"
+              fresh+=("$m")
             else
               if refresh_due "$spec" "$m"; then refresh_tool "$spec" "$m"; fi
               if needs_nuget "$spec" "$m"; then
@@ -516,6 +677,7 @@ public static class RunToolStore
                 --ignore-scripts=false --no-audit --no-fund --no-package-lock) >&2
               wrap_agent "$dir" "$bin"
               touch "$dir/.ild-complete"
+              fresh+=("$dir")
             fi
             exec 9>&-
           else
@@ -568,6 +730,7 @@ public static class RunToolStore
           dir="$root/agents/$key/$version-$platform"
           touch_used "agent-$key-$version-$platform"
           if [ ! -e "$dir/.ild-complete" ]; then
+            fresh+=("$dir")
             mkdir -p "$root/agents/$key"
             # The lock is held by the subshell alone, so it is let go however the install ends.
             (
@@ -594,10 +757,9 @@ public static class RunToolStore
         # prunes. ILD_KEEP names the paths active runs, chats and installers have in their environment: nothing under them goes.
 
         # Superseded folders are left this long after their manifest moved on: ILD remembers what an install gave for up to a day, and
-        # a run started from that, by this ILD or another, names the old folder.
+        # a run started from that, by this ILD or another, names the old folder. An agent version nothing has asked for in this long
+        # is likewise no longer the one ILD installs (every ILD asks daily).
         supersede_grace=172800
-        # An agent version nothing has asked for in this long is no longer the one ILD installs (every ILD asks daily).
-        agent_grace=259200
 
         age_of() { echo $(( $(date +%s) - $(stat -c %Y -- "$1") )); }
 
@@ -707,7 +869,7 @@ public static class RunToolStore
               referenced "$d" && continue
               key="$(basename "$(dirname "$d")")"; base="agent-$key-$(basename "$d")"; stamp="$(stamp_for "$base")"
               if [ ! -e "$stamp" ]; then touch_used "$base"
-              elif [ "$(age_of "$stamp")" -gt "$agent_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
+              elif [ "$(age_of "$stamp")" -gt "$supersede_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
               fi
             done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*" -print0)
             find "$root/agents" -mindepth 1 -maxdepth 1 -type d -empty -delete
@@ -774,6 +936,8 @@ public static class RunToolStore
         empty_zone() {
           local zone="$1" f
           while IFS= read -r -d '' f; do
+            # An install script may leave its folder read-only, and the lock is made inside it.
+            chmod u+w -- "$f" 2>/dev/null || true
             unlink_link "$f/.store.lock"; exec 7>>"$f/.store.lock"
             if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_whole "$f"; else echo "ild: $f is being installed into; it is pruned at the next pass" >&2; fi
             exec 7>&-
@@ -781,7 +945,7 @@ public static class RunToolStore
           find "$zone" -mindepth 1 -maxdepth 1 ! -type d -delete
         }
 
-        # The zone of a repository ILD no longer has and no container mounts, which nothing has asked for in the unused period:
+        # The zone of a repository or listed tool's install ILD no longer has and no container mounts, which nothing has asked for in the unused period:
         # emptied, and said so, for ILD to delete its volume (which fails while an installer has it mounted).
         prune_orphan_zone() {
           local zone="$1" unused_days="$2"
@@ -791,15 +955,21 @@ public static class RunToolStore
           if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
         }
 
-        # Every repository zone, when the claim is mounted at its repo-tools folder: one not named live (a repository ILD no longer
-        # has, that no pod mounts) and not asked for in the unused period is emptied and removed; the others are only listed, for
-        # ILD to prune each through a mount of its own, as a run has it.
+        # Every repository zone, or listed tool's, when the claim is mounted at its repo-tools or user-tools folder: one not named live
+        # (ILD no longer has it, and no pod mounts it) and not asked for in the unused period is emptied and removed; the others are only listed, for
+        # ILD to prune each through a mount of its own, as a run has it. One named in $gone, which ILD made and let go, is removed
+        # whatever its age, and listed if it stays.
         prune_zones() {
           local top="$1" unused_days="$2" d name; shift 2
           clear_trash "$top"
           for d in "$top"/*/; do
             d="${d%/}"; name="$(basename "$d")"
             [ -d "$d" ] && [ ! -L "$d" ] || continue
+            if [[ " ${gone[*]} " = *" $name "* ]]; then
+              empty_zone "$d" || echo "ild: $d could not be emptied; it is tried again at the next pass" >&2
+              if rmdir "$d" 2>/dev/null; then emit_removed "$d" 0; else jq -cn --arg id "$name" '{kind: "present", id: $id}'; fi
+              continue
+            fi
             case " $* " in
               *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
               *) if [ "$unused_days" -gt 0 ] && ! seed_zone "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
@@ -810,9 +980,132 @@ public static class RunToolStore
           done
         }
 
+        # -- What the store holds ----------------------------------------------------------------------------------------------
+        # With ILD_TOOLS_HELD set, an install or prune ends by printing what it left, for Settings → Tools: one
+        # {"kind":"held","dir","items":[{"type","name","version","path","asked","named","bytes"}],"other"} per store or listed
+        # tool's zone, then {"kind":"held-end"}. Sizes are null where not measured; so is "other", the caches, which an install measures only while none is saved.
+        # A repository writes its own zone, so nothing reached through a link is measured.
+
+        held_time() { if [ -e "$1" ] && [ ! -L "$1" ]; then stat -c %Y -- "$1"; fi; }
+
+        # The size of a folder, while the time for measuring lasts; nothing after that, so that the list itself still gets out.
+        held_size() {
+          local left=$(( held_size_seconds - SECONDS ))
+          if [ "$left" -gt 0 ]; then timeout "$left" du -sb -- "$1" 2>/dev/null | cut -f1 || true; fi
+        }
+
+        held_item() {
+          jq -cn --arg type "$1" --arg name "$2" --arg version "$3" --arg path "$4" --arg asked "$5" --argjson named "$6" --arg bytes "$7" \
+            '{type: $type, name: $name, version: $version, path: $path, asked: ($asked | tonumber? // null), named: $named, bytes: ($bytes | tonumber? // null)}'
+        }
+
+        # One store. $2 is "all" to measure everything, else only what $held_fresh names, and what $held_sized does not, is.
+        held_store() {
+          local dir="$1" measure="$2" items m d spec version path asked bytes key base other="" size real
+          local -A name=() ver=() when=() named=() new=()
+          items="$(mktemp)"
+          real="$(readlink -f -- "$dir")"
+          sized() { case $'\n'"${held_sized:-}"$'\n' in *$'\n'"$1"$'\n'*) ;; *) return 1 ;; esac; }
+          for m in "$dir"/manifests/*.json; do
+            [ -f "$m" ] && [ ! -L "$m" ] && [ ! -L "$dir/manifests" ] || continue
+            IFS=$'\t' read -r spec version path < <(jq -r --arg installs "$dir/mise/installs/" '
+              [.spec, .version, ([(.path // [])[], ((.env // {}) | .[])] | map(select(type == "string" and startswith($installs))
+                | $installs + (.[($installs | length):] | split("/") | .[0:2] | join("/"))) | .[0] // "")] | @tsv' "$m" 2>/dev/null) || continue
+            [ -n "$spec" ] && [ -n "$version" ] || continue
+            [ -n "$path" ] || path="$m"
+            base="$(basename "$m" .json)"
+            asked="$(held_time "$dir/used/$(printf 'tool-%s' "$base" | tr -c 'A-Za-z0-9._@-' '_')")"
+            name[$path]="${spec%@*}"; ver[$path]="$version"; named[$path]=true
+            if [ "${asked:-0}" -gt "${when[$path]:-0}" ]; then when[$path]="$asked"; fi
+            case $'\n'"${held_fresh:-}"$'\n' in *$'\n'"$m"$'\n'*) new[$path]=1 ;; esac
+          done
+          if [ -d "$dir/mise/installs" ] && [ ! -L "$dir/mise" ] && [ ! -L "$dir/mise/installs" ]; then
+            while IFS= read -r -d '' d; do
+              [ -z "${named[$d]:-}" ] || continue
+              name[$d]="$(basename "$(dirname "$d")")"; ver[$d]="$(basename "$d")"; named[$d]=false; when[$d]="$(held_time "$d")"
+            done < <(find "$dir/mise/installs" -mindepth 2 -maxdepth 2 -type d ! -name ".*" -print0)
+          fi
+          for path in "${!named[@]}"; do
+            bytes=""
+            # A manifest names the path, and a parent of it may be a link: only what is where it says is measured.
+            if [ -d "$path" ] && [ "$(readlink -f -- "$path")" = "$real${path#"$dir"}" ] && { [ "$measure" = all ] || [ -n "${new[$path]:-}" ] || ! sized "$path"; }; then bytes="$(held_size "$path")"; fi
+            held_item tool "${name[$path]}" "${ver[$path]}" "$path" "${when[$path]:-}" "${named[$path]}" "$bytes" >> "$items"
+          done
+          if [ -d "$dir/agents" ] && [ ! -L "$dir/agents" ]; then
+            while IFS= read -r -d '' d; do
+              [ -e "$d/.ild-complete" ] || continue
+              key="$(basename "$(dirname "$d")")"; version="$(basename "$d")"
+              asked="$(held_time "$dir/used/$(printf 'agent-%s-%s' "$key" "$version" | tr -c 'A-Za-z0-9._@-' '_')")"
+              bytes=""
+              case $'\n'"${held_fresh:-}"$'\n' in *$'\n'"$d"$'\n'*) bytes="$(held_size "$d")" ;; esac
+              if [ -z "$bytes" ] && { [ "$measure" = all ] || ! sized "$d"; }; then bytes="$(held_size "$d")"; fi
+              held_item agent "$key" "$version" "$d" "$asked" true "$bytes" >> "$items"
+            done < <(find "$dir/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".*" -print0)
+          fi
+          # The caches grow large and an install has someone waiting for it: once they have a size, only a prune measures them.
+          if [ "$measure" = all ] || ! sized "$dir"; then
+            other=0
+            for d in "$dir/cache" "$dir/nuget-credprovider"; do
+              if [ -d "$d" ] && [ ! -L "$d" ]; then
+                size="$(held_size "$d")"
+                if [ -z "$size" ]; then other=""; break; fi
+                other=$(( other + size ))
+              fi
+            done
+          fi
+          jq -cs --arg dir "$dir" --arg other "$other" '{kind: "held", dir: $dir, items: ., other: ($other | tonumber? // null)}' "$items"
+          rm -f -- "$items"
+        }
+
+        # The zone of one version of a listed tool.
+        held_user() {
+          held_item usertool "" "" "$1" "" true "$(held_size "$1")" | jq -c --arg dir "$1" '{kind: "held", dir: $dir, items: [.], other: 0}'
+        }
+
+        held_folders() {
+          local d
+          for d in "$1"/*/; do
+            d="${d%/}"
+            if [ -d "$d" ] && [ ! -L "$d" ]; then held_store "$d" "$2"; fi
+          done
+        }
+
+        # $1 says what $2 is: a store (measured as $3 says), a repository's zone, an orphan's zone, every zone of a kind (of
+        # which the live repositories' ones, the other arguments, are listed by their own prune) or a listed tool's.
+        held_list() {
+          local mode="$1" top="$2" measure="$3" d; shift 3
+          case "$mode" in
+            store) held_store "$top" "$measure" ;;
+            folders) held_folders "$top" "$measure" ;;
+            orphan) if [ -e "$top/current" ] || [ -L "$top/current" ]; then held_user "$top"; else held_folders "$top" "$measure"; fi ;;
+            zones)
+              for d in "$top"/*/; do
+                d="${d%/}"
+                [ -d "$d" ] && [ ! -L "$d" ] || continue
+                if [ -e "$d/current" ] || [ -L "$d/current" ]; then held_user "$d"
+                elif [[ " $* " != *" $(basename "$d") "* ]]; then held_folders "$d" "$measure"
+                fi
+              done ;;
+            user) held_user "$top" ;;
+          esac
+          echo '{"kind":"held-end"}'
+        }
+
+        # Lists in a shell of its own, with a time limit: nothing here changes how the install or prune ends. A run or chat
+        # waits for the install of a store ($3 is new), so that one gets seconds.
+        list_held() {
+          [ -n "${ILD_TOOLS_HELD:-}" ] || return 0
+          local limit=300 sizes=240
+          if [ "$3" = new ]; then limit=10; sizes=5; fi
+          held_fresh="$(printf '%s\n' "${fresh[@]}")" held_sized="${ILD_TOOLS_SIZED:-}" held_size_seconds="${ILD_TOOLS_HELD_SIZE_SECONDS:-$sizes}" \
+            timeout -k 2 "${ILD_TOOLS_HELD_SECONDS:-$limit}" bash -c \
+            "set -euo pipefail; shopt -s inherit_errexit; $(declare -f held_time held_size held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
+            bash "$@" || echo "ild: what the store holds could not be listed" >&2
+        }
+
         if [ "${1:-}" = prune ]; then
           shift
-          unused_days=0; mode=store; live=()
+          unused_days=0; mode=store; live=(); gone=()
           for arg in "$@"; do
             case "$arg" in
               unused-days=*) unused_days="${arg#unused-days=}" ;;
@@ -820,6 +1113,7 @@ public static class RunToolStore
               orphan) mode=orphan ;;
               zones) mode=zones ;;
               live=*) live+=("${arg#live=}") ;;
+              gone=*) gone+=("${arg#gone=}") ;;
             esac
           done
           [[ "$unused_days" =~ ^[0-9]+$ ]] || { echo "ild: unused-days is '$unused_days', not a number of days" >&2; exit 2; }
@@ -832,6 +1126,86 @@ public static class RunToolStore
             zones) prune_zones "$root" "$unused_days" "${live[@]}" ;;
           esac
           rm -f -- "$keep_refs"
+          list_held "$mode" "$root" all "${live[@]}"
+          exit 0
+        fi
+
+        # -- Tools listed in Settings ----------------------------------------------------------------------------------------
+        # `usertool` mode: $root is the zone of one version of one tool, mounted alone. The tool is in $root/current, a path that
+        # is the same for every version. Success prints {"kind":"userTool","version","path":[…],"env":{…}}.
+
+        # A tool mise installs, by its spec; current links to where mise put it. With a version installed, only a newer one is installed.
+        user_tool_mise() {
+          local spec="$1" install="$1" m="$root/tool.json" latest="" real retry=""
+          if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then
+            if ! is_exact "$spec"; then latest="$(newer_version "$spec" "${ILD_TOOL_INSTALLED_VERSION:-}")" || exit 1; fi
+            if [ -n "$latest" ]; then
+              install="${spec%@*}@$latest"
+            elif [ -n "${ILD_TOOL_LACKS_PROVIDER:-}" ]; then
+              # The same version again: it replaces the installed one only if the credential provider comes with it.
+              install="${spec%@*}@$ILD_TOOL_INSTALLED_VERSION" retry=1
+            else
+              exit 200
+            fi
+          fi
+          mise install "$install" >&2
+          write_manifest "$install" "$spec" "$m"
+          if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m" >&2; fi
+          if [ -n "$retry" ] && [ "$(jq -r '.nuget // false' "$m")" != true ]; then exit 200; fi
+          real="$(readlink -f "$(mise where "$install")")"
+          ln -sfn "${real#"$root"/}" "$root/current"
+          # mise names an install by aliases of its own too (installs/terraform/latest), on PATH and in variables.
+          jq -c --arg current "$root/current" '
+            def stable: if type != "string" then . else . as $value
+              | (first($ARGS.positional[] | select(. as $name | $value == $name or ($value | startswith($name + "/")))) // null) as $name
+              | if $name then $current + .[($name | length):] else . end end;
+            .path |= map(stable) | .env |= map_values(stable) | . + {kind: "userTool"}' "$m" \
+            --args "$real" $(find "${real%/*}" -mindepth 1 -maxdepth 1 -type l -lname "*${real##*/}")
+        }
+
+        # A tool its own script (ILD_TOOL_SCRIPT) installs into ILD_TOOL_DIR, with its programs in the folder ILD_TOOL_BIN of it.
+        user_tool_script() {
+          local script bin version status=0
+          export ILD_TOOL_DIR="$root/current" ILD_TOOL_INSTALLED_VERSION="${ILD_TOOL_INSTALLED_VERSION:-}" ILD_TOOL_VERSION_FILE
+          ILD_TOOL_VERSION_FILE="$(mktemp)"; script="$(mktemp)"
+          printf '%s\n' "${ILD_TOOL_SCRIPT:-}" > "$script"
+          mkdir -p "$ILD_TOOL_DIR"
+          set +e
+          (cd /tmp && exec bash -euo pipefail "$script") >&2
+          status=$?
+          set -e
+          if [ "$status" -eq 200 ]; then
+            if [ -n "${ILD_TOOL_INSTALLED:-}" ]; then exit 200; fi
+            echo "the script said nothing is newer (exit 200), but no version is installed" >&2; exit 1
+          fi
+          if [ "$status" -ne 0 ]; then echo "the install script failed with exit code $status" >&2; exit 1; fi
+          bin="$ILD_TOOL_DIR${ILD_TOOL_BIN:+/$ILD_TOOL_BIN}"
+          if [ ! -d "$bin" ]; then echo "the script made no folder ${ILD_TOOL_BIN:-.} in ILD_TOOL_DIR, which should hold the programs" >&2; exit 1; fi
+          version="$(head -n 1 "$ILD_TOOL_VERSION_FILE" 2>/dev/null | tr -d '\r' | cut -c 1-100 || true)"
+          jq -cn --arg path "$bin" --arg version "$version" '{kind: "userTool", version: $version, path: [$path], env: {}}'
+        }
+
+        # What a failed install, or one with nothing newer, left in its zone goes at once.
+        empty_unused_zone() {
+          local status=$?
+          if [ "$status" -ne 0 ]; then
+            chmod -R u+w -- "$root" 2>/dev/null || true
+            find "$root" -mindepth 1 -delete 2>/dev/null || true
+          fi
+          exit "$status"
+        }
+
+        # Says that something asked for the zone now; pruning removes one nothing has asked for in a long while.
+        stamp_zone() { mkdir -p "$root/used"; touch "$root/used/.stamp"; }
+
+        if [ "${1:-}" = usertool ]; then
+          case "$2" in
+            check) [ -e "$root/current" ] || exit 3 ;;
+            mise) trap empty_unused_zone EXIT; user_tool_mise "$3" ;;
+            script) trap empty_unused_zone EXIT; user_tool_script ;;
+          esac
+          stamp_zone
+          list_held user "$root" all
           exit 0
         fi
 
@@ -857,6 +1231,8 @@ public static class RunToolStore
                 "$(jq -r .bin <<< "$release")" "$(jq -r .entry <<< "$release")" ;;
           esac
         done
+        exec 7>&-
+        list_held store "$root" new
         """;
 
     /// <summary>The environment the script's output names, toolchains in the order asked, then agents.</summary>

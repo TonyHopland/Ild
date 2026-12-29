@@ -564,6 +564,36 @@ describe("a request to create a work item or control a run", () => {
     expect(card().textContent).not.toContain("branchNameOverride");
   });
 
+  const renderWithDefaultBranch = (defaultBranch: string, baseBranchOverride: string) =>
+    render(
+      <MemoryRouter>
+        <RequestCard
+          request={makeRequest({
+            kind: "createWorkItem",
+            payload: { title: "Add a report", repositoryId: "repo-1", baseBranchOverride },
+          })}
+          repositories={{
+            repositories: [{ id: "repo-1", name: "ild-core", defaultBranch } as never],
+            loaded: true,
+            failed: false,
+          }}
+        />
+      </MemoryRouter>,
+    );
+
+  test("shows a base branch that is not the default, without a branch name", () => {
+    renderWithDefaultBranch("main", "next");
+    expect(within(card()).getByText("Base branch")).toBeTruthy();
+    expect(within(card()).getByText("next")).toBeTruthy();
+    expect(within(card()).queryByText("Branch name")).toBeNull();
+  });
+
+  test("says nothing about branches when the base is the repository's default", () => {
+    renderWithDefaultBranch("develop", "develop");
+    expect(within(card()).queryByText("Base branch")).toBeNull();
+    expect(within(card()).queryByText("Branch name")).toBeNull();
+  });
+
   test("says what a run control does in words, and where a reorder puts the item", () => {
     renderCard(makeRequest({ kind: "controlRun", payload: { action: "pause" } }));
     expect(within(card()).getByText("Pause the run")).toBeTruthy();

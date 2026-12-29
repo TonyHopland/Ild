@@ -59,14 +59,27 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         _ => null,
     }) with { ReadyTimeout = TestLimits.Wait };
 
+    [Fact]
+    public void Listed_tools_are_mounted_read_only_in_the_chat_pod_without_making_it_another_pod()
+    {
+        var manifests = new KubernetesManifests(Options(toolsClaim: "ild-tools"), "ild-runs");
+        var listed = new RunToolMount(RunToolZone.UserTool, Guid.NewGuid(), "terraform");
+
+        var (without, with) = (manifests.ChatPod(), manifests.ChatPod(listedTools: [listed]));
+
+        Assert.Equal(without.Metadata.Annotations[ChatSpecStamp.Key], with.Metadata.Annotations[ChatSpecStamp.Key]);
+        var mount = Assert.Single(with.Spec.Containers[0].VolumeMounts, m => m.MountPath == "/opt/ild-user-tools/terraform");
+        Assert.Equal(($"user-tools/{listed.Id:N}", true), (mount.SubPath, mount.ReadOnlyProperty));
+    }
+
     private static void AssertAdaIdentity(V1Container container)
         => Assert.Equal(
             ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"],
             container.Env.Where(e => e.Name.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || e.Name.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal))
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
-    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
-        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null)
+        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -311,11 +324,14 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         await _host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
         await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
         var signInPod = SignInPod();
+        var violations = GuardPolicies();
 
         await _host.ShutdownAsync(ct);
 
         Assert.Contains($"pods/{RunNames.Chat(Instance)}", _api.Deleted);
         Assert.Contains($"pods/{signInPod}", _api.Deleted);
+        Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", signInPod));
+        Assert.Empty(violations);
         Assert.DoesNotContain($"pods/{Name(_run)}", _api.Deleted);
     }
 
@@ -370,8 +386,11 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         var shell = Assert.Single(_api.Execs, e => e.Pod == name && e.Tty);
         Assert.Equal(["claude", "setup-token"], shell.Command.TakeLast(2));
 
+        var violations = GuardPolicies();
         await terminal.DisposeAsync();
         Assert.Contains($"pods/{name}", _api.Deleted);
+        Assert.Null(_api.Get<V1NetworkPolicy>("networkpolicies", name));
+        Assert.Empty(violations);
     }
 
     [Fact]
@@ -1052,24 +1071,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
     }
 
     [Fact]
-    public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_policies_go_only_after_that()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
-        var env = await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
-        _api.Get<V1Pod>("pods", Name(_run))!.Metadata.DeletionTimestamp = DateTime.UtcNow;
-        var violations = GuardPolicies();
-        _api.Deleted.Clear();
-
-        await host.DeleteAsync(env, ct);
-
-        Assert.Equal([$"pods/{Name(_run)}", $"pods/{Name(_run)}", $"configmaps/{Name(_run)}"], _api.Deleted);
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
-    }
-
-    [Fact]
-    public async Task The_leftover_sweep_deletes_a_runs_policies_only_after_its_pod_is_gone()
+    public async Task A_pod_stuck_terminating_is_deleted_with_a_grace_period_of_0_and_the_runs_policies_go_only_after_that()
     {
         var ct = TestContext.Current.CancellationToken;
         var host = NewHost(Options() with { ReadyTimeout = TimeSpan.FromMilliseconds(50) });
@@ -1082,6 +1084,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.True(await host.DeleteLeftoverAsync(new RunLeftover(KubernetesRunHost.RunLeftoverKind, dead.ToString("N")), ct));
 
         Assert.Empty(_api.Names("pods"));
+        Assert.Equal(2, _api.Deleted.Count(d => d == $"pods/{Name(dead)}"));
         Assert.Empty(_api.Names("networkpolicies"));
         Assert.Contains($"networkpolicies/{Name(dead)}", _api.Deleted);
         Assert.Empty(violations);
@@ -1100,8 +1103,38 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Empty(violations);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_removal_of_an_installer_pod_leaves_it_and_its_policy_to_the_sweep_and_fails_nothing(bool timesOut)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = timesOut ? new k8s.Kubernetes(new k8s.KubernetesClientConfiguration { Host = _api.Address }, new InstallerDeleteTimesOut()) : null;
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")], client: client);
+        AnswerInstallers(AgentNodeLine, PiLine, NodeLine);
+        if (!timesOut)
+            _api.BeforeDelete = what => what.StartsWith("pods/ild-tools-", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("the API server fails")
+                : Task.CompletedTask;
+
+        await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(), "ild/wi-1-run", Repo), ct);
+
+        var pod = Assert.Single(_installerPods.Keys);
+        Assert.NotNull(_api.Get<V1NetworkPolicy>("networkpolicies", pod));
+        Assert.Equal(pod, Assert.Single(await host.ListLeftoversAsync(new HashSet<Guid> { _run }, ct)).Location);
+    }
+
+    // What the client throws when the API server does not answer a delete within its timeout.
+    private sealed class InstallerDeleteTimesOut : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath.Contains("/pods/ild-tools-", StringComparison.Ordinal)
+                ? throw new TaskCanceledException("the request timed out")
+                : base.SendAsync(request, cancellationToken);
+    }
+
     [Fact]
-    public async Task A_sign_in_pod_has_an_egress_policy_made_before_it_and_deleted_only_after_it_is_gone()
+    public async Task A_sign_in_pod_has_an_egress_policy_made_before_it()
     {
         _api.OnExec = async e =>
         {
@@ -1109,9 +1142,8 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
             if (!e.Tty) await e.ExitAsync(0);
         };
         var ct = TestContext.Current.CancellationToken;
-        var violations = GuardPolicies();
 
-        var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
+        await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
         var pod = SignInPod();
         var policy = _api.Get<V1NetworkPolicy>("networkpolicies", pod)!;
         Assert.True(_api.Created.IndexOf($"networkpolicies/{pod}") < _api.Created.IndexOf($"pods/{pod}"));
@@ -1119,30 +1151,6 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Empty(policy.Spec.Ingress);
         Assert.Empty(Assert.Single(policy.Spec.Egress).To ?? []);
         Assert.Equal(_api.Get<V1Pod>("pods", pod)!.Metadata.Labels["ild/signin"], policy.Spec.PodSelector.MatchLabels["ild/signin"]);
-
-        await signIn.DisposeAsync();
-
-        Assert.Empty(_api.Names("pods"));
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
-    }
-
-    [Fact]
-    public async Task Shutdown_deletes_a_sign_in_pods_policy_after_the_pod()
-    {
-        _api.OnExec = async e =>
-        {
-            if (e.WantsStdin && !e.Tty) await e.ReadStdinToEndAsync();
-            if (!e.Tty) await e.ExitAsync(0);
-        };
-        var ct = TestContext.Current.CancellationToken;
-        await using var signIn = await _host.OpenSignInAsync(null, "claude", [], 80, 24, ct);
-        var violations = GuardPolicies();
-
-        await _host.ShutdownAsync(ct);
-
-        Assert.Empty(_api.Names("networkpolicies"));
-        Assert.Empty(violations);
     }
 
     [Fact]
@@ -1578,6 +1586,27 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.DoesNotContain($"persistentvolumeclaims/{ChatPodName}", _api.Deleted);
         Assert.Equal(1, _api.Created.Count(c => c == $"persistentvolumeclaims/{ChatPodName}"));
         Assert.Equal(ChatPodName, _api.Execs.Last().Pod);
+    }
+
+    [Fact]
+    public async Task A_chat_pod_is_replaced_when_the_listed_tools_change_and_its_claim_is_kept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstallers(AgentNodeLine);
+        await host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
+        await host.ReapIdleChatAsync(ct);
+        Assert.DoesNotContain($"pods/{ChatPodName}", _api.Deleted);
+        tools.Add(new RunUserTool("terraform", Guid.NewGuid(), "1.0", [], new Dictionary<string, string>()));
+
+        await host.ReapIdleChatAsync(ct);
+        await host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
+
+        Assert.Equal(2, _api.Created.Count(c => c == $"pods/{ChatPodName}"));
+        var mounts = _api.Get<V1Pod>("pods", ChatPodName)!.Spec.Containers.Single().VolumeMounts;
+        Assert.Contains(mounts, m => m.MountPath == "/opt/ild-user-tools/terraform" && m.SubPath == $"user-tools/{tools[0].Install:N}");
+        Assert.DoesNotContain($"persistentvolumeclaims/{ChatPodName}", _api.Deleted);
     }
 
     [Fact]

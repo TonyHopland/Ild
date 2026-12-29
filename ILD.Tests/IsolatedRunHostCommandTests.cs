@@ -273,6 +273,23 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_launch_that_fails_after_its_files_are_staged_does_not_leave_them_in_the_run()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var agents = Path.Combine(_scratch, "run-agents");
+        Directory.CreateDirectory(agents);
+        File.WriteAllText(Path.Combine(agents, $"{_run:N}.json"), "{");
+        var host = new InMemoryRunHost { Credentials = EgressProxyTests.Creds, AgentReadRoot = () => readRoot, RunAgentsRoot = () => agents };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+
+        Assert.Contains(host.Execs, exec => Removes(exec, $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json"));
+        Assert.DoesNotContain(host.Execs, exec => exec.Command.Contains("opencode"));
+    }
+
+    [Fact]
     public async Task A_write_over_the_disk_quota_is_reported_as_not_fitting()
     {
         var (readRoot, session, _) = WriteSessionAndConfig();

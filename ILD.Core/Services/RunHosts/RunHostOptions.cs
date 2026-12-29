@@ -30,7 +30,7 @@ public static class RunHostOptions
     /// <summary>How often a loose toolchain spec in the store is asked what it resolves to now: <c>1d</c>, <c>12h</c>, <c>30m</c>, or <c>off</c>.</summary>
     public const string ToolchainsRefreshSetting = "ILD_RUN_TOOLCHAINS_REFRESH";
 
-    /// <summary>The days a toolchain, repository folder or repository zone may go unasked for before the store removes it (agent versions not asked for in 3 days go regardless): a whole number, or <c>off</c> for no pruning at all.</summary>
+    /// <summary>The days a toolchain, repository folder or repository zone may go unasked for before the store removes it (agent versions not asked for in 2 days go regardless): a whole number, or <c>off</c> for no pruning at all.</summary>
     public const string ToolchainsUnusedSetting = "ILD_RUN_TOOLCHAINS_UNUSED_DAYS";
 
     /// <summary>Days a version must have been published before a refresh moves a loose spec to it: a whole number, <c>0</c> for no wait. A first install is not held back.</summary>

@@ -147,7 +147,8 @@ public class WorkItemManagerTests
         }
         db.Context.SaveChanges();
         db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running).GetAwaiter().GetResult();
-        mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.PrAwaitingMerge).GetAwaiter().GetResult();
+        mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, HumanFeedbackReasons.PrAwaitingMerge,
+            currentLoopRunId: runId).GetAwaiter().GetResult();
         return (id, runId, runNodeId);
     }
 
@@ -158,14 +159,14 @@ public class WorkItemManagerTests
         var (mgr, db, repoId, _, _) = SetupCore(out _, runPreparations: preparations);
         using var dbScope = db;
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToReadyAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Ready);
         SeedLoopRun(db, id);
         await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Ready);
 
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
 
-        await mgr.TransitionToRunningAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.True((await mgr.GetWorkItemAsync(id))!.PreparingContainer);
 
         preparations.End(id);
@@ -296,32 +297,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task IsReady_true_for_workitem_with_no_dependencies()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToWorkQueueAsync(TestActors.Human, id);
-
-        Assert.True((await mgr.IsReadyAsync(id)));
-    }
-
-    [Fact]
-    public async Task IsReady_false_when_dependency_not_merged()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repoId);
-        var child = await mgr.CreateWorkItemAsync(TestActors.Human, "child", "", repoId);
-        await mgr.AddDependencyAsync(TestActors.Human, child, dep);
-
-        Assert.False((await mgr.IsReadyAsync(child)));
-    }
-
-    [Fact]
-    public async Task IsReady_true_after_dependency_marked_done()
+    public async Task Moving_to_Ready_succeeds_after_the_dependency_is_marked_done()
     {
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
@@ -337,7 +313,7 @@ public class WorkItemManagerTests
 
         await mgr.CleanupToDoneAsync(TestActors.Human, dep);
 
-        Assert.True((await mgr.IsReadyAsync(child)));
+        Assert.True(await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.Ready));
     }
 
     [Fact]
@@ -363,9 +339,9 @@ public class WorkItemManagerTests
         await mgr.AddDependencyAsync(TestActors.Human, freed, dep);
         await mgr.AddDependencyAsync(TestActors.Human, stillWaiting, dep);
         await mgr.AddDependencyAsync(TestActors.Human, stillWaiting, otherDep);
-        await mgr.TransitionToWorkQueueAsync(TestActors.Human, freed);
-        await mgr.TransitionToWorkQueueAsync(TestActors.Human, stillWaiting);
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, dep, "Node Failed");
+        await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
+        await mgr.MoveAsync(TestActors.Human, stillWaiting, RemoteWorkItemStatus.WorkQueue);
+        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         notifier.Invocations.Clear();
 
         await mgr.CleanupToDoneAsync(TestActors.Human, dep);
@@ -399,8 +375,8 @@ public class WorkItemManagerTests
         var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repo.Id);
         var freed = await mgr.CreateWorkItemAsync(TestActors.Human, "freed", "", repo.Id);
         await mgr.AddDependencyAsync(TestActors.Human, freed, dep);
-        await mgr.TransitionToWorkQueueAsync(TestActors.Human, freed);
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, dep, "Node Failed");
+        await mgr.MoveAsync(TestActors.Human, freed, RemoteWorkItemStatus.WorkQueue);
+        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
         var readFailed = false;
         if (failing == "list read")
             ((FakeWorkItemServerClient)db.ServerClient).OnList = status =>
@@ -433,7 +409,7 @@ public class WorkItemManagerTests
         var readyTwo = await mgr.CreateWorkItemAsync(TestActors.Human, "ready two", "", repoId);
         await mgr.AddDependencyAsync(TestActors.Human, waiting, blocker);
         foreach (var id in new[] { readyOne, waiting, readyTwo })
-            await mgr.TransitionToWorkQueueAsync(TestActors.Human, id);
+            await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.WorkQueue);
         await mgr.ReorderAsync(TestActors.Human, readyTwo, aboveId: readyOne, belowId: waiting);
         var reads = new List<RemoteWorkItemStatus?>();
         ((FakeWorkItemServerClient)db.ServerClient).OnList = reads.Add;
@@ -457,22 +433,6 @@ public class WorkItemManagerTests
         });
         Assert.Equal(new[] { waiting }, rest.Items.Select(v => v.Id));
         Assert.Equal(RemoteWorkItemStatus.WorkQueue, rest.Items.Single().Status);
-    }
-
-    [Fact]
-    public async Task IsReady_false_when_dependency_merged_but_not_done()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repoId);
-        var child = await mgr.CreateWorkItemAsync(TestActors.Human, "child", "", repoId);
-        await mgr.AddDependencyAsync(TestActors.Human, child, dep);
-
-        await mgr.LinkPullRequestAsync(TestActors.Human, dep, "https://forgejo/pr/1");
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, dep, "Node Failed");
-
-        Assert.False((await mgr.IsReadyAsync(child)));
     }
 
     [Fact]
@@ -506,7 +466,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task TransitionToReady_fails_when_dependencies_unmerged()
+    public async Task Moving_to_Ready_fails_when_a_dependency_is_not_done()
     {
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
@@ -514,9 +474,11 @@ public class WorkItemManagerTests
         var dep = await mgr.CreateWorkItemAsync(TestActors.Human, "dep", "", repoId);
         var child = await mgr.CreateWorkItemAsync(TestActors.Human, "child", "", repoId);
         await mgr.AddDependencyAsync(TestActors.Human, child, dep);
-        await mgr.TransitionToWorkQueueAsync(TestActors.Human, child);
+        await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.WorkQueue);
+        await mgr.LinkPullRequestAsync(TestActors.Human, dep, "https://forgejo/pr/1");
+        await mgr.MoveAsync(TestActors.Human, dep, RemoteWorkItemStatus.HumanFeedback);
 
-        var transitioned = await mgr.TransitionToReadyAsync(TestActors.Human, child);
+        var transitioned = await mgr.MoveAsync(TestActors.Human, child, RemoteWorkItemStatus.Ready);
         Assert.False(transitioned);
         var wi = await mgr.GetWorkItemAsync(child);
         Assert.Equal(RemoteWorkItemStatus.WorkQueue, wi!.Status);
@@ -733,24 +695,6 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task TransitionToHumanFeedback_sets_reason_on_workitem()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        SeedLoopRun(db, id);
-        await db.Server.PutFromBeforeClaimsAsync(id, RemoteWorkItemStatus.Running);
-
-        var ok = await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "PR Awaiting Merge");
-
-        Assert.True(ok);
-        var wi = await mgr.GetWorkItemAsync(id);
-        Assert.Equal(RemoteWorkItemStatus.HumanFeedback, wi!.Status);
-        Assert.Equal("PR Awaiting Merge", wi.HumanFeedbackReason);
-    }
-
-    [Fact]
     public async Task CleanupToDone_of_a_Failed_run_marks_workitem_Done_and_leaves_its_worktree_to_the_sweeper()
     {
         var (mgr, db, repoId, repoMgr, _) = Setup();
@@ -769,7 +713,7 @@ public class WorkItemManagerTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "Node Failed");
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
 
         var run = new LoopRun
         {
@@ -832,7 +776,7 @@ public class WorkItemManagerTests
         };
         db.Context.LoopRuns.Add(run);
 
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, "Node Failed");
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback);
         run.WorktreePath = "/tmp/worktrees/test-wi";
         run.BranchName = "ild/wi-x-run-1";
         run.HumanFeedbackReason = "Node Failed";
@@ -882,7 +826,7 @@ public class WorkItemManagerTests
 
     private static Task<bool> EndByHandAsync(WorkItemManager mgr, HandEnd route, string workItemId) => route switch
     {
-        HandEnd.DragToDone => mgr.TransitionToDoneAsync(TestActors.Human, workItemId),
+        HandEnd.DragToDone => mgr.MoveAsync(TestActors.Human, workItemId, RemoteWorkItemStatus.Done),
         HandEnd.CleanupToDone => mgr.CleanupToDoneAsync(TestActors.Human, workItemId),
         _ => mgr.CleanupToBacklogAsync(TestActors.Human, workItemId),
     };
@@ -1526,7 +1470,8 @@ public class WorkItemManagerTests
         var runNode = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = runId, LoopNodeId = nodeId, Status = LoopRunNodeStatus.WaitingHuman };
         db.Context.LoopRunNodes.Add(runNode);
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.HumanInputNeeded);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.HumanFeedback, HumanFeedbackReasons.HumanInputNeeded,
+            currentLoopRunId: runId);
         return (id, runId, runNode.Id);
     }
 
@@ -1887,7 +1832,7 @@ public class WorkItemManagerTests
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
         using var terminal = holds.TryOpen(runId);
         // Moving the card off the wait does not take the run out of the pull request heartbeat.
-        await mgr.TransitionToRunningAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
 
         await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
@@ -2825,7 +2770,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task TransitionToDoneAsync_ends_the_run_parked_behind_the_item()
+    public async Task Moving_to_Done_ends_the_run_parked_behind_the_item()
     {
         // Dragging a card to Done, or picking Done from the status menu, is a
         // human saying the work is over. The run has to end with it: the
@@ -2841,7 +2786,7 @@ public class WorkItemManagerTests
         parked!.Status = LoopRunStatus.WaitingHuman;
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        await mgr.TransitionToDoneAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
 
         var after = db.Fresh().LoopRuns.First(r => r.Id == runId);
         Assert.NotEqual(LoopRunStatus.WaitingHuman, after.Status);
@@ -2873,7 +2818,7 @@ public class WorkItemManagerTests
 
         preview.Setup(p => p.IsPreviewRunning("/tmp/worktrees/done-wi")).Returns(true);
 
-        await mgr.TransitionToDoneAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
 
         preview.Verify(p => p.StopAsync("/tmp/worktrees/done-wi", It.IsAny<CancellationToken>()), Times.Once);
         notifier.Verify(n => n.PreviewStateChangedAsync(id), Times.Once);
@@ -2893,7 +2838,7 @@ public class WorkItemManagerTests
 
         preview.Setup(p => p.IsPreviewRunning(It.IsAny<string>())).Returns(false);
 
-        await mgr.TransitionToDoneAsync(TestActors.Human, id);
+        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Done);
 
         preview.Verify(p => p.StopAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         notifier.Verify(n => n.PreviewStateChangedAsync(It.IsAny<string>()), Times.Never);
@@ -3688,29 +3633,29 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task SetBranchNameOverride_sets_and_clears_the_branch_name_leaving_the_rest_alone()
+    public async Task Updating_only_the_branch_name_sets_and_clears_it_leaving_the_rest_alone()
     {
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Title", "Description", repoId, null, false, tags: ["t"]);
 
-        Assert.True(await mgr.SetBranchNameOverrideAsync(TestActors.Human, id, "feature/x"));
+        Assert.True(await mgr.UpdateAsync(TestActors.Human, id, branchNameOverride: "feature/x"));
         var set = (await mgr.GetWorkItemAsync(id))!;
         Assert.Equal("feature/x", set.BranchNameOverride);
         Assert.Equal("Title", set.Title);
         Assert.Equal("Description", set.Description);
         Assert.Equal(["t"], set.Tags.ToArray());
 
-        Assert.True(await mgr.SetBranchNameOverrideAsync(TestActors.Human, id, ""));
+        Assert.True(await mgr.UpdateAsync(TestActors.Human, id, branchNameOverride: ""));
         Assert.Null((await mgr.GetWorkItemAsync(id))!.BranchNameOverride);
     }
 
     [Fact]
-    public async Task SetBranchNameOverride_for_an_unknown_work_item_is_false()
+    public async Task Updating_only_the_branch_name_of_an_unknown_work_item_is_false()
     {
         var (mgr, db, _, _, _) = Setup();
         using var _ = db;
 
-        Assert.False(await mgr.SetBranchNameOverrideAsync(TestActors.Human, "no-such-item", "feature/x"));
+        Assert.False(await mgr.UpdateAsync(TestActors.Human, "no-such-item", branchNameOverride: "feature/x"));
     }
 }

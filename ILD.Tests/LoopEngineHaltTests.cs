@@ -1,5 +1,8 @@
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -72,6 +75,26 @@ public class LoopEngineHaltTests
         Assert.Equal("tighten the tests", run.SteeringNote);
         Assert.False(run.IsHalted);
         Assert.Equal(LoopRunStatus.Running, run.Status);
+    }
+
+    [Fact]
+    public async Task ResumeFromHalt_drives_the_run_when_its_work_item_cannot_be_moved()
+    {
+        using var h = new LoopEngineHarness();
+        var ai = new ScriptedExecutor(NodeType.AI);
+        h.Registry.Register(ai);
+        h.AddNode("ai", NodeType.AI);
+        h.SeedRun("ai");
+        await h.Engine.HaltRunAsync(h.RunId);
+        h.WorkItemsMock.Setup(m => m.TransitionAsync(
+                It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.Running,
+                It.IsAny<string?>(), It.IsAny<string?>(), h.RunId, It.IsAny<string?>()))
+            .ThrowsAsync(new HttpRequestException("unreachable"));
+
+        await h.Engine.ResumeFromHaltAsync(h.RunId, null);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(1, ai.Invocations);
     }
 
     [Fact]

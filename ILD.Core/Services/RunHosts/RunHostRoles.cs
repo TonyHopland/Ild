@@ -294,6 +294,13 @@ public interface IRunLeftovers
     Task<bool> DeleteLeftoverAsync(RunLeftover leftover, CancellationToken ct = default);
 }
 
+/// <summary>What a clean-up of the toolchain store removed, and what kept it from removing more.</summary>
+public sealed record StoreCleanUpOutcome(int Removed, long FreedBytes, IReadOnlyList<string> Problems)
+{
+    /// <summary>What was removed, as Settings → Tools names it, each once.</summary>
+    public IReadOnlyList<string> RemovedNames { get; init; } = [];
+}
+
 /// <summary>
 /// What the timer-driven sweep does to the pods or containers of a host that has them: look for what runs left behind, keep the agents ILD installed in
 /// the toolchain store, and put away chat containers that are idle. Only a host that runs runs in environments of its own has it, so it is registered
@@ -310,11 +317,20 @@ public interface IRunSweep
     /// <summary>Installs the agents ILD has into the agents' zone ahead of the first run or chat that needs them. Never throws.</summary>
     Task WarmAgentToolsAsync(CancellationToken ct = default);
 
-    /// <summary>Whether the sweep prunes the toolchain store: the host mounts one and pruning is not switched off.</summary>
+    /// <summary>Whether the sweep prunes the toolchain store: the host mounts one, and pruning is on.</summary>
     bool PrunesToolStore { get; }
 
     /// <summary>Removes what the toolchain store holds that nothing uses or has asked for lately, and the zones of repositories not in <paramref name="repositories"/>. Never throws.</summary>
     Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="PruneToolStoreAsync"/> on demand, with <paramref name="unused"/> as the unused period, also where pruning
+    /// is off.
+    /// </summary>
+    Task<StoreCleanUpOutcome> CleanUpToolStoreAsync(IReadOnlySet<Guid> repositories, TimeSpan unused, CancellationToken ct = default);
+
+    /// <summary>Removes the listed tools' replaced versions that nothing mounts any more, also with pruning off. Never throws unless cancelled.</summary>
+    Task RemoveRetiredToolsAsync(CancellationToken ct = default);
 
     /// <summary>Removes the chat container or pod when it has been idle for the timeout.</summary>
     Task ReapIdleChatAsync(CancellationToken ct = default);

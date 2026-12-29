@@ -50,6 +50,9 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>Every delete a client asked for, as <c>kind/name</c>, in order.</summary>
     public List<string> Deleted { get; } = [];
 
+    /// <summary>The containers deleted along with their anonymous volumes.</summary>
+    public List<string> DeletedWithVolumes { get; } = [];
+
     public List<FakeDockerExec> Execs { get; } = [];
 
     /// <summary>Every request, as <c>METHOD path</c>, in order.</summary>
@@ -81,6 +84,9 @@ internal sealed class FakeDockerApi : IAsyncDisposable
 
     /// <summary>What starting an exec answers before the raw stream: Docker's 101 (the default) or Podman's 200.</summary>
     public int HijackStatus { get; set; } = 101;
+
+    /// <summary>The status an exec start is refused with, before any stream, when set.</summary>
+    public int? ExecStartFailure { get; set; }
 
     /// <summary>What a container's <c>stats</c> answers; an empty object when null.</summary>
     public JsonNode? Stats { get; set; }
@@ -466,7 +472,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
                 ("GET", ["images", .. var image, "json"]) => ImageIds.TryGetValue(string.Join('/', image), out var imageId)
                     ? (200, new { Id = imageId })
                     : Failure(404, $"no such image: {string.Join('/', image)}"),
-                ("DELETE", ["containers", var name]) => DeleteContainer(name),
+                ("DELETE", ["containers", var name]) => DeleteContainer(name, request.Query),
                 ("POST", ["containers", var name, "exec"]) => CreateExec(name, request),
 
                 ("GET", ["exec", var id, "json"]) => InspectExec(id),
@@ -501,12 +507,8 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         return (201, new { Name = name });
     }
 
-    /// <summary>When set, deleting a volume fails with this status.</summary>
-    public int? VolumeDeleteStatus { get; set; }
-
     private (int, object?) DeleteVolume(string name)
     {
-        if (VolumeDeleteStatus is { } failing) return Failure(failing, "volume delete failed");
         if (!_volumes.ContainsKey(name)) return Failure(404, $"no such volume: {name}");
         if (_containers.Values.Any(c => c.Config["HostConfig"]?["Binds"]?.AsArray().Any(b => b!.GetValue<string>().StartsWith(name + ":", StringComparison.Ordinal)) == true))
             return Failure(409, $"volume {name} is in use");
@@ -639,10 +641,11 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         });
     }
 
-    private (int, object?) DeleteContainer(string name)
+    private (int, object?) DeleteContainer(string name, string query)
     {
         if (!_containers.Remove(name)) return Failure(404, $"no such container: {name}");
         Deleted.Add($"containers/{name}");
+        if (query.Split('&').Contains("v=true")) DeletedWithVolumes.Add(name);
         return (204, null);
     }
 
@@ -690,6 +693,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         if (exec is null)
         {
             await RespondAsync(network, 404, new { message = $"no such exec instance: {id}" });
+            return;
+        }
+
+        if (ExecStartFailure is { } failure)
+        {
+            await RespondAsync(network, failure, new { message = "the exec would not start" });
             return;
         }
 

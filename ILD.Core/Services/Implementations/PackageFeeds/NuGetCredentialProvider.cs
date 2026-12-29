@@ -21,6 +21,10 @@ public static class NuGetCredentialProvider
     // NuGet looks for nuget-plugin-* commands on PATH from this SDK on.
     private static readonly Version PathLookupSdk = new(9, 0, 200);
 
+    /// <summary>Whether NuGet of this SDK version finds the tool's command on <c>PATH</c>.</summary>
+    public static bool FoundOnPathBy(string sdkVersion)
+        => Version.TryParse(sdkVersion.Split('-')[0], out var version) && version >= PathLookupSdk;
+
     public const string MissingWarning =
         "NuGet restores won't be authenticated: the Azure Artifacts credential provider was not found. npm feeds are unaffected.";
 

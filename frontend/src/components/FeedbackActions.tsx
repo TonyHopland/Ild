@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { isShortcutEvent } from "../utils/keyboard";
+import { useNumberShortcuts } from "../hooks/useNumberShortcuts";
 import Icon from "./Icon";
+import ShortcutMark from "./ShortcutMark";
 import {
   answerStyleOf,
   answerToneOf,
@@ -223,31 +224,16 @@ export default function FeedbackActions({
   ];
 
   const answersRef = useRef<HTMLDivElement>(null);
-  const pressRef = useRef<(index: number) => void>(() => {});
-  pressRef.current = (index) => {
+  useNumberShortcuts(shortcuts, answersRef, (index) => {
     const name = order[index];
     if (name === undefined || busy || pending !== null || confirmingMerge) return;
     if (name === PR_MERGE) setConfirmingMerge(true);
     else answerFor(name)();
-  };
-  useEffect(() => {
-    if (!shortcuts) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!isShortcutEvent(e, answersRef.current) || !/^[1-9]$/.test(e.key)) return;
-      e.preventDefault();
-      pressRef.current(Number(e.key) - 1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts]);
+  });
 
   const hintOf = (name: string) => {
     const index = order.indexOf(name);
-    return shortcuts && index >= 0 && index < 9 ? (
-      <kbd className="feedback-shortcut-mark" aria-hidden="true">
-        {index + 1}
-      </kbd>
-    ) : null;
+    return shortcuts && index >= 0 && index < 9 ? <ShortcutMark index={index} /> : null;
   };
   const textOf = (name: string, label: string) => {
     const destination = destinationOf?.(name);

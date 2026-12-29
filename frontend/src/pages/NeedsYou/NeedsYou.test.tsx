@@ -1188,3 +1188,112 @@ describe("the note sent with a failed node's retry", () => {
     expect(undelivered()).not.toBeNull();
   });
 });
+
+describe("the number keys on a request", () => {
+  test("approve and open the confirmation of Reject, and never answer from its reason", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    const posts: string[] = [];
+    let answerReject: (response: Response) => void = () => {};
+    const first = {
+      ...mergeRequest("a", "2026-10-01T12:00:00Z"),
+      kind: "controlRun",
+      payload: { action: "pause" },
+    };
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        posts.push(call.path);
+        return new Promise<Response>((resolve) => {
+          if (call.path.endsWith("/reject")) answerReject = resolve;
+          else resolve(reply(409, { error: "Not yet.", request: { ...first, state: "pending" } }));
+        });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, [first, mergeRequest("b", "2026-10-01T11:00:00Z")])
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter initialEntries={["/needs-you?item=request:a"]}>
+        <NeedsYou />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    const card = await screen.findByTestId("request-card");
+
+    fireEvent.keyDown(window, { key: "1" });
+    await screen.findByText("Not yet.");
+    expect(posts).toEqual(["/api/v1/requests/a/approve"]);
+    fireEvent.keyDown(window, { key: "2" });
+    const reason = screen.getByLabelText<HTMLTextAreaElement>("Rejection reason (optional)");
+    const typeInReason = () => {
+      expect(document.activeElement).toBe(reason);
+      for (const key of ["1", "2", "j", "k"]) fireEvent.keyDown(reason, { key });
+      expect(screen.getByTestId("search").textContent).toBe("?item=request:a");
+    };
+    typeInReason();
+    expect(posts).toHaveLength(1);
+
+    const confirm = within(within(card).getByRole("dialog")).getByRole("button", {
+      name: "Reject",
+    });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(document.activeElement).toBe(reason);
+    expect(reason.readOnly).toBe(true);
+
+    await act(async () =>
+      answerReject(reply(409, { error: "Not yet.", request: { ...first, state: "pending" } })),
+    );
+    expect(reason.readOnly).toBe(false);
+    typeInReason();
+    expect(posts).toEqual(["/api/v1/requests/a/approve", "/api/v1/requests/a/reject"]);
+  });
+
+  test("asks before approving a merge, and sends it only once confirmed", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    const posts: string[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        posts.push(call.path);
+        return new Promise<Response>(() => {});
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, [mergeRequest("a", "2026-10-01T12:00:00Z")])
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    const card = await screen.findByTestId("request-card");
+    const confirmButton = () =>
+      within(within(card).getByRole("dialog", { name: "Confirm Approve" })).getByRole("button", {
+        name: "Approve",
+      });
+    const ask = () => {
+      fireEvent.keyDown(window, { key: "1" });
+      expect(document.activeElement).toBe(confirmButton());
+    };
+
+    ask();
+    for (const key of ["1", "2"]) fireEvent.keyDown(document.activeElement!, { key });
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(within(card).queryByRole("dialog")).toBeNull();
+    ask();
+    fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    ask();
+    fireEvent.keyDown(confirmButton(), { key: "Enter", repeat: true });
+    expect(posts).toEqual([]);
+
+    fireEvent.keyDown(confirmButton(), { key: "Enter" });
+    expect(within(card).queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(posts).toEqual(["/api/v1/requests/a/approve"]));
+  });
+});

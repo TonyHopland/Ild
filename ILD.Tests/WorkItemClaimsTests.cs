@@ -7,6 +7,7 @@ using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 
@@ -122,6 +123,20 @@ public sealed class WorkItemClaimsTests : IDisposable
         _client.Verify(c => c.HeartbeatAsync(Opts, It.Is<IReadOnlyList<RemoteHeldItem>>(h => h.Single() == new RemoteHeldItem(live.WorkItemId, 0)),
             It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
         _client.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_is_logged_as_lost_only_when_it_is_ended_for_it(bool ended)
+    {
+        var live = Seed(claimNumber: null);
+        Answers(live, RemoteClaimStates.Moved, RemoteWorkItemStatus.Done);
+        _engine.Setup(e => e.EndLostRunAsync(live.Id, WorkItemClaims.MovedOn, RemoteWorkItemStatus.Done)).ReturnsAsync(ended);
+
+        await _claims.ConfirmAsync(live.WorkItemId, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ended, _log.At(LogLevel.Information).Contains($"Run {live.Id} lost work item {live.WorkItemId} and is ended: {WorkItemClaims.MovedOn}"));
     }
 
     [Theory]

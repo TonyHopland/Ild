@@ -284,23 +284,18 @@ public sealed class RunReadLimitsTests
         protected override Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct) => Task.FromResult(false);
         protected override Task<bool> IsRunReadyAsync(Guid run, CancellationToken ct) => throw new NotSupportedException();
         protected override Task<Func<Task>> MakeRunAsync(RunEnvironmentRequest request, RunToolEnvironment? tools, CancellationToken ct) => throw new NotSupportedException();
-        protected override Task RemoveRunAsync(Guid run, CancellationToken ct) => Task.CompletedTask;
-        protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => throw new NotSupportedException();
-        protected override Task RemoveToolInstallerAsync(string name) => throw new NotSupportedException();
+        protected override Task<bool> RemoveRunAsync(Guid run, CancellationToken ct) => Task.FromResult(true);
+        protected override Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct) => throw new NotSupportedException();
         protected override Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct) => throw new NotSupportedException();
-        protected override Task RemoveSignInAsync(string name) => throw new NotSupportedException();
         protected override IChatEngine ChatEngine => throw new NotSupportedException();
-        protected override string ToolZoneName(RunToolMount zone) => throw new NotSupportedException();
-        protected override Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct) => throw new NotSupportedException();
         protected override IDirectRouteEngine DirectRouteEngine => throw new NotSupportedException();
         protected override Task<bool> IsRunningAsync(Guid owner, CancellationToken ct) => Task.FromResult(true);
         protected override Task<string> RunAddressAsync(Guid run, CancellationToken ct) => throw new NotSupportedException();
         protected override Task<SweepFacts> FindLeftoverFactsAsync(CancellationToken ct) => throw new NotSupportedException();
-        protected override Task<bool> DeleteRunAsync(Guid run, CancellationToken ct) => throw new NotSupportedException();
-        protected override Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct) => throw new NotSupportedException();
         protected override Task DeleteOpenRouteAsync(string name, CancellationToken ct) => throw new NotSupportedException();
         protected override bool IsOpenRoute(string location) => throw new NotSupportedException();
         protected override bool IsEngineFailure(Exception ex) => throw new NotSupportedException();
-        protected override bool UsesToolStore => false;
+        protected override ToolchainStoreSettings ToolchainSettings => new(Enabled: false, Refresh: null, MinReleaseAgeDays: 0, Unused: null);
+        protected override IToolchainStoreEngine ToolchainEngine => throw new NotSupportedException();
     }
 }

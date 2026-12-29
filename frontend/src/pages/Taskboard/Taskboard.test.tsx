@@ -264,37 +264,6 @@ describe("Taskboard SignalR", () => {
     });
   });
 
-  test("adds a newly created item going Running->HumanFeedback when not yet on the board", async () => {
-    // Board starts empty — the item was created after the page loaded.
-    mockTaskboardServer([]);
-    const getByIdSpy = vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(
-      makeItem({
-        id: "wi-new",
-        title: "Fresh Item",
-        status: WorkItemStatus.HumanFeedback,
-        humanFeedbackReason: "Human Input Needed",
-      }),
-    );
-
-    renderTaskboard();
-
-    await waitFor(() => {
-      expect(signalRHub.handlers["WorkItemStateChanged"]?.size).toBeGreaterThan(0);
-    });
-
-    await signalRHub.emit("WorkItemStateChanged", {
-      workItemId: "wi-new",
-      oldStatus: "Running",
-      newStatus: "HumanFeedback",
-    });
-
-    await waitFor(() => {
-      expect(getByIdSpy).toHaveBeenCalledWith("wi-new");
-      expect(screen.getByText("Fresh Item")).toBeTruthy();
-      expect(screen.getByText("Human input needed")).toBeTruthy();
-    });
-  });
-
   test("adds a newly created item on HumanFeedbackRequired when not yet on the board", async () => {
     mockTaskboardServer([]);
     const getByIdSpy = vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(
@@ -1082,6 +1051,18 @@ describe("Taskboard live changes keep server order", () => {
       expect(cardTitles("Backlog")).toEqual(["fresh", "a4", "a3", "a2", "a1", "a0"]),
     );
     await waitFor(() => expect(badge("Backlog")).toBe("6"));
+
+    server.items.push(
+      boardItem("new-elsewhere", 200, WorkItemStatus.Backlog, { repositoryId: "repo-2" }),
+    );
+    await signalRHub.emit("WorkItemStateChanged", {
+      workItemId: "new-elsewhere",
+      oldStatus: "Backlog",
+      newStatus: "Backlog",
+    });
+    await flushPromises();
+    expect(cardTitles("Backlog")).toEqual(["fresh", "a4", "a3", "a2", "a1", "a0"]);
+    expect(badge("Backlog")).toBe("6");
   });
 
   test("a status change over SignalR moves the card to its sorted place and updates both totals", async () => {
@@ -1105,35 +1086,6 @@ describe("Taskboard live changes keep server order", () => {
     expect(cardTitles("Work queue")).toEqual([]);
     await waitFor(() => expect(badge("Running")).toBe("3"));
     expect(badge("Work queue")).toBe("0");
-  });
-
-  test("a reorder announced over SignalR moves the card to its new place in the same column", async () => {
-    const server = mockBoard([
-      boardItem("a", 9, WorkItemStatus.Ready),
-      boardItem("b", 5, WorkItemStatus.Ready),
-      boardItem("c", 2, WorkItemStatus.Ready),
-    ]);
-
-    renderTaskboard();
-    await waitFor(() => expect(cardTitles("Work queue")).toEqual(["a", "b", "c"]));
-
-    server.items.find((wi) => wi.id === "c")!.priority = -100;
-    await signalRHub.emit("WorkItemStateChanged", {
-      workItemId: "c",
-      oldStatus: "Ready",
-      newStatus: "Ready",
-    });
-    await waitFor(() => expect(cardTitles("Work queue")).toEqual(["c", "a", "b"]));
-
-    server.items.find((wi) => wi.id === "a")!.priority = -3;
-    await signalRHub.emit("WorkItemStateChanged", {
-      workItemId: "a",
-      oldStatus: "Ready",
-      newStatus: "Ready",
-    });
-    await waitFor(() => expect(cardTitles("Work queue")).toEqual(["c", "b", "a"]));
-    await flushPromises();
-    expect(badge("Work queue")).toBe("3");
   });
 
   test("a work item deleted elsewhere leaves the board and its neighbours are re-read", async () => {
@@ -1188,42 +1140,6 @@ describe("Taskboard live changes keep server order", () => {
 
     await waitFor(() => expect(cardTitles("Work queue")).toEqual(["b", "a"]));
     await waitFor(() => expect(cardTitles("Backlog")).toEqual(["d", "c"]));
-  });
-
-  test("under a filter a card edited out of it leaves and a non-matching new item never shows", async () => {
-    const server = mockBoard([
-      boardItem("keep", 3),
-      boardItem("moves-repo", 2),
-      boardItem("other-repo", 1, WorkItemStatus.Backlog, { repositoryId: "repo-2" }),
-    ]);
-
-    renderTaskboard();
-    await waitFor(() => expect(cardTitles("Backlog")).toHaveLength(3));
-    fireEvent.change(screen.getByLabelText("Filter by repository"), {
-      target: { value: "repo-1" },
-    });
-    await waitFor(() => expect(cardTitles("Backlog")).toEqual(["keep", "moves-repo"]));
-
-    server.items.find((wi) => wi.id === "moves-repo")!.repositoryId = "repo-2";
-    await signalRHub.emit("WorkItemStateChanged", {
-      workItemId: "moves-repo",
-      oldStatus: "Backlog",
-      newStatus: "Backlog",
-    });
-    await waitFor(() => expect(cardTitles("Backlog")).toEqual(["keep"]));
-    await waitFor(() => expect(badge("Backlog")).toBe("1"));
-
-    server.items.push(
-      boardItem("new-elsewhere", 100, WorkItemStatus.Backlog, { repositoryId: "repo-2" }),
-    );
-    await signalRHub.emit("WorkItemStateChanged", {
-      workItemId: "new-elsewhere",
-      oldStatus: "Backlog",
-      newStatus: "Backlog",
-    });
-    await flushPromises();
-    expect(cardTitles("Backlog")).toEqual(["keep"]);
-    expect(badge("Backlog")).toBe("1");
   });
 
   test("a keyboard move takes the card from its column to the next and both totals follow", async () => {

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **List tools in Settings → Tools for every run and chat, and see there what ILD installs itself.**
+- **Free space in the toolchain store with Clean up now in Settings → Tools.**
 - **A Ready item says when it waits for a free slot, and how many slots wait for you.**
 - **A preview service can have a fixed address: give it a `hostname` in `ild.config.json`.**
 - **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**
@@ -36,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **ILD now downloads Microsoft's NuGet credential provider itself; a whitelist has to allow `api.nuget.org`.**
+- **On Needs you, the number keys also answer a request, with the numbers on its buttons.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**
 - **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**
 - **A work item's Overview always shows its branch, under Base branch, also before its first run.**
@@ -77,6 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A check no longer fails when a temporary file disappears just before it starts.**
+- **A request to create a work item shows its base branch when not the default, and its branch name.**
+- **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
+- **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
+- **A resumed run no longer hangs when the WorkItem Server stops answering just as it starts.**
 - **`DO_NOT_TRACK` now reaches the agents in runs, chats and sign-ins, and blanking it turns it off.**
 - **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
@@ -126,6 +135,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
+- **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
+- **The runner image's `RUNNER_WITH_CHROME` build argument is now `RUNNER_WITH_BROWSER_LIBS`.**
 - **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.

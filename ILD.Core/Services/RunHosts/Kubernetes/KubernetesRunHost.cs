@@ -16,7 +16,7 @@ namespace ILD.Core.Services.RunHosts.Kubernetes;
 /// The run host that puts each loop run in a pod of its own, with a volume of its own. The run's ConfigMap owns the pod,
 /// the volume claim and the network policy. A run is taken down pod first: the policies go only once the pod is gone.
 /// </summary>
-public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine
+public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IToolchainStoreEngine
 {
     public const string RunLeftoverKind = "kubernetes-run";
 
@@ -79,8 +79,6 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     public override bool HostsChats => true;
 
-    protected override bool UsesToolStore => _options.UsesToolStore;
-
     protected override string IldUrl => RunFacingUrl(_options.IldUrl);
 
     protected override int EgressProxyPort => _options.EgressProxyPort;
@@ -119,19 +117,13 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         Task UndoAsync() => madeOwner ? DeleteOwnerQuietlyAsync(owner) : Task.CompletedTask;
     }
 
-    protected override async Task RemoveRunAsync(Guid run, CancellationToken ct)
-    {
-        _podAddresses.TryRemove(run, out _);
-        if (!await TearDownRunAsync(run, ct))
-            Logger?.LogWarning("The pod of run {Run} is still there; its NetworkPolicies stay until it is gone and the next sweep tries again", run);
-    }
-
     /// <summary>
     /// Takes a run's objects down in the one order that never leaves a pod without its policy: the pod first, and only once it is
     /// gone the owner, the policies and the claim. False, with the policies left in place, when the pod cannot be removed.
     /// </summary>
-    private async Task<bool> TearDownRunAsync(Guid owner, CancellationToken ct)
+    protected override async Task<bool> RemoveRunAsync(Guid owner, CancellationToken ct)
     {
+        _podAddresses.TryRemove(owner, out _);
         var name = RunNames.Run(owner);
         if (!await RemovePodAsync(name, ct)) return false;
         var options = new V1DeleteOptions { PropagationPolicy = "Background" };
@@ -303,7 +295,11 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     private async Task DeleteOwnerQuietlyAsync(Guid owner)
     {
-        try { await RemoveRunAsync(owner, CancellationToken.None); }
+        try
+        {
+            if (!await RemoveRunAsync(owner, CancellationToken.None))
+                LogStillThere($"run {owner:N}");
+        }
         catch (Exception ex) { Logger?.LogWarning(ex, "Could not remove the objects of run {Run} after its pod failed to start; the next sweep removes them", owner); }
     }
 
@@ -354,17 +350,16 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     // -- Toolchains --------------------------------------------------------------
 
-    protected override string ToolZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
+    protected override ToolchainStoreSettings ToolchainSettings
+        => new(_options.UsesToolStore, _options.ToolchainsRefresh, _options.ToolchainsMinReleaseAgeDays, _options.ToolchainsUnused);
 
-    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
+    protected override IToolchainStoreEngine ToolchainEngine => this;
 
-    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
+    string IToolchainStoreEngine.ZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
 
-    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
-
-    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.ZonesInUseAsync(RunToolZone zone, CancellationToken ct)
     {
-        const string zones = "repo-tools/";
+        var zones = new RunToolMount(zone).SubPath[..^Guid.Empty.ToString("N").Length];
         var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
         return pods.Items
             .SelectMany(p => p.Spec?.Containers ?? [])
@@ -376,11 +371,11 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             .ToHashSet();
     }
 
-    // The repositories' zones are folders of one claim: one installer mounts them all, only to remove those of repositories ILD no longer has and list the rest.
-    protected override bool RepositoryZonesAreOneMount => true;
+    // Zones are folders of one claim: one installer mounts all of a kind, only to remove the ones nothing wants and list the rest.
+    bool IToolchainStoreEngine.ZonesAreOneMount => true;
 
     // Every pod ILD made in the namespace, whichever ILD's: the claim is shared, so another ILD's runs name paths in it as well.
-    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    async Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct)
     {
         var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
         return RunToolStore.ActivePaths(pods.Items
@@ -390,22 +385,13 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             .Select(e => $"{e.Name}={e.Value}"));
     }
 
-    protected override async Task StartToolInstallerAsync(string name, Guid installer, ToolInstaller toolInstaller, CancellationToken ct)
+    async Task IToolchainStoreEngine.StartInstallerAsync(string name, Guid installer, ToolInstaller toolInstaller, CancellationToken ct)
     {
         // The policy first, so the pod never runs a moment without it.
         await _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.ToolsPolicy(installer), _namespace, cancellationToken: ct);
         await _client.CoreV1.CreateNamespacedPodAsync(
             _manifests.ToolsInstaller(installer, toolInstaller.Writable, toolInstaller.ReadOnly, toolInstaller.Environment, await IldAddressAsync(ct)), _namespace, cancellationToken: ct);
         await WaitReadyAsync(name, "the toolchain installer", ct);
-    }
-
-    protected override async Task RemoveToolInstallerAsync(string name)
-    {
-        // The policy only after the pod is gone; one the pod outlives stays for the sweep, which tries again.
-        if (await RemovePodAsync(name, CancellationToken.None))
-            await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(name, _namespace, cancellationToken: CancellationToken.None));
-        else
-            Logger?.LogWarning("The installer pod {Name} is still there; its NetworkPolicy stays until it is gone and the next sweep tries again", name);
     }
 
     // -- Provider sign-in --------------------------------------------------------
@@ -420,21 +406,6 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         await _client.CoreV1.CreateNamespacedPodAsync(
             _manifests.SignIn(name, id, SignInHome, tools?.For(SignInHome) ?? [], tools?.Zones ?? [], ildAddress), _namespace, cancellationToken: ct);
         await WaitReadyAsync(name, "the provider sign-in", ct);
-    }
-
-    protected override async Task RemoveSignInAsync(string name)
-    {
-        try
-        {
-            if (await RemovePodAsync(name, CancellationToken.None))
-                await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(name, _namespace, cancellationToken: CancellationToken.None));
-            else
-                Logger?.LogWarning("The sign-in pod {Name} is still there; its NetworkPolicy stays until it is gone and the next sweep tries again", name);
-        }
-        catch (Exception ex) when (ex is HttpOperationException or HttpRequestException)
-        {
-            Logger?.LogWarning(ex, "Could not remove the sign-in pod {Name}; the next sweep removes it", name);
-        }
     }
 
     // -- Preview -----------------------------------------------------------------
@@ -593,7 +564,10 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             // A new pod starts with no direct route, whatever the one before it had.
             await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(RunNames.OpenPolicy(ChatPodName), _namespace, cancellationToken: ct));
             await CreateIfMissingAsync(() => _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.ChatPolicy(), _namespace, cancellationToken: ct));
-            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(_manifests.ChatPod(_chatIldAddress, NameServer()), _namespace, cancellationToken: ct));
+            var tools = (await ChatUserToolsAsync(ct)).Present;
+            var pod = _manifests.ChatPod(_chatIldAddress, NameServer(), [.. tools.Select(t => t.Mount)]);
+            pod.Metadata.Annotations[ChatUserToolsKey] = ChatUserToolsStamp(tools);
+            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(pod, _namespace, cancellationToken: ct));
         }
         await WaitReadyAsync(ChatPodName, "the chats", ct);
     }
@@ -656,9 +630,9 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         {
             try
             {
-                // A sign-in or installer pod has a policy of its own, deleted only once the pod is gone.
-                if (await RemovePodAsync(name, ct) && name != ChatPodName)
-                    await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(name, _namespace, cancellationToken: ct));
+                // The chat pod's policy stays for the pod the next chat makes.
+                if (name == ChatPodName) await RemovePodAsync(name, ct);
+                else await RemoveSideEnvironmentAsync(name, ct);
             }
             catch (Exception ex) when (ex is HttpOperationException or HttpRequestException or OperationCanceledException)
             {
@@ -673,6 +647,14 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     Task IChatEngine.RemoveAsync(CancellationToken ct)
         => IgnoreNotFoundAsync(() => _client.CoreV1.DeleteNamespacedPodAsync(ChatPodName, _namespace, new V1DeleteOptions { GracePeriodSeconds = 0 }, cancellationToken: ct));
+
+    async Task<bool> IChatEngine.IsOutdatedAsync(CancellationToken ct)
+    {
+        if (!_options.UsesToolStore || await ChatPodStateAsync(ct) is not { } pod || pod.Metadata.DeletionTimestamp is not null) return false;
+        if (await ChatUserToolsAsync(ct) is not { Certain: true, Present: var tools }) return false;
+        var mounted = pod.Metadata.Annotations is { } annotations && annotations.TryGetValue(ChatUserToolsKey, out var stored) ? stored : "";
+        return mounted != ChatUserToolsStamp(tools);
+    }
 
     private Task<V1Pod?> ChatPodStateAsync(CancellationToken ct) => ReadPodOrNullAsync(ChatPodName, ct);
 
@@ -778,7 +760,7 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     }
 
     // The pod first, and its policy only once it is gone.
-    protected override async Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
+    protected override async Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct)
     {
         if (!await RemovePodAsync(name, ct)) return false;
         await IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(name, _namespace, cancellationToken: ct));
@@ -787,17 +769,6 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     protected override Task DeleteOpenRouteAsync(string name, CancellationToken ct)
         => IgnoreNotFoundAsync(() => _client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(name, _namespace, cancellationToken: ct));
-
-    protected override async Task<bool> DeleteRunAsync(Guid run, CancellationToken ct)
-    {
-        if (!await TearDownRunAsync(run, ct))
-        {
-            Logger?.LogWarning("The pod of run {Run} is still there; its NetworkPolicies stay until it is gone and the next sweep tries again", run);
-            return false;
-        }
-        _podAddresses.TryRemove(run, out _);
-        return true;
-    }
 
     /// <summary>
     /// Warns when the namespace has no default-deny NetworkPolicy for ILD's pods: a pod without its own policy, or one started before

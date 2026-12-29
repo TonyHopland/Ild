@@ -192,7 +192,7 @@ public class IsolatedRunHostTests
 
         await terminal.DisposeAsync();
 
-        Assert.Equal([name], host.SignInsRemoved);
+        Assert.Equal([name], host.HelpersRemoved);
         Assert.Empty(host.Open);
     }
 
@@ -206,7 +206,7 @@ public class IsolatedRunHostTests
             () => host.OpenSignInAsync(agent: null, "claude", [], 80, 24, Ct));
 
         Assert.Equal("the runner image is not on this machine", failure.Message);
-        Assert.Equal(host.SignInsStarted, host.SignInsRemoved);
+        Assert.Equal(host.SignInsStarted, host.HelpersRemoved);
         Assert.Empty(host.Open);
         Assert.Empty(host.Execs);
     }
@@ -268,7 +268,7 @@ public class IsolatedRunHostTests
 
         await host.DeleteAsync(new RunEnvironment(run, RunPaths.WorkingDirectory(run)), Ct);
 
-        Assert.Equal([run], host.Removed);
+        Assert.Equal([run], host.RunsRemoved);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public class IsolatedRunHostTests
             Assert.Equal("could not make the run's home in its pod: read-only file system", failure.Message);
             Assert.Equal([run], host.Made);
             Assert.Equal([run], host.Undone);
-            Assert.Empty(host.Removed);
+            Assert.Empty(host.RunsRemoved);
         }
         finally
         {
@@ -332,7 +332,7 @@ public class IsolatedRunHostTests
 
         await host.DeleteAsync(new RunEnvironment(run, RunPaths.WorkingDirectory(run)), Ct);
 
-        Assert.Equal([run], host.Removed);
+        Assert.Equal([run], host.RunsRemoved);
         Assert.Empty(host.Execs);
     }
 

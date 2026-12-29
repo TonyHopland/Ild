@@ -34,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -331,6 +331,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>The declared forwards, read when a command or terminal starts in a run or chat; null runs with none.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<RunForward>>>? Forwards { get; init; }
 
+    /// <inheritdoc cref="ExecRunHostServices.InstalledUserTools"/>
+    public Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? InstalledUserTools { get; init; }
+
+    /// <inheritdoc cref="ExecRunHostServices.RetiredUserTools"/>
+    public IRetiredInstalls? RetiredUserTools { get; init; }
+
+    /// <inheritdoc cref="ExecRunHostServices.StoreHoldings"/>
+    public IStoreHoldings? StoreHoldings { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
 
@@ -524,7 +533,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     /// <summary>
     /// Bring back a run's pod or container when <paramref name="failure"/>, met starting a command in it, shows that it stopped or
-    /// ended: with all it held, so the command is tried once more. False when that is not what happened, and the failure stands.
+    /// ended: with all it held. True when the command is to be tried once more, false when the failure stands. A container host says
+    /// true when it started the container, or when the running one refused the command, which then never ran. Kubernetes says true
+    /// for any ready pod, without knowing whether the command ran.
     /// </summary>
     protected abstract Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct);
 
@@ -597,7 +608,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         if (await IsRunReadyAsync(owner, ct) && await IsPreparedAsync(owner, ct)) return (environment, RunCheckout.Kept);
 
         using var making = BeingMade(owner);
-        var tools = await ToolsForAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, ct, agentsZoneAlways: true);
+        var tools = await Toolchains.EnvironmentAsync($"Run {owner}", RunToolDetector.Resolve(request.BasePath), Agents(), request.RepositoryId, agentsZoneAlways: true, ct);
         await RememberEndingAsync(owner, ct);
         var undo = await MakeRunAsync(request, tools, ct);
         try
@@ -677,7 +688,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     {
         await SyncPreviewDataBackAsync(environment, ct);
         var request = await ReadRunRequestAsync(environment.OwnerId, ct);
-        await RemoveRunAsync(environment.OwnerId, ct);
+        if (!await RemoveRunAsync(environment.OwnerId, ct))
+            LogStillThere($"run {environment.OwnerId:N}");
         await DropCheckpointAsync(environment.OwnerId, request, ct);
         ForgetAddedAgents(environment.OwnerId);
         _terminations.TryRemove(environment.OwnerId, out _);
@@ -693,8 +705,32 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <returns>What removes, without throwing, what this call made, for a run that cannot be made ready to work in.</returns>
     protected abstract Task<Func<Task>> MakeRunAsync(RunEnvironmentRequest request, RunToolEnvironment? tools, CancellationToken ct);
 
-    /// <summary>Remove the run's pod or container and everything that was made for it.</summary>
-    protected abstract Task RemoveRunAsync(Guid run, CancellationToken ct);
+    /// <summary>Remove the run's pod or container and everything that was made for it; false when the pod is still there.</summary>
+    protected abstract Task<bool> RemoveRunAsync(Guid run, CancellationToken ct);
+
+    /// <summary>
+    /// Remove a sign-in's or an installer's pod or container and what was made for it, whether or not it started; false when the
+    /// pod is still there.
+    /// </summary>
+    protected abstract Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct);
+
+    private async Task<bool> RemoveOrLeaveToSweepAsync(string what, Func<Task<bool>> remove, CancellationToken ct = default)
+    {
+        try
+        {
+            if (await remove()) return true;
+            LogStillThere(what);
+        }
+        // A request that timed out throws as a cancellation does, though nobody asked for one.
+        catch (Exception ex) when (IsEngineFailure(ex) || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            Logger?.LogWarning(ex, "Could not remove {What} from the {Noun} host; the next sweep tries again", what, Noun);
+        }
+        return false;
+    }
+
+    protected void LogStillThere(string what)
+        => Logger?.LogWarning("The {Noun} of {What} is still there; what was made for it stays until it is gone and the next sweep tries again", Noun, what);
 
     // The run's home, with the .local/bin npm install -g writes to. When the run's Node has corepack, its shims go there
     // too, so pnpm and yarn are the versions a project's packageManager pins. A Node without corepack is no failure.
@@ -703,364 +739,70 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         if command -v corepack >/dev/null 2>&1; then corepack enable --install-directory "$1/.local/bin" >/dev/null 2>&1 || true; fi
         """;
 
-    /// <summary>What a toolchain installer mounts and runs with: one zone writable, the toolchains read-only when it needs them, and its environment.</summary>
-    protected sealed record ToolInstaller(RunToolMount Writable, RunToolMount? ReadOnly, IReadOnlyList<string> Environment);
+    // -- Toolchains --------------------------------------------------------------
+
+    /// <summary>The toolchain store's settings, as this host's own settings give them.</summary>
+    protected abstract ToolchainStoreSettings ToolchainSettings { get; }
+
+    /// <summary>What the host does for the toolchain store.</summary>
+    protected abstract IToolchainStoreEngine ToolchainEngine { get; }
+
+    private ToolchainStore? _toolchains;
+
+    private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools, StoreHoldings))!;
 
     /// <summary>
-    /// Run <paramref name="work"/> in a short-lived installer of the runner image that mounts only what
-    /// <paramref name="installer"/> names, with the network the host gives it, and remove it afterwards. The installer's id
-    /// is what <see cref="ExecAsync"/> takes.
+    /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
+    /// <paramref name="installer"/> names, with the network the host gives it, and remove it afterwards.
     /// </summary>
-    private async Task<T> WithToolInstallerAsync<T>(ToolInstaller installer, Func<Guid, Task<T>> work, CancellationToken ct)
+    private async Task<RunHostOutput> RunInInstallerAsync(ToolInstaller installer, IReadOnlyList<string> command, Stream stdin, CancellationToken ct)
     {
         var id = Guid.NewGuid();
         var name = RunNames.Installer(id);
         _execNames[id] = name;
         try
         {
-            await StartToolInstallerAsync(name, id, installer, ct);
-            return await work(id);
+            await ToolchainEngine.StartInstallerAsync(name, id, installer, ct);
+            return await ExecAsync(id, command, stdin, null, ct, keepStderrEnd: installer.KeepsEndOfLog);
         }
         finally
         {
             _execNames.TryRemove(id, out _);
-            await RemoveToolInstallerAsync(name);
+            await RemoveOrLeaveToSweepAsync(name, () => RemoveSideEnvironmentAsync(name, CancellationToken.None));
         }
     }
-
-    /// <summary>
-    /// Make the installer's pod or container under <paramref name="name"/> and wait until it runs: only what
-    /// <paramref name="installer"/> names mounted, and a network that reaches only ILD. It carries no run label, so the sweep never takes it for a run's.
-    /// </summary>
-    protected abstract Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct);
-
-    /// <summary>Remove the installer and what was made for it, whether or not it started. What cannot be removed is left to the sweep.</summary>
-    protected abstract Task RemoveToolInstallerAsync(string name);
-
-    /// <summary>Make the zone's storage exist before its installer mounts it (a volume on a container engine).</summary>
-    protected virtual Task PrepareToolZoneAsync(RunToolMount zone, CancellationToken ct) => Task.CompletedTask;
-
-    /// <summary>Where the zone is kept, for the log.</summary>
-    protected abstract string ToolZoneName(RunToolMount zone);
-
-    private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
-
-    /// <summary>How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
-    protected virtual TimeSpan? ToolRefresh => null;
-
-    /// <summary>Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</summary>
-    protected virtual int ToolMinReleaseAgeDays => 0;
-
-    /// <summary>How long anything in the store may go unasked for before it is pruned; null when the store is never pruned (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
-    protected virtual TimeSpan? ToolUnused => null;
-
-    // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
-    // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
-    private TimeSpan ToolZoneLife => ToolRefresh is { } refresh && refresh < TimeSpan.FromDays(1) ? refresh : TimeSpan.FromDays(1);
-
-    private bool Known(string key, out RunToolEnvironment environment)
-    {
-        environment = null!;
-        if (!_toolZones.TryGetValue(key, out var entry) || Time.GetUtcNow() - entry.At >= ToolZoneLife) return false;
-        environment = entry.Environment;
-        return true;
-    }
-    private readonly SemaphoreSlim _toolsGate = new(1, 1);
-
-    /// <summary>
-    /// What a run or chat gets from the store (docs/adr/0035-run-toolchains.md), each zone installed first when it lacks
-    /// what is asked: the agents and their Node in the agents' zone, the plan's core tools in the shared toolchain zone,
-    /// and every other tool of the plan in the zone of <paramref name="repositoryId"/> alone. With no repository (a chat),
-    /// those other tools are not installed. With <paramref name="agentsZoneAlways"/> the agents' zone is there even with no agent,
-    /// so that one installed later can be added to what mounts it.
-    /// </summary>
-    private async Task<RunToolEnvironment> ToolZonesAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, bool agentsZoneAlways, CancellationToken ct)
-    {
-        RunToolEnvironment? agentZone = null, toolchainZone = null, repositoryZone = null;
-        if (agents.Count > 0)
-            agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.Arguments([], agents), true, null, ct);
-        else if (agentsZoneAlways)
-        {
-            try
-            {
-                agentZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [RunToolStore.AgentNodeArgument], true, null, ct);
-            }
-            // A run that needs no agent must still start.
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "{Owner} is made without the agents' zone of the toolchain store, so an agent installed later cannot be added to it", label);
-            }
-        }
-
-        var core = plan.Toolchains;
-        if (core.Count > 0)
-            toolchainZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.Arguments(core, []), true, null, ct);
-
-        var others = plan.RepositoryTools;
-        if (others.Count > 0)
-        {
-            if (repositoryId is not { } repository)
-                Logger?.LogInformation("{Owner} names {Tools}, which only a run's repository holds; it does not get them", label, string.Join(", ", others));
-            else
-                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts, toolchainZone?.Installed),
-                    RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
-        }
-
-        return RunToolEnvironment.Merge(agentZone, toolchainZone, repositoryZone);
-    }
-
-    /// <summary>Whether runs and chats mount the toolchain store; where they do not, they have only what the runner image has.</summary>
-    protected abstract bool UsesToolStore { get; }
 
     /// <summary>The agent CLIs a run gets: those ILD has installed, at their versions. Replaced in tests.</summary>
     internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot());
 
-    /// <summary>
-    /// What the commands of a run or chat get from the toolchain store for <paramref name="plan"/>, with the agents ILD has
-    /// installed, each zone installed into first when it lacks them; null when there is no store. <paramref name="repositoryId"/>
-    /// is the run's repository, null for a chat.
-    /// </summary>
-    private Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, Guid? repositoryId, CancellationToken ct)
-        => ToolsForAsync(label, plan, Agents(), repositoryId, ct);
+    /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
+    public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
-    private async Task<RunToolEnvironment?> ToolsForAsync(string label, RunToolPlan plan, IReadOnlyList<RunAgent> agents, Guid? repositoryId, CancellationToken ct, bool agentsZoneAlways = false)
-        => UsesToolStore ? await ToolZonesAsync(label, plan, agents, repositoryId, agentsZoneAlways, ct) : null;
+    /// <summary>Whether the sweep prunes the store: runs use it and pruning is on.</summary>
+    public bool PrunesToolStore => Toolchains.Prunes;
 
-    private string? _agentsNotWarmed;
+    /// <inheritdoc/>
+    public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
+        => Toolchains.PruneAsync(repositories, HostToolPaths, ct);
 
-    /// <summary>
-    /// Installs the agents ILD has into the agents' zone ahead of the first run or chat that needs them, which otherwise waits
-    /// for it. Cheap when the zone already holds them. A set that failed is not tried again until it changes: the run that
-    /// needs it reports the failure. Never throws.
-    /// </summary>
-    public async Task WarmAgentToolsAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            IReadOnlyList<RunAgent> agents = UsesToolStore ? Agents() : [];
-            if (agents.Count == 0) return;
-            var arguments = RunToolStore.Arguments([], agents);
-            var wanted = string.Join('\n', arguments);
-            if (wanted == _agentsNotWarmed) return;
-            try
-            {
-                await ToolZoneAsync("ILD", new RunToolMount(RunToolZone.Agents), RunToolStore.Root, arguments, true, null, ct);
-                _agentsNotWarmed = null;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                _agentsNotWarmed = wanted;
-                Logger?.LogWarning(ex, "Could not install the agents into the toolchain store ahead of time; the first run or chat that needs them tries again");
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Logger?.LogWarning(ex, "Could not read which agents ILD has installed");
-        }
-    }
+    /// <inheritdoc/>
+    public Task<StoreCleanUpOutcome> CleanUpToolStoreAsync(IReadOnlySet<Guid> repositories, TimeSpan unused, CancellationToken ct = default)
+        => Toolchains.CleanUpAsync(unused, repositories, HostToolPaths, ct);
 
-    private async Task<RunToolEnvironment> ToolZoneAsync(
-        string label, RunToolMount zone, string root, IReadOnlyList<string> arguments, bool ignoreScripts, RunToolEnvironment? toolchains, CancellationToken ct)
-    {
-        var key = string.Join('\n', [zone.Zone.ToString(), zone.RepositoryId.ToString("N"), root, .. arguments]);
-        if (Known(key, out var known)) return known;
+    // The store paths in use that no environment of the engine's need name.
+    private IEnumerable<string> HostToolPaths() => ChatPathsInUse().Concat(AddedAgentPaths());
 
-        await _toolsGate.WaitAsync(ct);
-        try
-        {
-            if (Known(key, out known)) return known;
-            await PrepareToolZoneAsync(zone, ct);
-            if (toolchains is not null) await PrepareToolZoneAsync(new RunToolMount(RunToolZone.Toolchains), ct);
+    /// <inheritdoc/>
+    public Task RemoveRetiredToolsAsync(CancellationToken ct = default) => Toolchains.RemoveRetiredInstallsAsync(ct);
 
-            Logger?.LogInformation("{Owner} gets {Arguments} from the {Zone} zone of the toolchain store, {Name}",
-                label, string.Join(", ", arguments), zone.Zone, ToolZoneName(zone));
-            var scope = InstallerScope(zone);
-            var installer = new ToolInstaller(
-                zone,
-                toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, ToolRefresh, ToolMinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
-            Refusals?.Begin(scope);
-            RunToolEnvironment environment;
-            try
-            {
-                environment = await WithToolInstallerAsync(installer, id => InstallToolsAsync(id, arguments, root, scope, ct), ct);
-            }
-            finally
-            {
-                Refusals?.End(scope);
-            }
-            environment = environment with { Mounts = [zone] };
-            Logger?.LogInformation("{Owner} has {Installed}", label, string.Join(", ", environment.Installed));
-            _toolZones[key] = (environment, Time.GetUtcNow());
-            return environment;
-        }
-        finally
-        {
-            _toolsGate.Release();
-        }
-    }
+    bool IUserToolHost.Enabled => ToolchainSettings.Enabled;
 
-    /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
-    private async Task<RunToolEnvironment> InstallToolsAsync(Guid installer, IReadOnlyList<string> arguments, string root, string scope, CancellationToken ct)
-    {
-        // The script goes in on stdin, read whole before it runs: as an argument it would be part of the exec's URL on
-        // Kubernetes, which a long script makes too long for the API server (414).
-        using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.InstallScript));
-        var result = await ExecAsync(installer, [.. ScriptFromStdin, .. arguments], script, null, ct);
-        if (!result.Success)
-        {
-            var tail = string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15));
-            var refused = Refusals?.Refused(scope) ?? [];
-            throw new InvalidOperationException($"could not install the run's toolchains ({string.Join(", ", arguments)}) in the toolchain store: {tail}"
-                + (refused.Count == 0 ? "" : $"\nthe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network"));
-        }
-        LogInstallerNotes(result.StdErr);
-        foreach (var (spec, from, to) in RunToolStore.ParseRefreshed(result.StdOut))
-            Logger?.LogInformation("The toolchain store moved {Spec} from {From} to {To}; runs already started keep {From}", spec, from, to, from);
-        return RunToolStore.Parse(result.StdOut, root);
-    }
+    TimeSpan? IUserToolHost.Refresh => ToolchainSettings.Refresh;
 
-    // What the script says on stderr about itself ("ild: …": a check that could not be made, a prune that waits) is for the log.
-    private void LogInstallerNotes(string stderr)
-    {
-        foreach (var line in stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (line.StartsWith("ild: ", StringComparison.Ordinal))
-                Logger?.LogWarning("Toolchain store: {Note}", line[5..]);
-    }
+    Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => Toolchains.InstallUserToolAsync(request, ct);
 
-    // -- Pruning the store -------------------------------------------------------
-
-    /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
-    public bool PrunesToolStore => UsesToolStore && ToolUnused is not null;
-
-    /// <summary>The store paths in the environment of every run, chat, sign-in and installer of any ILD on this engine or namespace: what pruning must leave. Throws when the host cannot list them.</summary>
-    protected abstract Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct);
-
-    /// <summary>Whether every repository's zone is a folder of one claim, which one installer can mount whole (Kubernetes), rather than a volume each.</summary>
-    protected virtual bool RepositoryZonesAreOneMount => false;
-
-    /// <summary>The repositories that have a zone of their own, where each is a volume of its own.</summary>
-    protected virtual Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
-
-    /// <summary>The repositories whose zone a container or pod mounts now, of any ILD: their zones are not removed, whatever this ILD's repositories are. Throws when the host cannot list them.</summary>
-    protected virtual Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
-
-    /// <summary>Delete the emptied zone of a repository ILD no longer has; one a container still mounts is left.</summary>
-    protected virtual Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct) => Task.CompletedTask;
-
-    /// <summary>
-    /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
-    /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
-    /// that mounts only it. Nothing is pruned when the paths in use cannot be listed. Never throws.
-    /// </summary>
-    public async Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
-    {
-        if (!PrunesToolStore) return;
-        IReadOnlyList<string> keep;
-        try
-        {
-            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse(), .. AddedAgentPaths()];
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            Logger?.LogWarning(ex, "Could not list what runs use of the toolchain store, so it is not pruned now");
-            return;
-        }
-
-        var days = (int)Math.Ceiling(ToolUnused!.Value.TotalDays);
-        var removed = new List<RunToolStore.Pruned>();
-        async Task<RunToolStore.PruneOutput?> PruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
-        {
-            try
-            {
-                var output = await PruneZoneAsync(zone, root, arguments, keep, ct);
-                removed.AddRange(output.Removed);
-                return output;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, ToolZoneName(zone));
-                return null;
-            }
-        }
-
-        await PruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
-        await PruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
-
-        // A repository ILD has, or whose zone a container or pod mounts, is never an orphan; where that cannot be told, no zone is removed.
-        IReadOnlySet<Guid> live;
-        try
-        {
-            live = new HashSet<Guid>(repositories.Concat(await RepositoriesInUseAsync(ct)));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            Logger?.LogWarning(ex, "Could not list the repositories' zones that runs mount; the repositories' zones of the toolchain store are not pruned now");
-            return;
-        }
-
-        IReadOnlyList<Guid> zones;
-        if (RepositoryZonesAreOneMount)
-        {
-            // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
-            var all = await PruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, live));
-            zones = all?.Present ?? [];
-        }
-        else
-        {
-            try
-            {
-                zones = await ListRepositoryZonesAsync(ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                Logger?.LogWarning(ex, "Could not list the repositories' zones of the toolchain store; they are not pruned now");
-                zones = [];
-            }
-        }
-
-        foreach (var repository in zones)
-        {
-            var zone = new RunToolMount(RunToolZone.Repository, repository);
-            if (live.Contains(repository))
-                await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
-            else if (!RepositoryZonesAreOneMount && await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
-                && orphan.Removed.Any(p => p.EmptiedZone))
-            {
-                try
-                {
-                    await DeleteRepositoryZoneAsync(repository, ct);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-                {
-                    Logger?.LogWarning(ex, "Could not delete the emptied toolchain store zone of repository {Repository}; the next pass tries again", repository);
-                }
-            }
-        }
-
-        if (removed.Count > 0)
-            Logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
-    }
-
-    private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
-        RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, CancellationToken ct)
-    {
-        await PrepareToolZoneAsync(zone, ct);
-        // Nothing to download, so no egress proxy: the installer's network reaches only ILD.
-        var installer = new ToolInstaller(zone, null, RunToolStore.InstallerEnvironment(root, true));
-        return await WithToolInstallerAsync(installer, async id =>
-        {
-            using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.PruneScript(keep)));
-            var result = await ExecAsync(id, [.. ScriptFromStdin, .. arguments], script, null, ct);
-            if (!result.Success)
-                throw new InvalidOperationException($"the prune of the toolchain store failed: {string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15))}");
-            LogInstallerNotes(result.StdErr);
-            var pruned = RunToolStore.ParsePruned(result.StdOut);
-            foreach (var item in pruned)
-                Logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
-            return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut));
-        }, ct);
-    }
+    Task<bool> IUserToolHost.CheckAsync(RunUserTool tool, CancellationToken ct) => Toolchains.CheckUserToolAsync(tool, ct, measure: true);
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
     private async Task<bool?> ConnectDirectlyAsync(ExecOwner owner, string host, int port, CancellationToken ct)
@@ -1312,60 +1054,24 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     internal async Task<IRunProcess> StartResolvedAsync(RunCommand command, RunHolder holder, CancellationToken ct)
     {
         var owner = holder.ToExecOwner();
-
-        // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
-        // of mode Off needs any more is taken away.
-        var direct = command.NetworkMode == ILD.Data.Enums.NetworkMode.Off;
-        if (!direct)
+        var psi = command.Start;
+        using var chat = await BeginChatLaunchAsync(owner, ct);
+        await using var launch = await PrepareLaunchAsync(command, owner, onProxied: () =>
         {
-            await Routes.CloseIfUnusedAsync(owner, ct);
             if (owner.Chat && Probe is { } probe && !probe.Probed(ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe.ChatScope))
                 _ = ProbeChatAsync(owner, probe);
-            return await StartRoutedAsync(command, owner, hold: null, ct);
-        }
-
-        // The process owns the count once it runs.
-        var hold = await Routes.OpenForProcessAsync(owner, ct);
-        try
-        {
-            return await StartRoutedAsync(command, owner, hold, ct);
-        }
-        catch
-        {
-            hold.Dispose();
-            throw;
-        }
-    }
-
-    private async Task<IRunProcess> StartRoutedAsync(RunCommand command, ExecOwner owner, RouteHold? hold, CancellationToken ct)
-    {
-        var direct = hold is not null;
-        var psi = command.Start;
-        await SyncForwardsAsync(owner, ct);
-        var (fileName, arguments) = (psi.FileName, psi.ArgumentList.ToList());
-        var merged = await EnvironmentForAsync(command, owner, ct);
-        if (command.AsAgent && Path.IsPathRooted(fileName)) fileName = Path.GetFileName(fileName);
-        (arguments, var environment, var readOnce, var pathPrefix) = await StageAgentFilesAsync(owner, command, arguments, merged, ct);
-        if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
+        }, ct);
+        var (hold, readOnce) = (launch.Hold, launch.ReadOnce);
 
         var directory = string.IsNullOrEmpty(psi.WorkingDirectory) ? RunPaths.WorkingDirectory(owner.Id) : psi.WorkingDirectory;
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
         // A process launched in mode Off is told by its name.
-        var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(direct ? OffPrefix : "")}{Guid.NewGuid():N}";
-        IExecStream exec;
-        try
-        {
-            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, environment, ct);
-            var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, pathPrefix, fileName };
-            wrapped.AddRange(arguments);
-            exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
-        }
-        catch
-        {
-            await RemoveStagedAsync(owner, readOnce);
-            throw;
-        }
-        return new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
+        var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(hold is not null ? OffPrefix : "")}{Guid.NewGuid():N}";
+        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, launch.Environment, ct);
+        var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, launch.PathPrefix, launch.FileName };
+        wrapped.AddRange(launch.Arguments);
+        var exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        var process = new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
             readOnce.Count == 0 ? null : () => RemoveStagedAsync(owner, readOnce),
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct),
             hold is null ? null : () =>
@@ -1373,6 +1079,69 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
                 try { hold.Dispose(); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's direct route could not be released in the run's {Noun}", Noun); }
             });
+        launch.HandOver();
+        return process;
+    }
+
+    // A launch is several execs, over which the chat container keeps its route and staged files: it is replaced, for
+    // other listed tools, only before the first one.
+    private async Task<ChatWork> BeginChatLaunchAsync(ExecOwner owner, CancellationToken ct)
+    {
+        if (!owner.Chat) return ChatWork.None;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        return Chat.Begin();
+    }
+
+    // The direct route first, so the launch never runs a moment without it; a proxied launch is where a route that no process
+    // of mode Off needs any more is taken away. The process owns the count once it runs.
+    private async Task<RouteHold?> TakeRouteAsync(ExecOwner owner, ILD.Data.Enums.NetworkMode mode, CancellationToken ct)
+    {
+        if (mode == ILD.Data.Enums.NetworkMode.Off) return await Routes.OpenForProcessAsync(owner, ct);
+        await Routes.CloseIfUnusedAsync(owner, ct);
+        return null;
+    }
+
+    private async Task<PreparedLaunch> PrepareLaunchAsync(RunCommand command, ExecOwner owner, Action? onProxied, CancellationToken ct)
+    {
+        var launch = new PreparedLaunch(this, owner, await TakeRouteAsync(owner, command.NetworkMode, ct));
+        try
+        {
+            if (launch.Hold is null) onProxied?.Invoke();
+            var psi = command.Start;
+            await SyncForwardsAsync(owner, ct);
+            var merged = await EnvironmentForAsync(command, owner, ct);
+            launch.FileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
+            (launch.Arguments, launch.Environment, launch.ReadOnce, launch.PathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
+            if (command.AsAgent && !owner.Chat) launch.PathPrefix = WithAddedAgents(launch.PathPrefix, owner.Id);
+            return launch;
+        }
+        catch
+        {
+            await launch.DisposeAsync();
+            throw;
+        }
+    }
+
+    // Owns the route and the read-once files until the process or terminal that was started takes them over.
+    private sealed class PreparedLaunch(ExecRunHost host, ExecOwner owner, RouteHold? hold) : IAsyncDisposable
+    {
+        private bool _handedOver;
+
+        public RouteHold? Hold => hold;
+        public string FileName { get; set; } = "";
+        public List<string> Arguments { get; set; } = [];
+        public Dictionary<string, string> Environment { get; set; } = [];
+        public IReadOnlyList<string> ReadOnce { get; set; } = [];
+        public string PathPrefix { get; set; } = "";
+
+        public void HandOver() => _handedOver = true;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_handedOver) return;
+            await host.RemoveStagedAsync(owner, ReadOnce);
+            hold?.Dispose();
+        }
     }
 
     // A cleanup on a pod that does not answer must not hold up what ended.
@@ -1478,14 +1247,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         }
     }
 
-    /// <summary>The name an installer is known by to the egress proxy and the Network Log: its zone, which a repository's is followed by its id.</summary>
-    private static string InstallerScope(RunToolMount zone) => zone.Zone switch
-    {
-        RunToolZone.Agents => "agents",
-        RunToolZone.Toolchains => "toolchains",
-        _ => $"repo-{zone.RepositoryId:N}",
-    };
-
     /// <summary>
     /// What points an installer's downloads at the egress proxy under the installers' scope: its network reaches only ILD, so
     /// there is no other way out. Nothing is installed without a proxy to go through.
@@ -1557,9 +1318,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var readOnce = command.FilesReadOnce.Where(staged.ContainsKey).Select(file => staged[file]).Distinct(StringComparer.Ordinal).ToList();
         foreach (var (local, remote) in staged.DistinctBy(e => e.Value))
         {
-            await using var content = File.OpenRead(local);
             try
             {
+                await using var content = File.OpenRead(local);
                 await WriteFileInRunAsync(owner, remote, content, readOnly: true, ct, executable: executables.Contains(Path.GetFullPath(local)));
             }
             catch
@@ -1611,11 +1372,8 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             ?? throw new InvalidOperationException($"a terminal for a {Noun} needs a working directory in it");
 
         // The route as StartCommandAsync takes it: the terminal is a process of the run, and one opened in mode Off keeps the direct route until it ends.
-        RouteHold? hold = null;
-        if (mode == ILD.Data.Enums.NetworkMode.Off)
-            hold = await Routes.OpenForProcessAsync(owner, ct);
-        else
-            await Routes.CloseIfUnusedAsync(owner, ct);
+        using var chat = await BeginChatLaunchAsync(owner, ct);
+        var hold = await TakeRouteAsync(owner, mode, ct);
         try
         {
             var caller = CommandEnvironment.Of(options.Environment);
@@ -1643,44 +1401,22 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var owner = holder.ToExecOwner();
 
         // The route as StartCommandAsync takes it, held until the terminal ends.
-        RouteHold? hold = null;
-        if (command.NetworkMode == ILD.Data.Enums.NetworkMode.Off)
-            hold = await Routes.OpenForProcessAsync(owner, ct);
-        else
-            await Routes.CloseIfUnusedAsync(owner, ct);
-        try
+        using var chat = await BeginChatLaunchAsync(owner, ct);
+        await using var launch = await PrepareLaunchAsync(command, owner, onProxied: null, ct);
+        var (environment, readOnce) = (launch.Environment, launch.ReadOnce);
+        environment.TryAdd("TERM", "xterm-256color");
+        // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
+        // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
+        var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
+        environment[AgentTerminalMark.Variable] = session;
+        var pty = await OpenPtyAsync(owner, command.Start.WorkingDirectory, session, environment, launch.PathPrefix, launch.FileName, launch.Arguments, launch.Hold, cols, rows, ct);
+        var terminal = new AgentTerminal(pty, async () =>
         {
-            var psi = command.Start;
-            await SyncForwardsAsync(owner, ct);
-            var fileName = command.AsAgent && Path.IsPathRooted(psi.FileName) ? Path.GetFileName(psi.FileName) : psi.FileName;
-            var merged = await EnvironmentForAsync(command, owner, ct);
-            var (arguments, environment, readOnce, pathPrefix) = await StageAgentFilesAsync(owner, command, psi.ArgumentList.ToList(), merged, ct);
-            environment.TryAdd("TERM", "xterm-256color");
-            if (command.AsAgent && !owner.Chat) pathPrefix = WithAddedAgents(pathPrefix, owner.Id);
-            try
-            {
-                // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
-                // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
-                var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
-                environment[AgentTerminalMark.Variable] = session;
-                var pty = await OpenPtyAsync(owner, psi.WorkingDirectory, session, environment, pathPrefix, fileName, arguments, hold, cols, rows, ct);
-                return new AgentTerminal(pty, async () =>
-                {
-                    try { await pty.EndAsync(); }
-                    finally { await RemoveStagedAsync(owner, readOnce); }
-                });
-            }
-            catch
-            {
-                await RemoveStagedAsync(owner, readOnce);
-                throw;
-            }
-        }
-        catch
-        {
-            hold?.Dispose();
-            throw;
-        }
+            try { await pty.EndAsync(); }
+            finally { await RemoveStagedAsync(owner, readOnce); }
+        });
+        launch.HandOver();
+        return terminal;
     }
 
     // The terminal is the exec's stdin, so its environment never goes through it: the wrapper sources a file, which prints nothing.
@@ -2135,12 +1871,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Finds what ILD's objects there are in the engine, and decides nothing about them (<see cref="RunSweepPolicy"/> does).</summary>
     protected abstract Task<SweepFacts> FindLeftoverFactsAsync(CancellationToken ct);
 
-    /// <summary>Deletes what a run left in the engine; false when something of it is still there.</summary>
-    protected abstract Task<bool> DeleteRunAsync(Guid run, CancellationToken ct);
-
-    /// <summary>Deletes a sign-in's or an installer's pod or container, and an installer's network or policy; false when the pod is still there.</summary>
-    protected abstract Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct);
-
     /// <summary>Deletes the network or NetworkPolicy of a direct route.</summary>
     protected abstract Task DeleteOpenRouteAsync(string name, CancellationToken ct);
 
@@ -2170,29 +1900,26 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             throw new ArgumentException($"unknown leftover kind '{leftover.Kind}'", nameof(leftover));
         if (RunSweepPolicy.TargetOf(leftover, IsOpenRoute) is not { } target)
             return false;
-        try
+        return await RemoveOrLeaveToSweepAsync($"the leftover {leftover.Location}", () => DeleteTargetAsync(target, ct), ct);
+    }
+
+    private async Task<bool> DeleteTargetAsync(LeftoverTarget target, CancellationToken ct)
+    {
+        switch (target)
         {
-            switch (target)
-            {
-                case LeftoverTarget.Run run:
-                    var request = await ReadRunRequestAsync(run.Id, ct);
-                    if (!await DeleteRunAsync(run.Id, ct)) return false;
-                    await DropCheckpointAsync(run.Id, request, ct);
-                    ForgetAddedAgents(run.Id);
-                    return true;
-                case LeftoverTarget.SideEnvironment side:
-                    return await DeleteSideEnvironmentAsync(side.Name, side.IsInstaller, ct);
-                case LeftoverTarget.OpenRoute route:
-                    await DeleteOpenRouteAsync(route.Name, ct);
-                    return true;
-                default:
-                    return false;
-            }
-        }
-        catch (Exception ex) when (IsEngineFailure(ex))
-        {
-            Logger?.LogWarning(ex, "Could not delete the leftover {Location} of the {Noun} host; the next sweep tries again", leftover.Location, Noun);
-            return false;
+            case LeftoverTarget.Run run:
+                var request = await ReadRunRequestAsync(run.Id, ct);
+                if (!await RemoveRunAsync(run.Id, ct)) return false;
+                await DropCheckpointAsync(run.Id, request, ct);
+                ForgetAddedAgents(run.Id);
+                return true;
+            case LeftoverTarget.SideEnvironment side:
+                return await RemoveSideEnvironmentAsync(side.Name, ct);
+            case LeftoverTarget.OpenRoute route:
+                await DeleteOpenRouteAsync(route.Name, ct);
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -2227,7 +1954,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Adds what the repository at <paramref name="basePath"/> needs to the chat's toolchains, installing them now.</summary>
     public async Task AddChatToolsAsync(string chatPath, string basePath, CancellationToken ct = default)
     {
-        if (!UsesToolStore || RunPaths.ChatOf(chatPath) is not { } chat) return;
+        if (!ToolchainSettings.Enabled || RunPaths.ChatOf(chatPath) is not { } chat) return;
 
         // The installer runs in another container, so nothing in the chat's own would show this work.
         using var hold = HoldChat(chatPath);
@@ -2265,12 +1992,12 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>The variables (<c>NAME=value</c>) every command of the chat starts with besides its caller's: its toolchains on <c>PATH</c>.</summary>
     private async Task<IReadOnlyList<string>> ChatEnvironmentAsync(Guid chat, CancellationToken ct)
     {
-        if (!UsesToolStore) return [];
+        if (!ToolchainSettings.Enabled) return [];
 
         List<RunTool> tools;
         var known = ChatToolsOf(chat);
         lock (known) tools = [.. known];
-        var tooling = await ToolsForAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), null, ct);
+        var tooling = await Toolchains.EnvironmentAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), Agents(), repositoryId: null, agentsZoneAlways: false, ct);
         var environment = tooling?.For(RunPaths.ChatHome(chat)) ?? [];
         // The chat container's own environment names none of this (each command is given its PATH), so what has been handed to a chat is remembered here.
         foreach (var path in RunToolStore.ActivePaths(environment))
@@ -2287,6 +2014,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var oldest = ChatIdleTimeout == TimeSpan.Zero ? DateTimeOffset.MinValue : Time.GetUtcNow() - TimeSpan.FromDays(7);
         return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
+
+    /// <summary>The listed tools a chat container made now mounts.</summary>
+    protected Task<ListedTools> ChatUserToolsAsync(CancellationToken ct) => Toolchains.UserToolsAsync(ct);
+
+    /// <summary>What a chat container records about the listed tools it mounts, to tell when it mounts others than one made now would.</summary>
+    protected const string ChatUserToolsKey = "ild.chat-tools";
+
+    protected static string ChatUserToolsStamp(IReadOnlyList<RunUserTool> tools) => string.Join(',', tools.Select(t => $"{t.Name}:{t.Install:N}"));
 
     /// <summary>The chat's folder was deleted: forget what was kept about it.</summary>
     private void ChatRemoved(Guid chat)
@@ -2340,7 +2075,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// </summary>
     public async Task ReapIdleChatAsync(CancellationToken ct = default)
     {
-        if (HostsChats) await Chat.ReapIdleAsync(ct);
+        if (!HostsChats) return;
+        await Chat.RemoveIfOutdatedAsync(ct);
+        await Chat.ReapIdleAsync(ct);
     }
 
     /// <summary>Counts the chat that holds <paramref name="chatPath"/> as busy until the result is disposed.</summary>
@@ -2503,14 +2240,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             _execNames.TryRemove(id, out _);
             // Forgotten whether or not the removal works, so the sweep can remove what it did not.
             _signIns.TryRemove(name, out _);
-            await RemoveSignInAsync(name);
+            await RemoveOrLeaveToSweepAsync(name, () => RemoveSideEnvironmentAsync(name, CancellationToken.None));
         }
 
         try
         {
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
-            var tools = await ToolsForAsync("The provider sign-in", new RunToolPlan([], []), agents, null, ct);
+            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct, listedTools: false);
             await StartSignInAsync(name, id, tools, setup, ct);
             IReadOnlySet<string>? commands = null;
             if (setup is not null)
@@ -2539,9 +2276,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// </summary>
     protected abstract Task StartSignInAsync(string name, Guid id, RunToolEnvironment? tools, SignInSetup? setup, CancellationToken ct);
 
-    /// <summary>Remove the sign-in and what was made for it, whether or not it started. Never throws: what cannot be removed is logged and left to the sweep.</summary>
-    protected abstract Task RemoveSignInAsync(string name);
-
     // The text of a login file in a sign-in environment's home, by its path relative to it; null when it is not a regular file of a size worth reading.
     private async Task<string?> ReadSignInFileAsync(Guid id, string relativePath, CancellationToken ct)
     {
@@ -2556,11 +2290,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private static IReadOnlyList<string> SignInTerminalCommand(string command, IReadOnlyList<string> arguments)
         => ["/bin/sh", "-c", "mkdir -p -- \"$HOME\" && cd -- \"$HOME\" && { [ ! -f .ild/env ] || { . ./.ild/env; rm -f .ild/env; }; } && exec env TERM=xterm-256color \"$@\"", "sh",
             Path.IsPathRooted(command) ? Path.GetFileName(command) : command, .. arguments];
-
-    // Reads a script from stdin into a file, then runs it with the arguments, so what the script runs does not read
-    // the rest of the script as its own input.
-    private static readonly string[] ScriptFromStdin =
-        ["/bin/bash", "-c", "f=$(mktemp) && cat > \"$f\" && exec bash \"$f\" \"$@\"", "bash"];
 
     /// <summary>The PATH ILD's own scripts run with in a run: the system's directories only, none the agent writes to.</summary>
     internal const string FixedPath = "/usr/sbin:/usr/bin:/sbin:/bin";
@@ -2580,12 +2309,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// the output when given, otherwise it is collected as text.
     /// </summary>
     private async Task<RunHostOutput> ExecAsync(
-        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null)
+        ExecOwner owner, IReadOnlyList<string> command, Stream? stdin, Stream? stdout, CancellationToken ct, long? collectedLimit = null, bool keepStderrEnd = false)
     {
         using var exec = await OpenExecAsync(owner, command, environment: null, stdin is not null, tty: false, ct);
         using var collected = new MemoryStream();
         using var errors = new MemoryStream();
-        using var errorsKept = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsStart = new TruncatingWriteStream(errors, StderrKeptBytes);
+        using var errorsEnd = new TailWriteStream(StderrKeptBytes);
+        Stream errorsKept = keepStderrEnd ? errorsEnd : errorsStart;
         // Output ILD keeps stops at the limit: the command is stopped there, not read to its end and cut afterwards.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var output = Drain(exec.Stdout, stdout ?? new CappedWriteStream(collected, collectedLimit ?? ReadLimits.MaxOutputBytes), stop);
@@ -2618,9 +2349,11 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             await output;
             throw;
         }
-        var stderr = Encoding.UTF8.GetString(errors.ToArray());
-        if (errorsKept.Truncated)
+        var stderr = Encoding.UTF8.GetString(keepStderrEnd ? errorsEnd.ToArray() : errors.ToArray());
+        if (errorsStart.Truncated)
             stderr += "\n…truncated\n";
+        if (errorsEnd.Truncated)
+            stderr = "…truncated\n" + stderr;
         if (status is null)
             stderr += $"the connection to the run's {Noun} ended before the command did\n";
         return new RunHostOutput(status ?? ExecRunProcess.ConnectionLostExitCode, Encoding.UTF8.GetString(collected.ToArray()), stderr);

@@ -22,35 +22,28 @@ namespace ILD.Tests;
 
 public class LoopRunsControllerTests
 {
-    [Fact]
-    public async Task Delete_reclaims_worktree_and_branch_before_removing_the_run()
+    [Theory]
+    [InlineData(RunDeletion.Deleted, typeof(NoContentResult))]
+    [InlineData(RunDeletion.FilesLeft, typeof(ConflictObjectResult))]
+    [InlineData(RunDeletion.NotFound, typeof(NotFoundResult))]
+    public async Task Delete_answers_with_what_became_of_the_run(RunDeletion deletion, Type answer)
     {
-        var run = new LoopRun
-        {
-            Id = Guid.NewGuid(),
-            WorkItemId = "wi-1",
-            Status = LoopRunStatus.Completed,
-            WorktreePath = "/tmp/wt/run-a",
-            BranchName = "ild/wi-1-run-a",
-        };
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.Completed };
         var store = new Mock<ILoopRunStore>();
         store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
-        store.Setup(s => s.DeleteAsync(run.Id)).ReturnsAsync(true);
-        var reclaimer = new Mock<IRunReclaimer>();
-        reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(true);
+        var deleter = new Mock<IRunDeleter>();
+        deleter.Setup(d => d.DeleteAsync(run, It.IsAny<CancellationToken>())).ReturnsAsync(deletion);
 
-        var controller = BuildController(store, reclaimer);
+        var controller = BuildController(store, new Mock<IRunReclaimer>(), deleter: deleter.Object);
         var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
 
-        Assert.IsType<NoContentResult>(result);
-        reclaimer.Verify(r => r.ReclaimLocalStateAsync(run), Times.Once);
-        store.Verify(s => s.DeleteAsync(run.Id), Times.Once);
+        Assert.IsType(answer, result);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Deleting_a_parked_run_holds_back_what_waited_for_its_terminal_until_the_removal_is_over(bool removed)
+    [InlineData(RunDeletion.Deleted)]
+    [InlineData(RunDeletion.FilesLeft)]
+    public async Task Deleting_a_parked_run_holds_back_what_waited_for_its_terminal_until_the_removal_is_over(RunDeletion deletion)
     {
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.WaitingHuman, WorktreePath = "/tmp/wt/run-a" };
         var holds = new AgentTerminalHolds();
@@ -69,39 +62,14 @@ public class LoopRunsControllerTests
         }
         var store = new Mock<ILoopRunStore>();
         store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
-        store.Setup(s => s.DeleteAsync(run.Id)).Callback(StillHeld).ReturnsAsync(true);
-        var reclaimer = new Mock<IRunReclaimer>();
-        reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).Callback(StillHeld).ReturnsAsync(removed);
+        var deleter = new Mock<IRunDeleter>();
+        deleter.Setup(d => d.DeleteAsync(run, It.IsAny<CancellationToken>())).Callback(StillHeld).ReturnsAsync(deletion);
 
-        await BuildController(store, reclaimer).Delete(run.Id.ToString(), holds, TestContext.Current.CancellationToken);
+        await BuildController(store, new Mock<IRunReclaimer>(), deleter: deleter.Object).Delete(run.Id.ToString(), holds, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, waited);
         using var advancing = holds.TryAdvance(run.Id);
         Assert.NotNull(advancing);
-    }
-
-    [Fact]
-    public async Task Delete_refuses_when_reclaim_fails_so_git_state_is_never_orphaned()
-    {
-        var run = new LoopRun
-        {
-            Id = Guid.NewGuid(),
-            WorkItemId = "wi-1",
-            Status = LoopRunStatus.Completed,
-            WorktreePath = "/tmp/wt/run-a",
-        };
-        var store = new Mock<ILoopRunStore>();
-        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
-        var reclaimer = new Mock<IRunReclaimer>();
-        reclaimer.Setup(r => r.ReclaimLocalStateAsync(run)).ReturnsAsync(false);
-
-        var controller = BuildController(store, reclaimer);
-        var result = await controller.Delete(run.Id.ToString(), new AgentTerminalHolds(), TestContext.Current.CancellationToken);
-
-        // The row must survive a failed reclaim — deleting it would leave the
-        // worktree/branch orphaned with nothing pointing at them.
-        Assert.IsType<ConflictObjectResult>(result);
-        store.Verify(s => s.DeleteAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Theory]
@@ -376,15 +344,15 @@ public class LoopRunsControllerTests
     }
 
     private static LoopRunsController BuildController(
-        Mock<ILoopRunStore> store, Mock<IRunReclaimer> reclaimer, IAdapterSessionSnapshotStore? snapshots = null, IRequestStore? requests = null)
+        Mock<ILoopRunStore> store, Mock<IRunReclaimer> reclaimer, IAdapterSessionSnapshotStore? snapshots = null, IRequestStore? requests = null,
+        IRunDeleter? deleter = null)
     {
         var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(w => w.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(store.Object.DeleteAsync);
         store.Setup(s => s.GetAgentTerminalUsageAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         return TestActors.SignedIn(new LoopRunsController(new Mock<ILoopEngine>().Object, new Mock<IEventLogService>().Object, store.Object,
             snapshots ?? new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
-            reclaimer.Object, workItems.Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object, Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(),
+            reclaimer.Object, deleter ?? Mock.Of<IRunDeleter>(), workItems.Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object, Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(),
             Mock.Of<ISchedulerSettingsService>(), claudeProjects: TestClaudeProjectFolders.Instance, requests: requests));
     }
 
@@ -445,7 +413,7 @@ public class LoopRunsControllerTests
         var controller = TestActors.SignedIn(new LoopRunsController(engine.Object, new Mock<IEventLogService>().Object, store.Object,
             new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
-            new Mock<IRunReclaimer>().Object, new Mock<IWorkItemManager>().Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object,
+            new Mock<IRunReclaimer>().Object, Mock.Of<IRunDeleter>(), new Mock<IWorkItemManager>().Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object,
             Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(), Mock.Of<ISchedulerSettingsService>(), claudeProjects: TestClaudeProjectFolders.Instance));
         controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton<IRunHost>(new RoutingRunHost(Mock.Of<IRunHost>(), container)).BuildServiceProvider();
         var id = run.Id.ToString();

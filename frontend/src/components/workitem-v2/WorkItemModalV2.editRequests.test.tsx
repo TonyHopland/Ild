@@ -19,7 +19,7 @@ import {
 } from "../../test-support";
 import * as authServices from "../../services/auth";
 import { requestService, type RequestFilter } from "../../services/requests";
-import { requestOfEdit, type WorkItemEditProposal } from "../../test-support.requests";
+import { makeRequest, requestOfEdit, type WorkItemEditProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -126,6 +126,39 @@ function serve(
     .mockImplementation(async (filter) => (await answer(filter)).map(requestOfEdit));
 }
 
+/** A request of another kind than an edit, asked by run-1 at step `runNodeId`. */
+function otherRequest(
+  id: string,
+  runNodeId: string | null,
+  createdAt: string,
+  overrides: Partial<AiRequest>,
+): AiRequest {
+  const request = makeRequest({ id, createdAt, ...overrides });
+  return { ...request, requester: { ...request.requester, runNodeId } };
+}
+
+const variableRequest = (rationale: string, runNodeId: string | null, createdAt: string) =>
+  otherRequest(rationale, runNodeId, createdAt, {
+    kind: "globalVariable",
+    payload: { name: "STYLE", value: "Plain.", rationale },
+    snapshot: { exists: false, value: null },
+  });
+
+const templateRequest = (rationale: string, runNodeId: string, createdAt: string) =>
+  otherRequest(rationale, runNodeId, createdAt, {
+    kind: "loopTemplate",
+    payload: { loopTemplateId: "t-1", baseVersion: 3, rationale },
+    details: { templateName: "Default", templateExists: true, changes: null },
+  });
+
+const commentRequest = (body: string, overrides: Partial<AiRequest> = {}) =>
+  otherRequest(body, null, "2026-09-26T10:00:00Z", {
+    kind: "issueComment",
+    payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
+    snapshot: null,
+    ...overrides,
+  });
+
 /** The proposals a work item's runs asked for, as the request list answers the Action tab's read of them. */
 const askedByItem = (cards: WorkItemEditProposal[]) => (filter: RequestFilter) =>
   filter.requestedByWorkItemId ? cards : [];
@@ -169,7 +202,7 @@ function mockServices(run: LoopRun | null = null, messages: RunConversationMessa
     maxFilesPerRequest: 10,
     maxTotalBytesPerWorkItem: 250 * MB,
   });
-  const hint = (workItemId: string) =>
+  const hint = (workItemId: string | null) =>
     act(() => {
       for (const h of hub["RequestCreated"] ?? [])
         h({ payload: { requestId: "r-1", kind: "workItemEdit", workItemId } });
@@ -280,6 +313,93 @@ describe("edit proposals in the detail view", () => {
     expect(documentOrder(expected, action())).toEqual(expected);
   });
 
+  test("cards of several kinds, from both lists, sit after the turn of the step that asked in time order, and one without a step by its time", async () => {
+    mockServices(makeRun({ status: LoopRunStatus.Completed }), [
+      aiTurn(1, "Planned it.", "exec-1"),
+      aiTurn(2, "Coded it.", "exec-2"),
+    ]);
+    const comment = commentRequest("Comment at step one", {
+      createdAt: "2026-09-26T10:05:00Z",
+    });
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId
+        ? [
+            requestOfEdit(
+              makeProposal("Edit at step one", "exec-1", { createdAt: "2026-09-26T10:00:00Z" }),
+            ),
+          ]
+        : [
+            templateRequest("Template at step two", "exec-2", "2026-09-26T10:30:00Z"),
+            { ...comment, requester: { ...comment.requester, runNodeId: "exec-1" } },
+            variableRequest("Loose variable", null, "2026-09-26T08:00:00Z"),
+            variableRequest("Variable at step one", "exec-1", "2026-09-26T09:55:00Z"),
+          ],
+    );
+
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Done, latestLoopRunId: "run-1" }));
+
+    const expected = [
+      "Loose variable",
+      "Planned it.",
+      "Variable at step one",
+      "Edit at step one",
+      "Comment at step one",
+      "Coded it.",
+      "Template at step two",
+    ];
+    await waitFor(() => expect(documentOrder(expected, action())).toEqual(expected));
+  });
+
+  test("on an item whose runs have all finished, a chat's pending card and an earlier run's decided one show, and the pending one can be approved", async () => {
+    mockServices(makeRun({ status: LoopRunStatus.Completed }));
+    const chat = commentRequest("From a chat");
+    const earlier = commentRequest("From an earlier run", {
+      state: "approved",
+      decidedBy: { kind: "human", name: "ada" },
+    });
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId
+        ? []
+        : [
+            { ...chat, requester: { ...chat.requester, kind: "chat", id: "chat-1" } },
+            { ...earlier, requester: { ...earlier.requester, id: "run-0" } },
+          ],
+    );
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue({} as AiRequest);
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Done, latestLoopRunId: "run-1" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Action/ }));
+
+    await waitFor(() => expect(action().textContent).toContain("From a chat"));
+    expect(action().textContent).toContain("From an earlier run");
+    expect(action().textContent).toContain("Approved by ada");
+    expect(within(action()).queryByText("No action required.")).toBeNull();
+
+    fireEvent.click(within(action()).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("From a chat"));
+  });
+
+  test("a hint without a work item id brings in a new card, and one for another item re-reads nothing of this item's own list", async () => {
+    const { hint } = mockServices();
+    let served: AiRequest[] = [];
+    const list = vi
+      .spyOn(requestService, "list")
+      .mockImplementation(async (filter) => (filter.workItemId === "wi-1" ? served : []));
+    const reads = () => list.mock.calls.filter(([filter]) => filter.workItemId === "wi-1").length;
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Done }));
+    await settle();
+    const before = reads();
+
+    hint("wi-other");
+    await settle();
+    expect(reads()).toBe(before);
+
+    served = [variableRequest("Made just now", null, "2026-09-26T10:00:00Z")];
+    hint(null);
+
+    await waitFor(() => expect(action().textContent).toContain("Made just now"));
+  });
+
   test("while the item waits on a human, a card whose step wrote no turn and one without a step, newer than every turn, sit above the feedback card", async () => {
     mockServices(makeRun({ status: LoopRunStatus.WaitingHuman }), [aiTurn(1, "Done.", "exec-1")]);
     serve(
@@ -387,6 +507,7 @@ describe("edit proposals in the detail view", () => {
 
     await waitFor(() => expect(cardOf("Agent's sharper title").textContent).toContain("Stale"));
     expect(within(action()).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(action().textContent).not.toContain("The work item changed after this proposal");
     expect(onSave).not.toHaveBeenCalled();
     const expected = ["First turn.", "Agent's sharper title", "Second turn."];
     expect(documentOrder(expected, action())).toEqual(expected);

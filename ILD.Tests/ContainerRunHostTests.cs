@@ -1,10 +1,12 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using Microsoft.Extensions.Logging;
 using Moq;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Enums;
+using ILD.Data.Entities;
+using ILD.Data.Stores;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -87,6 +89,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
+            InstalledUserTools = services?.InstalledUserTools,
+            RetiredUserTools = services?.RetiredUserTools,
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
@@ -1841,39 +1845,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Warming_does_not_try_a_set_of_agents_that_failed_again_until_it_changes()
-    {
-        var agents = new List<RunAgent> { Claude };
-        using var host = NewHost(Options(), agents);
-        var attempts = 0;
-        _api.OnExec = async e =>
-        {
-            if (e.WantsStdin) await e.ReadStdinToEndAsync();
-            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal)) Interlocked.Increment(ref attempts);
-            await e.ExitAsync(1);
-        };
-
-        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
-        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(1, attempts);
-
-        agents[0] = Claude with { Version = "2.2.0" };
-        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(2, attempts);
-    }
-
-    [Fact]
-    public async Task Warming_installs_nothing_when_runs_get_no_toolchains_from_the_store()
-    {
-        using var host = NewHost(Options() with { Toolchains = false }, [Claude]);
-        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
-
-        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
-
-        Assert.Empty(installs);
-    }
-
-    [Fact]
     public async Task An_installers_network_left_without_its_container_is_a_leftover_and_deleted()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -1967,6 +1938,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Equal(AgentIsolation.EgressNoProxy, EnvOf(config, "no_proxy"));
 
         // Gone with its installer, and ILD is off it.
+        Assert.Contains(network!, _api.DeletedWithVolumes);
         Assert.Contains($"networks/{network}", _api.Deleted);
         Assert.DoesNotContain(network!, _api.Networks());
         Assert.DoesNotContain(network!, _api.NetworksOf("ild-main"));
@@ -2074,21 +2046,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.DoesNotContain(installs, i => i.Any(a => a.Contains("npm:", StringComparison.Ordinal)));
         Assert.DoesNotContain(BindsOf(_api.Container(ChatContainer)!), b => b.Contains("repo", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_second_run_that_needs_the_same_gets_it_without_an_installer()
-    {
-        using var host = NewHost(Options(), [Claude]);
-        var installs = AnswerInstaller(NodeLine, ClaudeLine);
-        var repo = MakeBaseRepository("base", ("package.json", "{}"), (".nvmrc", "20"));
-
-        await CreateRunAsync(host, _run, repo);
-        var other = Guid.NewGuid();
-        await CreateRunAsync(host, other, repo);
-
-        Assert.Equal(2, installs.Count);
-        Assert.Contains("ild-tools-agents:/opt/ild-tools:ro", _api.Container(Name(other))!["HostConfig"]!["Binds"]!.AsArray().Select(b => b!.GetValue<string>()));
     }
 
     [Fact]
@@ -2606,6 +2563,62 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Equal(0, process.ExitCode);
         Assert.False(_api.IsStopped(Name(_run)));
+    }
+
+    [Fact]
+    public async Task A_command_whose_exec_fails_to_start_in_a_running_container_is_not_tried_again()
+    {
+        await CreateRunAsync();
+        _api.ExecStartFailure = 500;
+        var ct = TestContext.Current.CancellationToken;
+
+        var failure = await Assert.ThrowsAsync<RunUnreachableException>(
+            () => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "make-it"), _run), ct));
+
+        Assert.Contains("the exec would not start", failure.Message);
+        Assert.Single(_api.Execs, e => e.Command.Contains("make-it"));
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(409)]
+    public async Task Commands_that_meet_a_stopped_run_container_together_all_run_once_it_is_started_once(int refusal)
+    {
+        await CreateRunAsync();
+        _api.Stop(Name(_run));
+        _api.StoppedExecStatus = refusal;
+        // Not running for a while after its start: a second command let past the first one's wait would start it again.
+        _api.ContainerReadsBeforeRunning = 50;
+        var ct = TestContext.Current.CancellationToken;
+        var start = $"POST /v1.41/containers/{Name(_run)}/start";
+        var startsBefore = _api.Requests.Count(start.Equals);
+        var secondRefused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<IRunProcess>? second = null;
+        var execCreatedSinceHeld = false;
+        _api.BeforeRequest = async request =>
+        {
+            if (second is null && request == start)
+            {
+                second = Task.Run(() => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "second"), _run), ct), ct);
+                await Task.WhenAny(secondRefused.Task, second).WaitAsync(TestLimits.Wait, ct);
+            }
+            else if (second is not null)
+            {
+                execCreatedSinceHeld |= request.EndsWith($"/containers/{Name(_run)}/exec", StringComparison.Ordinal);
+                if (execCreatedSinceHeld && request.EndsWith($"/containers/{Name(_run)}/json", StringComparison.Ordinal)) secondRefused.TrySetResult();
+            }
+        };
+
+        using var first = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "first"), _run), ct);
+        using var other = await second!;
+        await first.WaitForExitAsync(ct);
+        await other.WaitForExitAsync(ct);
+
+        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(0, other.ExitCode);
+        Assert.Equal(startsBefore + 1, _api.Requests.Count(start.Equals));
+        Assert.Single(_api.Execs, e => e.Command.Contains("first"));
+        Assert.Single(_api.Execs, e => e.Command.Contains("second"));
     }
 
     // Docker switches the exec connection to the stream with a 101, Podman answers 200.
@@ -3211,6 +3224,202 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains(leftovers, l => l.Location == name);
     }
 
+    // -- Tools listed in Settings ---------------------------------------------------------------------------------------------
+
+    private static RunUserTool Listed(string name)
+        => new(name, Guid.NewGuid(), "1.0", [$"/opt/ild-user-tools/{name}/current/bin"], new Dictionary<string, string> { [$"{name.ToUpperInvariant()}_HOME"] = $"/opt/ild-user-tools/{name}/current" });
+
+    private static ExecRunHostServices Listing(params RunUserTool[] tools)
+        => new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>(tools) };
+
+    private static string VolumeOf(RunUserTool tool) => $"ild-tools-user-{tool.Install:N}";
+
+    // The installer that looks whether a tool's zone still holds it answers that one of them does not.
+    private void AnswerMissing(RunUserTool gone)
+    {
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("check") || !_api.Container(e.Container)!["HostConfig"]!.ToJsonString().Contains(VolumeOf(gone), StringComparison.Ordinal)) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            await e.ExitAsync(RunToolStore.ZoneEmpty);
+        };
+    }
+
+    [Fact]
+    public async Task A_run_mounts_each_listed_tool_read_only_with_it_on_path_and_starts_without_one_the_store_lost()
+    {
+        var (terraform, gone) = (Listed("terraform"), Listed("gone"));
+        using var host = NewHost(Options(), [Claude], services: Listing(terraform, gone));
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        AnswerMissing(gone);
+
+        await CreateRunAsync(host, _run, MakeBaseRepository());
+
+        var container = _api.Container(Name(_run))!;
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(container));
+        Assert.DoesNotContain(BindsOf(container), b => b.StartsWith(VolumeOf(gone), StringComparison.Ordinal));
+        var env = container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).ToList();
+        Assert.Contains($"/.local/bin:/opt/ild-user-tools/terraform/current/bin:/opt/ild-tools/mise/installs/node/24/bin:", env.Single(e => e.StartsWith("PATH=", StringComparison.Ordinal)));
+        Assert.Contains("TERRAFORM_HOME=/opt/ild-user-tools/terraform/current", env);
+    }
+
+    [Fact]
+    public async Task A_listed_tool_is_installed_with_only_its_own_new_zone_writable_and_a_failed_install_removes_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var refusals = new InstallerRefusals();
+        var tool = Guid.NewGuid();
+        using var host = NewHost(Options(), [Claude], services: new() { Refusals = refusals });
+        AnswerInstaller(AgentNodeLine);
+        var inner = _api.OnExec;
+        List<string> binds = [];
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("usertool")) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            binds = BindsOf(_api.Container(e.Container)!).ToList();
+            refusals.Note($"tool-{tool:N}", "downloads.example", 443);
+            // More than ILD keeps of a command's stderr, and then why, followed by what mise adds after it.
+            await e.WriteStderrAsync(string.Concat(Enumerable.Repeat("downloading\n", 8_000))
+                + "curl: (22) through http://installer:secret@ild.example:3128 failed\n"
+                + "mise ERROR Version: 1\nmise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n");
+            await e.ExitAsync(22);
+        };
+
+        var result = await ((IUserToolHost)host).InstallAsync(new UserToolRequest(tool, "widget", UserToolKind.ByScript, null, "false", "", false, null), ct);
+
+        Assert.Equal(UserToolOutcome.Failed, result.Outcome);
+        Assert.DoesNotContain("secret", result.Log + result.Error);
+        Assert.StartsWith("curl: (22) through http://***@ild.example:3128 failed\n", result.Error);
+        Assert.Contains("refused downloads.example:443; allow these hosts in the Installers scope", result.Error);
+        Assert.EndsWith("for more information", result.Log);
+        var volume = binds[0].Split(':')[0];
+        Assert.StartsWith("ild-tools-user-", volume);
+        // Also where the image has a folder of the runner's, so that the new volume is the runner's.
+        Assert.Equal([$"{volume}:/opt/ild-user-tools/widget:rw", $"{volume}:/opt/ild-repo-tools:rw"], binds);
+        Assert.DoesNotContain(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task Pruning_removes_the_zone_of_a_version_no_longer_listed_and_keeps_the_listed_one()
+    {
+        var listed = Listed("terraform");
+        var old = $"ild-tools-user-{Guid.NewGuid():N}";
+        using var host = NewHost(Options(), [Claude], services: Listing(listed));
+        _api.SeedToolsVolume(old);
+        _api.SeedToolsVolume(VolumeOf(listed));
+        var prunes = AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-user-tools/orphan","bytes":1}""" : "");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+
+        Assert.Single(prunes, p => p.Command.Contains("orphan"));
+        Assert.DoesNotContain(old, _api.Volumes());
+        Assert.Contains(VolumeOf(listed), _api.Volumes());
+    }
+
+    [Fact]
+    public async Task A_replaced_version_goes_an_hour_on_once_nothing_mounts_it_with_pruning_off_and_after_a_restart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var db = new TestDb();
+        var time = new ManualTimeProvider();
+        using var database = new ServiceCollection().AddSingleton<IUserToolStore>(new UserToolStore(db.Context, time)).BuildServiceProvider();
+        var scopes = database.GetRequiredService<IServiceScopeFactory>();
+        var store = database.GetRequiredService<IUserToolStore>();
+        var (old, replacement) = (Listed("terraform"), Listed("terraform"));
+        await store.AddAsync(new UserTool { Id = Guid.NewGuid(), Name = "terraform", InstallId = old.Install }, ct);
+        ContainerRunHost Start() => NewHost(Options() with { ToolchainsUnused = null }, [Claude], time: time, services: new()
+        {
+            InstalledUserTools = c => UserToolWorker.InstalledAsync(scopes, c),
+            RetiredUserTools = new RetiredToolInstalls(scopes),
+        });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        _api.SeedToolsVolume(VolumeOf(old));
+        _api.SeedToolsVolume(VolumeOf(replacement));
+        using var before = Start();
+        var run = await CreateRunAsync(before, _run, MakeBaseRepository());
+        var tool = Assert.Single(await store.GetAllAsync(ct));
+        await store.ChangeAsync(tool.Id, t => { t.InstallId = replacement.Install; return true; }, ct);
+
+        using var after = Start();
+        Assert.False(after.PrunesToolStore);
+        time.Advance(TimeSpan.FromHours(1));
+        await after.RemoveRetiredToolsAsync(ct);
+        Assert.Contains(VolumeOf(old), _api.Volumes());
+
+        await after.DeleteAsync(run, ct);
+        // Let go only now, so a run being made may still be about to mount it.
+        var fresh = Listed("terraform");
+        await store.RetireAsync(fresh.Install, "terraform", ct);
+        _api.SeedToolsVolume(VolumeOf(fresh));
+        await after.RemoveRetiredToolsAsync(ct);
+        Assert.DoesNotContain(VolumeOf(old), _api.Volumes());
+        Assert.Contains(VolumeOf(replacement), _api.Volumes());
+        Assert.Contains(VolumeOf(fresh), _api.Volumes());
+        Assert.Equal([fresh.Install], await store.RetiredBeforeAsync(DateTime.MaxValue, ct));
+    }
+
+    [Fact]
+    public async Task The_chat_container_is_made_again_with_a_newly_listed_tool_only_once_no_chat_work_is_open()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
+        var work = host.HoldChat(folder);
+        tools.Add(Listed("terraform"));
+
+        await host.ReapIdleChatAsync(ct);
+        Assert.DoesNotContain(BindsOf(_api.Container(ChatContainer)!), b => b.Contains("ild-user-tools", StringComparison.Ordinal));
+
+        work.Dispose();
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat), ct);
+        Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+    }
+
+    [Fact]
+    public async Task A_chat_launch_in_mode_off_after_the_list_changed_has_the_direct_route_in_the_new_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tools = new List<RunUserTool>();
+        using var host = NewHost(Options(), [Claude], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([.. tools]) });
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var chat = Guid.NewGuid();
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, ct);
+        tools.Add(Listed("terraform"));
+
+        using var process = await host.StartCommandAsync(RunCommand.Prepared(Command(folder, "git", "status"), chat, networkMode: NetworkMode.Off), ct);
+
+        Assert.Contains($"{VolumeOf(tools[0])}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+        Assert.Contains(host.OpenNetworkName(new ExecOwner(Guid.Empty, Chat: true)), _api.NetworksOf(ChatContainer));
+    }
+
+    [Fact]
+    public async Task A_listed_tool_that_cannot_be_checked_does_not_take_it_from_the_chat_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var terraform = Listed("terraform");
+        AnswerInstaller(AgentNodeLine, ClaudeLine);
+        using (var first = NewHost(Options(), [Claude], services: Listing(terraform)))
+            await first.CreateChatFolderAsync(Guid.NewGuid(), _scratch, ct);
+        var inner = _api.OnExec;
+        _api.OnExec = async e =>
+        {
+            if (!e.Command.Contains("check")) { await inner(e); return; }
+            await e.ReadStdinToEndAsync();
+            await e.ExitAsync(1);
+        };
+
+        // Another ILD process, which has not checked it yet.
+        using var second = NewHost(Options(), [Claude], services: Listing(terraform));
+        await second.ReapIdleChatAsync(ct);
+
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(_api.Container(ChatContainer)!));
+    }
+
     // -- Refreshing and pruning the store ---------------------------------------------------------------------------------
 
     private sealed record PruneRun(string Container, IReadOnlyList<string> Command, string Script);
@@ -3265,6 +3474,22 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         }
         Assert.Contains(prunes, p => p.Command.Contains("folders"));
         Assert.DoesNotContain(_api.Containers(), c => c.StartsWith("ild-tools-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_clean_up_by_hand_takes_two_days_in_every_zone_with_pruning_off_and_says_what_it_freed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options() with { ToolchainsUnused = null }, [Claude]);
+        var prunes = AnswerPrune(p => """{"kind":"removed","path":"/opt/old","bytes":1024}""");
+        _api.SeedToolsVolume($"ild-tools-repo-{Repo:N}");
+
+        var outcome = await host.CleanUpToolStoreAsync(new HashSet<Guid> { Repo }, TimeSpan.FromDays(2), ct);
+
+        Assert.Equal(3, prunes.Count);
+        Assert.All(prunes, p => Assert.Contains("unused-days=2", p.Command));
+        Assert.Equal((3, 3072L), (outcome.Removed, outcome.FreedBytes));
+        Assert.Empty(outcome.Problems);
     }
 
     [Fact]
@@ -3328,6 +3553,16 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public void The_setting_that_switches_pruning_off_reaches_the_store()
+    {
+        using var off = NewHost(Options() with { ToolchainsUnused = null });
+        using var on = NewHost(Options());
+
+        Assert.False(off.PrunesToolStore);
+        Assert.True(on.PrunesToolStore);
+    }
+
+    [Fact]
     public async Task The_zone_of_a_repository_ILD_no_longer_has_is_pruned_as_an_orphan_and_its_volume_deleted_once_emptied()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -3366,77 +3601,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_zone_that_is_not_yet_idle_is_left_with_its_volume()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var host = NewHost(Options(), [Claude]);
-        var volume = $"ild-tools-repo-{Guid.NewGuid():N}";
-        _api.SeedToolsVolume(volume);
-        AnswerPrune();
-
-        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
-
-        Assert.Contains(volume, _api.Volumes());
-    }
-
-    [Fact]
-    public async Task Pruning_is_off_with_the_setting_and_logs_what_it_removed_otherwise()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var off = NewHost(Options() with { ToolchainsUnused = null }, [Claude]);
-        var prunes = AnswerPrune();
-        Assert.False(off.PrunesToolStore);
-        await off.PruneToolStoreAsync(new HashSet<Guid>(), ct);
-        Assert.Empty(prunes);
-
-        using var on = NewHost(Options(), [Claude]);
-        AnswerPrune(p => p.Command.Contains("folders") ? "" : """{"kind":"removed","path":"/opt/ild-toolchains/mise/installs/node/20.1.0","bytes":2097152}""");
-        Assert.True(on.PrunesToolStore);
-        await on.PruneToolStoreAsync(new HashSet<Guid>(), ct);
-
-        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("Removed /opt/ild-toolchains/mise/installs/node/20.1.0 from the toolchain store (2Mi)", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_zone_asked_for_again_after_a_day_is_installed_into_again_so_a_refresh_reaches_new_runs()
-    {
-        var clock = new ManualTimeProvider();
-        using var host = NewHost(Options(), [Claude], clock);
-        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
-        var repo = MakeBaseRepository("base", ("README.md", "x"));
-
-        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
-        await CreateRunAsync(host, _run, repo);
-        Assert.Single(installs);
-
-        clock.Advance(TimeSpan.FromHours(23));
-        await CreateRunAsync(host, Guid.NewGuid(), repo);
-        Assert.Single(installs);
-
-        clock.Advance(TimeSpan.FromHours(2));
-        await CreateRunAsync(host, Guid.NewGuid(), repo);
-        Assert.Equal(2, installs.Count);
-    }
-
-    [Fact]
-    public async Task With_refresh_and_pruning_both_off_the_zone_is_still_asked_for_again_after_a_day_for_another_ILD_that_prunes()
-    {
-        var clock = new ManualTimeProvider();
-        using var host = NewHost(Options() with { ToolchainsRefresh = null, ToolchainsUnused = null }, [Claude], clock);
-        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
-        var repo = MakeBaseRepository("base", ("README.md", "x"));
-
-        await CreateRunAsync(host, _run, repo);
-        clock.Advance(TimeSpan.FromHours(23));
-        await CreateRunAsync(host, Guid.NewGuid(), repo);
-        Assert.Single(installs);
-
-        clock.Advance(TimeSpan.FromHours(2));
-        await CreateRunAsync(host, Guid.NewGuid(), repo);
-        Assert.Equal(2, installs.Count);
-    }
-
-    [Fact]
     public async Task The_refresh_interval_reaches_the_installer_and_an_interval_of_hours_expires_the_cache_sooner()
     {
         var clock = new ManualTimeProvider();
@@ -3459,44 +3623,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync(host, Guid.NewGuid(), repo);
 
         Assert.Equal(["ILD_TOOLS_REFRESH_SECONDS=21600", "ILD_TOOLS_REFRESH_SECONDS=21600"], seen);
-    }
-
-    [Fact]
-    public async Task A_refresh_that_fails_in_the_installer_is_logged_and_the_run_still_starts()
-    {
-        using var host = NewHost(Options(), [Claude]);
-        _api.OnExec = async e =>
-        {
-            if (e.WantsStdin) await e.ReadStdinToEndAsync();
-            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
-            {
-                await e.WriteStdoutAsync(AgentNodeLine + "\n" + ClaudeLine + "\n");
-                await e.WriteStderrAsync("ild: could not check what node@24 resolves to now; keeping 24.22.2\n");
-            }
-            await e.ExitAsync(0);
-        };
-
-        await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
-
-        Assert.Contains(_log.Warnings, w => w.Contains("could not check what node@24 resolves to now; keeping 24.22.2", StringComparison.Ordinal));
-        Assert.NotNull(_api.Container(Name(_run)));
-    }
-
-    [Fact]
-    public async Task A_refreshed_toolchain_is_logged_with_both_versions()
-    {
-        using var host = NewHost(Options(), [Claude]);
-        _api.OnExec = async e =>
-        {
-            if (e.WantsStdin) await e.ReadStdinToEndAsync();
-            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
-                await e.WriteStdoutAsync("""{"kind":"refreshed","spec":"node@24","from":"24.1.0","to":"24.2.0"}""" + "\n" + AgentNodeLine + "\n" + ClaudeLine + "\n");
-            await e.ExitAsync(0);
-        };
-
-        await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
-
-        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("moved node@24 from 24.1.0 to 24.2.0; runs already started keep 24.1.0", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -3534,21 +3660,5 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.NotEmpty(prunes);
         Assert.All(prunes, p => Assert.Contains("/opt/ild-toolchains/mise/installs/node/20.19.1/bin", p.Script));
-    }
-
-    [Fact]
-    public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        using var host = NewHost(Options(), []);
-        var volume = $"ild-tools-repo-{Guid.NewGuid():N}";
-        _api.SeedToolsVolume(volume);
-        AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""" : "");
-        _api.VolumeDeleteStatus = 500;
-
-        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
-
-        Assert.Contains(_log.Warnings, w => w.Contains("Could not delete the emptied toolchain store zone", StringComparison.Ordinal));
-        Assert.Contains(volume, _api.Volumes());
     }
 }

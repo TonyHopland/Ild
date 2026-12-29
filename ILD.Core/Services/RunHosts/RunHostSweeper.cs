@@ -8,7 +8,8 @@ namespace ILD.Core.Services.RunHosts;
 /// this is for what an ILD that was killed mid-run, or a cluster or socket that was unreachable, left behind.
 /// It only ever touches objects labelled with its own instance. The same sweep runs once at startup, with the other leftovers.
 /// Beside the sweep, it keeps the agents ILD has installed in the toolchain store, so a run or chat does not wait for them,
-/// and prunes the store once a day, when it is told the repositories ILD has (the zone of any other is removed).
+/// removes the listed tools' replaced versions within hours, and prunes the store once a day, when it is told the
+/// repositories ILD has (the zone of any other is removed).
 /// </summary>
 public sealed class RunHostSweeper(
     IRunSweep? sweep, Func<CancellationToken, Task<IReadOnlySet<Guid>>> liveIds, ILogger<RunHostSweeper>? logger = null,
@@ -21,7 +22,7 @@ public sealed class RunHostSweeper(
         if (sweep is null) return;
 
         await sweep.CheckAsync(stoppingToken);
-        await Task.WhenAll(SweepLoopAsync(sweep, stoppingToken), WarmLoopAsync(sweep, stoppingToken), PruneLoopAsync(sweep, stoppingToken));
+        await Task.WhenAll(SweepLoopAsync(sweep, stoppingToken), WarmLoopAsync(sweep, stoppingToken), RetiredToolsLoopAsync(sweep, stoppingToken), PruneLoopAsync(sweep, stoppingToken));
     }
 
     private async Task SweepLoopAsync(IRunSweep isolated, CancellationToken stoppingToken)
@@ -52,6 +53,18 @@ public sealed class RunHostSweeper(
     }
 
     private static readonly TimeSpan WarmInterval = TimeSpan.FromMinutes(1);
+
+    private static readonly TimeSpan RetiredToolsInterval = TimeSpan.FromMinutes(30);
+
+    private static async Task RetiredToolsLoopAsync(IRunSweep isolated, CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(RetiredToolsInterval);
+        do
+        {
+            await isolated.RemoveRetiredToolsAsync(stoppingToken);
+        }
+        while (await WaitForNextAsync(timer, stoppingToken));
+    }
 
     /// <summary>How long after ILD starts the store is first pruned: after the agents are warmed and the first runs have asked for their tools.</summary>
     internal TimeSpan PruneStart { get; init; } = TimeSpan.FromMinutes(15);

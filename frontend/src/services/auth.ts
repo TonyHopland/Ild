@@ -22,6 +22,9 @@ import {
   RepositoryInput,
   RepositoryQuestion,
   PackageFeed,
+  StoreTool,
+  StoreToolDefinition,
+  StoreToolList,
   GlobalVariable,
   AiRequest,
   LoopTemplateProposal,
@@ -948,6 +951,34 @@ export const repositoryService = {
       "/repositories/inspect-remote",
       { cloneUrl, remoteProviderId },
     );
+  },
+};
+
+export const storeToolService = {
+  list: async (): Promise<StoreToolList> => {
+    return api.get<StoreToolList>("/store-tools");
+  },
+
+  create: async (data: StoreToolDefinition): Promise<StoreTool> => {
+    return api.post<StoreTool>("/store-tools", data);
+  },
+
+  update: async (id: string, data: StoreToolDefinition): Promise<StoreTool> => {
+    return api.put<StoreTool>(`/store-tools/${id}`, data);
+  },
+
+  /** Retries a failed install, or looks for a newer version now. */
+  install: async (id: string): Promise<void> => {
+    return api.post<void>(`/store-tools/${id}/install`, {});
+  },
+
+  remove: async (id: string): Promise<void> => {
+    return api.delete<void>(`/store-tools/${id}`);
+  },
+
+  /** Starts removing what was not used for two days; `list` says how it goes. */
+  cleanUp: async (): Promise<void> => {
+    return api.post<void>("/store-tools/clean-up", {});
   },
 };
 

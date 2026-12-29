@@ -20,7 +20,7 @@ namespace ILD.Core.Services.RunHosts.Container;
 /// its own that reaches only ILD, and all three carry the run's labels. There are no owner references: ending the
 /// run deletes the container, the volume and the network, and the sweeper deletes what a killed ILD left.
 /// </summary>
-public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IDisposable
+public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEngine, IToolchainStoreEngine, IDisposable
 {
     public const string RunLeftoverKind = "container-run";
 
@@ -29,6 +29,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     private readonly ContainerRunHostOptions _options;
     private readonly DockerApiClient _api;
     private readonly ConcurrentDictionary<Guid, string> _addresses = new();
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _startGates = new();
     private bool? _podman;
 
     public ContainerRunHost(ContainerRunHostOptions options, IProcessRunner runner, ILogger? logger = null)
@@ -95,10 +96,12 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return () => DeleteQuietlyAsync(owner, made);
     }
 
-    protected override async Task RemoveRunAsync(Guid run, CancellationToken ct)
+    protected override async Task<bool> RemoveRunAsync(Guid run, CancellationToken ct)
     {
         _addresses.TryRemove(run, out _);
+        _startGates.TryRemove(run, out _);
         await DeleteObjectsAsync(run, ct);
+        return true;
     }
 
     /// <summary>Which of a run's objects one <see cref="CreateAsync"/> call made, as opposed to found.</summary>
@@ -363,7 +366,10 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     // -- Toolchains --------------------------------------------------------------
 
-    protected override bool UsesToolStore => _options.Toolchains;
+    protected override ToolchainStoreSettings ToolchainSettings
+        => new(_options.Toolchains, _options.ToolchainsRefresh, _options.ToolchainsMinReleaseAgeDays, _options.ToolchainsUnused);
+
+    protected override IToolchainStoreEngine ToolchainEngine => this;
 
     // The zones every chat mounts: the agents' and the shared toolchains.
     private static readonly RunToolMount[] ChatToolZones = [new(RunToolZone.Agents), new(RunToolZone.Toolchains)];
@@ -371,20 +377,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     private IEnumerable<string> ToolBinds(IEnumerable<RunToolMount> zones)
         => zones.Select(z => $"{z.VolumeName(_options.ToolsVolume)}:{z.MountPath}:ro");
 
-    protected override Task PrepareToolZoneAsync(RunToolMount zone, CancellationToken ct)
+    Task IToolchainStoreEngine.PrepareZoneAsync(RunToolMount zone, CancellationToken ct)
         => TolerateConflictAsync(() => _api.PostAsync("/volumes/create", new { Name = zone.VolumeName(_options.ToolsVolume), Labels = RunNames.Labels(instance: null, RunPaths.ToolsRole) }, ct));
 
-    protected override string ToolZoneName(RunToolMount zone) => zone.VolumeName(_options.ToolsVolume);
-
-    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
-
-    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
-
-    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
+    string IToolchainStoreEngine.ZoneName(RunToolMount zone) => zone.VolumeName(_options.ToolsVolume);
 
     // Every container ILD made on this engine, whichever ILD's, stopped ones too (a run that is parked starts again in the same environment):
     // the store is shared, so another ILD's runs name paths in it as well.
-    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    async Task<IReadOnlyList<string>> IToolchainStoreEngine.ActivePathsAsync(CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
         var environment = new List<string>();
@@ -399,10 +399,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return RunToolStore.ActivePaths(environment);
     }
 
-    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    // What a zone's volume name is before the id: the kinds that have a volume each.
+    private string ZonePrefix(RunToolZone zone)
+        => new RunToolMount(zone).VolumeName(_options.ToolsVolume)[..^Guid.Empty.ToString("N").Length];
+
+    async Task<IReadOnlySet<Guid>> IToolchainStoreEngine.ZonesInUseAsync(RunToolZone zone, CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
-        var prefix = $"{_options.ToolsVolume}-repo-";
+        var prefix = ZonePrefix(zone);
         var used = new HashSet<Guid>();
         foreach (var listed in (await _api.GetAsync($"/containers/json?all=true&filters={filter}", ct))?.AsArray() ?? [])
         {
@@ -410,16 +414,16 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             var container = await _api.GetAsync($"/containers/{Escaped(id)}/json", ct, HttpStatusCode.NotFound);
             foreach (var bind in container?["HostConfig"]?["Binds"]?.AsArray() ?? [])
                 if (bind?.GetValue<string>() is { } text && text.StartsWith(prefix, StringComparison.Ordinal)
-                    && Guid.TryParseExact(text[prefix.Length..].Split(':')[0], "N", out var repository))
-                    used.Add(repository);
+                    && Guid.TryParseExact(text[prefix.Length..].Split(':')[0], "N", out var found))
+                    used.Add(found);
         }
         return used;
     }
 
-    protected override async Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct)
+    async Task<IReadOnlyList<Guid>> IToolchainStoreEngine.ListZonesAsync(RunToolZone zone, CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", $"{RunPaths.RoleLabel}={RunPaths.ToolsRole}");
-        var prefix = $"{_options.ToolsVolume}-repo-";
+        var prefix = ZonePrefix(zone);
         return
         [
             .. ((await _api.GetAsync($"/volumes?filters={filter}", ct))?["Volumes"]?.AsArray() ?? [])
@@ -430,18 +434,18 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         ];
     }
 
-    // A volume a container still mounts is not deleted (the engine says so); the zone is emptied, and the next pass tries again.
-    protected override async Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+    // A volume a container still mounts is not deleted (the engine says so); it is left, and a later pass tries again.
+    async Task IToolchainStoreEngine.DeleteZoneAsync(RunToolMount zone, CancellationToken ct)
     {
-        var name = new RunToolMount(RunToolZone.Repository, repository).VolumeName(_options.ToolsVolume);
+        var name = zone.VolumeName(_options.ToolsVolume);
         try
         {
             await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/volumes/{Escaped(name)}", null, ct));
-            Logger?.LogInformation("Removed the toolchain store volume {Volume} of a repository ILD no longer has", name);
+            Logger?.LogInformation("Removed the toolchain store volume {Volume}", name);
         }
         catch (DockerApiException ex) when (ex.Status == HttpStatusCode.Conflict)
         {
-            Logger?.LogInformation(ex, "The toolchain store volume {Volume} of a repository ILD no longer has is still in use; it stays for now", name);
+            Logger?.LogInformation(ex, "The toolchain store volume {Volume} is still in use; it stays for now", name);
         }
     }
 
@@ -450,13 +454,18 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     /// toolchains read-only for a repository's) and a network of its own that is internal and reaches only ILD, so mise and npm download through
     /// the egress proxy and nothing else. It carries no run label, so the sweep never takes it for a run's.
     /// </summary>
-    protected override async Task StartToolInstallerAsync(string name, Guid id, ToolInstaller toolInstaller, CancellationToken ct)
+    async Task IToolchainStoreEngine.StartInstallerAsync(string name, Guid id, ToolInstaller toolInstaller, CancellationToken ct)
     {
         var labels = RunNames.Labels(_options.Instance, RunPaths.ToolsRole);
         string[] binds =
         [
             $"{toolInstaller.Writable.VolumeName(_options.ToolsVolume)}:{toolInstaller.Writable.MountPath}:rw",
             .. toolInstaller.ReadOnly is { } shared ? ToolBinds([shared]) : [],
+            // An empty volume takes its owner from what the image has where it is first mounted, and a listed tool's path is not in
+            // the image: mounted at the repositories' tools too, which is, the new volume is the runner's to write.
+            .. toolInstaller.Writable.Zone == RunToolZone.UserTool
+                ? new[] { $"{toolInstaller.Writable.VolumeName(_options.ToolsVolume)}:{RunToolStore.RepositoryToolsRoot}:rw" }
+                : [],
         ];
         await CreateInternalNetworkAsync(name, labels, ct);
         var ild = await IldAddressAsync(name, "the toolchain installer", ct);
@@ -465,20 +474,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             tolerateConflict: false, ct);
         await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);
         await WaitRunningAsync(name, ct);
-    }
-
-    // With its network.
-    protected override async Task RemoveToolInstallerAsync(string name)
-    {
-        try
-        {
-            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true", null, CancellationToken.None));
-            await RemoveNetworkAsync(Escaped(name), CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException)
-        {
-            Logger?.LogWarning(ex, "Could not remove the toolchain installer {Name}; the next sweep removes it", name);
-        }
     }
 
     private async Task WaitRunningAsync(string name, CancellationToken ct)
@@ -570,17 +565,33 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     // Stopped when ILD shut down, or by a restart of the engine or machine: started again, with all it held. Engines
     // refuse an exec into a stopped container with different statuses (Docker 409, Podman 500), so its state decides.
+    // A refused exec never ran, so in a running container, just started for another command or never stopped, it is
+    // tried once more, and a second refusal stands. In a running container a failed start of an exec is not, as the
+    // command may have run; in a stopped one it is tried again after the start.
     protected override async Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct)
     {
-        if (failure is not DockerApiException || !await RunContainerStoppedAsync(run, ct)) return false;
-        await StartStoppedRunAsync(run, ct);
-        return true;
+        if (failure is not DockerApiException) return false;
+        var gate = _startGates.GetOrAdd(run, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var container = await _api.GetAsync($"/containers/{Escaped(RunNames.Run(run))}/json", ct, HttpStatusCode.NotFound);
+            if (IsStopped(container))
+            {
+                await StartStoppedRunAsync(run, ct);
+                return true;
+            }
+            return IsRunning(container) && failure is DockerExecRefusedException;
+        }
+        finally { gate.Release(); }
     }
 
     // Docker and Podman make the hosts file root's in each container, and root writes it without a capability.
     protected override bool HostsFileIsRoots => true;
 
     private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
+
+    private static bool IsStopped(JsonNode? inspected) => inspected?["State"]?["Status"]?.GetValue<string>() is "exited" or "stopped" or "created";
 
     public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
     {
@@ -627,12 +638,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         if (state["Status"]?.GetValue<string>() is "exited" or "dead")
             return new RunTermination(RunTerminationKind.Other, Detail: $"it exited with code {state["ExitCode"]?.GetValue<long>()}", EndedAt: finished);
         return null;
-    }
-
-    private async Task<bool> RunContainerStoppedAsync(Guid owner, CancellationToken ct)
-    {
-        var container = await _api.GetAsync($"/containers/{Escaped(RunNames.Run(owner))}/json", ct, HttpStatusCode.NotFound);
-        return container?["State"]?["Status"]?.GetValue<string>() is "exited" or "stopped" or "created";
     }
 
     private async Task StartStoppedRunAsync(Guid owner, CancellationToken ct)
@@ -815,6 +820,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     Task IChatEngine.RemoveAsync(CancellationToken ct) => RemoveContainerAsync(ChatName, "the chat container", ct);
 
+    async Task<bool> IChatEngine.IsOutdatedAsync(CancellationToken ct)
+    {
+        if (!_options.Toolchains) return false;
+        var container = await _api.GetAsync($"/containers/{Escaped(ChatName)}/json", ct, HttpStatusCode.NotFound);
+        if (container is null || await ChatUserToolsAsync(ct) is not { Certain: true, Present: var tools }) return false;
+        return (container["Config"]?["Labels"]?[ChatUserToolsKey]?.GetValue<string>() ?? "") != ChatUserToolsStamp(tools);
+    }
+
     string IChatEngine.Name => ChatName;
 
     Task<bool> IChatEngine.IsUpAsync(CancellationToken ct) => ChatContainerRunningAsync(ct);
@@ -835,12 +848,13 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await TolerateConflictAsync(() => _api.PostAsync("/volumes/create", new { Name = ChatName, Labels = ChatLabels() }, ct));
         if (_options.Toolchains)
             foreach (var zone in ChatToolZones)
-                await PrepareToolZoneAsync(zone, ct);
+                await ToolchainEngine.PrepareZoneAsync(zone, ct);
         await RemoveNetworkOutsidePoolAsync(ChatName, "the chat container", ct);
         await TolerateConflictAsync(() => CreateInternalNetworkAsync(ChatName, ChatLabels(), ct));
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(ChatName)}?force=true", null, ct));
         var ild = await IldAddressAsync(ChatName, "the chat container", ct);
-        await CreateChatContainerAsync(ild, ct);
+        var tools = (await ChatUserToolsAsync(ct)).Present;
+        await CreateChatContainerAsync(ild, tools, ct);
         await _api.PostAsync($"/containers/{Escaped(ChatName)}/start", null, ct, HttpStatusCode.NotModified);
         await WaitReadyAsync(ChatName, "the chats", ct);
     }
@@ -893,14 +907,14 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // engine that forwards DNS out of an internal network has nowhere to forward to.
     private static string[] NameServers(bool dns) => dns ? [] : ["127.0.0.1"];
 
-    private async Task CreateChatContainerAsync(string ildAddress, CancellationToken ct)
+    private async Task CreateChatContainerAsync(string ildAddress, IReadOnlyList<RunUserTool> tools, CancellationToken ct)
     {
         // The same settings as a run's container, but no memory or CPU limit, as chats had in ILD's own container.
         var body = ContainerBody(
             env: _options.GitIdentity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"),
-            labels: new Dictionary<string, string>(ChatLabels()) { [ChatSpecStamp.Key] = await ChatSpecAsync(ct) },
+            labels: new Dictionary<string, string>(ChatLabels()) { [ChatSpecStamp.Key] = await ChatSpecAsync(ct), [ChatUserToolsKey] = ChatUserToolsStamp(tools) },
             // Every chat shares this container, so it mounts the agents and the shared toolchains, never a repository's own tools.
-            binds: new[] { $"{ChatName}:{RunPaths.ChatsRoot}:rw" }.Concat(ToolBinds(_options.Toolchains ? ChatToolZones : [])),
+            binds: new[] { $"{ChatName}:{RunPaths.ChatsRoot}:rw" }.Concat(ToolBinds(_options.Toolchains ? [.. ChatToolZones, .. tools.Select(t => t.Mount)] : [])),
             workingDirectory: RunPaths.ChatsRoot,
             placement: new Placement(ChatName, ildAddress, Dns: false, await StateOwnerOptionAsync(ct)));
         // Made by another request a moment ago, when it is there already: started by the caller.
@@ -933,19 +947,6 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);
         if (direct) await _api.PostAsync($"/networks/{Escaped(name)}/connect", new { Container = name }, ct);
         await WaitRunningAsync(name, ct);
-    }
-
-    protected override async Task RemoveSignInAsync(string name)
-    {
-        try
-        {
-            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, CancellationToken.None));
-            await RemoveNetworkAsync(Escaped(name), CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is DockerApiException or HttpRequestException or IOException)
-        {
-            Logger?.LogWarning(ex, "Could not remove the sign-in container {Name}; the next sweep removes it", name);
-        }
     }
 
     // -- Preview -----------------------------------------------------------------
@@ -1002,14 +1003,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return new SweepFacts(runs, sideEnvironments, openRoutes);
     }
 
-    protected override async Task<bool> DeleteRunAsync(Guid run, CancellationToken ct)
-    {
-        await DeleteObjectsAsync(run, ct);
-        _addresses.TryRemove(run, out _);
-        return true;
-    }
-
-    protected override async Task<bool> DeleteSideEnvironmentAsync(string name, bool isInstaller, CancellationToken ct)
+    protected override async Task<bool> RemoveSideEnvironmentAsync(string name, CancellationToken ct)
     {
         await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/containers/{Escaped(name)}?force=true&v=true", null, ct));
         // A sign-in has one only when its CLI was opened to change settings; removing what is not there does nothing.

@@ -2027,7 +2027,7 @@ export interface NetworkLogEntry {
   timestamp: string;
   decision: NetworkDecision;
   aiProviderId: string | null;
-  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`) whose installer made the connection. */
+  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`, `tool-<id>`) whose installer made the connection. */
   installer?: string | null;
   /** Why ILD refused it when the lists were not the reason: `loopback` or `protected: <name>`. */
   reason?: string | null;
@@ -2388,4 +2388,74 @@ export interface CliReview {
   notKept: CliNotKept[];
   warnings: string[];
   hasChanges: boolean;
+}
+
+/** A tool listed in Settings, which every run and chat gets. */
+export interface StoreTool {
+  id: string;
+  name: string;
+  kind: StoreToolKind;
+  spec: string | null;
+  script: string | null;
+  binFolder: string;
+  state: "Queued" | "Installing" | "Installed" | "Failed";
+  /** Whether a version is installed, which runs get whatever `state` says. */
+  installed: boolean;
+  version: string | null;
+  error: string | null;
+  log: string | null;
+  /** Where the tool is in a run or chat, the same for every version. */
+  path: string;
+  /** Disk space of the installed version; null when not measured. */
+  bytes: number | null;
+  /** Replaced versions the store still holds; `bytes` is what they take, null when not all are measured. */
+  older: { count: number; bytes: number | null } | null;
+}
+
+/** A version ILD installed into the store by itself. */
+export interface StoreInventoryItem {
+  name: string;
+  version: string;
+  /** Of a repository tool: who asked for it, null for a repository this ILD does not have. */
+  repository: string | null;
+  bytes: number | null;
+  askedAt: string | null;
+  /** Stays only until the store's clean-up. */
+  kept: boolean;
+}
+
+export interface StoreToolList {
+  enabled: boolean;
+  tools: StoreTool[];
+  languages: StoreInventoryItem[];
+  repositoryTools: StoreInventoryItem[];
+  agents: StoreInventoryItem[];
+  /** The oldest reading shown; null when the store was not read yet. */
+  readAt: string | null;
+  totalBytes: number;
+  /** Something was never measured, so the total leaves it out. */
+  totalIncomplete: boolean;
+  /** The clean-up started by hand last; null before the first. */
+  cleanUp: StoreCleanUp | null;
+}
+
+export interface StoreCleanUp {
+  running: boolean;
+  finishedAt: string | null;
+  removed: number;
+  freedBytes: number;
+  /** What was removed, each once. */
+  removedNames: string[];
+  /** What failed, also when something was removed all the same. */
+  error: string | null;
+}
+
+export type StoreToolKind = "ByName" | "ByScript";
+
+export interface StoreToolDefinition {
+  kind: StoreToolKind;
+  name?: string;
+  spec?: string;
+  script?: string;
+  binFolder?: string;
 }

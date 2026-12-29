@@ -5,7 +5,6 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -114,20 +113,8 @@ public sealed partial class LoopEngine
         await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         if (onAccepted is not null)
             await onAccepted(scope.ServiceProvider);
-        try
-        {
-            await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-                reason: $"{(resumeSession ? "Resumed" : "Retried")} from {target.NodeLabel ?? "a step"}", currentLoopRunId: run.Id);
-        }
-        catch (Exception ex)
-        {
-            // The run is Running again: it is driven either way, and the item
-            // catches up on the run's next transition.
-            _logger.LogWarning(ex, "Run {RunId} retried, but work item {WorkItemId} could not be moved to Running",
-                runId, run.WorkItemId);
-        }
-        await _notifier.RunStateChangedAsync(runId, oldStatus, LoopRunStatus.Running);
-        _ = LaunchAfterAwaitAsync(runId);
+        await SetGoingAgainAsync(run, oldStatus, workItems, RunActor(run.Id, run.WorkItemId),
+            $"{(resumeSession ? "Resumed" : "Retried")} from {target.NodeLabel ?? "a step"}");
     }
 
     /// <summary>Point <paramref name="run"/> back at <paramref name="target"/>'s node, with the input it had, and set it Running.</summary>

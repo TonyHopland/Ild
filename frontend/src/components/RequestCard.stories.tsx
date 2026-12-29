@@ -31,6 +31,29 @@ type Story = StoryObj<typeof meta>;
 
 export const Pending: Story = {};
 
+/** As on the Needs you page: the answers carry the number of their key. */
+export const Numbered: Story = { args: { shortcuts: true } };
+
+/** The number key of Approve on a merge request asks first. */
+export const ConfirmingAMergeByKey: Story = {
+  args: {
+    shortcuts: true,
+    request: makeRequest({
+      kind: "merge",
+      payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    // The card may not listen yet when the story starts to play; a further press changes nothing.
+    const dialog = await waitFor(async () => {
+      await userEvent.keyboard("1");
+      return within(canvasElement).getByRole("dialog", { name: "Confirm Approve" });
+    });
+    await expect(within(dialog).getByRole("button", { name: "Approve" })).toHaveFocus();
+    await expect(requestService.approve).not.toHaveBeenCalled();
+  },
+};
+
 export const Approved: Story = {
   args: {
     request: {
@@ -163,12 +186,12 @@ export const CreateWorkItem: Story = {
         tags: ["Backend"],
         dependencies: ["wi-4"],
         branchNameOverride: "feature/report",
-        baseBranchOverride: "main",
+        baseBranchOverride: "next",
         rationale: "The team asked for it.",
       },
     }),
     repositories: {
-      repositories: [{ id: "repo-1", name: "ild-core" } as Repository],
+      repositories: [{ id: "repo-1", name: "ild-core", defaultBranch: "main" } as Repository],
       loaded: true,
       failed: false,
     },
@@ -179,6 +202,22 @@ export const CreateWorkItemWithRepositoriesUnread: Story = {
   args: {
     ...CreateWorkItem.args,
     repositories: { repositories: [], loaded: false, failed: true },
+  },
+};
+
+export const CreateWorkItemWithOnlyABaseBranch: Story = {
+  args: {
+    ...CreateWorkItem.args,
+    request: makeRequest({
+      kind: "createWorkItem",
+      payload: {
+        title: "Add a report",
+        description: "Weekly numbers for the team.",
+        repositoryId: "repo-1",
+        baseBranchOverride:
+          "release/2026-12-weekly-reporting-for-the-whole-team-and-its-neighbours",
+      },
+    }),
   },
 };
 

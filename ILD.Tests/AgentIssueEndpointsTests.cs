@@ -154,7 +154,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await _db.Context.SaveChangesAsync(Ct);
         const string other = "https://github.com/o/tracker/issues/13";
 
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, Issue));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, issueUrl: Issue, issueUrlByPerson: true));
         Assert.True(await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: other));
         var asked = await _editRequests.AskAsync(
             id, new AgentWorkItemEditRequest { IssueUrl = Issue, Rationale = "the right one" }, new AgentRequester(_runId, null, null), Ct);
@@ -318,7 +318,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Empty(_http.Calls);
 
         var id = await MakeItemAsync();
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, theirs));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, issueUrl: theirs, issueUrlByPerson: true));
         await PointRunAtAsync(_runId, id);
         _http.Calls.Clear();
 
@@ -335,7 +335,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(commented).StatusCode);
 
         // Once no provider covers the link there is nothing a person could approve.
-        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, "https://jira.test/browse/ABC-1"));
+        Assert.True(await _manager.UpdateAsync(TestActors.Human, id, issueUrl: "https://jira.test/browse/ABC-1", issueUrlByPerson: true));
         var uncovered = await As(_runId).Issues.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
         Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(uncovered).StatusCode);
         Assert.Contains("no provider", ErrorOf(uncovered));

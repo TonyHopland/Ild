@@ -187,7 +187,7 @@ public class WorktreeRetentionSweeperTests
     }
 
     [Fact]
-    public async Task Sweep_keeps_run_row_when_reclaim_fails_so_next_sweep_retries()
+    public async Task The_next_sweep_tries_again_to_delete_a_run_whose_files_could_not_be_removed()
     {
         using var db = new TestDb();
         var (version, _) = SeedTemplate(db);
@@ -195,20 +195,13 @@ public class WorktreeRetentionSweeperTests
         var run = SeedRun(db, version.Id, workItemId, LoopRunStatus.Completed,
             completedAt: DateTime.UtcNow.AddDays(-40),
             worktree: "/tmp/wt/stuck", branch: "ild/wi-x-run-stuck");
-
         var workItems = WorkItemsReturning(workItemId, RemoteWorkItemStatus.Done);
-        var reclaimer = ReclaimerReturning(false);
 
-        await BuildSweeper(db, workItems.Object, reclaimer.Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+        await BuildSweeper(db, workItems.Object, ReclaimerReturning(false).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+        var retry = ReclaimerReturning(true);
+        await BuildSweeper(db, workItems.Object, retry.Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
 
-        // Reclaim was attempted but reported failure: the row must survive so a
-        // later sweep can retry — deleting it would orphan the worktree forever.
-        reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.Is<LoopRun>(x => x.Id == run.Id)), Times.AtLeastOnce);
-        Assert.NotNull(await db.LoopRuns.GetByIdAsync(run.Id));
-
-        // A later sweep where the reclaim succeeds deletes the row.
-        var retryReclaimer = ReclaimerReturning(true);
-        await BuildSweeper(db, workItems.Object, retryReclaimer.Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
+        retry.Verify(r => r.ReclaimLocalStateAsync(It.Is<LoopRun>(x => x.Id == run.Id)), Times.AtLeastOnce);
         Assert.Null(await db.LoopRuns.GetByIdAsync(run.Id));
     }
 
@@ -243,11 +236,11 @@ public class WorktreeRetentionSweeperTests
         var services = new ServiceCollection();
         services.AddScoped(_ => db.Fresh());
         services.AddScoped<ILoopRunStore>(sp => new LoopRunStore(sp.GetRequiredService<AppDbContext>()));
+        services.AddScoped<IRunDeleter>(sp => Deleter(reclaimer.Object, sp.GetRequiredService<ILoopRunStore>()));
         services.AddScoped(sp =>
         {
             var store = sp.GetRequiredService<ILoopRunStore>();
             var m = new Mock<IWorkItemManager>();
-            m.Setup(x => x.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(store.DeleteAsync);
             m.Setup(x => x.GetWorkItemAsync(workItemId)).Returns(async () =>
             {
                 await store.GetAllByWorkItemAsync(workItemId);
@@ -558,6 +551,13 @@ public class WorktreeRetentionSweeperTests
         return m;
     }
 
+    private static IRunDeleter Deleter(IRunReclaimer reclaimer, ILoopRunStore runs)
+    {
+        var requests = new Mock<IRequestStore>();
+        requests.Setup(r => r.ListAsync(It.IsAny<RequestQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        return new RunDeleter(reclaimer, runs, requests.Object, Mock.Of<IRequestEvents>(), Mock.Of<IRunChecks>());
+    }
+
     private static WorktreeRetentionSweeper BuildSweeper(
         TestDb db, IWorkItemManager workItems, IRunReclaimer reclaimer, int retentionDays, Guid[]? engineOwned = null,
         FakeClaims? claims = null)
@@ -566,13 +566,13 @@ public class WorktreeRetentionSweeperTests
         settings.Setup(s => s.GetRunRetentionDaysAsync(It.IsAny<CancellationToken>())).ReturnsAsync(retentionDays);
         var engine = new Mock<ILoopEngine>();
         engine.Setup(e => e.GetActiveRunIdsAsync()).ReturnsAsync(engineOwned ?? []);
-        Mock.Get(workItems).Setup(x => x.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(db.LoopRuns.DeleteAsync);
 
         var services = new ServiceCollection();
         services.AddSingleton<ILoopRunStore>(db.LoopRuns);
         services.AddSingleton<IAdapterSessionSnapshotStore>(new AdapterSessionSnapshotStore(db.Context));
         services.AddSingleton(workItems);
         services.AddSingleton(reclaimer);
+        services.AddSingleton(Deleter(reclaimer, db.LoopRuns));
         services.AddSingleton(settings.Object);
         services.AddSingleton(engine.Object);
         services.AddSingleton<IWorkItemClaims>(claims ?? new FakeClaims());

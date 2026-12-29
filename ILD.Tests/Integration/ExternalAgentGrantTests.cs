@@ -586,20 +586,30 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     // -- Control of work (ADR-0050) ---------------------------------------------
 
-    private static readonly (HttpMethod Method, string Suffix, object Body)[] ControlRoutes =
+    private static (HttpMethod Method, string Suffix, object Body)[] ControlRoutes(Guid runId) =>
     [
         (HttpMethod.Post, "start", new { }),
         (HttpMethod.Post, "queue", new { }),
         (HttpMethod.Post, "reorder", new { aboveId = Guid.NewGuid().ToString() }),
-        (HttpMethod.Post, "human-feedback/input", new { runId = Guid.NewGuid(), input = "go" }),
-        (HttpMethod.Post, "human-feedback/respond", new { runId = Guid.NewGuid(), input = "go" }),
-        (HttpMethod.Post, "human-feedback/reject", new { runId = Guid.NewGuid() }),
-        (HttpMethod.Post, "human-feedback/edge", new { runId = Guid.NewGuid(), name = "Rework" }),
+        (HttpMethod.Post, "human-feedback/input", new { runId, input = "go" }),
+        (HttpMethod.Post, "human-feedback/respond", new { runId, input = "go" }),
+        (HttpMethod.Post, "human-feedback/reject", new { runId }),
+        (HttpMethod.Post, "human-feedback/edge", new { runId, name = "Rework" }),
         (HttpMethod.Post, "pr/merge", new { }),
-        (HttpMethod.Post, "runs/pause", new { runId = Guid.NewGuid() }),
-        (HttpMethod.Post, "runs/resume", new { runId = Guid.NewGuid() }),
-        (HttpMethod.Post, "runs/stop", new { runId = Guid.NewGuid() }),
+        (HttpMethod.Post, "runs/pause", new { runId }),
+        (HttpMethod.Post, "runs/resume", new { runId }),
+        (HttpMethod.Post, "runs/stop", new { runId }),
     ];
+
+    private async Task AssertRunUntouchedAsync(Guid runId)
+    {
+        var run = await RunAsync(runId);
+        Assert.Equal(LoopRunStatus.Running, run.Status);
+        Assert.False(run.IsPaused);
+        Assert.False(run.IsHalted);
+        Assert.Empty(await RunEventsAsync(runId, EventType.RunPaused));
+        Assert.Empty(await RunEventsAsync(runId, EventType.RunResumed));
+    }
 
     [Theory]
     [InlineData("ReadOnly")]
@@ -608,11 +618,11 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     {
         var grant = await CreateGrantAsync(scope: scope);
         var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id);
 
-        foreach (var (method, suffix, body) in ControlRoutes)
-            {
+        foreach (var (method, suffix, body) in ControlRoutes(runId))
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, method, $"/api/v1/agent/workitems/{id}/{suffix}", body)).StatusCode);
-        }
+        await AssertRunUntouchedAsync(runId);
     }
 
     [Fact]
@@ -621,10 +631,12 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         using var client = host.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", host.Factory.Services.IssueAgentToken());
         var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id);
 
-        foreach (var (method, suffix, body) in ControlRoutes)
+        foreach (var (method, suffix, body) in ControlRoutes(runId))
             Assert.Equal(HttpStatusCode.Forbidden,
                 (await client.SendAsync(new HttpRequestMessage(method, $"/api/v1/agent/workitems/{id}/{suffix}") { Content = JsonContent.Create(body) }, Ct)).StatusCode);
+        await AssertRunUntouchedAsync(runId);
     }
 
     [Fact]
@@ -789,33 +801,6 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         using var scope = host.Factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().EventLogs
             .Where(e => e.LoopRunId == runId && e.EventType == type).Select(e => e.Data!).ToListAsync(Ct);
-    }
-
-    [Theory]
-    [InlineData("ReadOnly")]
-    [InlineData("Full")]
-    public async Task A_grant_below_Control_cannot_pause_resume_or_stop_a_run(string scope)
-    {
-        var grant = await CreateGrantAsync(scope: scope);
-        var id = await CreateOperatorItemAsync();
-        var runId = await SeedRunAsync(id);
-
-        foreach (var action in new[] { "pause", "resume", "stop" })
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/{action}", new { runId })).StatusCode);
-        Assert.False((await RunAsync(runId)).IsPaused);
-    }
-
-    [Fact]
-    public async Task A_run_token_cannot_pause_resume_or_stop_a_run()
-    {
-        using var client = host.Factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", host.Factory.Services.IssueAgentToken());
-        var id = await CreateOperatorItemAsync();
-        var runId = await SeedRunAsync(id);
-
-        foreach (var action in new[] { "pause", "resume", "stop" })
-            Assert.Equal(HttpStatusCode.Forbidden,
-                (await client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/{action}") { Content = JsonContent.Create(new { runId }) }, Ct)).StatusCode);
     }
 
     [Fact]

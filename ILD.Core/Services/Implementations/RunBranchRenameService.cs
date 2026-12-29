@@ -218,7 +218,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
         if (await _workItems.GetWorkItemAsync(run.WorkItemId) is not { } item) return;
         var now = item.BranchNameOverride ?? string.Empty;
         if (now == name || (insteadOf is not null && now != OverrideFor(run, insteadOf))) return;
-        await _workItems.SetBranchNameOverrideAsync(actor, run.WorkItemId, name);
+        await _workItems.UpdateAsync(actor, run.WorkItemId, branchNameOverride: name);
     }
 
     private static string OverrideFor(LoopRun run, string branch)
