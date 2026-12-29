@@ -250,4 +250,29 @@ public class RepositoryManagerBundleFlowTests : IDisposable
         Assert.True((await mgr.CloneAsync(remote, fresh, ct, auth)).Success);
         Assert.Equal(old, GitCli.Out(fresh, "rev-parse", "v2"));
     }
+
+    [Fact]
+    public async Task A_tag_named_like_a_branch_keeps_neither_from_the_clone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (mgr, _) = NewManager();
+        var remote = GitCli.MakeRemote(_tmp, "remote");
+        var auth = new GitAuthOptions(remote, "tok", "Forgejo");
+        var basePath = Path.Combine(_tmp, "base");
+        GitCli.Run(remote, "branch", "v1", "main");
+        GitCli.Run(remote, "tag", "v1", "main");
+        Assert.True((await mgr.CloneAsync(remote, basePath, ct, auth)).Success);
+        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-5-run-1", Guid.NewGuid());
+
+        GitCli.Run(remote, "update-ref", "refs/heads/v1", GitCli.Out(remote, "commit-tree", "-p", "main", "-m", "v1", "main^{tree}"));
+        Assert.True(await mgr.FetchAsync(wt, ct, auth));
+        var fresh = Path.Combine(_tmp, "base", "fresh");
+        Assert.True((await mgr.CloneAsync(remote, fresh, ct, auth)).Success);
+
+        foreach (var clone in new[] { basePath, fresh })
+        {
+            Assert.Equal(GitCli.Out(remote, "rev-parse", "refs/heads/v1"), GitCli.Out(clone, "rev-parse", "refs/remotes/origin/v1"));
+            Assert.Equal(GitCli.Out(remote, "rev-parse", "refs/tags/v1"), GitCli.Out(clone, "rev-parse", "refs/tags/v1"));
+        }
+    }
 }

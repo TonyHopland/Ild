@@ -402,7 +402,8 @@ internal sealed class GitMirror
                     await using var excluded = narrow
                         ? new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(haves.Select(h => $"^{h}\n"))))
                         : null;
-                    var made = await GitAsync(["bundle", "create", "--quiet", file, .. headBranch is not null ? new[] { "HEAD" } : [], "--branches", "--tags", .. narrow ? new[] { "--stdin" } : []], null, ct, excluded);
+                    // Full ref names: --branches and --tags silently drop both a branch and a tag that share a name.
+                    var made = await GitAsync(["bundle", "create", "--quiet", file, .. headBranch is not null ? new[] { "HEAD" } : [], "--glob=refs/heads/", "--glob=refs/tags/", .. narrow ? new[] { "--stdin" } : []], null, ct, excluded);
                     if (made.Success)
                     {
                         if (!OperatingSystem.IsWindows())
