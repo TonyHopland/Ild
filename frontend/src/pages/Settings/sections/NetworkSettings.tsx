@@ -1116,6 +1116,7 @@ export default function NetworkSettings() {
         .net-actions { text-align: right; white-space: nowrap; }
         .net-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; }
         .net-actions .btn:hover { background-color: #3a3a5c; }
+        .net-actions .btn + .btn { margin-left: 0.4rem; }
         .net-allow { max-width: 44rem; }
         .net-allow .net-host { overflow-wrap: anywhere; }
         .net-allow .net-table { margin-top: 0.75rem; }

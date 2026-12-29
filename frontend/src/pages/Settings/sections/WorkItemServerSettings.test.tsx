@@ -74,7 +74,7 @@ describe("WorkItemServerSettings loading", () => {
     vi.spyOn(services.workItemServerService, "get").mockRejectedValue(new Error("boom"));
     render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
 
-    expect((await screen.findByRole("alert")).textContent).toBe("boom");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^boom.*reload the page/i);
     // Saving now would overwrite the stored connection with this empty form.
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     expect(urlField().value).toBe("");

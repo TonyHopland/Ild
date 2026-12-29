@@ -268,9 +268,11 @@ export default function LoggingSettings() {
         </div>
         {logError && <div className="settings-error">{logError}</div>}
         {visible.length === 0 ? (
-          <p className="settings-card-note">
-            {filtering ? "Nothing matches that filter." : "Nothing written yet."}
-          </p>
+          !logError && (
+            <p className="settings-card-note">
+              {filtering ? "Nothing matches that filter." : "Nothing written yet."}
+            </p>
+          )
         ) : (
           <ul className="log-lines">
             {visible.map((line) => (

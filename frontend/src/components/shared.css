@@ -89,6 +89,24 @@
   font-size: var(--fs-xs);
 }
 
+input[type="file"]::file-selector-button {
+  min-height: var(--control-h-sm);
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background-color: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+input[type="file"]::file-selector-button:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-hover);
+}
+
 /* An icon-only button: square, the icon centred. */
 .btn-icon {
   width: var(--control-h);

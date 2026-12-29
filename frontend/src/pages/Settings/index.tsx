@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import IldSettings from "./sections/IldSettings";
 import UserSettings from "./sections/UserSettings";
@@ -123,12 +124,24 @@ export default function Settings() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   const Section = active.Component;
+  const navRef = useRef<HTMLElement>(null);
+
+  // On a phone the sections are one sideways row. Only the row is scrolled:
+  // scrollIntoView would also move the page to reach it.
+  useEffect(() => {
+    const nav = navRef.current;
+    const link = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !link) return;
+    const row = nav.getBoundingClientRect();
+    const box = link.getBoundingClientRect();
+    nav.scrollLeft += box.left + box.width / 2 - (row.left + row.width / 2);
+  }, [active.id]);
 
   return (
     <div className="page-container">
       <h1 className="page-title">Settings</h1>
       <div className="settings-page">
-        <nav className="settings-nav" aria-label="Settings sections">
+        <nav className="settings-nav" aria-label="Settings sections" ref={navRef}>
           <span className="settings-nav-heading">Settings</span>
           {SECTIONS.map((s) => (
             // Not a NavLink: `/settings` with no section renders the first one,

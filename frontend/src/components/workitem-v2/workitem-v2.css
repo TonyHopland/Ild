@@ -2431,9 +2431,10 @@
     flex-wrap: wrap;
   }
 
-  /* Its own line: beside the buttons it wraps to a few characters wide. */
+  /* The line beside the back arrow: next to the buttons it wraps to a few
+     characters wide. */
   .wiv2-files-viewer-path {
-    flex-basis: 100%;
+    flex-basis: calc(100% - var(--control-h) - 0.5rem);
   }
 
   .wiv2-file-row {

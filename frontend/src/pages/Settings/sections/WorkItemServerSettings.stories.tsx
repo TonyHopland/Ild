@@ -31,7 +31,7 @@ export const CouldNotLoad: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect((await within(canvasElement).findByRole("alert")).textContent).toBe(
-      "The server did not answer.",
+      "The server did not answer.Reload the page before these settings can be saved.",
     );
   },
 };

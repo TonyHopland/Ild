@@ -96,6 +96,7 @@ export default function WorkItemServerSettings() {
           {error && (
             <div className="settings-error" role="alert">
               {error}
+              {loadFailed && <div>Reload the page before these settings can be saved.</div>}
             </div>
           )}
           {savedMessage && (
