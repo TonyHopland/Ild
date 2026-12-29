@@ -27,7 +27,7 @@ const FIELDS = [
     key: AgentInstructionSettingKeys.ChatTitle,
     label: "Naming a chat",
     use: "Added to the prompt that writes a chat's title, when smart chat titles are on.",
-    example: "Start the title with the name of the repository.",
+    example: "Start the title with a verb, such as Fix or Add.",
   },
 ];
 
