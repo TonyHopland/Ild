@@ -99,6 +99,7 @@ export default function AnalyticsClearSettings() {
         <div className="settings-row-control">
           <input
             id={`${id}-days`}
+            className="settings-input"
             type="number"
             min={1}
             max={MAX_DAYS}

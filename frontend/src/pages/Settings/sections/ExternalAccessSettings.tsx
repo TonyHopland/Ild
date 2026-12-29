@@ -287,6 +287,7 @@ function RenewDialog({
           <SettingRow label="Lasts" htmlFor="external-grant-renew-lifetime">
             <select
               id="external-grant-renew-lifetime"
+              className="settings-input"
               value={lifetime}
               onChange={(e) => setLifetime(Number(e.target.value))}
             >
@@ -713,6 +714,7 @@ export default function ExternalAccessSettings() {
         <SettingRow label="Name" help="Which AI session this is for." htmlFor="external-grant-name">
           <input
             id="external-grant-name"
+            className="settings-input"
             type="text"
             value={name}
             maxLength={200}
@@ -727,6 +729,7 @@ export default function ExternalAccessSettings() {
         >
           <select
             id="external-grant-lifetime"
+            className="settings-input"
             value={lifetime}
             onChange={(e) => setLifetime(Number(e.target.value))}
           >

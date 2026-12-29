@@ -94,7 +94,7 @@ export default function AiProviders() {
       ]);
       setAdapters(adaptersResult);
     } catch (error) {
-      console.error("Failed to load AI providers:", error);
+      setActionError((error as ApiError)?.message ?? "Could not load the AI providers.");
     } finally {
       setIsLoading(false);
     }
@@ -686,7 +686,6 @@ export default function AiProviders() {
           overflow-wrap: anywhere;
         }
 
-        .provider-list .provider-facts,
         .provider-list .repo-id {
           overflow-wrap: anywhere;
         }

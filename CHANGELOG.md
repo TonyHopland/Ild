@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Fields fill the room they have, long names and addresses wrap, and failed loads say so.**
 - **Open in VS Code is only offered where it can work, and says why when it cannot open.**
 - **A run sees the repository's current git tags, so an agent finds the latest release.**
 - **A check no longer fails when a temporary file disappears just before it starts.**

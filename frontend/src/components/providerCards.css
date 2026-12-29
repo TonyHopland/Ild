@@ -16,6 +16,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid #2d2d44;
 }
@@ -40,11 +42,16 @@
 
 .provider-facts {
   display: flex;
-  gap: 2.5rem;
+  gap: 0.4rem 2.5rem;
   flex-wrap: wrap;
   padding: 0.9rem 1.25rem 1rem;
   font-size: 0.85rem;
   color: #a0a0b0;
+  overflow-wrap: anywhere;
+}
+
+.provider-facts > * {
+  min-width: 0;
 }
 
 .provider-outcome,
@@ -121,9 +128,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.75rem;
   color: #5c5c78;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .repo-address {

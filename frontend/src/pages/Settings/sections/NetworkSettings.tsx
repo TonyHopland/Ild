@@ -1116,9 +1116,25 @@ export default function NetworkSettings() {
         .net-actions { text-align: right; white-space: nowrap; }
         .net-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; }
         .net-actions .btn:hover { background-color: #3a3a5c; }
+        .net-allow { max-width: 44rem; }
+        .net-allow .net-host { overflow-wrap: anywhere; }
+        .net-allow .net-table { margin-top: 0.75rem; }
+        /* Phone: each host's facts stack beside its checkbox. */
+        @media (max-width: 767px) {
+          .net-allow thead { display: none; }
+          .net-allow tbody, .net-allow tbody td { display: block; }
+          .net-allow tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid #2d2d44; padding: 0.3rem 0; }
+          .net-allow tbody td { grid-column: 2; border: 0; padding-block: 0.15rem; }
+          .net-allow tbody td:first-child { grid-column: 1; grid-row: 1 / span 4; }
+        }
         .net-add { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid #2d2d44; }
         .net-add-row { display: flex; gap: 0.5rem; align-items: center; }
-        .net-add-row > input[type="text"] { flex: 1; min-width: 0; }
+        .net-add-row > input[type="text"] { flex: 1 1 16rem; min-width: 0; }
+        .net-add-row > select { flex: 0 1 14rem; }
+        @media (max-width: 767px) {
+          .net-add-row { flex-wrap: wrap; }
+          .net-add-row > input[type="text"], .net-add-row > select { flex: 1 1 100%; }
+        }
         .net-toolbar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .net-toolbar input[type="search"] { flex: 1; min-width: 10rem; }
         .net-group-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #a0a0b0; }
@@ -1140,8 +1156,7 @@ export default function NetworkSettings() {
           text-transform: uppercase;
           letter-spacing: 0.05em;
         }
-        .net-field > .settings-input { min-width: 0; }
-        .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
+                .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
         .net-host-input { flex: 1 1 auto; min-width: 0; }
         .net-field-sep, .net-fixed-host { font-family: monospace; color: #707090; }
       `}</style>

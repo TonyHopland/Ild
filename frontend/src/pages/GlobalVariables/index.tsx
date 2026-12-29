@@ -278,11 +278,14 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
 
         .gv-row-head {
           display: flex;
+          flex-wrap: wrap;
           align-items: center;
           gap: 0.75rem;
         }
 
         .gv-name {
+          min-width: 0;
+          overflow-wrap: anywhere;
           color: #e0e0e0;
           font-weight: 600;
         }
@@ -317,6 +320,14 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         .gv-value-input {
           font-family: inherit;
           resize: vertical;
+        }
+
+        /* Phone: the buttons go below, so the name and value get the whole width. */
+        @media (max-width: 767px) {
+          .gv-row {
+            flex-direction: column;
+            align-items: stretch;
+          }
         }
       `}</style>
     </>

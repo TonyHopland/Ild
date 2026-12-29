@@ -1012,3 +1012,26 @@
   outline: 2px solid var(--focus-color, #3b82f6);
   outline-offset: 1px;
 }
+
+/* Names and paths that are cut to one line on a desktop wrap on a phone, where
+   there is no hover to read them by. `body` outranks the sheets loaded later. */
+@media (max-width: 767px) {
+  body
+    :is(
+      .chat-page-title,
+      .chat-panel-title,
+      .chat-history-name,
+      .chat-picker-title,
+      .loop-editor-header-name,
+      .import-feedback-filename,
+      .work-item-repository,
+      .work-item-step-label,
+      .wiv2-files-viewer-path,
+      .wiv2-range-subject,
+      .wiv2-file-name
+    ) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

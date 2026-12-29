@@ -572,6 +572,12 @@ async function openAgentsPopover() {
 }
 
 describe("AI Providers page", () => {
+  test("says that the providers could not be loaded", async () => {
+    stubFetch(() => respond(500, { error: "Database is down" }));
+    renderProviders();
+    expect((await screen.findByRole("alert")).textContent).toBe("Database is down");
+  });
+
   test("offers Sign in only on a provider whose type has a sign-in", async () => {
     serveProviders({
       providers: ["opencode", "pi"].map((type) => ({

@@ -186,7 +186,9 @@ export function WorkItemPicker({
               onClick={() => pick(w)}
             >
               <span className="chat-picker-id">{w.id}</span>
-              <span className="chat-picker-title">{w.title}</span>
+              <span className="chat-picker-title" title={w.title}>
+                {w.title}
+              </span>
               <span className="chat-picker-status">{w.status}</span>
             </li>
           ))}

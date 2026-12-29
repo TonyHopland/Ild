@@ -105,7 +105,7 @@ export function AllowFromLogDialog({
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
       <div
-        className="modal-content"
+        className="modal-content net-allow"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

@@ -70,12 +70,11 @@ describe("WorkItemServerSettings loading", () => {
     expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
-  test("still renders the form with defaults when loading fails", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  test("says that loading failed and still renders the form with defaults", async () => {
     vi.spyOn(services.workItemServerService, "get").mockRejectedValue(new Error("boom"));
     render(<WorkItemServerSettings />, { wrapper: WorkItemHubProvider });
 
-    await screen.findByLabelText(/url/i);
+    expect((await screen.findByRole("alert")).textContent).toBe("boom");
     expect(urlField().value).toBe("");
     expect(keyField().value).toBe("");
     expect(pollField().value).toBe("60");

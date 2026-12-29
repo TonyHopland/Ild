@@ -132,7 +132,22 @@
 .loop-editor-layout {
   display: grid;
   gap: 1rem;
-  height: calc(100vh - 200px);
+}
+
+/* The editor takes what the page has left under its banners, down to the footer. */
+@media (min-width: 901px) {
+  .page-container:has(> .loop-editor-layout) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .loop-editor-layout {
+    flex: 1;
+    min-height: 0;
+    /* One row no taller than the page, so the list scrolls inside it. */
+    grid-template-rows: minmax(0, 1fr);
+  }
 }
 
 .loop-editor-layout-with-sidebar {
@@ -734,10 +749,6 @@
   .loop-editor-layout-with-sidebar,
   .loop-editor-layout-collapsed {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .loop-editor-layout {
-    height: auto;
   }
 
   .loop-editor-sidebar {
