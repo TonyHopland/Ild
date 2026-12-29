@@ -213,6 +213,9 @@ public sealed class WorkItemView
     /// is not a work item status and never reaches the WorkItem Server.
     /// </summary>
     public bool PreparingContainer { get; set; }
+
+    /// <summary>Where a person can move the item's card on the taskboard: one entry for every column but its own.</summary>
+    public IReadOnlyList<WorkItemMove> Moves { get; set; } = [];
 }
 
 /// <summary>

@@ -116,6 +116,13 @@ public interface IWorkItemManager
     Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus);
 
     /// <summary>
+    /// A person's move of a card to another column, already allowed by the taskboard's rules. With
+    /// <paramref name="endsRun"/> the item is cleaned up to Backlog or Done. A drop spot places it in the same write.
+    /// </summary>
+    Task<ReorderOutcome> MoveCardAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, bool endsRun, string? aboveId, string? belowId);
+
+    /// <summary>
     /// Generic transition entry point. Mirrors the remote server transition contract.
     /// </summary>
     /// <param name="reason">Why the item needs a person, for the needs-attention notification.</param>

@@ -190,6 +190,28 @@ internal sealed class WorkItemTransitions
         return ReorderOutcome.Moved;
     }
 
+    public async Task<ReorderOutcome> MoveCardAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, bool endsRun, string? aboveId, string? belowId)
+    {
+        var spot = aboveId is null && belowId is null ? null : new DropSpot(aboveId, belowId);
+        // A Running item without a live run goes back to Backlog too, which MoveAsync does not do for agents.
+        var strandedRunning = !endsRun && column == RemoteWorkItemStatus.Backlog
+            && (await _reader.GetWorkItemAsync(workItemId))?.Status == RemoteWorkItemStatus.Running
+            && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null;
+        if (!endsRun && !strandedRunning && spot is not null)
+            return await ReorderAsync(actor, workItemId, aboveId, belowId, column);
+
+        if (spot is not null && !await IsDropSpotAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId, spot))
+            return ReorderOutcome.InvalidNeighbour;
+        var moved = strandedRunning ? await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Backlog, spot)
+            : !endsRun ? await MoveAsync(actor, workItemId, column)
+            : column == RemoteWorkItemStatus.Done ? await CleanupToDoneAsync(actor, workItemId, spot)
+            : await CleanupToBacklogAsync(actor, workItemId, spot);
+        if (spot?.Placed is { } placed && placed.Outcome != RemoteReorderOutcome.Moved) return OutcomeOf(placed.Outcome);
+        if (spot?.Placed?.Renumbered == true) await _notifier.WorkItemBoardReorderedAsync(workItemId);
+        return moved ? ReorderOutcome.Moved : ReorderOutcome.TransitionRefused;
+    }
+
     /// <summary>
     /// Where a dropped card goes, and once the server has placed it, what came of
     /// that. Handed down the transition path, whose server write it replaces.
@@ -532,7 +554,10 @@ internal sealed class WorkItemTransitions
         return true;
     }
 
-    public async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
+    public Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
+        => CleanupToDoneAsync(actor, workItemId, spot: null);
+
+    private async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
         await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
@@ -549,14 +574,17 @@ internal sealed class WorkItemTransitions
         try
         {
             return await MovedAfterAsync(stopsRun, () => TransitionAsync(
-                actor, workItemId, RemoteWorkItemStatus.Done, spot: null, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty));
+                actor, workItemId, RemoteWorkItemStatus.Done, spot, reason, currentLoopRunId: currentRun?.Id ?? Guid.Empty));
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 
         return true;
     }
 
-    public async Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId)
+    public Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId)
+        => CleanupToBacklogAsync(actor, workItemId, spot: null);
+
+    private async Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
         const string reason = "Work item sent back to Backlog";
         await RequireNoOtherHolderAsync(workItemId);
@@ -573,16 +601,11 @@ internal sealed class WorkItemTransitions
             {
                 var prev = (await _reader.GetWorkItemAsync(workItemId))?.Status;
                 var opts = await _options.ResolveForWorkItemAsync(workItemId);
-                var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
-                {
-                    TargetStatus = RemoteWorkItemStatus.Backlog,
-                    Reason = reason,
-                }, actor);
-                ThrowIfClaimed(resp.ClaimedBy);
-                if (resp.Success && prev != resp.ActualStatus)
+                var (success, actual) = await SendToBacklogAsync(opts, actor, workItemId, reason, spot);
+                if (success && prev != actual)
                     await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
-                        Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
-                return resp.Success;
+                        Status: actual, ActorChatSessionId: actor.ChatSessionId));
+                return success;
             });
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
@@ -600,5 +623,30 @@ internal sealed class WorkItemTransitions
         }
 
         return moved;
+    }
+
+    private async Task<(bool Success, RemoteWorkItemStatus Actual)> SendToBacklogAsync(
+        WorkItemServerOptions opts, WorkItemActor actor, string workItemId, string reason, DropSpot? spot)
+    {
+        if (spot is null)
+        {
+            var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
+            {
+                TargetStatus = RemoteWorkItemStatus.Backlog,
+                Reason = reason,
+            }, actor);
+            ThrowIfClaimed(resp.ClaimedBy);
+            return (resp.Success, resp.ActualStatus);
+        }
+
+        spot.Placed = await _server.ReorderAsync(opts, workItemId, new RemoteReorderWorkItemRequest
+        {
+            AboveId = spot.AboveId,
+            BelowId = spot.BelowId,
+            TargetStatus = RemoteWorkItemStatus.Backlog,
+            Reason = reason,
+        }, actor);
+        ThrowIfClaimed(spot.Placed.ClaimedBy);
+        return spot.Placed.Item is { } placed ? (true, placed.Status) : (false, default);
     }
 }

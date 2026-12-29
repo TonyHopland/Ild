@@ -15,4 +15,10 @@ public class WorkItemReorderRequest
     /// another one. Null keeps the item's status.
     /// </summary>
     public string? TargetStatus { get; set; }
+
+    /// <summary>As <see cref="WorkItemTransitionRequest.ConfirmRunId"/>.</summary>
+    public Guid? ConfirmRunId { get; set; }
+
+    /// <summary>As <see cref="WorkItemTransitionRequest.ConfirmRepositoryLimit"/>.</summary>
+    public bool ConfirmRepositoryLimit { get; set; }
 }
