@@ -1,0 +1,85 @@
+# Settings
+
+The **Settings** page has one section per subject. These sections are documented elsewhere: [AI Providers](configuration.md#ai-provider-configuration), [Network](configuration.md#agent-network-limits), [Package feeds](configuration.md#package-feeds), [Tools](configuration.md#tools) and [Share with an AI](configuration.md#external-agents).
+
+## General
+
+**Settings → General** says how this ILD schedules work and how long it keeps things.
+
+- **This ILD**: the **Name** other ILDs on the same WorkItem Server see. Empty means `<username>'s ILD`. `ILD_INSTANCE_NAME` fixes it.
+- **Scheduler**: **Scheduler running** is the same switch as the scheduler chip in the header. Off, nothing new starts and schedules do not fire; runs already going continue. **Max concurrent running work items** defaults to 5.
+- **Autonomy**: **Max AI steps without a person answering** (default 25) stops a run to ask whether to carry on. **Poll PR state every** (default 60 seconds) is how often ILD reads CI, reviews and merge status of pull requests.
+- **Provider interruptions**: **Resume throttled runs automatically** resumes a step the AI provider stopped, such as on a usage limit. Set **Wait between attempts** (default 60 minutes) and **Attempts before asking you** (default 6).
+- **Chat titles**: **Smart chat titles** has a model name each chat, on the agent tag chosen there. **Stop trying after (messages)** defaults to 3.
+- **Chat history**: **Delete inactive chats** and **Delete chats inactive for** (default 14 days). See [Chat history](configuration.md#chat-history).
+- **Global variables**: **Longest global variable value** (default 4000 characters).
+- **Retention**: **Keep finished runs for** (default 14 days, 0 means the next cleanup). A run's worktree and AI session data go when it ends; its history is deleted after this time. Pin a run to keep it.
+
+**About** shows the running version.
+
+## Repositories
+
+**Settings → Repositories** lists remote providers (GitHub, Forgejo or Azure DevOps) and the repositories under each.
+
+1. **+ New provider**: give it a name, type, base URL and API key. The webhook secret is for the provider's webhooks. **Test** checks the connection.
+2. **+ Add repository** under the provider: name, clone URL and default branch.
+
+A repository's form also sets:
+
+- **Issues**: **With the code**, or another provider and its **Issue project**. See [Where a repository's issues are](configuration.md#where-a-repositorys-issues-are).
+- **Worktrees Path**: where its worktrees are made, if not the default.
+- **Custom .env**: secrets given to preview processes, stored encrypted and never written into the worktree. See [Giving a preview its own configuration](configuration.md#giving-a-preview-its-own-configuration).
+- **Keep preview data between runs** and **Reset preview data**. See [Preview volumes](configuration.md#preview-volumes).
+- **Parallelism**: how many of its work items run at once; 0 is unlimited.
+- **Package feeds**: the [feeds](configuration.md#package-feeds) its runs get.
+- **New items start in**: Backlog or Work queue, for items created through the API.
+- **Permissions**: what an AI may do on a new work item. Existing items keep theirs.
+
+What runs and previews do in a repository comes from its [ild.config.json](configuration.md#ildconfigjson).
+
+## User
+
+**Settings → User** is about your account. The preferences follow you to every device.
+
+- **Browser notifications**: tells you when a run needs you. Each browser also has to allow it.
+- **AI chat bubble**: shows or hides the floating chat.
+- **Submit default on Enter**: in a run's feedback box, Enter takes the default output and Shift+Enter adds a line.
+- **Signed-in devices**: **Sign out** one device, or **Sign out everywhere else**.
+- **Sign-in expiry**: **Sign out after inactivity** (default 30 days) and **Sign out after, however active** (default 90 days). 0 turns a limit off. See [Session expiry](configuration.md#session-expiry).
+
+## Logging
+
+**Settings → Logging** shows the API's recent log lines.
+
+- **Log level override**: Debug, Information, Warning or Error. It lasts until ILD restarts; **Reset** goes back to `ILD_LOG_LEVEL`.
+- **Log**: filter by message, source or minimum level, and select a line for its details. **Follow live** adds new lines as they come.
+
+The lines are held in memory, so a restart clears them.
+
+## Global variables
+
+**Settings → Global variables** holds text that every loop prompt can read as `{{Global.<name>}}`, such as a shared house style.
+
+- **New variable**: a name (a letter, then letters, digits or underscores) and a value. The name cannot be changed later, and edits keep no history.
+- A run stops before a node that uses a missing or empty variable.
+- An AI can only suggest a change. You approve it on this page.
+
+The longest value is set under **Settings → General**. Do not put secrets here: the values go into prompts.
+
+## WorkItem Server
+
+**Settings → WorkItem Server** is the one connection ILD takes work items from.
+
+- **WorkItem Server URL** and **WorkItem API Key** (one of the server's `WORKITEM_API_KEYS`), then **Save**.
+- **Check for new work every (seconds)** defaults to 60.
+- **Check while waiting for you every (seconds)** defaults to 5 and is used while an item waits for you.
+
+The page shows why nothing new starts when there is a problem with the server. See [Troubleshooting](troubleshooting.md).
+
+## Storage
+
+**Settings → Storage** shows the disk space ILD's data and databases take. **Refresh** measures again.
+
+- **Preview data** can be deleted per repository.
+- **Clear all analytics** or **Clear older than…** removes stored cost and usage history. It cannot be undone.
+- **Backup and restore** makes one encrypted file per database, protected by a passphrase. See [Backup and restore](deployment.md#backup-and-restore).

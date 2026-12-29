@@ -55,7 +55,7 @@ ILD issues each run and chat its own token for its agent's calls back into the A
 
 ## External agents
 
-An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share access with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow**, and a scope of its own items, selected items (a done or deleted item leaves that list by itself; select a reopened item again) or all items. A new grant has every permission Off, which is read-only. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
+An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow**, and a scope of its own items, selected items (a done or deleted item leaves that list by itself; select a reopened item again) or all items. A new grant has every permission Off, which is read-only. Fill in **Name**, **Lasts** and **Permissions** and press **Create access**. A grant can be renewed, and **Revoke all** ends every one. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
 
 - **REST.** `Authorization: Bearer <token>` on `/api/v1/agent/...`; `GET /api/v1/agent/_about` describes the surface and needs no token.
 - **MCP.** A Streamable-HTTP MCP server at `/mcp` on the same address as the UI, with the same header. For Claude Code: `claude mcp add --transport http ild https://ild.example.com/mcp --header "Authorization: Bearer <token>"`. The tools are those ILD's own agents get, without the ones that need a run or a chat.
@@ -1012,10 +1012,10 @@ dependency that needs its postinstall fails later.
 ### Agent network limits
 
 The **Network** section of Settings limits which hosts the coding agent may
-reach: a whitelist, a blacklist, a mode toggle (`off` / `monitor` /
-`whitelist` / `blacklist`, default `monitor`, stored as the `network.mode` app setting) and a log
+reach: a whitelist, a blacklist, a **Mode** (`off` / `monitor` /
+`whitelist` / `blacklist`, default `monitor`, stored as the `network.mode` app setting) and a **Traffic log**
 of every destination the agent asked for, each line with **Allow** /
-**Block**. The same section declares **forwards**, the way anything
+**Block**. To open a host, press **Allow** on its line, or **Add rule** under **Rules**. The same section declares **forwards**, the way anything
 speaking raw TCP gets out at all —
 see [Reaching a database from a preview](#reaching-a-database-from-a-preview). See
 [ADR-0019](adr/0019-agent-egress-through-in-container-proxy.md) and
@@ -1201,7 +1201,7 @@ Runs tab links to its log. Rows from before this was recorded, and connections
 no run or chat owns (toolchain installers, sign-in, forwards), match no filter.
 
 The log is swept, not kept forever: an entry older than
-`network.logRetentionDays` (default `30`, capped at 3650, `0` keeps the log
+`network.logRetentionDays` (**Delete log entries after**, default `30`, capped at 3650, `0` keeps the log
 forever) is deleted by a background sweep that runs every six hours. Like
 `run.retentionDays` (default `14`: a finished run's record is deleted once that
 many days have passed and its work item is Done, never while the item is still
@@ -1343,7 +1343,9 @@ Known limits:
 
 ## AI provider configuration
 
-A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
+To set one up under **Settings → AI Providers**: install its CLI from the **Installed agent CLIs** menu, press **+ New Provider** and pick the type, then press **Sign in** on the provider where its login asks for that. The menu also updates a CLI and rolls it back ([AI provider updates](#ai-provider-updates)).
+
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **+ Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
@@ -1458,7 +1460,7 @@ provider that had; they are converted once the right key is back.
 
 ### Extra CLI arguments
 
-Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode** and **Pi**)
+Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode**, **Pi** and **Antigravity**)
 has an **Extra CLI arguments** field (`extraArgs`) for flags ILD itself doesn't
 pass, such as `--effort high` for Claude Code. Combined with tags, this lets two
 agents run the same CLI differently — e.g. one tagged `Fast` with no extra

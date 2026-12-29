@@ -11,6 +11,7 @@ How to run, test and preview each part is in [docs/development.md](docs/developm
 - **Tests.** Add one only when it can fail for a reason no other test would, at the cheapest level that proves it.
   Keep tests light: share a test host per class, use the smallest data that proves the point, and a fake clock, not waits.
 - **Permissions.** Only a person sets them; no agent route or tool writes them.
+- **Docs.** A change to what a user sees or sets updates its documentation in the same pull request.
 - **Changelog.** One bold sentence of what a user notices, about 100 characters. No entry when a user would notice nothing.
 - **Work item data.** The WorkItem Server's API must fit GitHub Issues and Azure DevOps. A fact about an item that is Ild's own
   goes in its versioned Ild block; a fact about a run, chat or request stays on the ILD instance.
