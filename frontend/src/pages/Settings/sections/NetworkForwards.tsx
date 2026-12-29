@@ -91,29 +91,31 @@ export function ForwardTable({
     return <p className="settings-card-note">No forwards yet.</p>;
   }
   return (
-    <table className="net-table" aria-label="Forwards">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Destination</th>
-          <th>Local address</th>
-          <th>State</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {forwards.map((forward) => (
-          <ForwardRow
-            key={forward.id}
-            forward={forward}
-            onUpdate={onUpdate}
-            onRemove={onRemove}
-            onWhitelist={onWhitelist}
-            answersRealName={answersRealName}
-          />
-        ))}
-      </tbody>
-    </table>
+    <div className="net-scroll">
+      <table className="net-table" aria-label="Forwards">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Destination</th>
+            <th>Local address</th>
+            <th>State</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {forwards.map((forward) => (
+            <ForwardRow
+              key={forward.id}
+              forward={forward}
+              onUpdate={onUpdate}
+              onRemove={onRemove}
+              onWhitelist={onWhitelist}
+              answersRealName={answersRealName}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

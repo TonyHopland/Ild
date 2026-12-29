@@ -284,18 +284,22 @@
 }
 
 /* A table sizes its columns by their content, so a field that only fills its cell
-   would shrink to nothing; the table scrolls on a phone instead. */
+   would shrink to nothing; a row too wide for its card scrolls instead. */
+.net-scroll {
+  overflow-x: auto;
+}
+
 .net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
   min-width: 11rem;
 }
 
-/* A desktop card does not scroll, so an edited row has to fit inside it. */
+/* Narrower on a desktop, so an edited row fits a full-width card without scrolling. */
 @media (min-width: 768px) {
   .net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
     min-width: 9rem;
   }
 
-  /* A select is as wide as its longest option, which is a repository's name. */
+  /* A select is as wide as its longest option, which is a provider's name. */
   .net-table select.settings-input {
     max-width: 18rem;
   }
@@ -481,11 +485,6 @@
 
   .settings-card-header {
     flex-wrap: wrap;
-  }
-
-  .settings-card .net-table {
-    display: block;
-    overflow-x: auto;
   }
 }
 

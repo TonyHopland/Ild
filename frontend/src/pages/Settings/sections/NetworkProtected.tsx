@@ -49,36 +49,38 @@ export function ProtectedDestinations({ destinations, onToggle, error }: Props) 
       {destinations.length === 0 ? (
         <p className="settings-card-note">ILD has no protected destinations to list.</p>
       ) : (
-        <table className="net-table">
-          <thead>
-            <tr>
-              <th>Destination</th>
-              <th>Addresses</th>
-              <th>Protected</th>
-            </tr>
-          </thead>
-          <tbody>
-            {destinations.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <strong>{d.name}</strong>
-                  <span className="net-sub"> {d.hosts.join(", ")}</span>
-                </td>
-                <td className="net-sub">{[...d.addresses, ...d.ranges].join(", ") || "—"}</td>
-                <td>
-                  <Switch
-                    checked={d.enabled}
-                    label={`Protect ${d.name}`}
-                    onChange={(checked) => {
-                      if (checked) void onToggle(d.id, true);
-                      else setSwitchingOff(d);
-                    }}
-                  />
-                </td>
+        <div className="net-scroll">
+          <table className="net-table">
+            <thead>
+              <tr>
+                <th>Destination</th>
+                <th>Addresses</th>
+                <th>Protected</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {destinations.map((d) => (
+                <tr key={d.id}>
+                  <td>
+                    <strong>{d.name}</strong>
+                    <span className="net-sub"> {d.hosts.join(", ")}</span>
+                  </td>
+                  <td className="net-sub">{[...d.addresses, ...d.ranges].join(", ") || "—"}</td>
+                  <td>
+                    <Switch
+                      checked={d.enabled}
+                      label={`Protect ${d.name}`}
+                      onChange={(checked) => {
+                        if (checked) void onToggle(d.id, true);
+                        else setSwitchingOff(d);
+                      }}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <ConfirmModal
         isOpen={switchingOff !== null}
