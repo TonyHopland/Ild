@@ -369,7 +369,7 @@ public static class RunToolStore
         root="${ILD_TOOLS_ROOT:-/opt/ild-tools}"
         base_path="$PATH"
 
-        # What this run installed, which alone an install measures: the manifests and agent folders.
+        # What this run installed, which an install measures, as it does what has no saved size: the manifests and agent folders.
         fresh=()
 
         manifest_for() { printf '%s/manifests/%s.json' "$root" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_')"; }
@@ -937,6 +937,8 @@ public static class RunToolStore
         empty_zone() {
           local zone="$1" f
           while IFS= read -r -d '' f; do
+            # An install script may leave its folder read-only, and the lock is made inside it.
+            chmod u+w -- "$f" 2>/dev/null || true
             unlink_link "$f/.store.lock"; exec 7>>"$f/.store.lock"
             if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_whole "$f"; else echo "ild: $f is being installed into; it is pruned at the next pass" >&2; fi
             exec 7>&-
@@ -982,7 +984,7 @@ public static class RunToolStore
         # -- What the store holds ----------------------------------------------------------------------------------------------
         # With ILD_TOOLS_HELD set, an install or prune ends by printing what it left, for Settings → Tools: one
         # {"kind":"held","dir","items":[{"type","name","version","path","asked","named","bytes"}],"other"} per store or listed
-        # tool's zone, then {"kind":"held-end"}. Sizes are null where not measured; so is "other", the caches, unless all is.
+        # tool's zone, then {"kind":"held-end"}. Sizes are null where not measured; so is "other", the caches, which an install measures only while none is saved.
         # A repository writes its own zone, so nothing reached through a link is measured.
 
         held_time() { if [ -e "$1" ] && [ ! -L "$1" ]; then stat -c %Y -- "$1"; fi; }

@@ -18,11 +18,10 @@
 #   5. Neither Dockerfile declares ARG APP_UID or APP_GID. The .NET base images
 #      set those as ENV (1654), and an ENV wins over an ARG of the same name, so
 #      the ild user silently got uid 1654 instead of the one the ARG names.
-#   6. The Azure Artifacts credential provider is pinned in the Dockerfile, by
-#      version and SHA-256, and nowhere else: the toolchain store's install
-#      script takes the version from the package the runner image carries. A
-#      version written into the script is checked by no build, and one that
-#      does not exist fails every run that needs a new .NET SDK.
+#   6. The Azure Artifacts credential provider is pinned in the toolchain
+#      store's install script (RunToolStore.cs), by version and SHA-256, and
+#      the Dockerfile does not name its package: no image may carry it, since
+#      its license does not let ILD publish it.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

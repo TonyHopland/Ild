@@ -136,7 +136,7 @@ public sealed partial class StoreToolsController(
         return NoContent();
     }
 
-    // What it installed goes with the store's clean-up, once nothing mounts it.
+    // What it installed is removed within hours, once nothing mounts it (ToolchainStore.RemoveRetiredInstallsAsync).
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
         => await tools.DeleteAsync(id, ct) ? NoContent() : NotFound();

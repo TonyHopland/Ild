@@ -135,7 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
-- **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.**
+- **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
 - **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.

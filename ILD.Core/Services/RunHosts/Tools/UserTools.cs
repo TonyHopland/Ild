@@ -26,7 +26,7 @@ public enum UserToolOutcome
 /// <summary>How an install of a listed tool ended. <see cref="Tool"/> is set when it installed a version, <see cref="Error"/> when it failed.</summary>
 public sealed record UserToolResult(UserToolOutcome Outcome, RunUserTool? Tool = null, string? Error = null, string Log = "");
 
-/// <summary>The listed tools' installs this ILD made and no longer wants, which pruning removes.</summary>
+/// <summary>The listed tools' installs this ILD made and no longer wants, removed once nothing mounts them, also with pruning off.</summary>
 public interface IRetiredInstalls
 {
     /// <summary>Those let go at or before <paramref name="before"/>.</summary>

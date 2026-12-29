@@ -1099,6 +1099,21 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
+    public void A_retired_install_whose_folder_was_left_read_only_is_still_removed()
+    {
+        var install = Guid.NewGuid().ToString("N");
+        var zone = Path.Combine(Root, install);
+        var current = Directory.CreateDirectory(Path.Combine(zone, "current")).FullName;
+        File.WriteAllText(Path.Combine(current, "program"), "x");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(current, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        var result = Run("prune", "zones", "unused-days=0", $"gone={install}");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.False(Directory.Exists(zone), result.StdErr);
+    }
+
+    [Fact]
     public void A_prune_gives_up_a_store_an_install_is_holding_and_removes_nothing()
     {
         SupersedeNode();

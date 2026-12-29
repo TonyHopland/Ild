@@ -12,7 +12,7 @@ public sealed record ExecRunHostServices
     /// <summary>The installed versions of the tools listed in Settings, which every run and chat mounts.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<Tools.RunUserTool>>>? InstalledUserTools { get; init; }
 
-    /// <summary>The installs of listed tools this ILD no longer wants, which pruning removes.</summary>
+    /// <summary>The installs of listed tools this ILD no longer wants, removed also with pruning off.</summary>
     public Tools.IRetiredInstalls? RetiredUserTools { get; init; }
 
     /// <summary>Where what the store holds is saved, for Settings → Tools.</summary>

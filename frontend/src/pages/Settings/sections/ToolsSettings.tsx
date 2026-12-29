@@ -243,7 +243,7 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
       <ConfirmModal
         isOpen={confirming}
         title={`Remove ${tool.name}?`}
-        message="Runs and chats started from now on do not get it. Its files are removed by the store's clean-up."
+        message="Runs and chats started from now on do not get it. Its files are removed within about two hours, once no run or chat uses them."
         confirmText="Remove"
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
