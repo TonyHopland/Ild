@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using ILD.Data.Enums;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.RunHosts.Tools;
 using Microsoft.Extensions.Logging;
@@ -546,7 +547,11 @@ internal sealed class ToolchainStore(
         }
 
         var days = (int)Math.Ceiling(unused.TotalDays);
+        // Read before anything goes, to name what does.
+        var held = (await ReadHeldAsync(ct) ?? []).SelectMany(s => s.Items).Where(i => i.Type != "usertool")
+            .GroupBy(i => i.Path).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var removed = new List<RunToolStore.Pruned>();
+        var names = new List<string>();
         var problems = new List<string>();
         async Task<RunToolStore.PruneOutput?> TryPruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
         {
@@ -554,6 +559,12 @@ internal sealed class ToolchainStore(
             {
                 var output = await PruneZoneAsync(zone, root, arguments, keep, list: true, ct);
                 removed.AddRange(output.Removed);
+                // A whole zone goes only when nothing wants it: its folders and ids mean nothing to a person.
+                var unwanted = !arguments.Contains("zones") && !arguments.Contains("orphan") ? null
+                    : zone.Zone is RunToolZone.UserTool or RunToolZone.UserTools ? "old versions of listed tools" : "tools of a removed repository";
+                names.AddRange(unwanted is null
+                    ? output.Removed.SelectMany(r => StoreInventory.RemovedNames(r.Path, held))
+                    : output.Removed.Select(_ => unwanted));
                 problems.AddRange(output.Notes);
                 return output;
             }
@@ -631,7 +642,11 @@ internal sealed class ToolchainStore(
         var freed = removed.Sum(r => r.Bytes);
         if (removed.Count > 0)
             logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(freed));
-        return new StoreCleanUpOutcome(removed.Count, freed, [.. problems.Distinct()]);
+        return new StoreCleanUpOutcome(removed.Count, freed, [.. problems.Distinct()])
+        {
+            // The caches last, so that they never push a tool out of what is shown.
+            RemovedNames = [.. names.Distinct().OrderBy(n => n == "download caches")],
+        };
     }
 
     /// <summary>

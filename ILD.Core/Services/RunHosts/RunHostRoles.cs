@@ -295,7 +295,11 @@ public interface IRunLeftovers
 }
 
 /// <summary>What a clean-up of the toolchain store removed, and what kept it from removing more.</summary>
-public sealed record StoreCleanUpOutcome(int Removed, long FreedBytes, IReadOnlyList<string> Problems);
+public sealed record StoreCleanUpOutcome(int Removed, long FreedBytes, IReadOnlyList<string> Problems)
+{
+    /// <summary>What was removed, as Settings → Tools names it, each once.</summary>
+    public IReadOnlyList<string> RemovedNames { get; init; } = [];
+}
 
 /// <summary>
 /// What the timer-driven sweep does to the pods or containers of a host that has them: look for what runs left behind, keep the agents ILD installed in

@@ -757,10 +757,9 @@ public static class RunToolStore
         # prunes. ILD_KEEP names the paths active runs, chats and installers have in their environment: nothing under them goes.
 
         # Superseded folders are left this long after their manifest moved on: ILD remembers what an install gave for up to a day, and
-        # a run started from that, by this ILD or another, names the old folder.
+        # a run started from that, by this ILD or another, names the old folder. An agent version nothing has asked for in this long
+        # is likewise no longer the one ILD installs (every ILD asks daily).
         supersede_grace=172800
-        # An agent version nothing has asked for in this long is no longer the one ILD installs (every ILD asks daily).
-        agent_grace=259200
 
         age_of() { echo $(( $(date +%s) - $(stat -c %Y -- "$1") )); }
 
@@ -870,7 +869,7 @@ public static class RunToolStore
               referenced "$d" && continue
               key="$(basename "$(dirname "$d")")"; base="agent-$key-$(basename "$d")"; stamp="$(stamp_for "$base")"
               if [ ! -e "$stamp" ]; then touch_used "$base"
-              elif [ "$(age_of "$stamp")" -gt "$agent_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
+              elif [ "$(age_of "$stamp")" -gt "$supersede_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
               fi
             done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*" -print0)
             find "$root/agents" -mindepth 1 -maxdepth 1 -type d -empty -delete

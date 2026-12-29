@@ -239,6 +239,25 @@ public sealed class ToolchainStoreTests
     }
 
     [Fact]
+    public async Task A_clean_up_names_what_it_removed_without_paths_or_ids()
+    {
+        _engine.RepositoryZones = [Guid.NewGuid()];
+        static string Line(string path) => $$"""{"kind":"removed","path":"{{path}}","bytes":1}""";
+        _answer = command => command.Contains("orphan")
+            ? Answer(Line("/opt/ild-repo-tools/54389fa862bf4653"))
+            : Answer(
+                Line("/opt/ild-toolchains/cache/mise"), Line("/opt/ild-toolchains/manifests/dotnet@10.json"),
+                Line("/opt/ild-toolchains/mise/installs/dotnet/10.0.100"), Line("/opt/ild-toolchains/nuget-credprovider/2.0.5/10.0.100"),
+                Line("/opt/ild-tools/agents/pi/1.11.0"));
+
+        var outcome = await NewStore().CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["dotnet 10.0.100", "NuGet credential provider", "Pi 1.11.0", "tools of a removed repository", "download caches"],
+            outcome.RemovedNames);
+    }
+
+    [Fact]
     public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
     {
         _engine.RepositoryZones = [Guid.NewGuid(), Guid.NewGuid()];

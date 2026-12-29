@@ -96,7 +96,7 @@ public sealed record KubernetesRunHostOptions
     /// <summary>Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</summary>
     public int ToolchainsMinReleaseAgeDays { get; init; } = RunHostOptions.DefaultToolchainsMinReleaseAgeDays;
 
-    /// <summary>How long a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 3 days); null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
+    /// <summary>How long a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days); null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
     public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(30);
 
     /// <summary>

@@ -2444,6 +2444,8 @@ export interface StoreCleanUp {
   finishedAt: string | null;
   removed: number;
   freedBytes: number;
+  /** What was removed, each once. */
+  removedNames: string[];
   /** What failed, also when something was removed all the same. */
   error: string | null;
 }

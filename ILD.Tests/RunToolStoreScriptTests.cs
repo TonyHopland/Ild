@@ -1088,7 +1088,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.4.0|pi");
         Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
         var old = Path.Combine(Root, "agents", "pi", "1.4.0");
-        Age(Stamp("agent-pi-1.4.0"), TimeSpan.FromDays(4));
+        Age(Stamp("agent-pi-1.4.0"), TimeSpan.FromDays(2.5));
         With(("ILD_KEEP", $"{old}/wrap"));
 
         Assert.Empty(Removed(Run("prune", "unused-days=30").StdOut));

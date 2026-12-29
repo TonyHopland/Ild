@@ -3,7 +3,10 @@ using Microsoft.Extensions.Logging;
 namespace ILD.Core.Services.RunHosts;
 
 /// <summary>The clean-up a person started last: under way, or what it came to.</summary>
-public sealed record StoreCleanUpState(bool Running, DateTimeOffset? FinishedAt = null, int Removed = 0, long FreedBytes = 0, string? Error = null);
+public sealed record StoreCleanUpState(bool Running, DateTimeOffset? FinishedAt = null, int Removed = 0, long FreedBytes = 0, string? Error = null)
+{
+    public IReadOnlyList<string> RemovedNames { get; init; } = [];
+}
 
 /// <summary>
 /// Cleans up the toolchain store when a person asks, one clean-up at a time, apart from the request that asked. What the last
@@ -41,7 +44,10 @@ public sealed class StoreCleanUp(
         {
             var outcome = await store.CleanUpToolStoreAsync(await repositoryIds(stopping), Unused, stopping);
             _last = new StoreCleanUpState(false, time.GetUtcNow(), outcome.Removed, outcome.FreedBytes,
-                outcome.Problems.Count == 0 ? null : string.Join('\n', outcome.Problems));
+                outcome.Problems.Count == 0 ? null : string.Join('\n', outcome.Problems))
+            {
+                RemovedNames = outcome.RemovedNames,
+            };
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

@@ -632,6 +632,7 @@
 
 .installed-by-ild .clean-up [role="status"] {
   margin-top: 0.5rem;
+  overflow-wrap: anywhere;
 }
 
 .clean-up-error {

@@ -165,12 +165,14 @@ function ToolForm({ tool, onSaved, onCancel }: ToolFormProps) {
 interface ToolItemProps {
   tool: StoreTool;
   storeOn: boolean;
+  /** One form at a time, so that opening another does not discard what was typed. */
+  formOpen: boolean;
   onEdit: () => void;
   onInstall: () => Promise<void>;
   onRemove: () => Promise<void>;
 }
 
-function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps) {
+function ToolItem({ tool, storeOn, formOpen, onEdit, onInstall, onRemove }: ToolItemProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +230,7 @@ function ToolItem({ tool, storeOn, onEdit, onInstall, onRemove }: ToolItemProps)
         >
           {tool.state === "Failed" ? "Retry" : "Update now"}
         </button>
-        <button type="button" className="btn btn-secondary" onClick={onEdit}>
+        <button type="button" className="btn btn-secondary" disabled={formOpen} onClick={onEdit}>
           Edit
         </button>
         <button
@@ -303,15 +305,25 @@ function InstalledGroup({ title, items, byRepository, children }: InstalledGroup
   );
 }
 
+const SHOWN_NAMES = 5;
+
+function removedList(names: string[]) {
+  if (names.length === 0) return "";
+  const more = names.length - SHOWN_NAMES;
+  return `: ${names.slice(0, SHOWN_NAMES).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+}
+
 function CleanUpResult({ cleanUp }: { cleanUp: NonNullable<StoreToolList["cleanUp"]> }) {
-  const { finishedAt, removed, freedBytes, error } = cleanUp;
+  const { finishedAt, removed, freedBytes, removedNames, error } = cleanUp;
   const when = finishedAt && new Date(finishedAt).toLocaleString();
   return (
     <>
       {(removed > 0 || !error) && (
-        <p className="settings-card-note" role="status">
+        <p className="settings-card-note clean-up-result" role="status">
           Cleaned up {when}:{" "}
-          {removed > 0 ? `freed ${formatBytes(freedBytes)}.` : "there was nothing to remove."}
+          {removed > 0
+            ? `freed ${formatBytes(freedBytes)}${removedList(removedNames)}.`
+            : "there was nothing to remove."}
         </p>
       )}
       {error && (
@@ -508,6 +520,7 @@ export default function ToolsSettings() {
                   key={tool.id}
                   tool={tool}
                   storeOn={list.enabled}
+                  formOpen={editing !== null}
                   onEdit={() => open(tool)}
                   onInstall={async () => {
                     await storeToolService.install(tool.id);

@@ -109,6 +109,12 @@ export const Installed: Story = {
     await expect(
       await canvas.findByText(/An older version is still in the store \(438\.7 MB\)/),
     ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
+    const dialog = within(within(document.body).getByRole("dialog"));
+    await expect(
+      dialog.getByText(/removed within about two hours, once no run or chat uses them/),
+    ).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   },
 };
 
@@ -203,6 +209,7 @@ const cleanedUp = (over: Partial<NonNullable<StoreToolList["cleanUp"]>>) => ({
   finishedAt: new Date().toISOString(),
   removed: 0,
   freedBytes: 0,
+  removedNames: [],
   error: null,
   ...over,
 });
@@ -225,13 +232,41 @@ export const CleanUpRunning: Story = {
 export const CleanUpDone: Story = {
   beforeEach: () => {
     spyOn(storeToolService, "list").mockResolvedValue(
-      answer({ ...held, cleanUp: cleanedUp({ removed: 3, freedBytes: 460_000_000 }) }),
+      answer({
+        ...held,
+        cleanUp: cleanedUp({
+          removed: 8,
+          freedBytes: 460_000_000,
+          removedNames: [
+            "dotnet 10.0.100",
+            "Pi 1.11.0",
+            "NuGet credential provider",
+            "cargo:cargo-nextest-with-a-very-long-name-that-has-to-wrap 0.9.100",
+            "tools of a removed repository",
+            "node 24.1.0",
+            "download caches",
+          ],
+        }),
+      }),
     );
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("status")).toHaveTextContent("freed 438.7 MB.");
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "freed 438.7 MB: dotnet 10.0.100, Pi 1.11.0, NuGet credential provider, cargo:cargo-nextest-with-a-very-long-name-that-has-to-wrap 0.9.100, tools of a removed repository, and 2 more.",
+    );
     await expect(canvas.getByRole("button", { name: "Clean up now" })).toBeEnabled();
+  },
+};
+
+export const CleanUpDonePhone: Story = {
+  beforeEach: CleanUpDone.beforeEach,
+  globals: InstalledByIldPhone.globals,
+  parameters: InstalledByIldPhone.parameters,
+  play: async ({ canvasElement }) => {
+    const status = await within(canvasElement).findByRole("status");
+    await expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+    await expect(status.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
   },
 };
 
@@ -281,6 +316,8 @@ export const Phone: Story = {
 
     const [first] = canvas.getAllByRole("button", { name: "Edit" });
     await userEvent.click(first);
+    // An open form is not discarded by opening another.
+    await expect(canvas.getByRole("button", { name: "Edit" })).toBeDisabled();
     // The form stands where the entry was, above the entry after it.
     const items = within(canvas.getByRole("list", { name: "Tools" })).getAllByRole("listitem");
     await expect(within(items[0]).getByLabelText("Tool")).toHaveFocus();

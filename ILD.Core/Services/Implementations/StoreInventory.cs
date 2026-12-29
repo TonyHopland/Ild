@@ -37,9 +37,9 @@ public sealed partial record StoreInventory(
                 languages.AddRange(store.Items.Select(i => (Guid.Empty, Item(i, !i.Named))));
             else if (store.Key == "agents")
                 agents.AddRange(store.Items.Select(i => (Guid.Empty, i.Type == "agent"
-                    ? new InventoryItem(ManagedAgentCatalog.Find(i.Name)?.DisplayName ?? i.Name, Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
+                    ? new InventoryItem(AgentName(i.Name), Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
                         i.Asked is { } asked && now - asked > AgentAskedWithin)
-                    : Item(i.Name == "node" ? i with { Name = "Node (runs the agents)" } : i, !i.Named))));
+                    : Item(i.Name == "node" ? i with { Name = AgentNode } : i, !i.Named))));
         }
 
         var folders = stores.Select(s => (Store: s, Parts: s.Key.Split('/')))
@@ -62,6 +62,36 @@ public sealed partial record StoreInventory(
             shown.Count == 0 ? null : shown.Min(s => s.ReadAt),
             read.Sum(i => i.Bytes ?? 0) + stores.Sum(s => s.OtherBytes ?? 0),
             read.Any(i => i.Bytes is null) || stores.Any(s => s.Cut || s.OtherBytes is null) || installs.Any(i => !measured.Contains($"user/{i:N}")));
+    }
+
+    private const string AgentNode = "Node (runs the agents)";
+
+    private static string AgentName(string key) => ManagedAgentCatalog.Find(key)?.DisplayName ?? key;
+
+    /// <summary>
+    /// What a prune removed at <paramref name="path"/> inside a zone, as the lists name it, or in plain words for what they
+    /// do not show; never a path or id. A manifest has no name of its own: it goes with what it names.
+    /// </summary>
+    /// <param name="held">What the store was last listed as holding, by path.</param>
+    public static IEnumerable<string> RemovedNames(string path, IReadOnlyDictionary<string, HeldItem> held)
+    {
+        string Named(string name, string version)
+            => $"{(name == "node" && path.StartsWith(RunToolStore.Root + "/", StringComparison.Ordinal) ? AgentNode : name)} {version}";
+
+        if (held.TryGetValue(path, out var item))
+            return [item.Type == "agent" ? $"{AgentName(item.Name)} {Platform().Replace(item.Version, "")}" : Named(item.Name, item.Version)];
+        if (path.Contains("/manifests/", StringComparison.Ordinal)) return [];
+        if (path.Contains("/cache/", StringComparison.Ordinal)) return ["download caches"];
+        if (path.Contains("/nuget-credprovider/", StringComparison.Ordinal)) return ["NuGet credential provider"];
+
+        var parts = path.Split('/');
+        if (parts is [.., "agents", var key, var agentVersion]) return [$"{AgentName(key)} {Platform().Replace(agentVersion, "")}"];
+        if (parts is [.., "mise", "installs", var tool, var version]) return [Named(tool, version)];
+
+        // A repository's folder for a set of specs, removed whole.
+        var within = held.Keys.Where(k => k.StartsWith(path + "/", StringComparison.Ordinal))
+            .SelectMany(k => RemovedNames(k, held)).ToList();
+        return within.Count > 0 ? within : ["unused repository tools"];
     }
 
     private static InventoryItem Item(HeldItem item, bool kept) => new(item.Name, item.Version, null, item.Bytes, item.Asked, kept);
