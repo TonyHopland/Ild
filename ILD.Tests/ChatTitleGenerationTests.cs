@@ -256,6 +256,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
         await SeedProviderAsync("Main", isDefault: true);
         await SeedProviderAsync("Fast", isDefault: false, tags: "Fast");
         await SmartTitlesAsync(on: true, tag: "Fast");
+        await _db.Settings.UpsertAsync(AppSettingKeys.AgentInstructionsChatTitle, "Start with the repository.", TestContext.Current.CancellationToken);
         var id = await SeedChatAsync(laterMessages: ["SECRET-LATER-QUESTION", "SECRET-LATER-ANSWER"]);
         _titleModel = _ => Task.FromResult(NodeExecutionResult.Ok("\"Login page fix.\""));
         using var services = BuildServices();
@@ -269,6 +270,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
         Assert.Contains("The login form posts to the wrong route.", call.Prompt);
         Assert.Contains("Chat session sidebar with unread markers", call.Prompt);
         Assert.DoesNotContain("SECRET-LATER", call.Prompt);
+        Assert.InRange(call.Prompt.IndexOf("Start with the repository.", StringComparison.Ordinal), 0, call.Prompt.IndexOf("First message:", StringComparison.Ordinal));
         // A side call: the chat's own agent session is neither resumed nor managed.
         Assert.False(call.ManageSession);
         Assert.NotEqual("agent-session-1", call.SessionId);

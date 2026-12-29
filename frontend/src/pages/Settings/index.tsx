@@ -12,6 +12,7 @@ import AiProviders from "../AiProviders";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import GlobalVariables from "../GlobalVariables";
 import ExternalAccessSettings from "./sections/ExternalAccessSettings";
+import AgentInstructionsSettings from "./sections/AgentInstructionsSettings";
 import "./Settings.css";
 
 function Icon({ path }: { path: string }) {
@@ -68,6 +69,12 @@ const SECTIONS = [
     label: "Package feeds",
     icon: "M21 8 12 3 3 8v8l9 5 9-5V8Zm-18 0 9 5 9-5M12 13v8",
     Component: PackageFeedsSettings,
+  },
+  {
+    id: "agent-instructions",
+    label: "Agent instructions",
+    icon: "M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5",
+    Component: AgentInstructionsSettings,
   },
   {
     id: "tools",

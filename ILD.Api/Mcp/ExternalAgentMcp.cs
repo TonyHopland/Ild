@@ -4,6 +4,7 @@ using ILD.Api.Middleware;
 using ILD.Api.Services;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using ILD.McpServer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -57,6 +58,7 @@ public static class ExternalAgentMcp
                     if (ExternalAgentTools.HiddenParameters.TryGetValue(tool.Name, out var hidden))
                         tool.InputSchema = WithoutProperties(tool.InputSchema, hidden);
                 }
+                (await ReadOperatorInstructionsAsync(context.Services!, ct)).AddTo(listed.Tools);
                 return listed;
             }))
             // Named: the unnamed call binds the generic WithTools<T>(target) overload, which registers no tool at all.
@@ -85,6 +87,20 @@ public static class ExternalAgentMcp
             return null;
         var caller = new AgentCaller(IsAgent: false, IsExternalAgent: true, SessionSource: "grant", SessionId: grantId, UserName: null);
         return await policy.PermissionsOfAsync(caller);
+    }
+
+    private static async Task<OperatorInstructions> ReadOperatorInstructionsAsync(IServiceProvider services, CancellationToken ct)
+    {
+        try
+        {
+            return await services.GetRequiredService<IAppSettingStore>().ReadOperatorInstructionsAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ExternalAgentMcp))
+                .LogWarning(ex, "Listing the tools without the operator's instructions, which could not be read");
+            return new();
+        }
     }
 
     private static System.Text.Json.JsonElement WithoutProperties(System.Text.Json.JsonElement schema, IReadOnlyList<string> names)

@@ -53,6 +53,10 @@ public class SettingsController : ControllerBase
         AppSettingKeys.ChatAutoDeleteInactive,
         AppSettingKeys.ChatAutoDeleteInactiveDays,
         AppSettingKeys.GlobalVariableMaxLength,
+        AppSettingKeys.AgentInstructionsCreateWorkItem,
+        AppSettingKeys.AgentInstructionsUpdateWorkItem,
+        AppSettingKeys.AgentInstructionsComment,
+        AppSettingKeys.AgentInstructionsChatTitle,
     };
 
     public SettingsController(
@@ -80,7 +84,7 @@ public class SettingsController : ControllerBase
     public sealed class UpdateSettingRequest
     {
         // Missing is refused here; empty gets through to the per-key check, where it
-        // clears the title provider tag and every other key refuses it.
+        // clears the title provider tag and the agent instructions and every other key refuses it.
         [Required(AllowEmptyStrings = true)]
         public string? Value { get; set; }
     }
@@ -129,6 +133,14 @@ public class SettingsController : ControllerBase
             map[AppSettingKeys.ChatAutoDeleteInactiveDays] = AppSettingKeys.DefaultChatAutoDeleteInactiveDays.ToString();
         if (!map.ContainsKey(AppSettingKeys.GlobalVariableMaxLength))
             map[AppSettingKeys.GlobalVariableMaxLength] = AppSettingKeys.DefaultGlobalVariableMaxLength.ToString();
+        if (!map.ContainsKey(AppSettingKeys.AgentInstructionsCreateWorkItem))
+            map[AppSettingKeys.AgentInstructionsCreateWorkItem] = string.Empty;
+        if (!map.ContainsKey(AppSettingKeys.AgentInstructionsUpdateWorkItem))
+            map[AppSettingKeys.AgentInstructionsUpdateWorkItem] = string.Empty;
+        if (!map.ContainsKey(AppSettingKeys.AgentInstructionsComment))
+            map[AppSettingKeys.AgentInstructionsComment] = string.Empty;
+        if (!map.ContainsKey(AppSettingKeys.AgentInstructionsChatTitle))
+            map[AppSettingKeys.AgentInstructionsChatTitle] = string.Empty;
         if (_claims.ServerProblem is { } problem)
             map[SchedulerProblem] = problem;
         return Ok(map.Select(kv => new { key = kv.Key, value = kv.Value }));
@@ -362,6 +374,17 @@ public class SettingsController : ControllerBase
                 if (AiAgentTag.Problem(canonical) is { } tagProblem)
                 {
                     error = $"The agent tag for chat titles ({key}) {tagProblem}";
+                    return false;
+                }
+                break;
+            case AppSettingKeys.AgentInstructionsCreateWorkItem:
+            case AppSettingKeys.AgentInstructionsUpdateWorkItem:
+            case AppSettingKeys.AgentInstructionsComment:
+            case AppSettingKeys.AgentInstructionsChatTitle:
+                canonical = value.Trim();
+                if (canonical.Length > AppSettingKeys.MaxAgentInstructionsLength)
+                {
+                    error = $"Agent instructions ({key}) must be at most {AppSettingKeys.MaxAgentInstructionsLength} characters";
                     return false;
                 }
                 break;

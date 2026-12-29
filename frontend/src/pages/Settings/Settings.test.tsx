@@ -52,6 +52,7 @@ describe("Settings sections", () => {
       "/settings/user",
       "/settings/network",
       "/settings/package-feeds",
+      "/settings/agent-instructions",
       "/settings/tools",
       "/settings/logging",
       "/settings/global-variables",

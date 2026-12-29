@@ -27,6 +27,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
     private readonly StringBuilder _stderr = new();
     private Process? _server;
     private int _nextId;
+    private string? _instructions;
 
     public McpServerStdioCompatibilityTests()
     {
@@ -135,6 +136,25 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
         Assert.DoesNotContain(names, n => n.StartsWith("propose_", StringComparison.Ordinal));
         if (caller != "run")
             Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.Contains);
+    }
+
+    [Fact]
+    public async Task A_tool_is_listed_with_the_operators_instructions_the_api_serves()
+    {
+        var ct = _cts.Token;
+        _instructions = """{"createWorkItem":"Name a branch.","updateWorkItem":null,"comment":null}""";
+        StartServer(psi => psi.Environment["ILD_LOOP_RUN_ID"] = Guid.NewGuid().ToString());
+        await RequestAsync("initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18",
+            ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "ild-tests", ["version"] = "1.0.0" },
+        }, ct);
+        await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, ct);
+
+        var tools = await ListToolsAsync(ct);
+
+        Assert.EndsWith("Name a branch.", (string?)tools["create_workitem"]["description"]);
     }
 
     [Fact]
@@ -301,7 +321,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
         catch (SocketException) { }
     }
 
-    private static async Task AnswerAsync(TcpClient connection, CancellationToken ct)
+    private async Task AnswerAsync(TcpClient connection, CancellationToken ct)
     {
         using (connection)
         {
@@ -321,6 +341,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
                 var (status, body) = (requestLine[0], requestLine[1]) switch
                 {
                     ("GET", "/api/v1/agent/loop-authoring-guide") => ("200 OK", GuideBody),
+                    ("GET", "/api/v1/agent/instructions") when _instructions is not null => ("200 OK", _instructions),
                     _ => ("401 Unauthorized", RefusalBody),
                 };
 

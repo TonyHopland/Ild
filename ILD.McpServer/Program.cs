@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ILD.McpServer;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -39,10 +40,28 @@ static async Task RunServerAsync(string[] args)
             var listed = await next(context, ct);
             if (!inRun)
                 listed.Tools = listed.Tools.Where(t => ILD.McpServer.ExternalAgentTools.IsListed(t.Name, groups)).ToList();
+            (await ReadOperatorInstructionsAsync(context.Services!.GetRequiredService<IldClient>(), ct)).AddTo(listed.Tools);
             return listed;
         }))
         // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, and the actor's tools to a chat alone.
         .WithTools(toolTypes: inRun ? ILD.McpServer.ExternalAgentTools.RunToolTypes : ILD.McpServer.ExternalAgentTools.ChatToolTypes);
 
     await builder.Build().RunAsync();
+}
+
+// Read at each listing. The tools are listed without the texts rather than not at all, and well before a CLI gives up on the listing.
+static async Task<OperatorInstructions> ReadOperatorInstructionsAsync(IldClient client, CancellationToken ct)
+{
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    timeout.CancelAfter(TimeSpan.FromSeconds(5));
+    try
+    {
+        var json = await client.GetRawAsync("api/v1/agent/instructions", timeout.Token);
+        return JsonSerializer.Deserialize<OperatorInstructions>(json, JsonSerializerOptions.Web) ?? new();
+    }
+    catch (Exception ex) when (!ct.IsCancellationRequested)
+    {
+        Console.Error.WriteLine($"ild-mcp-server: listing the tools without the operator's instructions, which could not be read: {ex.Message}");
+        return new();
+    }
 }

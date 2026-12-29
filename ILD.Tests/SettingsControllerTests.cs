@@ -168,6 +168,15 @@ public sealed class SettingsControllerTests : IDisposable
         Assert.Null(await Stored(AppSettingKeys.ChatTitleProviderTag));
     }
 
+    [Fact]
+    public async Task An_agent_instruction_over_the_maximum_length_is_refused_and_stores_nothing()
+    {
+        var result = await Put(AppSettingKeys.AgentInstructionsComment, new string('x', AppSettingKeys.MaxAgentInstructionsLength + 1));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(await Stored(AppSettingKeys.AgentInstructionsComment));
+    }
+
     [Theory]
     [InlineData(AppSettingKeys.SchedulerMaxConcurrent, " 7 ")]
     public async Task Canonicalising_is_for_the_booleans_only_and_leaves_every_other_value_as_sent(string key, string sent)

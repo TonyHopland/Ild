@@ -1,3 +1,4 @@
+using ILD.Api.Mcp;
 using ILD.Api.Configuration;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -79,6 +80,11 @@ public class AgentController : AgentControllerBase
             },
         });
     }
+
+    /// <summary>The operator's texts the MCP server adds to its tool descriptions. Only a person writes them, on <see cref="SettingsController"/>.</summary>
+    [HttpGet("instructions")]
+    public async Task<IActionResult> GetInstructions([FromServices] IAppSettingStore settings, CancellationToken cancellationToken)
+        => Ok(await settings.ReadOperatorInstructionsAsync(cancellationToken));
 
     /// <summary>
     /// What the caller may do, read afresh: a chat's or a grant's three actor permissions and its scope, a run's own work item's five

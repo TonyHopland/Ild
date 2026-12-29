@@ -65,6 +65,24 @@ An operator can hand an AI session outside ILD temporary access to the agent API
 - **Step limit.** A grant's answer to a human-feedback stop never refills a run's AI step count, and it cannot answer or resume a run stopped at the limit; only you can ([Chat permissions](#chat-permissions)).
 - **Ending.** A grant stops working at its expiry or when revoked, on its next request. What it asked for stays pending until a human decides it.
 
+## Agent instructions
+
+**Settings → Agent instructions** holds optional texts that tell agents how your team wants common ILD tasks done, such as "Always set a branch name in the form `feature/<short-name>`". All are empty at first. Each text is added to ILD's own, never in place of it, marked as the operator's instructions.
+
+| Field | Added to |
+| --- | --- |
+| **Creating a work item** | the description of the tool `create_workitem` |
+| **Changing a work item** | the description of the tool `update_workitem` |
+| **Commenting on a pull request or an issue** | the descriptions of the tools `comment_on_pr`, `reply_to_pr_review_comment` and `comment_on_issue` |
+| **Naming a chat** | the prompt that writes a chat's title, before the chat's own text (only with **Smart chat titles** on) |
+
+- A field takes at most 500 characters. An empty field adds nothing.
+- There is one set for the whole ILD instance. For rules about one repository, use its `AGENTS.md`.
+- The texts reach chats, runs and [external agents](#external-agents) over MCP. A change is used the next time an agent reads its tools. An agent that uses the REST API without MCP does not get them.
+- If ILD cannot read the texts, the tools are listed without them.
+- They are instructions, not rules ILD enforces. Permissions and the checks of each call are unchanged.
+- Only you can change them; agents cannot.
+
 ## Where runs execute
 
 Where a run's agent, commands and files live is not a setting ([ADR-0036](adr/0036-runs-always-in-containers.md)):

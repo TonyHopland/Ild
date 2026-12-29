@@ -142,6 +142,26 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     }
 
     [Fact]
+    public async Task A_tool_is_listed_with_the_operators_instruction_about_its_task()
+    {
+        const string setting = "/api/v1/settings/agentInstructions.createWorkItem";
+        var (_, token) = await CreateGrantAsync();
+        (await host.Operator.PutAsJsonAsync(setting, new { value = "Name a branch." }, Ct)).EnsureSuccessStatusCode();
+        try
+        {
+            await using var client = await ConnectAsync(token);
+
+            var tools = await client.ListToolsAsync(cancellationToken: Ct);
+
+            Assert.EndsWith("Name a branch.", tools.Single(t => t.Name == "create_workitem").Description);
+        }
+        finally
+        {
+            await host.Operator.PutAsJsonAsync(setting, new { value = "" }, Ct);
+        }
+    }
+
+    [Fact]
     public async Task create_workitem_does_not_offer_the_run_a_grant_cannot_have()
     {
         var (_, token) = await CreateGrantAsync();

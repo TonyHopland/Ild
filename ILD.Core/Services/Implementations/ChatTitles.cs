@@ -50,7 +50,7 @@ public static partial class ChatTitles
     }
 
     /// <summary>The title model's prompt; nothing after the first successful exchange is sent.</summary>
-    public static string BuildPrompt(string firstMessage, string firstReply, string? workItemTitle)
+    public static string BuildPrompt(string firstMessage, string firstReply, string? workItemTitle, string? operatorInstructions)
     {
         var prompt = new StringBuilder()
             .AppendLine("Write a short title for the chat below, so its user can recognise it in a list of chats.")
@@ -60,6 +60,9 @@ public static partial class ChatTitles
             .AppendLine("- Describe the topic, not the phrasing: \"Chat session sidebar with unread markers\", not \"Question about chat\".")
             .AppendLine("- No quotes and no trailing period.")
             .AppendLine("- Answer from the text below alone, and reply with the title only.");
+
+        if (!string.IsNullOrWhiteSpace(operatorInstructions))
+            prompt.AppendLine().AppendLine("Instructions from the operator of this ILD:").AppendLine(operatorInstructions);
 
         if (!string.IsNullOrWhiteSpace(workItemTitle))
             prompt.AppendLine().AppendLine($"The chat is about the work item \"{workItemTitle.Trim()}\".");
