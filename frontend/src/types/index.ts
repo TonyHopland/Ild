@@ -847,6 +847,8 @@ export interface LoopRun {
   missingGlobalVariables?: string[];
   retain?: boolean;
   worktreePath?: string | null;
+  /** Whether the run's container is one VS Code can attach to; run detail only. */
+  canOpenInEditor?: boolean;
   branchName?: string | null;
   /** A rename of {@link branchName} asked for and not yet applied: the engine applies it before the next node, or drops it if the branch got pushed. */
   pendingBranchName?: string | null;

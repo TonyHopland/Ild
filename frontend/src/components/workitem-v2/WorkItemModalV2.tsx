@@ -134,8 +134,6 @@ export default function WorkItemModalV2({
   // What fills the Container tab: the launcher (null), a shell, the agent picker or an agent.
   const [terminal, setTerminal] = useState<"shell" | "pick-agent" | AgentChoice | null>(null);
   const agentOpen = typeof terminal === "object" && terminal !== null;
-  // VS Code attaches to the run's container on the engine's machine; where runs have none, the button goes.
-  const [editorUnavailable, setEditorUnavailable] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [openingEditor, setOpeningEditor] = useState(false);
   useEffect(() => setEditorError(null), [workItem?.id, workItem?.status]);
@@ -156,11 +154,9 @@ export default function WorkItemModalV2({
       const { containerName, folder } = await loopRunService.openInEditor(loopRunId);
       openAppLink(vscodeAttachUri(containerName, folder));
     } catch (error) {
-      if ((error as Partial<ApiError> | null)?.status === 409) setEditorUnavailable(true);
-      else
-        setEditorError(
-          (error as Partial<ApiError> | undefined)?.message || "Could not open VS Code.",
-        );
+      setEditorError(
+        (error as Partial<ApiError> | undefined)?.message || "Could not open VS Code.",
+      );
     } finally {
       setOpeningEditor(false);
     }
@@ -265,7 +261,6 @@ export default function WorkItemModalV2({
     // A terminal session belongs to the item it was opened on; switching items
     // must tear it down rather than leak the previous worktree's shell.
     setTerminal(null);
-    setEditorUnavailable(false);
     // Only reset when switching to a different item — status changes on the
     // same item must not yank the user away from the tab they are reading.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -599,7 +594,7 @@ export default function WorkItemModalV2({
                 >
                   Open agent
                 </button>
-                {!editorUnavailable && (
+                {currentRunDetail?.canOpenInEditor && (
                   <>
                     <button
                       type="button"

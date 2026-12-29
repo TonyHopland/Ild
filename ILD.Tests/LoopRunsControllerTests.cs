@@ -99,10 +99,24 @@ public class LoopRunsControllerTests
     private static LoopRunsController EditorController(LoopRun? run, Mock<IRunHost> host)
     {
         var store = new Mock<ILoopRunStore>();
-        if (run is not null) store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
-        var controller = BuildController(store, new Mock<IRunReclaimer>());
+        if (run is not null)
+        {
+            store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+            store.Setup(s => s.GetRunNodesWithNodeAsync(run.Id)).ReturnsAsync([]);
+            store.Setup(s => s.GetSessionBindingsAsync(run.Id)).ReturnsAsync([]);
+            store.Setup(s => s.GetVariablesAsync(run.Id)).ReturnsAsync([]);
+        }
+        var snapshots = new Mock<IAdapterSessionSnapshotStore>();
+        snapshots.Setup(s => s.ListMetadataForRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var controller = BuildController(store, new Mock<IRunReclaimer>(), snapshots.Object);
         controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(host.Object).AddSingleton(host.As<IRunHostOperator>().Object).BuildServiceProvider();
         return controller;
+    }
+
+    private static async Task<bool> CanOpenInEditor(LoopRunsController controller, LoopRun run)
+    {
+        var payload = Assert.IsType<OkObjectResult>(await controller.GetById(run.Id.ToString())).Value!;
+        return (bool)payload.GetType().GetProperty("canOpenInEditor")!.GetValue(payload)!;
     }
 
     private static Mock<IRunHost> EditorHost(RunHostKind kind, bool worktreeExists = true)
@@ -280,7 +294,9 @@ public class LoopRunsControllerTests
         var run = ContainerRun();
         var host = EditorHost(RunHostKind.Container);
 
-        var result = await EditorController(run, host).OpenInEditor(run.Id.ToString());
+        var controller = EditorController(run, host);
+        Assert.True(await CanOpenInEditor(controller, run));
+        var result = await controller.OpenInEditor(run.Id.ToString());
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal($"ild-run-{run.Id:N}", payload.GetType().GetProperty("containerName")!.GetValue(payload));
@@ -326,7 +342,9 @@ public class LoopRunsControllerTests
         var run = ContainerRun();
         var host = EditorHost(kind);
 
-        var result = await EditorController(run, host).OpenInEditor(run.Id.ToString());
+        var controller = EditorController(run, host);
+        Assert.False(await CanOpenInEditor(controller, run));
+        var result = await controller.OpenInEditor(run.Id.ToString());
 
         Assert.IsType<ConflictObjectResult>(result);
         host.Verify(h => h.DirectoryExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -349,11 +367,13 @@ public class LoopRunsControllerTests
     {
         var workItems = new Mock<IWorkItemManager>();
         store.Setup(s => s.GetAgentTerminalUsageAsync(It.IsAny<Guid>())).ReturnsAsync([]);
-        return TestActors.SignedIn(new LoopRunsController(new Mock<ILoopEngine>().Object, new Mock<IEventLogService>().Object, store.Object,
+        var controller = TestActors.SignedIn(new LoopRunsController(new Mock<ILoopEngine>().Object, new Mock<IEventLogService>().Object, store.Object,
             snapshots ?? new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
             reclaimer.Object, deleter ?? Mock.Of<IRunDeleter>(), workItems.Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object, Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(),
             Mock.Of<ISchedulerSettingsService>(), claudeProjects: TestClaudeProjectFolders.Instance, requests: requests));
+        controller.HttpContext.RequestServices = new ServiceCollection().BuildServiceProvider();
+        return controller;
     }
 
     [Fact]

@@ -210,6 +210,7 @@ public class LoopRunsController : ControllerBase
             missingGlobalVariables = missingGlobals,
             retain = run.Retain,
             worktreePath = run.WorktreePath,
+            canOpenInEditor = HttpContext.RequestServices.GetRunHostOperator().AttachTargetFor(run.WorktreePath) is not null,
             branchName = run.BranchName,
             // The rename of the branch waiting for the next node boundary, and how the last request ended (applied, or dropped and why).
             pendingBranchName = run.PendingBranchName,
