@@ -20,7 +20,7 @@ public class TemplateSeederTests
 
         var templates = (await db.LoopTemplates.GetAllAsync()).ToList();
         var names = templates.Select(t => t.Name).OrderBy(n => n).ToArray();
-        Assert.Equal(new[] { "Develop", "Prototype", "Q&A" }, names);
+        Assert.Equal(new[] { "Ask", "Develop", "Prototype" }, names);
         Assert.DoesNotContain("AI-Assisted Feature", names);
     }
 
@@ -129,7 +129,7 @@ public class TemplateSeederTests
     [Theory]
     [InlineData("Develop.json")]
     [InlineData("Prototype.json")]
-    [InlineData("Q&A.json")]
+    [InlineData("Ask.json")]
     public void Example_loop_is_a_v2_document_the_upgrader_has_nothing_left_to_add_to(string file)
     {
         // The example loops are the seed templates: a name they route by but do not

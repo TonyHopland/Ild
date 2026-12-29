@@ -16,7 +16,7 @@ const EXAMPLE_LOOPS = [
     name: "Prototype",
     about: "Build a throwaway prototype and refine it with you in a live preview.",
   },
-  { name: "Q&A", about: "A back-and-forth conversation with an agent, until you press Complete." },
+  { name: "Ask", about: "Ask an agent about the code and talk it through, until you press Complete. Nothing is changed." },
 ];
 
 interface Props {
