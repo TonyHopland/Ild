@@ -28,7 +28,7 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
         if (await workItems.GetWorkItemAsync(workItemId) is not { } item) return BoardMoveOutcome.NotFound;
         var spot = aboveId is not null || belowId is not null;
         // Without an entry the column is the item's own, or the status is Ready, which has none.
-        var move = item.Moves.FirstOrDefault(m => m.Column == column);
+        var move = item.Moves!.FirstOrDefault(m => m.Column == column);
 
         if (move is { Allowed: false }) return BoardMoveOutcome.Refused(move.Reason ?? NotAllowed);
         var endsRun = move?.Confirm == WorkItemMoveConfirmation.EndsRun;
@@ -62,7 +62,7 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
     /// <summary>The run changed between the rules and the move, so the rules are asked again.</summary>
     private async Task<BoardMoveOutcome> RunChangedAsync(string workItemId, RemoteWorkItemStatus column)
     {
-        var move = (await workItems.GetWorkItemAsync(workItemId))?.Moves.FirstOrDefault(m => m.Column == column);
+        var move = (await workItems.GetWorkItemAsync(workItemId))?.Moves!.FirstOrDefault(m => m.Column == column);
         return move switch
         {
             { Confirm: WorkItemMoveConfirmation.EndsRun } => NeedsConfirmation(move, AbandonsRun),

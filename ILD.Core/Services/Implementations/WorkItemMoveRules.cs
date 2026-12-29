@@ -53,7 +53,7 @@ public static class WorkItemMoveRules
             (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.HumanFeedback)
                 => canQueue ? Allowed() : Refused(LoopRequiredException.Text),
             (RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.Done) => Refused("A done item cannot be queued again."),
-            (RemoteWorkItemStatus.WorkQueue, _) => Refused("Only an item in the Backlog or in Needs you can be queued."),
+            (RemoteWorkItemStatus.WorkQueue, _) => Refused("Only an item in the Backlog or in Waiting for you can be queued."),
             (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.Ready) => Start(item),
             (RemoteWorkItemStatus.Running, RemoteWorkItemStatus.WorkQueue)
                 => Refused(item.StartBlock?.Reason ?? "Waiting on dependencies"),

@@ -214,8 +214,12 @@ public sealed class WorkItemView
     /// </summary>
     public bool PreparingContainer { get; set; }
 
-    /// <summary>Where a person can move the item's card on the taskboard: one entry for every column but its own.</summary>
-    public IReadOnlyList<WorkItemMove> Moves { get; set; } = [];
+    /// <summary>
+    /// Where a person can move the item's card on the taskboard: one entry for every column but its own. Null, and so left
+    /// out, in what an agent is answered with, as agents do not move cards.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<WorkItemMove>? Moves { get; set; } = [];
 }
 
 /// <summary>

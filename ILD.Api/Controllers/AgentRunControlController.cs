@@ -121,7 +121,7 @@ public class AgentRunControlController : AgentControllerBase
         {
             if ((await runControl.StartAsync(actor, id, cancellationToken)).ToRefusal() is { } refusal)
                 return refusal;
-            return await _workItems.GetWorkItemAsync(id) is { } started ? Ok(started) : NotFound();
+            return await ReadBackAsync(id) is { } started ? Ok(started) : NotFound();
         }
         catch (HttpRequestException ex)
         {
@@ -169,7 +169,7 @@ public class AgentRunControlController : AgentControllerBase
             // The merge is done: a failure reading the item back must not turn it into an error.
             WorkItemView? workItem = null;
             string? warning = mergedAfterAll ? "The forge reported the merge as failed, but the pull request is merged; the run continued along on_merged." : result.BranchWarning;
-            try { workItem = await _workItems.GetWorkItemAsync(id); }
+            try { workItem = await ReadBackAsync(id); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 const string unread = "The pull request was merged, but the work item could not be read back; fetch it with GET workitems/{id}.";
@@ -277,7 +277,7 @@ public class AgentRunControlController : AgentControllerBase
                 ReorderOutcome.NotFound => NotFound(),
                 ReorderOutcome.InvalidNeighbour => BadRequest(new { error = "aboveId or belowId must name another work item." }),
                 ReorderOutcome.TransitionRefused => BadRequest(new { error = "Transition not allowed" }),
-                _ => await _workItems.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound(),
+                _ => await ReadBackAsync(id) is { } moved ? Ok(moved) : NotFound(),
             };
         }
         catch (HttpRequestException ex)
@@ -306,6 +306,14 @@ public class AgentRunControlController : AgentControllerBase
     public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
         => ControlRunAsync(id, RequestPayloads.ControlRunActions.Stop, request, (actor, runId) => runControl.StopAsync(actor, id, runId));
 
+    /// <summary>The item as an agent is answered with it after acting on it.</summary>
+    private async Task<WorkItemView?> ReadBackAsync(string id)
+    {
+        var item = await _workItems.GetWorkItemAsync(id);
+        if (item is not null) item.Moves = null;
+        return item;
+    }
+
     /// <summary>Apply <paramref name="act"/> to the run the request names, and return the item read back.</summary>
     private async Task<IActionResult> ControlRunAsync(string id, string action, AgentRunRequest? request, Func<WorkItemActor, Guid, Task<RunControlOutcome>> act)
     {
@@ -321,7 +329,7 @@ public class AgentRunControlController : AgentControllerBase
         {
             if ((await act(actor, runId)).ToRefusal() is { } refusal)
                 return refusal;
-            return await _workItems.GetWorkItemAsync(id) is { } item ? Ok(item) : NotFound();
+            return await ReadBackAsync(id) is { } item ? Ok(item) : NotFound();
         }
         catch (HttpRequestException ex)
         {
