@@ -96,22 +96,21 @@ for file in "$dockerfile" "$repo_root/Dockerfile.WorkItemServer"; do
   fi
 done
 
-# --- 6. The credential provider is pinned in the Dockerfile, and only there. --
-credprovider_pin="$(sed -n "s/^[[:space:]]*ARG[[:space:]]\{1,\}ARTIFACTS_CREDPROVIDER_VERSION=\([^[:space:]]*\).*/\1/p" "$dockerfile" | head -n1)"
-credprovider_sum="$(sed -n "s/^[[:space:]]*ARG[[:space:]]\{1,\}ARTIFACTS_CREDPROVIDER_SHA256=\([^[:space:]]*\).*/\1/p" "$dockerfile" | head -n1)"
+# --- 6. The credential provider is pinned in the install script, and in no image. --
+install_script="$repo_root/ILD.Core/Services/RunHosts/Tools/RunToolStore.cs"
+credprovider_pin="$(sed -n "s/^[[:space:]]*credprovider_pin=\([0-9][^[:space:]]*\)[[:space:]]*$/\1/p" "$install_script" | head -n1)"
 if [ -z "$credprovider_pin" ]; then
-  fail "Dockerfile does not pin ARTIFACTS_CREDPROVIDER_VERSION"
-elif ! printf '%s' "$credprovider_sum" | grep -Eq '^[0-9a-f]{64}$'; then
-  fail "Dockerfile pins ARTIFACTS_CREDPROVIDER_VERSION=$credprovider_pin without a SHA-256 in ARTIFACTS_CREDPROVIDER_SHA256"
+  fail "RunToolStore.cs does not pin credprovider_pin"
+elif ! grep -Eq "^[[:space:]]*credprovider_sha256=[0-9a-f]{64}[[:space:]]*$" "$install_script"; then
+  fail "RunToolStore.cs pins credprovider_pin=$credprovider_pin without a SHA-256 in credprovider_sha256"
 else
-  pass "ARTIFACTS_CREDPROVIDER_VERSION is pinned with its checksum ($credprovider_pin)"
+  pass "the credential provider is pinned with its checksum ($credprovider_pin)"
 fi
 
-install_script="$repo_root/ILD.Core/Services/RunHosts/Tools/RunToolStore.cs"
-if grep -Eq "credprovider_version=[\"']?[0-9]" "$install_script"; then
-  fail "RunToolStore.cs names a credential provider version; the pin belongs in the Dockerfile"
+if grep -Eiq "Microsoft\.Artifacts\.CredentialProvider|nuget-credprovider" "$dockerfile"; then
+  fail "Dockerfile names the credential provider's package; no image may carry it"
 else
-  pass "the toolchain store's install script names no credential provider version"
+  pass "the Dockerfile puts no credential provider in an image"
 fi
 
 if [ "$failures" -gt 0 ]; then

@@ -118,6 +118,23 @@ public sealed class ToolchainStoreTests
     }
 
     [Fact]
+    public async Task A_zone_whose_dotnet_sdk_lacks_the_credential_provider_is_installed_into_again_after_minutes()
+    {
+        var store = NewStore();
+        _answer = command => command.Contains("tool=dotnet@10")
+            ? Answer("""{"kind":"tool","spec":"dotnet@10","version":"10.0.100","path":[],"env":{}}""")
+            : Answer(AgentNodeLine, ClaudeLine);
+
+        await EnvironmentAsync(store, new RunTool("dotnet", "10"));
+        var first = _runs.Count;
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        await EnvironmentAsync(store, new RunTool("dotnet", "10"));
+
+        // The toolchain zone's installer runs again; the agents' zone, which lacks nothing, does not.
+        Assert.Equal(first + 1, _runs.Count);
+    }
+
+    [Fact]
     public async Task A_refresh_that_fails_in_the_installer_is_logged_and_the_zone_still_gives_what_it_has()
     {
         var store = NewStore();

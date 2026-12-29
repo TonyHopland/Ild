@@ -87,7 +87,7 @@ internal sealed class ToolchainStore(
     private static readonly string[] ScriptFromStdin =
         ["/bin/bash", "-c", "f=$(mktemp) && cat > \"$f\" && exec bash \"$f\" \"$@\"", "bash"];
 
-    private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset Until)> _toolZones = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _toolsGate = new(1, 1);
     private string? _agentsNotWarmed;
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _checkedTools = new();
@@ -106,7 +106,7 @@ internal sealed class ToolchainStore(
     private bool Known(string key, out RunToolEnvironment environment)
     {
         environment = null!;
-        if (!_toolZones.TryGetValue(key, out var entry) || time.GetUtcNow() - entry.At >= ZoneLife) return false;
+        if (!_toolZones.TryGetValue(key, out var entry) || time.GetUtcNow() >= entry.Until) return false;
         environment = entry.Environment;
         return true;
     }
@@ -278,6 +278,7 @@ internal sealed class ToolchainStore(
                     return Failed(Reason(result.StdErr) ?? $"the installer ended with exit code {result.ExitCode}");
                 }
 
+                LogInstallerNotes(result.StdErr);
                 installed = true;
                 _checkedTools[zone.Id] = time.GetUtcNow();
                 await RecordHeldAsync(zone, result.StdOut, replaces: true);
@@ -417,9 +418,10 @@ internal sealed class ToolchainStore(
                 [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, settings.Refresh, settings.MinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. installerNetwork(scope), .. Listing]);
             refusals?.Begin(scope);
             RunToolEnvironment environment;
+            bool lacksProvider;
             try
             {
-                environment = await InstallAsync(installer, arguments, root, scope, ct);
+                (environment, lacksProvider) = await InstallAsync(installer, arguments, root, scope, ct);
             }
             finally
             {
@@ -427,7 +429,9 @@ internal sealed class ToolchainStore(
             }
             environment = environment with { Mounts = [zone] };
             logger?.LogInformation("{Owner} has {Installed}", label, string.Join(", ", environment.Installed));
-            _toolZones[key] = (environment, time.GetUtcNow());
+            // An SDK without its credential provider is asked for again soon, so the next run retries the download.
+            var life = lacksProvider && FailedCheckLife < ZoneLife ? FailedCheckLife : ZoneLife;
+            _toolZones[key] = (environment, time.GetUtcNow() + life);
             return environment;
         }
         finally
@@ -445,7 +449,7 @@ internal sealed class ToolchainStore(
     };
 
     /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
-    private async Task<RunToolEnvironment> InstallAsync(ToolInstaller installer, IReadOnlyList<string> arguments, string root, string scope, CancellationToken ct)
+    private async Task<(RunToolEnvironment Environment, bool LacksCredentialProvider)> InstallAsync(ToolInstaller installer, IReadOnlyList<string> arguments, string root, string scope, CancellationToken ct)
     {
         // The script goes in on stdin, read whole before it runs: as an argument it would be part of the exec's URL on
         // Kubernetes, which a long script makes too long for the API server (414).
@@ -462,7 +466,7 @@ internal sealed class ToolchainStore(
         foreach (var (spec, from, to) in RunToolStore.ParseRefreshed(result.StdOut))
             logger?.LogInformation("The toolchain store moved {Spec} from {From} to {To}; runs already started keep {From}", spec, from, to, from);
         await RecordHeldAsync(installer.Writable, result.StdOut, replaces: false);
-        return RunToolStore.Parse(result.StdOut, root);
+        return (RunToolStore.Parse(result.StdOut, root), RunToolStore.LacksCredentialProvider(result.StdOut));
     }
 
     // What the script says on stderr about itself ("ild: …": a check that could not be made, a prune that waits) is for the log.
