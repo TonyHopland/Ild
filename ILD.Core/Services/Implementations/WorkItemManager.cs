@@ -308,9 +308,8 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-    public Task<ReorderOutcome> ReorderAsync(
-        WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
-        => _transitions.ReorderAsync(actor, workItemId, aboveId, belowId, targetStatus);
+    public Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId)
+        => _transitions.ReorderAsync(actor, workItemId, aboveId, belowId);
 
     // ──────────────────────────────────────────────────────────────────
     // Transitions

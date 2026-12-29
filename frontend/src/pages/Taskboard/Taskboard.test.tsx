@@ -1673,8 +1673,6 @@ describe("Taskboard moves", () => {
     card.focus();
 
     fireEvent.keyDown(card, { key: "ArrowRight" });
-    // A second press while the first is being asked about moves nothing more.
-    fireEvent.keyDown(card, { key: "ArrowRight" });
     fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
     expect(await screen.findByText("Limit reached")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start anyway (ignore repository limit)" }));
@@ -1685,6 +1683,48 @@ describe("Taskboard moves", () => {
     });
     await flushPromises();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a second press on a card already on its way sends nothing more", async () => {
+    mockBoard([boardItem("mover", 5)]);
+    const sent = deferred<void>();
+    const transition = vi
+      .spyOn(authServices.workItemService, "transition")
+      .mockReturnValue(sent.promise);
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    await act(async () => sent.resolve());
+
+    expect(transition).toHaveBeenCalledTimes(1);
+  });
+
+  test("a question about one card waits for the answer to the one already open", async () => {
+    mockBoard([queued(), { ...waiting(), id: "other", title: "other" }]);
+    const start = deferred<void>();
+    vi.spyOn(authServices.workItemService, "transition").mockReturnValue(start.promise);
+    renderTaskboard();
+    const other = await screen.findByRole("button", { name: /^other,/ });
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /^mover,/ }), { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
+    fireEvent.keyDown(other, { key: "ArrowLeft" });
+    await screen.findByRole("button", { name: "Clean up → Backlog" });
+    await act(async () =>
+      start.reject({
+        status: 409,
+        details: { error: "Limit reached", confirm: "pastRepositoryLimit" },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Limit reached")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await flushPromises();
+
+    fireEvent.keyDown(other, { key: "ArrowLeft" });
+    expect(await screen.findByRole("button", { name: "Clean up → Backlog" })).toBeTruthy();
   });
 
   test("a card moved by key into a folded column keeps the focus there, also through Cancel", async () => {

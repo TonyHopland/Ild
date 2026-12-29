@@ -159,16 +159,16 @@ internal sealed class WorkItemTransitions
         }
     }
 
-    public Task<ReorderOutcome> ReorderAsync(
-        WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
-        => ReorderAsync(actor, workItemId, aboveId, belowId, targetStatus, guard: null);
+    public Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId)
+        => ReorderAsync(actor, workItemId, aboveId, belowId, targetStatus: null, guard: null);
 
     private async Task<ReorderOutcome> ReorderAsync(
         WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus, RunGuard? guard)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         var spot = new DropSpot(aboveId, belowId);
-        if (targetStatus is { } target && await _server.GetAsync(opts, workItemId) is { } current && current.Status != target)
+        if (targetStatus is { } target && await _server.GetAsync(opts, workItemId) is { } current
+            && WorkItemMoveRules.ColumnOf(current.Status) != WorkItemMoveRules.ColumnOf(target))
         {
             // The move to another column runs the transition's own steps, some of
             // which (ending a run on Done) come before the server's write, so a

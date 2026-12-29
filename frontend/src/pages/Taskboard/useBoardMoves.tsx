@@ -68,18 +68,25 @@ function questionFor(
  * and asks again when what was agreed to is no longer what the move would do.
  */
 export function useBoardMoves({ findItem, onMoved, onError, onRefused }: BoardMovesOptions) {
-  const [asked, setAsked] = useState<(Question & { answer: (yes: boolean) => void }) | null>(null);
+  // Moves of different cards overlap, so a question waits until the one before it is answered.
+  const [questions, setQuestions] = useState<
+    (Question & { key: number; answer: (yes: boolean) => void })[]
+  >([]);
+  const asked = questions[0];
+  const lastKey = useRef(0);
 
   const ask = (question: Question) =>
-    new Promise<boolean>((resolve) =>
-      setAsked({
+    new Promise<boolean>((resolve) => {
+      const waiting = {
         ...question,
-        answer: (yes) => {
-          setAsked(null);
+        key: ++lastKey.current,
+        answer: (yes: boolean) => {
+          setQuestions((open) => open.slice(1));
           resolve(yes);
         },
-      }),
-    );
+      };
+      setQuestions((open) => [...open, waiting]);
+    });
 
   const send = async (
     { id, column, spot }: CardMove,
@@ -158,7 +165,8 @@ export function useBoardMoves({ findItem, onMoved, onError, onRefused }: BoardMo
   const dialog = (
     <div data-move-dialog="">
       <ConfirmModal
-        isOpen={asked !== null}
+        key={asked?.key}
+        isOpen={asked !== undefined}
         title={asked?.title ?? ""}
         message={asked?.message ?? ""}
         notes={asked?.notes}

@@ -42,18 +42,15 @@ public interface IWorkItemManager
     Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
 
     /// <summary>
-    /// Move a card to a drop spot on the board, given the cards directly above
-    /// and below it in its column. With a card above, the item lands directly
-    /// after it in the whole board's order (every status), the card below only
-    /// being checked to exist; otherwise directly before the card below. The
-    /// WorkItem server places it in one transaction, renumbering the whole board
-    /// in the same order when no number is left between the neighbours.
-    /// A <paramref name="targetStatus"/> other than the item's own moves it there
-    /// as <see cref="MoveAsync"/> does, with the server's write placing it too, so
-    /// it lands in place in its new column or does not move. The item is announced
+    /// Move a card to a drop spot in its column, given the cards directly above
+    /// and below it. With a card above, the item lands directly after it in the
+    /// whole board's order (every status), the card below only being checked to
+    /// exist; otherwise directly before the card below. The WorkItem server
+    /// places it in one transaction, renumbering the whole board in the same
+    /// order when no number is left between the neighbours. The item is announced
     /// once; a renumber is announced once for the whole board.
     /// </summary>
-    Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null);
+    Task<ReorderOutcome> ReorderAsync(WorkItemActor actor, string workItemId, string? aboveId, string? belowId);
 
     /// <summary>
     /// Server-authoritative listing. Queries the WorkItemServer and merges
@@ -117,7 +114,8 @@ public interface IWorkItemManager
     /// <summary>
     /// A person's move of a card, already allowed by the taskboard's rules. With <paramref name="abandonRunId"/> the item
     /// is cleaned up to Backlog or Done; without one no run is ended. <see cref="ReorderOutcome.RunChanged"/>, with nothing
-    /// done, when the item's run is not the one that says. A drop spot places the card in the same write.
+    /// done, when the item's run is not the one that says. A drop spot places the card as <see cref="ReorderAsync"/> does, with
+    /// the server's write that changes the column, so it lands in place or does not move.
     /// </summary>
     Task<ReorderOutcome> MoveCardAsync(
         WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, Guid? abandonRunId, string? aboveId, string? belowId);

@@ -1831,7 +1831,7 @@ public class WorkItemManagerTests
         var (id, runId, _) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
         using var terminal = holds.TryOpen(runId);
-        // Moving the card off the wait does not take the run out of the pull request heartbeat.
+        // Setting the item Running, off the wait, does not take the run out of the pull request heartbeat.
         await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
 
@@ -2772,8 +2772,8 @@ public class WorkItemManagerTests
     [Fact]
     public async Task Moving_to_Done_ends_the_run_parked_behind_the_item()
     {
-        // Dragging a card to Done, or picking Done from the status menu, is a
-        // human saying the work is over. The run has to end with it: the
+        // Moving an item to Done says the work is over. The run has to end with
+        // it: the
         // scheduler's Active Work Item Set is derived from live runs, so a run
         // left parked at a human gate under a Done card would be heartbeated
         // and hold a concurrency slot for the lifetime of the process.

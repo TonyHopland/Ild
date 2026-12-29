@@ -191,13 +191,26 @@ public sealed class WorkItemReorderTests : IDisposable
         var b = await SeedAsync(1, WiStatus.Ready);
         var x = await SeedAsync(5);
 
-        var outcome = await _mgr.ReorderAsync(TestActors.Human, x, aboveId: a, belowId: b, targetStatus: RemoteWorkItemStatus.Ready);
+        var outcome = await _mgr.MoveCardAsync(TestActors.Human, x, RemoteWorkItemStatus.Ready, abandonRunId: null, aboveId: a, belowId: b);
 
         Assert.Equal(ReorderOutcome.Moved, outcome);
         Assert.Equal(new[] { a, x, b }, await BoardAsync());
         Assert.Equal(WiStatus.Ready, (await AllAsync()).Single(w => w.Id == x).Status);
         _notifier.Verify(n => n.WorkItemStateChangedAsync(x, RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Ready), Times.Once);
         _notifier.Verify(n => n.WorkItemStateChangedAsync(It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_Ready_card_dropped_in_the_Work_queue_column_is_only_reordered()
+    {
+        var a = await SeedAsync(0, WiStatus.Ready);
+        var x = await SeedAsync(1, WiStatus.Ready);
+
+        var outcome = await _mgr.MoveCardAsync(TestActors.Human, x, RemoteWorkItemStatus.WorkQueue, abandonRunId: null, aboveId: null, belowId: a);
+
+        Assert.Equal(ReorderOutcome.Moved, outcome);
+        Assert.Equal(new[] { x, a }, await BoardAsync());
+        AssertAnnouncedOnly((x, RemoteWorkItemStatus.Ready));
     }
 
     /// <summary>
@@ -212,11 +225,9 @@ public sealed class WorkItemReorderTests : IDisposable
         var before = (await AllAsync()).Single(w => w.Id == x);
 
         Assert.Equal(ReorderOutcome.InvalidNeighbour,
-            await _mgr.ReorderAsync(TestActors.Human, x, aboveId: "999", belowId: null, targetStatus: RemoteWorkItemStatus.Done));
-        Assert.Equal(ReorderOutcome.InvalidNeighbour,
-            await _mgr.ReorderAsync(TestActors.Human, x, aboveId: null, belowId: null, targetStatus: RemoteWorkItemStatus.Ready));
+            await _mgr.MoveCardAsync(TestActors.Human, x, RemoteWorkItemStatus.Done, abandonRunId: null, aboveId: "999", belowId: null));
         Assert.Equal(ReorderOutcome.TransitionRefused,
-            await _mgr.ReorderAsync(TestActors.Human, x, aboveId: a, belowId: null, targetStatus: RemoteWorkItemStatus.Running));
+            await _mgr.MoveCardAsync(TestActors.Human, x, RemoteWorkItemStatus.Running, abandonRunId: null, aboveId: a, belowId: null));
 
         var after = (await AllAsync()).Single(w => w.Id == x);
         Assert.Equal((before.Status, before.Priority, before.UpdatedAt), (after.Status, after.Priority, after.UpdatedAt));
