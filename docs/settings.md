@@ -1,6 +1,6 @@
 # Settings
 
-The **Settings** page has one section per subject. These sections are documented elsewhere: [AI Providers](configuration.md#ai-provider-configuration), [Network](configuration.md#agent-network-limits), [Package feeds](configuration.md#package-feeds), [Tools](configuration.md#tools) and [Share with an AI](configuration.md#external-agents).
+The **Settings** page has one section per subject. These sections are documented elsewhere: [AI Providers](configuration.md#ai-provider-configuration), [Network](configuration.md#agent-network-limits), [Package feeds](configuration.md#package-feeds), [Agent instructions](configuration.md#agent-instructions), [Tools](configuration.md#tools) and [Share with an AI](configuration.md#external-agents).
 
 ## General
 

@@ -168,6 +168,14 @@ public static class AppSettingKeys
     public const string GlobalVariableMaxLength = "globalVariables.maxLength";
     public const int DefaultGlobalVariableMaxLength = 4000;
     public const int MaxGlobalVariableMaxLength = 8192;
+
+    /// <summary>The operator's texts about single tasks, each added where an agent does its task; empty by default.</summary>
+    public const string AgentInstructionsCreateWorkItem = "agentInstructions.createWorkItem";
+    public const string AgentInstructionsUpdateWorkItem = "agentInstructions.updateWorkItem";
+    public const string AgentInstructionsComment = "agentInstructions.comment";
+    public const string AgentInstructionsChatTitle = "agentInstructions.chatTitle";
+    /// <summary>Small enough that a tool description with its text stays under the length an agent CLI cuts it at.</summary>
+    public const int MaxAgentInstructionsLength = 500;
 }
 
 /// <summary>

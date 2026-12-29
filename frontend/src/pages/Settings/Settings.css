@@ -350,6 +350,33 @@
   margin: 0.15rem 0 0.35rem 1rem;
 }
 
+.settings-instruction {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid #2d2d44;
+}
+
+.settings-instruction:first-of-type {
+  border-top: none;
+}
+
+.settings-instruction textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.settings-instruction-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.settings-instruction-footer button {
+  margin-left: auto;
+}
+
 /* Phone: one column, with the sections as a row of chips that scrolls
    sideways; each control sits under its label rather than squeezing it, and
    wide tables scroll inside their card. */

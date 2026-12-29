@@ -79,4 +79,12 @@ public class ChatTitlesTests
     [InlineData("...")]
     public void A_generated_title_with_nothing_left_after_cleaning_is_no_title(string output)
         => Assert.Null(ChatTitles.CleanGenerated(output));
+
+    [Fact]
+    public void The_prompt_has_the_operators_instruction_before_the_chats_own_text()
+    {
+        var prompt = ChatTitles.BuildPrompt("hello", "hi", workItemTitle: null, "Start with the repository.");
+
+        Assert.InRange(prompt.IndexOf("Start with the repository.", StringComparison.Ordinal), 0, prompt.IndexOf("First message:", StringComparison.Ordinal));
+    }
 }

@@ -105,7 +105,8 @@ public sealed class ChatTitleGenerator
         }
 
         var adapter = _registry.ResolveForProvider(provider)();
-        var prompt = ChatTitles.BuildPrompt(first, reply, await WorkItemTitleAsync(openWorkItemId, ct));
+        var instructions = (await _settings.GetByKeyAsync(AppSettingKeys.AgentInstructionsChatTitle, ct))?.Value;
+        var prompt = ChatTitles.BuildPrompt(first, reply, await WorkItemTitleAsync(openWorkItemId, ct), instructions);
         var result = await AskAsync(adapter, provider, prompt, session.ScratchPath, ct);
 
         if (!result.Success)

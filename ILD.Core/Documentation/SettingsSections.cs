@@ -14,6 +14,7 @@ public static class SettingsSections
         ["user"] = new("User", "settings#user"),
         ["network"] = new("Network", "configuration#agent-network-limits"),
         ["package-feeds"] = new("Package feeds", "configuration#package-feeds"),
+        ["agent-instructions"] = new("Agent instructions", "configuration#agent-instructions"),
         ["tools"] = new("Tools", "configuration#tools"),
         ["logging"] = new("Logging", "settings#logging"),
         ["global-variables"] = new("Global variables", "settings#global-variables"),

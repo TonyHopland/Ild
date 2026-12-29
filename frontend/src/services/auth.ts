@@ -1463,6 +1463,14 @@ export const GlobalVariableSettingKeys = {
   MaxLength: "globalVariables.maxLength",
 } as const;
 
+/** The operator's texts about single tasks, each added where an agent does its task. */
+export const AgentInstructionSettingKeys = {
+  CreateWorkItem: "agentInstructions.createWorkItem",
+  UpdateWorkItem: "agentInstructions.updateWorkItem",
+  Comment: "agentInstructions.comment",
+  ChatTitle: "agentInstructions.chatTitle",
+} as const;
+
 /**
  * The signed-in user's own UI preferences, kept on the server so they follow the
  * user to every device: one text value per key, which the UI defines.
