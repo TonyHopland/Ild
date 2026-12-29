@@ -303,13 +303,81 @@ function InstalledGroup({ title, items, byRepository, children }: InstalledGroup
   );
 }
 
-/** What the store holds that nobody listed: read-only, as ILD last saved it. */
-function InstalledByIld({ list }: { list: StoreToolList }) {
+function CleanUpResult({ cleanUp }: { cleanUp: NonNullable<StoreToolList["cleanUp"]> }) {
+  const { finishedAt, removed, freedBytes, error } = cleanUp;
+  const when = finishedAt && new Date(finishedAt).toLocaleString();
+  return (
+    <>
+      {(removed > 0 || !error) && (
+        <p className="settings-card-note" role="status">
+          Cleaned up {when}:{" "}
+          {removed > 0 ? `freed ${formatBytes(freedBytes)}.` : "there was nothing to remove."}
+        </p>
+      )}
+      {error && (
+        <div className="settings-error clean-up-error" role="alert">
+          {removed > 0 ? "Not everything could be cleaned up" : `Clean-up failed ${when}`}: {error}
+        </div>
+      )}
+    </>
+  );
+}
+
+function CleanUp({
+  cleanUp,
+  onCleanUp,
+}: {
+  cleanUp: StoreToolList["cleanUp"];
+  onCleanUp: () => Promise<void>;
+}) {
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const running = starting || cleanUp?.running === true;
+
+  const start = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      await onCleanUp();
+    } catch (err) {
+      setError(describeError(err, "Failed to start the clean-up."));
+    }
+    setStarting(false);
+  };
+
+  return (
+    <div className="clean-up">
+      <p className="settings-card-note">
+        Removes what has not been used for two days. What is needed again is downloaded again.
+      </p>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={running}
+        onClick={() => void start()}
+      >
+        {running ? "Cleaning up…" : "Clean up now"}
+      </button>
+      {error && <div className="settings-error">{error}</div>}
+      {!running && cleanUp && <CleanUpResult cleanUp={cleanUp} />}
+    </div>
+  );
+}
+
+/** What the store holds that nobody listed, as ILD last saved it, and the clean-up of the whole store. */
+function InstalledByIld({
+  list,
+  onCleanUp,
+}: {
+  list: StoreToolList;
+  onCleanUp: () => Promise<void>;
+}) {
   return (
     <section className="settings-card installed-by-ild" aria-label="Installed by ILD">
       <div className="settings-card-header">
         <h3 className="settings-card-title">Installed by ILD</h3>
       </div>
+      {list.enabled && <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />}
       {!list.enabled ? (
         <p className="settings-card-note">
           The toolchain store is off, so ILD installs no languages, repository tools or agents.
@@ -372,12 +440,13 @@ export default function ToolsSettings() {
     void refresh();
   }, [refresh]);
 
-  const installing = list?.enabled === true && list.tools.some(isInstalling);
+  const busy =
+    list?.enabled === true && (list.tools.some(isInstalling) || list.cleanUp?.running === true);
   useEffect(() => {
-    if (!installing) return;
+    if (!busy) return;
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);
-  }, [installing, refresh]);
+  }, [busy, refresh]);
 
   const open = (tool: StoreTool | null) => setEditing({ tool, key: ++openings.current });
   const editedInList = list?.tools.some((t) => t.id === editing?.tool?.id) ?? false;
@@ -455,7 +524,15 @@ export default function ToolsSettings() {
         )}
       </section>
 
-      {list && <InstalledByIld list={list} />}
+      {list && (
+        <InstalledByIld
+          list={list}
+          onCleanUp={async () => {
+            await storeToolService.cleanUp();
+            await refresh();
+          }}
+        />
+      )}
     </>
   );
 }

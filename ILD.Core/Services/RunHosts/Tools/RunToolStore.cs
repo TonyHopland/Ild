@@ -250,8 +250,8 @@ public static class RunToolStore
             .. (gone ?? []).Select(id => $"gone={id:N}"),
         ];
 
-    /// <summary>What a prune said: what it removed, and the repositories' zones it left (the <c>zones</c> mode).</summary>
-    public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present, IReadOnlySet<Guid>? Listed = null);
+    /// <summary>What a prune said: what it removed, the repositories' zones it left (the <c>zones</c> mode), and what it noted about itself.</summary>
+    public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present, IReadOnlyList<string> Notes, IReadOnlySet<Guid>? Listed = null);
 
     /// <summary>The repositories' zones a <c>zones</c> prune listed as remaining.</summary>
     public static IReadOnlyList<Guid> ParsePresent(string output)

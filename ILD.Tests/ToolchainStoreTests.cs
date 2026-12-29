@@ -208,6 +208,23 @@ public sealed class ToolchainStoreTests
     }
 
     [Fact]
+    public async Task A_clean_up_by_hand_waits_for_a_prune_under_way()
+    {
+        var release = new TaskCompletionSource<RunHostOutput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _answer = _ => release.Task;
+        var store = NewStore();
+        var daily = PruneAsync(store);
+
+        var byHand = store.CleanUpAsync(TimeSpan.FromDays(2), new HashSet<Guid>(), () => [], TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(_runs, r => r.Command.Contains("unused-days=2"));
+        release.SetResult(new RunHostOutput(0, "", "ild: a store is being installed into\n"));
+        await daily;
+        Assert.Equal(["a store is being installed into"], (await byHand).Problems);
+        Assert.Contains(_runs, r => r.Command.Contains("unused-days=2"));
+    }
+
+    [Fact]
     public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
     {
         _engine.RepositoryZones = [Guid.NewGuid(), Guid.NewGuid()];

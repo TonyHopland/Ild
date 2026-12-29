@@ -2435,6 +2435,17 @@ export interface StoreToolList {
   totalBytes: number;
   /** Something was never measured, so the total leaves it out. */
   totalIncomplete: boolean;
+  /** The clean-up started by hand last; null before the first. */
+  cleanUp: StoreCleanUp | null;
+}
+
+export interface StoreCleanUp {
+  running: boolean;
+  finishedAt: string | null;
+  removed: number;
+  freedBytes: number;
+  /** What failed, also when something was removed all the same. */
+  error: string | null;
 }
 
 export type StoreToolKind = "ByName" | "ByScript";

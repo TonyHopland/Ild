@@ -17,7 +17,8 @@ namespace ILD.Api.Controllers;
 [ApiController]
 [Route("api/v1/store-tools")]
 public sealed partial class StoreToolsController(
-    IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost, IStoreHoldingStore holdings, IProviderStore providers, TimeProvider time) : ControllerBase
+    IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost, IStoreHoldingStore holdings, IProviderStore providers, TimeProvider time,
+    StoreCleanUp storeCleanUp) : ControllerBase
 {
     public sealed class ToolRequest
     {
@@ -35,6 +36,8 @@ public sealed partial class StoreToolsController(
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
     {
+        // Before what the store holds is read, so that a clean-up told as done never comes with the list from before it ended.
+        var cleanUp = storeCleanUp.Last;
         var listed = await tools.GetAllAsync(ct);
         var held = SavedStoreHoldings.Read(await holdings.GetAllAsync(ct));
         var retired = await tools.GetRetiredAsync(ct);
@@ -59,7 +62,17 @@ public sealed partial class StoreToolsController(
             inventory.ReadAt,
             inventory.TotalBytes,
             inventory.TotalIncomplete,
+            cleanUp,
         });
+    }
+
+    /// <summary>Removes what the store has not been asked for in two days; how it goes is in <see cref="GetAll"/>.</summary>
+    [HttpPost("clean-up")]
+    public IActionResult CleanUp()
+    {
+        if (runHost.UserTools?.Enabled != true) return Conflict(new { error = "The toolchain store is off" });
+        storeCleanUp.Start();
+        return Accepted();
     }
 
     [HttpPost]

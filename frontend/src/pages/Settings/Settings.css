@@ -622,6 +622,23 @@
   margin-bottom: 0.5rem;
 }
 
+.clean-up {
+  margin-bottom: 1rem;
+}
+
+.clean-up > :last-child {
+  margin-bottom: 0;
+}
+
+.installed-by-ild .clean-up [role="status"] {
+  margin-top: 0.5rem;
+}
+
+.clean-up-error {
+  white-space: pre-line;
+  margin-top: 0.5rem;
+}
+
 .installed-total {
   margin: 0;
   font-size: 0.875rem;
