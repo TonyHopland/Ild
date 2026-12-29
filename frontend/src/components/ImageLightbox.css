@@ -26,3 +26,42 @@
   line-height: 1;
   cursor: pointer;
 }
+
+.image-lightbox-message {
+  color: #fff;
+  padding: 0 4rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.image-lightbox-step {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.image-lightbox-step[aria-disabled="true"] {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.4);
+  cursor: default;
+}
+
+.image-lightbox-previous {
+  left: 0.5rem;
+}
+
+.image-lightbox-next {
+  right: 0.5rem;
+}
