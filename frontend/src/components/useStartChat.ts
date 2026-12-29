@@ -7,10 +7,10 @@ import type { useChatSession } from "./useChatSession";
 import type { useChatTurn } from "./useChatTurn";
 import { errorMessage } from "../utils/errorMessage";
 
-/** The start form's choices, and starting a chat from them with its first message. */
 /** A message's open work item, Loop Editor document and Settings section. */
 export type MessageContext = [string | null, string | null, string | null];
 
+/** The start form's choices, and starting a chat from them with its first message. */
 export function useStartChat({
   shown,
   routesStartedChat,

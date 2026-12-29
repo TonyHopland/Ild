@@ -9,11 +9,11 @@ The **Settings** page has one section per subject. These sections are documented
 - **This ILD**: the **Name** other ILDs on the same WorkItem Server see. Empty means `<username>'s ILD`. `ILD_INSTANCE_NAME` fixes it.
 - **Scheduler**: **Scheduler running** is the same switch as the scheduler chip in the header. Off, nothing new starts and schedules do not fire; runs already going continue. **Max concurrent running work items** defaults to 5.
 - **Autonomy**: **Max AI steps without a person answering** (default 25) stops a run to ask whether to carry on. **Poll PR state every** (default 60 seconds) is how often ILD reads CI, reviews and merge status of pull requests.
-- **Provider interruptions**: **Resume throttled runs automatically** resumes a step the AI provider stopped, such as on a usage limit. Set **Wait between attempts** (default 60 minutes) and **Attempts before asking you** (default 6).
-- **Chat titles**: **Smart chat titles** has a model name each chat, on the agent tag chosen there. **Stop trying after (messages)** defaults to 3.
-- **Chat history**: **Delete inactive chats** and **Delete chats inactive for** (default 14 days). See [Chat history](configuration.md#chat-history).
+- **Provider interruptions**: **Resume throttled runs automatically** (off by default) resumes a step the AI provider stopped, such as on a usage limit. Set **Wait between attempts** (default 60 minutes) and **Attempts before asking you** (default 6).
+- **Chat titles**: **Smart chat titles** (off by default) has a model name each chat, on the agent tag chosen there. **Stop trying after (messages)** defaults to 3.
+- **Chat history**: **Delete inactive chats** (off by default) and **Delete chats inactive for** (default 14 days). See [Chat history](configuration.md#chat-history).
 - **Global variables**: **Longest global variable value** (default 4000 characters).
-- **Retention**: **Keep finished runs for** (default 14 days, 0 means the next cleanup). A run's worktree and AI session data go when it ends; its history is deleted after this time. Pin a run to keep it.
+- **Retention**: **Keep finished runs for** (default 14 days, 0 means the next cleanup). A run's worktree and AI session data go when it completes or is cancelled; a failed run keeps them, so it can be retried. Its history is deleted after this time, once its work item is Done or deleted. Pin a run to keep it.
 
 **About** shows the running version.
 
@@ -27,13 +27,13 @@ The **Settings** page has one section per subject. These sections are documented
 A repository's form also sets:
 
 - **Issues**: **With the code**, or another provider and its **Issue project**. See [Where a repository's issues are](configuration.md#where-a-repositorys-issues-are).
-- **Worktrees Path**: where its worktrees are made, if not the default.
+- **Worktrees Path**: an existing clone of the repository for ILD to use as its base clone. It is used only if the folder has a `.git`; worktrees are not made there.
 - **Custom .env**: secrets given to preview processes, stored encrypted and never written into the worktree. See [Giving a preview its own configuration](configuration.md#giving-a-preview-its-own-configuration).
 - **Keep preview data between runs** and **Reset preview data**. See [Preview volumes](configuration.md#preview-volumes).
 - **Parallelism**: how many of its work items run at once; 0 is unlimited.
 - **Package feeds**: the [feeds](configuration.md#package-feeds) its runs get.
 - **New items start in**: Backlog or Work queue, for items created through the API.
-- **Permissions**: what an AI may do on a new work item. Existing items keep theirs.
+- **Default permissions for new work items**: what an AI may do on a new work item. Existing items keep theirs.
 
 What runs and previews do in a repository comes from its [ild.config.json](configuration.md#ildconfigjson).
 
@@ -74,7 +74,7 @@ The longest value is set under **Settings → General**. Do not put secrets here
 - **Check for new work every (seconds)** defaults to 60.
 - **Check while waiting for you every (seconds)** defaults to 5 and is used while an item waits for you.
 
-The page shows why nothing new starts when there is a problem with the server. See [Troubleshooting](troubleshooting.md).
+The page says why nothing new starts when the server refuses the API key, answers with a server error or is older than this ILD. It says nothing when the URL is wrong or the server cannot be reached: check the URL and the log. See [Troubleshooting](troubleshooting.md).
 
 ## Storage
 

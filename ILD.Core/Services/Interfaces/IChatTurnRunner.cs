@@ -13,10 +13,11 @@ public interface IChatTurnRunner
     /// Interrupt any in-flight turn for the session, then start a new background
     /// turn for <paramref name="userMessage"/>. Returns once the new turn has
     /// started (it streams to completion in the background).
-    /// <paramref name="openWorkItemId"/> and <paramref name="openLoopDocument"/> are
-    /// the ambient per-turn Chat Context (ADR-0011): the work item the user has open
-    /// and the live loop document of the open Loop Editor, or null when neither is
-    /// open.
+    /// <paramref name="openWorkItemId"/>, <paramref name="openLoopDocument"/> and
+    /// <paramref name="openSettingsSection"/> are the ambient per-turn Chat Context
+    /// (ADR-0011): the work item the user has open, the live loop document of the open
+    /// Loop Editor and the id of the open Settings section, each null when not open.
+    /// An unknown section id is ignored.
     ///
     /// <para>Returns the id of the turn it started, so the caller that sent the
     /// message knows which turn is now in flight without waiting to be told: the

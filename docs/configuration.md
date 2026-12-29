@@ -55,10 +55,10 @@ ILD issues each run and chat its own token for its agent's calls back into the A
 
 ## External agents
 
-An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow**, and a scope of its own items, selected items (a done or deleted item leaves that list by itself; select a reopened item again) or all items. A new grant has every permission Off, which is read-only. Fill in **Name**, **Lasts** and **Permissions** and press **Create access**. A grant can be renewed, and **Revoke all** ends every one. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
+An operator can hand an AI session outside ILD temporary access to the agent API and the MCP tools from **Settings → Share with an AI**: a name, a lifetime of up to 7 days, and its permissions: for each of creating work items, editing work items and managing runs (start, queue, reorder, pause, resume, stop, answer, merge, comment, pull the branch, use the preview), **Off**, **Ask** or **Allow** (on **Ask**, pulling the branch and using the preview happen without asking, inside the scope), and a scope of its own items, selected items (its own and the listed ones; a done or deleted item leaves the list by itself; select a reopened item again) or all items. A new grant has every permission Off, which is read-only. Fill in **Name**, **Lasts** and **Permissions** and press **Create access**. A grant can be renewed, and **Revoke all** ends every one. Managing runs spends AI provider money, so give it sparingly. Changing a global variable or a loop template is always a request you decide ([ADR-0051](adr/0051-three-actor-switches-and-settings-always-ask.md)). The page shows the base URL, the token (once), the MCP endpoint and a block of instructions to paste to the AI, and lists the grants with their time left, last use, recent requests and pending requests, each revocable ([ADR-0037](adr/0037-external-agents-use-expiring-revocable-grants.md)).
 
 - **REST.** `Authorization: Bearer <token>` on `/api/v1/agent/...`; `GET /api/v1/agent/_about` describes the surface and needs no token.
-- **MCP.** A Streamable-HTTP MCP server at `/mcp` on the same address as the UI, with the same header. For Claude Code: `claude mcp add --transport http ild https://ild.example.com/mcp --header "Authorization: Bearer <token>"`. The tools are those ILD's own agents get, without the ones that need a run or a chat.
+- **MCP.** A Streamable-HTTP MCP server at `/mcp` on the same address as the UI, with the same header. For Claude Code: `claude mcp add --transport http ild https://ild.example.com/mcp --header "Authorization: Bearer <token>"`. The tools are those ILD's own agents get, without the ones that need a run or a chat, plus some a run does not get, such as those that start and stop work and ILD's documentation.
 - **Reaching ILD.** `/mcp` is served by the same listener as the UI and the API, so a reverse proxy that forwards ILD's address already forwards it. Keep it on HTTPS when the AI is not on the same network: the token is a bearer credential.
 - **Loopback.** A tool call reaches the API by calling this process with the caller's token, at the first plain-HTTP address ILD listens on. Where that is not reachable from inside the process, set `Mcp__LoopbackUrl` (the `Mcp:LoopbackUrl` setting) to the address it is.
 - **Limits.** Each grant has its own request budget, `ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE` (default `300`); a request over it is a 429 with a JSON body and a `Retry-After` header. Behind a proxy, set `ILD_PUBLIC_URL` so `_about` names the public address.
@@ -285,7 +285,7 @@ down.
 
 ## Session expiry
 
-How long a sign-in lasts is a preference, not a secret, so it lives in the database and is edited under **Settings → Signed-in devices** — no restart, and it takes effect on the next request.
+How long a sign-in lasts is a preference, not a secret, so it lives in the database and is edited under **Settings → User → Sign-in expiry** — no restart, and it takes effect on the next request.
 
 | Setting            | Default | Meaning                                      |
 | ------------------ | ------- | -------------------------------------------- |
@@ -1014,8 +1014,10 @@ dependency that needs its postinstall fails later.
 The **Network** section of Settings limits which hosts the coding agent may
 reach: a whitelist, a blacklist, a **Mode** (`off` / `monitor` /
 `whitelist` / `blacklist`, default `monitor`, stored as the `network.mode` app setting) and a **Traffic log**
-of every destination the agent asked for, each line with **Allow** /
-**Block**. To open a host, press **Allow** on its line, or **Add rule** under **Rules**. The same section declares **forwards**, the way anything
+of every destination the agent asked for. In `whitelist` mode, open a blocked host with **Allow** on its line, or
+**Add rule** under **Rules**. A line refused for a reason of its own, or covered by a rule, has no **Allow** / **Block**
+buttons: change the rule under **Rules**, or for a protected destination see **Protected destinations**. In `blacklist`
+mode allow entries are ignored, so remove the block rule instead. The same section declares **forwards**, the way anything
 speaking raw TCP gets out at all —
 see [Reaching a database from a preview](#reaching-a-database-from-a-preview). See
 [ADR-0019](adr/0019-agent-egress-through-in-container-proxy.md) and
@@ -1025,7 +1027,7 @@ A list entry is a host, not a URL. `api.example.com` matches exactly that host;
 `.example.com` (or `*.example.com`) matches `example.com` and every host beneath
 it. Matching ignores case and a trailing dot, and an IP literal matches exactly.
 An entry is either global or scoped to one AI provider, in which case it applies
-only to launches made for that provider. The **Installers** scope applies only to the toolchain installers ([Run toolchains](#run-toolchains)); global entries apply to them too, and no provider's entries do. ILD ships no allow list and adds, changes or removes no entry on its own: the policy starts empty in `monitor`. Review the Network Log, then use **Add allowed hosts from the log** (on the log, or per scope: all providers, one provider, the installers) to tick the hosts to allow, as the exact host or as `.suffix`. Nothing is written until you confirm, and switching to `whitelist` while a scope has recent traffic and no allow entry warns you once and links to it. In `whitelist` mode a connection is
+only to launches made for that provider. The **Installers** scope applies only to the toolchain installers ([Run toolchains](#run-toolchains)); global entries apply to them too, and no provider's entries do. ILD ships no allow list and adds, changes or removes no entry on its own: the policy starts empty in `monitor`. Review the Traffic log, then use **Add allowed hosts from the log** (on the log, or per scope: all providers, one provider, the installers) to tick the hosts to allow, as the exact host or as `.suffix`. Nothing is written until you confirm, and switching to `whitelist` while a scope has recent traffic and no allow entry warns you once and links to it. In `whitelist` mode a connection is
 allowed only if a matching whitelist entry applies to it; in `blacklist` mode it
 is blocked only if a matching blacklist entry does; `monitor` logs everything and
 its lists block nothing. What `monitor` still refuses is refused in every proxied
@@ -1036,7 +1038,7 @@ and one it cannot log. Edits apply to the agent's **next connection** — no res
 a host that is newly blacklisted has its open connections reset.
 
 **The TLS name inside a tunnel.** A TLS connection through the proxy must name the host it asked for: the server name in its
-ClientHello has to equal the host of the `CONNECT`, or the tunnel is closed and the Network Log shows a blocked row for that host
+ClientHello has to equal the host of the `CONNECT`, or the tunnel is closed and the Traffic log shows a blocked row for that host
 with the reason `TLS name <name> differs from the host asked for`. A client that uses an encrypted server name (ECH) shows its
 provider's public name in the clear, so it is refused with that reason too. A ClientHello with no server name is refused with
 `TLS ClientHello names no server` when the host is a name; for an IP literal it is allowed, and a name it does carry is judged by the lists and logged under that
@@ -1116,7 +1118,7 @@ name for the host (`host.docker.internal`, `host.containers.internal`). That mac
 other addresses, the LAN's, cannot be told from inside a container; a published
 port there is covered by the `private` destination, below. While one is on, the proxy refuses a connection whose resolved
 addresses match it in every proxied mode, and a whitelist entry does not override
-it; the Network Log records it as `protected: <name>` with a link to the switch.
+it; the Traffic log records it as `protected: <name>` with a link to the switch.
 Switching one off asks for confirmation, warns while it is off, and applies to the
 next connection. A declared forward is exempt (not from the loopback rule), since
 declaring it is your decision, and is judged by the mode and lists. Private and
@@ -1128,13 +1130,14 @@ resolved by the proxy. While a run has the direct route (`off`) its DNS works. I
 the run's network, so ILD's host is on `NO_PROXY`, and a `whitelist` needs no entry
 for it.
 
-**Is it enforced?** After the first environment of a run host is made, ILD tries a
-direct connection to a public address it can itself reach (`1.1.1.1:443`, or
-`ILD_NETWORK_PROBE_TARGET` as `host:port`) from inside it and repeats that every ten
-minutes. Settings says `enforced` only once that has failed, `advisory` when it got
-out (a CNI that ignores NetworkPolicy, an engine that does not isolate internal
-networks), and `unverified` until a probe has run, which is also the answer when ILD
-reaches nothing outside.
+**Is it enforced?** After the first environment of a run host is made, ILD tries direct
+connections from inside it and repeats that every ten minutes: to a public address
+(`1.1.1.1:443`, or `ILD_NETWORK_PROBE_TARGET` as `host:port`), to ILD's database and, in
+a cluster, to the Kubernetes API, each only if ILD itself reaches it. The limits are
+enforced once every one that was tried has failed, and Settings then shows nothing. A
+banner says they are not enforced when one got out (a CNI that ignores NetworkPolicy, an
+engine that does not isolate internal networks), and not verified until a probe has
+answered, which is also the case when ILD reaches none of those addresses.
 
 The proxy only serves a launch that presents the credential ILD signed for it, so another
 pod in the cluster, a compose peer or a machine on the LAN cannot use ILD as a relay even
@@ -1147,7 +1150,7 @@ IPs of ILD's pods are refused in every mode.
 
 LAN and private hosts (self-hosted git, a local model server) are the `private`
 protected destination: in a container or pod the proxy refuses them by default in every
-proxied mode, and the Network Log records the refusal. Reach one through a declared
+proxied mode, and the Traffic log records the refusal. Reach one through a declared
 forward, or switch `private` off in Settings → Network; the mode and lists then judge
 them like any other host, and only `whitelist` keeps agents off your LAN,
 since a blacklist entry blocks only the names and literals it lists, not other
@@ -1158,7 +1161,7 @@ connects to the addresses it resolved.
 
 **The model gateway is under the same policy.** The model calls a run or chat makes go through ILD's
 [model gateway](adr/0031-model-gateway.md), which holds the credential, so they do not pass the proxy; ILD's own call to the
-provider's host is judged by the mode and the lists with the provider as the scope, and logged in the Network Log with the
+provider's host is judged by the mode and the lists with the provider as the scope, and logged in the Traffic log with the
 note "via model gateway", one line per request. In `whitelist` mode an upstream host that is not listed is refused, in
 `blacklist` mode a listed one is, and the CLI gets an error that names the host and the provider scope to allow it in. The
 upstream is your own provider configuration, so it is exempt from the protected destinations, like a declared forward: a local
@@ -1345,7 +1348,7 @@ Known limits:
 
 To set one up under **Settings → AI Providers**: install its CLI from the **Installed agent CLIs** menu, press **+ New Provider** and pick the type, then press **Sign in** on the provider where its login asks for that. The menu also updates a CLI and rolls it back ([AI provider updates](#ai-provider-updates)).
 
-A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **+ Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
+A **provider** holds the login (type, sign-in or token, base URL), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **+ Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
@@ -1383,7 +1386,7 @@ A Claude Code provider with a model and two servers:
 ```json
 {
   "model": "opus",
-  "permissions": { "defaultMode": "plan" },
+  "permissions": { "deny": ["WebFetch"] },
   "mcpServers": {
     "chrome-devtools": {
       "command": "npx",
