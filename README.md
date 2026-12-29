@@ -116,6 +116,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 | [Architecture](docs/architecture.md)       | Service split, module boundaries, realtime channel          |
 | [Domain model](docs/domain-model.md)       | Core concepts, node types, and the AI execution model       |
 | [Configuration](docs/configuration.md)     | Environment variables and build-time container options      |
+| [Settings](docs/settings.md)               | What each Settings page is for and how to use it            |
 | [API surface](docs/api.md)                 | ILD and WorkItem Server endpoints, SignalR hubs, versioning |
 | [Deployment](docs/deployment.md)           | Compose stack, volumes, images, first-startup behavior      |
 | [Development](docs/development.md)         | Running from source, validation, migrations, Preview        |

@@ -611,7 +611,7 @@ public sealed class ChatFollowTests : IDisposable
             return turn;
         }
 
-        public Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null) => throw new NotSupportedException();
+        public Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null, string? openSettingsSection = null) => throw new NotSupportedException();
         public Task<Guid?> TrySubmitIfIdleAsync(Guid chatSessionId, string userMessage, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded) => throw new NotSupportedException();
         public Task InterruptAsync(Guid chatSessionId) => throw new NotSupportedException();
         public Guid? ActiveTurnId(Guid chatSessionId) => null;
@@ -909,6 +909,6 @@ public sealed class ChatFollowTests : IDisposable
         release.SetResult();
         Assert.False(await ended.Task.WaitAsync(TestLimits.Wait, Ct));
         Assert.Equal(["first"], executed);
-        chat.Verify(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        chat.Verify(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

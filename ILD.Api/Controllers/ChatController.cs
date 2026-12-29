@@ -97,7 +97,7 @@ public class ChatController : ControllerBase
         // message knows which turn is in flight without waiting to be told over the
         // hub. Read after the ownership check above, like every other answer about a
         // turn here.
-        var turnId = await _runner.SubmitAsync(id, request.Content, request.OpenWorkItemId, request.OpenLoopDocument);
+        var turnId = await _runner.SubmitAsync(id, request.Content, request.OpenWorkItemId, request.OpenLoopDocument, request.OpenSettingsSection);
         return Accepted(new ChatSendAcceptedView(turnId));
     }
 
@@ -381,6 +381,9 @@ public sealed class ChatMessageRequest
     /// pointer only — the agent pulls the heavy data via tools on demand.
     /// </summary>
     public string? OpenWorkItemId { get; set; }
+
+    /// <summary>The id of the Settings section open when sending this message, or null. Nothing from the page itself.</summary>
+    public string? OpenSettingsSection { get; set; }
 
     /// <summary>
     /// The live <c>ild-loop-template/v2</c> document of the loop open in the Loop

@@ -1,3 +1,4 @@
+using ILD.Core.Documentation;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
@@ -414,15 +415,15 @@ public sealed class ChatService : IChatService
     }
 
     public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, CancellationToken ct)
-        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId: null, openLoopDocument: null, ct);
+        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId: null, openLoopDocument: null, openSettingsSection: null, ct);
 
-    public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
-        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ChatMessageRole.User, ct);
+    public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string? openSettingsSection, CancellationToken ct)
+        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, openSettingsSection, ChatMessageRole.User, ct);
 
     public Task ExecuteEventTurnAsync(Guid chatSessionId, Guid turnId, string eventText, CancellationToken ct)
-        => ExecuteTurnAsync(chatSessionId, turnId, eventText, openWorkItemId: null, openLoopDocument: null, ChatMessageRole.Event, ct);
+        => ExecuteTurnAsync(chatSessionId, turnId, eventText, openWorkItemId: null, openLoopDocument: null, openSettingsSection: null, ChatMessageRole.Event, ct);
 
-    private async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string role, CancellationToken ct)
+    private async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string? openSettingsSection, string role, CancellationToken ct)
     {
         var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == chatSessionId, ct);
         if (session is null) return;
@@ -561,7 +562,7 @@ public sealed class ChatService : IChatService
                 : LoopEditorContext.NeedsBriefing;
 
         var (contextPreamble, additionalAllowedDirectories) =
-            await BuildChatContextAsync(openWorkItemId, loopEditor, tools, session.ScratchPath);
+            await BuildChatContextAsync(openWorkItemId, loopEditor, openSettingsSection, tools, session.ScratchPath);
 
         WorkItemView? openItem = null;
         if (!string.IsNullOrWhiteSpace(openWorkItemId))
@@ -707,10 +708,11 @@ public sealed class ChatService : IChatService
     /// rebuilt on each call.
     /// </summary>
     private async Task<(string? Preamble, IReadOnlyList<string>? AllowedDirectories)> BuildChatContextAsync(
-        string? openWorkItemId, LoopEditorContext loopEditor, IReadOnlyList<string> tools, string chatScratchPath)
+        string? openWorkItemId, LoopEditorContext loopEditor, string? openSettingsSection, IReadOnlyList<string> tools, string chatScratchPath)
     {
         var hasWorkItem = !string.IsNullOrWhiteSpace(openWorkItemId);
-        if (!hasWorkItem && loopEditor == LoopEditorContext.Closed)
+        var settings = openSettingsSection is null ? null : SettingsSections.All.GetValueOrDefault(openSettingsSection);
+        if (!hasWorkItem && loopEditor == LoopEditorContext.Closed && settings is null)
             return (null, null);
 
         var lines = new List<string> { "[Chat Context]" };
@@ -754,6 +756,9 @@ public sealed class ChatService : IChatService
                 }
             }
         }
+
+        if (settings is not null)
+            lines.Add($"The user has Settings → {settings.Label} open in the UI. Its get_ild_documentation topic is {settings.Topic}.");
 
         switch (loopEditor)
         {

@@ -115,9 +115,11 @@ public interface IChatService
     /// null when none is open); it is stashed in the per-session loop scratchpad,
     /// overwritten every message, and only a "loop editor is open" flag enters the
     /// model context — the agent pulls the JSON on demand via <c>get_current_loop</c>.
-    /// A null/empty work item and document run a context-free turn.
+    /// <paramref name="openSettingsSection"/> is the id of the open Settings section: a known
+    /// one adds a line naming it and its documentation topic, any other is ignored.
+    /// With all three null or empty the turn is context-free.
     /// </summary>
-    Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct);
+    Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string? openSettingsSection, CancellationToken ct);
 
     /// <summary>
     /// Run one turn that a followed work item started (ADR-0043): <paramref name="eventText"/> is what the chat is told, and it is

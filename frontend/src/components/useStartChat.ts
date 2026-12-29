@@ -7,6 +7,9 @@ import type { useChatSession } from "./useChatSession";
 import type { useChatTurn } from "./useChatTurn";
 import { errorMessage } from "../utils/errorMessage";
 
+/** A message's open work item, Loop Editor document and Settings section. */
+export type MessageContext = [string | null, string | null, string | null];
+
 /** The start form's choices, and starting a chat from them with its first message. */
 export function useStartChat({
   shown,
@@ -83,7 +86,7 @@ export function useStartChat({
   const startChat = async (
     content: string,
     send: (content: string, target: ChatSession) => Promise<void>,
-    messageContext: () => [string | null, string | null],
+    messageContext: () => MessageContext,
   ): Promise<boolean> => {
     if (startingRef.current) return false;
     if (!providerId) {

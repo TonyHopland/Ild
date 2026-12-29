@@ -26,7 +26,7 @@ Also check: an item created after the permissions arrived gets its repository's 
 
 ## 2. Actor permissions (a chat and a grant)
 
-Run each row for a **chat** (start it with the permissions under its settings) and for a **grant** (Settings → Share access with an AI, then call the MCP tool or the agent route with its token). For each row set the permission, then make the call on an item **inside** the scope, then **outside** it.
+Run each row for a **chat** (start it with the permissions under its settings) and for a **grant** (Settings → Share with an AI, then call the MCP tool or the agent route with its token). For each row set the permission, then make the call on an item **inside** the scope, then **outside** it.
 
 | Permission | Off | Ask | Allow |
 | --- | --- | --- | --- |

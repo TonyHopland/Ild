@@ -28,8 +28,8 @@ public sealed class ChatTurnRunnerTrySubmitTests
         public Harness()
         {
             var chat = new Mock<IChatService>();
-            chat.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .Returns(async (Guid _, Guid turnId, string message, string? _, string? _, CancellationToken ct) =>
+            chat.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Guid _, Guid turnId, string message, string? _, string? _, string? _, CancellationToken ct) =>
                 {
                     Interlocked.Increment(ref Executions);
                     // Named before the token is published: a test that waits for the token reads the id next.

@@ -1,3 +1,4 @@
+using ILD.Core.Documentation;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -41,6 +42,17 @@ public class AgentCurrentLoopController : AgentControllerBase
     [HttpGet("loop-authoring-guide")]
     public IActionResult GetLoopAuthoringGuide()
         => Content(LoopAuthoringGuide.Text, "text/plain");
+
+    [HttpGet("documentation")]
+    public IActionResult GetDocumentation([FromQuery] string? topic = null, [FromQuery] int part = 1)
+    {
+        if (string.IsNullOrWhiteSpace(topic))
+            return Content(UserDocumentation.List(), "text/plain");
+
+        return UserDocumentation.Read(topic, part) is { } section
+            ? Content(section, "text/plain")
+            : NotFound(new { error = $"No documentation topic '{topic}' with part {part}. Ask without a topic for the list." });
+    }
 
     [HttpGet("current-loop")]
     public async Task<IActionResult> GetCurrentLoop()

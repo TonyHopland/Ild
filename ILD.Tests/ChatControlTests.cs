@@ -404,8 +404,8 @@ public sealed class ChatControlTests : IDisposable
         var id = await StartAsync(With(p => p.EditWorkItems = ActorPermissionState.Allow));
         var adapter = new RecordingChatAdapter();
 
-        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "closed", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
-        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "open", "WI-1", openLoopDocument: null, CancellationToken.None);
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "closed", openWorkItemId: null, openLoopDocument: null, openSettingsSection: null, CancellationToken.None);
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "open", "WI-1", openLoopDocument: null, null, CancellationToken.None);
 
         Assert.DoesNotContain("Open work item", adapter.Prompts[0]);
         Assert.StartsWith("Your permissions", adapter.Prompts[1]);

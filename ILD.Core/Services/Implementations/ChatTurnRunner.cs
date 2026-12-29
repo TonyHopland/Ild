@@ -102,12 +102,12 @@ public sealed class ChatTurnRunner : IChatTurnRunner
         _log = log;
     }
 
-    public async Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null)
+    public async Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null, string? openSettingsSection = null)
     {
         var gate = await EnterAsync(chatSessionId).ConfigureAwait(false);
         try
         {
-            return await StartTurnAsync(chatSessionId, userMessage, openWorkItemId, openLoopDocument,
+            return await StartTurnAsync(chatSessionId, userMessage, openWorkItemId, openLoopDocument, openSettingsSection,
                 onStarting: null, onEnded: null).ConfigureAwait(false);
         }
         finally
@@ -134,7 +134,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
         try
         {
             if (_turns.ContainsKey(chatSessionId)) return null;
-            return await StartTurnAsync(chatSessionId, userMessage, openWorkItemId: null, openLoopDocument: null,
+            return await StartTurnAsync(chatSessionId, userMessage, openWorkItemId: null, openLoopDocument: null, openSettingsSection: null,
                 onStarting, onEnded, isEvent).ConfigureAwait(false);
         }
         finally
@@ -145,7 +145,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
 
     // Runs under the chat's gate, which the caller holds throughout.
     private async Task<Guid> StartTurnAsync(
-        Guid chatSessionId, string userMessage, string? openWorkItemId, string? openLoopDocument,
+        Guid chatSessionId, string userMessage, string? openWorkItemId, string? openLoopDocument, string? openSettingsSection,
         Func<Guid, Task>? onStarting, Func<Guid, bool, Task>? onEnded, bool isEvent = false)
     {
         var turn = new ActiveTurn(new CancellationTokenSource());
@@ -220,7 +220,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
             string? owner = null;
             try
             {
-                (interrupted, owner) = await RunTurnAsync(chatSessionId, turn.Id, userMessage, openWorkItemId, openLoopDocument, isEvent, turn.Cts.Token).ConfigureAwait(false);
+                (interrupted, owner) = await RunTurnAsync(chatSessionId, turn.Id, userMessage, openWorkItemId, openLoopDocument, openSettingsSection, isEvent, turn.Cts.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -508,7 +508,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
     // this same token by the service that persists it, so reading it any later can
     // contradict what the transcript already says. Also returns the chat's owner,
     // whose inbox is hinted now that the turn is installed and again once it retires.
-    private async Task<(bool Interrupted, string? Owner)> RunTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, bool isEvent, CancellationToken ct)
+    private async Task<(bool Interrupted, string? Owner)> RunTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string? openSettingsSection, bool isEvent, CancellationToken ct)
     {
         // The caller retires this turn when it ends, whether it finished or threw,
         // so nothing is left behind for a chat that is never used again.
@@ -522,7 +522,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
             if (isEvent)
                 await chat.ExecuteEventTurnAsync(chatSessionId, turnId, userMessage, ct).ConfigureAwait(false);
             else
-                await chat.ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ct).ConfigureAwait(false);
+                await chat.ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, openSettingsSection, ct).ConfigureAwait(false);
             return (ct.IsCancellationRequested, owner);
         }
         catch (Exception ex)

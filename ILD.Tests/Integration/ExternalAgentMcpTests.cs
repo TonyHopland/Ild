@@ -309,6 +309,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Contains("create_workitem", names);
         Assert.Contains("update_workitem", names);
         Assert.Contains("get_loop_authoring_guide", names);
+        Assert.Contains("get_ild_documentation", names);
         Assert.Contains("list_repositories", names);
         Assert.DoesNotContain("get_loop_variables", names);
         Assert.DoesNotContain("set_loop_variable", names);
@@ -316,6 +317,10 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.DoesNotContain("get_current_loop", names);
         Assert.DoesNotContain("update_current_loop", names);
         Assert.DoesNotContain("clone_repository", names);
+
+        var section = await client.CallToolAsync("get_ild_documentation",
+            new Dictionary<string, object?> { ["topic"] = "configuration.md#tools" }, cancellationToken: Ct);
+        Assert.StartsWith("### Tools", TextOf(section));
     }
 
     [Fact]

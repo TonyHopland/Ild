@@ -1271,11 +1271,13 @@ export const chatService = {
     content: string,
     openWorkItemId?: string | null,
     openLoopDocument?: string | null,
+    openSettingsSection?: string | null,
   ): Promise<string | null> => {
     const accepted = await api.post<ChatSendAccepted | null>(`/chat/${sessionId}/messages`, {
       content,
       openWorkItemId: openWorkItemId ?? null,
       openLoopDocument: openLoopDocument ?? null,
+      openSettingsSection: openSettingsSection ?? null,
     });
     return accepted?.turnId ?? null;
   },

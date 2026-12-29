@@ -10,7 +10,11 @@ worktrees
 **/bin
 **/obj
 *.md
-docs
+docs/*
+!docs/configuration.md
+!docs/deployment.md
+!docs/settings.md
+!docs/troubleshooting.md
 .dockerignore
 .claude
 .config

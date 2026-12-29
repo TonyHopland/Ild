@@ -19,8 +19,8 @@ public sealed class ChatTurnRunnerGateTests
         Func<string, CancellationToken, Task>? run = null, SemaphoreSlim? completions = null)
     {
         var chat = new Mock<IChatService>();
-        chat.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid _, Guid _, string message, string? _, string? _, CancellationToken ct)
+        chat.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Guid _, string message, string? _, string? _, string? _, CancellationToken ct)
                 => run is null ? Task.CompletedTask : run(message, ct));
         var notifier = new Mock<IChatNotifier>();
         notifier.Setup(n => n.TurnCompletedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>()))

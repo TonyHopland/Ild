@@ -184,8 +184,8 @@ public sealed class ChatTurnRunnerTests
         {
             var mock = new Mock<IChatService>();
             mock.Setup(c => c.ExecuteTurnAsync(
-                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .Returns((Guid _, Guid turnId, string message, string? _, string? _, CancellationToken ct) => run!(turnId, message, ct));
+                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Returns((Guid _, Guid turnId, string message, string? _, string? _, string? _, CancellationToken ct) => run!(turnId, message, ct));
             mock.Setup(c => c.GetOwnerAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(owner);
             chat = mock.Object;
         }
