@@ -18,6 +18,12 @@ test("a dragged card sees which columns take it, and only those get it", async (
       ],
     }),
   ];
+  const sent: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/v1/workitems/")) {
+      sent.push(request.postDataJSON());
+    }
+  });
   await page.goto("/taskboard");
   const column = (status: string) => page.locator(`.taskboard-column[data-status="${status}"]`);
   const card = column("Backlog").getByText(server.items[0].title);
@@ -33,11 +39,12 @@ test("a dragged card sees which columns take it, and only those get it", async (
   await expect(column("WorkQueue")).toHaveCSS("opacity", "1");
   expect(await box(column("Running"))).toEqual(running);
   expect(await box(column("WorkQueue"))).toEqual(queue);
-  // Nothing is sent: the mocked server fails the test on a request it does not answer.
   await page.mouse.up();
   await expect(column("Running")).toHaveCSS("opacity", "1");
 
   const moved = page.waitForRequest("**/api/v1/workitems/*/transition");
   await card.dragTo(column("WorkQueue"));
-  expect((await moved).postDataJSON()).toEqual({ targetStatus: WorkItemStatus.WorkQueue });
+  await moved;
+  // The refused drop sent nothing before this.
+  expect(sent).toEqual([{ targetStatus: WorkItemStatus.WorkQueue }]);
 });

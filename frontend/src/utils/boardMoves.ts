@@ -1,4 +1,5 @@
 import { WorkItemStatus, type WorkItem, type WorkItemMove } from "../types";
+import { claimedBy, holderElsewhere } from "./claim";
 import { columnOf, TASKBOARD_COLUMNS, type TaskboardColumnKey } from "./taskboardColumns";
 
 /** What the server says about moving the item's card to a column; undefined when it has not said. */
@@ -13,13 +14,15 @@ export function refusesCard(item: WorkItem, column: WorkItemStatus): boolean {
 
 export type KeyMove =
   | { column: TaskboardColumnKey; skipped: TaskboardColumnKey[] }
-  | { column: null; reason: string | null };
+  | { column: null; reason: string };
 
 /**
  * Where an arrow key takes a card: the nearest column in that direction that can take it. Left never
  * queues one, where it could be started again at once.
  */
 export function keyMove(item: WorkItem, direction: "prev" | "next"): KeyMove {
+  const holder = holderElsewhere(item);
+  if (holder) return { column: null, reason: claimedBy(holder.name) };
   const step = direction === "next" ? 1 : -1;
   const skipped: TaskboardColumnKey[] = [];
   let reason: string | null = null;
@@ -31,5 +34,6 @@ export function keyMove(item: WorkItem, direction: "prev" | "next"): KeyMove {
     if (!left) reason ??= moveTo(item, column)?.reason ?? null;
     skipped.push(column);
   }
-  return { column: null, reason };
+  const side = direction === "next" ? "right" : "left";
+  return { column: null, reason: reason ?? `There is no column to the ${side}.` };
 }

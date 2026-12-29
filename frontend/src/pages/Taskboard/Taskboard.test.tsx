@@ -1652,4 +1652,75 @@ describe("Taskboard moves", () => {
       }),
     );
   });
+
+  const queued = (): WorkItem => ({
+    ...boardItem("mover", 5, WorkItemStatus.Ready),
+    moves: moves({ column: WorkItemStatus.Running }),
+  });
+
+  test("a start the server refuses at the repository limit asks to start anyway, then does", async () => {
+    mockBoard([queued()]);
+    const transition = vi
+      .spyOn(authServices.workItemService, "transition")
+      .mockRejectedValueOnce({
+        status: 409,
+        message: "Limit reached",
+        details: { error: "Limit reached", confirm: "pastRepositoryLimit" },
+      })
+      .mockResolvedValue(undefined);
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+    card.focus();
+
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    // A second press while the first is being asked about moves nothing more.
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start now" }));
+    expect(await screen.findByText("Limit reached")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start anyway (ignore repository limit)" }));
+
+    await waitFor(() => expect(transition).toHaveBeenCalledTimes(2));
+    expect(transition).toHaveBeenLastCalledWith("mover", WorkItemStatus.Running, {
+      confirmRepositoryLimit: true,
+    });
+    await flushPromises();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a card moved by key into a folded column keeps the focus there, also through Cancel", async () => {
+    seedPreferences({ [foldedColumnKey(WorkItemStatus.WorkQueue)]: "true" });
+    const server = mockBoard([boardItem("mover", 5)]);
+    vi.spyOn(authServices.workItemService, "transition").mockImplementation(async () => {
+      server.items[0].status = WorkItemStatus.Ready;
+    });
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+    card.focus();
+
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    await waitFor(() => expect(cardTitles("Work queue")).toEqual(["mover"]));
+    const moved = () => screen.getByRole("button", { name: /^mover,/ });
+    await waitFor(() => expect(document.activeElement).toBe(moved()));
+
+    fireEvent.keyDown(moved(), { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(moved()));
+    expect(getPreference(foldedColumnKey(WorkItemStatus.WorkQueue))).toBe("true");
+  });
+
+  test.each([
+    [null, "mover stays. There is no column to the left."],
+    [
+      { holder: { name: "Gaming PC" }, isMine: false, lapsed: null },
+      "mover stays. Claimed by Gaming PC",
+    ],
+  ])("a key that can move nothing says why", async (claim, said) => {
+    mockBoard([{ ...boardItem("mover", 5), claim } as WorkItem]);
+    renderTaskboard();
+    const card = await screen.findByRole("button", { name: /^mover,/ });
+
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+
+    expect(screen.getByRole("status").textContent).toBe(said);
+  });
 });

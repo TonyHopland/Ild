@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import ConfirmModal from "../../components/ConfirmModal";
 import { workItemService, type MoveConfirmation } from "../../services/auth";
 import { WorkItemStatus, type ApiError, type WorkItem, type WorkItemMove } from "../../types";
@@ -93,8 +93,20 @@ export function useBoardMoves({ findItem, onMoved, onError, onRefused }: BoardMo
       : workItemService.moveTo(id, column);
   };
 
-  /** Resolves to whether the card was moved. */
+  const moving = useRef(new Set<string>());
+
+  /** Resolves to whether the card was moved. A card already on its way is left to get there. */
   const move = async (wanted: CardMove): Promise<boolean> => {
+    if (moving.current.has(wanted.id)) return false;
+    moving.current.add(wanted.id);
+    try {
+      return await askAndSend(wanted);
+    } finally {
+      moving.current.delete(wanted.id);
+    }
+  };
+
+  const askAndSend = async (wanted: CardMove): Promise<boolean> => {
     const item = findItem(wanted.id);
     const known = item && moveTo(item, wanted.column);
     const title = item?.title ?? `#${wanted.id}`;
@@ -144,17 +156,19 @@ export function useBoardMoves({ findItem, onMoved, onError, onRefused }: BoardMo
   };
 
   const dialog = (
-    <ConfirmModal
-      isOpen={asked !== null}
-      title={asked?.title ?? ""}
-      message={asked?.message ?? ""}
-      notes={asked?.notes}
-      confirmText={asked?.confirmText}
-      danger={asked?.danger}
-      focusCancel
-      onConfirm={() => asked?.answer(true)}
-      onCancel={() => asked?.answer(false)}
-    />
+    <div data-move-dialog="">
+      <ConfirmModal
+        isOpen={asked !== null}
+        title={asked?.title ?? ""}
+        message={asked?.message ?? ""}
+        notes={asked?.notes}
+        confirmText={asked?.confirmText}
+        danger={asked?.danger}
+        focusCancel
+        onConfirm={() => asked?.answer(true)}
+        onCancel={() => asked?.answer(false)}
+      />
+    </div>
   );
 
   return { move, dialog };

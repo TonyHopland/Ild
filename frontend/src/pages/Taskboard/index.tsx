@@ -429,56 +429,56 @@ export default function Taskboard() {
     onRefused: (id) => syncWorkItem(id, { itemChanged: true }),
   });
 
-  // The card being dragged, so that each column can say whether it takes it.
-  const [draggedItem, setDraggedItem] = useState<WorkItem | null>(null);
+  // The card being dragged, so that each column can say whether it takes it. Looked up as it stands now.
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const draggedItem = draggedId ? (findLoadedItem(columns, draggedId) ?? null) : null;
   useEffect(() => {
-    if (!draggedItem) return;
+    if (!draggedId) return;
     // As in a column, a mousemove says that a drag whose card was removed is over.
     const ends = ["dragend", "drop", "mousemove"];
-    const clear = () => setDraggedItem(null);
+    const clear = () => setDraggedId(null);
     for (const end of ends) window.addEventListener(end, clear);
     return () => {
       for (const end of ends) window.removeEventListener(end, clear);
     };
-  }, [draggedItem]);
+  }, [draggedId]);
 
   // A card moved by key keeps the focus. A folded column it lands in opens until
   // the focus leaves it, without changing the user's choice.
-  const [keptFocus, setKeptFocus] = useState<{ id: string; column: TaskboardColumnKey } | null>(
-    null,
-  );
-  // State, so that a render follows however the move ended; the card may be in its new column only then.
+  const [openedColumn, setOpenedColumn] = useState<TaskboardColumnKey | null>(null);
+  // State, so that the effect runs once the move has been rendered.
   const [focusDue, setFocusDue] = useState<{ id: string } | null>(null);
   useEffect(() => {
-    if (!focusDue) return;
-    const card = document.querySelector<HTMLElement>(
-      `[data-work-item-id="${CSS.escape(focusDue.id)}"]`,
-    );
-    if (!card) return;
-    setFocusDue(null);
-    card.focus();
-  });
+    // Focus the person has put somewhere since stays there, and a card not shown by now is let go.
+    if (!focusDue || document.activeElement !== document.body) return;
+    document
+      .querySelector<HTMLElement>(`[data-work-item-id="${CSS.escape(focusDue.id)}"]`)
+      ?.focus();
+  }, [focusDue]);
   useEffect(() => {
-    if (!keptFocus) return;
+    if (!openedColumn) return;
     const leave = (e: FocusEvent) => {
-      const column = (e.target as Element).closest("[data-status]");
-      if (column?.getAttribute("data-status") !== keptFocus.column) setKeptFocus(null);
+      const target = e.target as Element;
+      if (target.closest("[data-move-dialog]")) return;
+      if (target.closest("[data-status]")?.getAttribute("data-status") !== openedColumn) {
+        setOpenedColumn(null);
+      }
     };
     document.addEventListener("focusin", leave);
     return () => document.removeEventListener("focusin", leave);
-  }, [keptFocus]);
+  }, [openedColumn]);
 
   const handleMoveWorkItem = async (workItem: WorkItem, direction: "prev" | "next") => {
     const next = keyMove(workItem, direction);
     if (next.column === null) {
-      setAnnouncement(next.reason ? `${workItem.title} stays. ${next.reason}` : "");
+      setAnnouncement(`${workItem.title} stays. ${next.reason}`);
       return;
     }
     const moved = await moveCard({ id: workItem.id, column: next.column, byKey: true });
     // Also when nothing moved: a cancelled question left the focus on a button that is gone.
     setFocusDue({ id: workItem.id });
     if (!moved) return;
-    setKeptFocus({ id: workItem.id, column: next.column });
+    setOpenedColumn(next.column);
     if (isMobile) setMobileColumn(next.column);
     const skipped = next.skipped.map(workItemStatusLabel).join(" and ");
     setAnnouncement(
@@ -585,18 +585,16 @@ export default function Taskboard() {
                   onMoveWorkItem={handleMoveWorkItem}
                   onMoveCard={(move) => void moveCard(move)}
                   draggedItem={draggedItem}
-                  onCardDragStart={setDraggedItem}
+                  onCardDragStart={(item) => setDraggedId(item.id)}
                   loopTemplateNames={loopTemplateNames}
                   repositoryName={repositoryNameOf}
                   repositoryDefaults={repositoryDefaultsOf}
                   onLoadMore={() => loadMore(key)}
                   loadingMore={column.loadingMore}
                   alone={isMobile}
-                  foldChoice={
-                    keptFocus?.column === key ? false : (foldedColumns.choices[key] ?? null)
-                  }
+                  foldChoice={openedColumn === key ? false : (foldedColumns.choices[key] ?? null)}
                   onFoldChange={(folded) => {
-                    setKeptFocus(null);
+                    setOpenedColumn(null);
                     foldedColumns.setFolded(key, folded);
                   }}
                   schedulerPaused={schedulerPaused}

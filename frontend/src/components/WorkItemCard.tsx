@@ -87,7 +87,6 @@ export default function WorkItemCard({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (holder && (e.key === "ArrowRight" || e.key === "ArrowLeft")) return;
     if (e.key === "ArrowRight") {
       e.preventDefault();
       onMove?.(workItem, "next");
