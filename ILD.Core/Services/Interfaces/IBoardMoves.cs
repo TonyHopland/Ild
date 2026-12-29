@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ILD.Core.Services.Remote;
 
 namespace ILD.Core.Services.Interfaces;
@@ -20,6 +21,15 @@ public sealed record BoardMoveOutcome(BoardMoveResult Result, string? Error = nu
     public static readonly BoardMoveOutcome Moved = new(BoardMoveResult.Moved);
     public static readonly BoardMoveOutcome NotFound = new(BoardMoveResult.NotFound);
     public static BoardMoveOutcome Refused(string error) => new(BoardMoveResult.Refused, error);
+}
+
+/// <summary>The answer to a move the person has to agree to first.</summary>
+public sealed record BoardConfirmationNeeded(
+    string Error, [property: JsonConverter(typeof(WorkItemMoveConfirmationConverter))] WorkItemMoveConfirmation? Confirm, Guid? RunId)
+{
+    public BoardConfirmationNeeded(string error, WorkItemMove needed) : this(error, needed.Confirm, needed.RunId)
+    {
+    }
 }
 
 /// <summary>A person's moves of cards on the taskboard, which do what the work item dialog's buttons for the same do.</summary>

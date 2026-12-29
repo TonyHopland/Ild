@@ -6,9 +6,9 @@ namespace ILD.Core.Services.Implementations;
 /// <summary>Where a person can move a card on the taskboard, by drag or by key, and what each move takes.</summary>
 public static class WorkItemMoveRules
 {
-    public const string RunGoesOn = "A run goes on when it is answered, retried or resumed, not when its card is moved.";
-    public const string RunIsLive = "Its run is still going. Answer it, or clean it up.";
-    public const string RunIsPausedInTheDialog = "A run is paused or halted in the work item, not by moving its card.";
+    private const string RunGoesOn = "A run goes on when it is answered, retried or resumed, not when its card is moved.";
+    private const string RunIsLive = "Its run is still going. Answer it, or clean it up.";
+    private const string RunIsPausedInTheDialog = "A run is paused or halted in the work item, not by moving its card.";
 
     private static readonly RemoteWorkItemStatus[] Columns =
         Enum.GetValues<RemoteWorkItemStatus>().Where(s => s != RemoteWorkItemStatus.Ready).ToArray();

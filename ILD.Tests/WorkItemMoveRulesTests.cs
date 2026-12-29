@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -15,6 +17,17 @@ public class WorkItemMoveRulesTests
     private const RemoteWorkItemStatus Done = RemoteWorkItemStatus.Done;
 
     public enum Extra { None, LiveRun, NoLoop, RepositoryFull, Blocked, HeldElsewhere }
+
+    /// <summary>The board reads these words, and the API's own enum converter would write them otherwise.</summary>
+    [Fact]
+    public void The_confirmation_is_sent_in_the_words_the_board_reads()
+    {
+        var api = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+        var move = new WorkItemMove(Backlog, true, Confirm: WorkItemMoveConfirmation.EndsRun);
+
+        Assert.Contains("\"endsRun\"", JsonSerializer.Serialize(move, api));
+        Assert.Contains("\"endsRun\"", JsonSerializer.Serialize(new BoardConfirmationNeeded("no", move), api));
+    }
 
     /// <summary>The columns the item can move to; "!" marks one that asks first.</summary>
     [Theory]

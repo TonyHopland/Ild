@@ -395,7 +395,7 @@ public class WorkItemsController : ControllerBase
             {
                 BoardMoveResult.Moved => await moved(),
                 BoardMoveResult.NotFound => NotFound(),
-                BoardMoveResult.NeedsConfirmation => Conflict(new { error = outcome.Error, confirm = outcome.Needed!.Confirm, runId = outcome.Needed.RunId }),
+                BoardMoveResult.NeedsConfirmation => Conflict(new BoardConfirmationNeeded(outcome.Error!, outcome.Needed!)),
                 _ => BadRequest(new { error = outcome.Error }),
             };
         }
