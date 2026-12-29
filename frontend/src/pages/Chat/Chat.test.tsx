@@ -529,7 +529,7 @@ describe("Sending from the Chat tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => expect(chatService.sendMessage).toHaveBeenCalledTimes(1));
-    expect(chatService.sendMessage).toHaveBeenCalledWith("s1", "hello", null, null);
+    expect(chatService.sendMessage).toHaveBeenCalledWith("s1", "hello", null, null, null);
   });
 });
 

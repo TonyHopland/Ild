@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A chat can read ILD's own documentation, and knows which Settings section you have open.**
 - **Review a co-worker's branch with the new Review loop and post the findings on their pull request.**
 - **List tools in Settings → Tools for every run and chat, and see there what ILD installs itself.**
 - **Free space in the toolchain store with Clean up now in Settings → Tools.**

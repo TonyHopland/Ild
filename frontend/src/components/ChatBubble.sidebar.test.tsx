@@ -151,7 +151,7 @@ describe("chat sidebar layout", () => {
     fireEvent.change(screen.getByLabelText("Chat message"), { target: { value: "hello" } });
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() =>
-      expect(chatService.sendMessage).toHaveBeenCalledWith("a", "hello", null, null),
+      expect(chatService.sendMessage).toHaveBeenCalledWith("a", "hello", null, null, null),
     );
     await settle();
     emitHubEvent("ChatTurnStarted", { chatSessionId: "a", turnId: "t1" });

@@ -120,6 +120,7 @@ describe("ChatBubble", () => {
     liveLoop: object | null;
     text: string;
     workItemId: string | null;
+    settingsSection?: string;
   }> = [
     {
       name: "sends the open work item id from the route as Chat Context",
@@ -135,26 +136,38 @@ describe("ChatBubble", () => {
       text: "edit the loop",
       workItemId: null,
     },
+    {
+      name: "sends which Settings section is open, and nothing from the page",
+      path: "/settings/tools",
+      liveLoop: null,
+      text: "how do I add Chrome?",
+      workItemId: null,
+      settingsSection: "tools",
+    },
   ];
 
-  test.each(CHAT_CONTEXT_CASES)("$name", async ({ path, liveLoop, text, workItemId }) => {
-    chatService.sendMessage.mockResolvedValue(null);
-    if (liveLoop) getOpenLoopDocument.mockReturnValue(liveLoop);
-    await openResumed(chatSession(), path);
+  test.each(CHAT_CONTEXT_CASES)(
+    "$name",
+    async ({ path, liveLoop, text, workItemId, settingsSection }) => {
+      chatService.sendMessage.mockResolvedValue(null);
+      if (liveLoop) getOpenLoopDocument.mockReturnValue(liveLoop);
+      await openResumed(chatSession(), path);
 
-    const input = await screen.findByLabelText("Chat message");
-    fireEvent.change(input, { target: { value: text } });
-    fireEvent.click(screen.getByText("Send"));
+      const input = await screen.findByLabelText("Chat message");
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.click(screen.getByText("Send"));
 
-    await waitFor(() =>
-      expect(chatService.sendMessage).toHaveBeenCalledWith(
-        "s1",
-        text,
-        workItemId,
-        liveLoop ? JSON.stringify(liveLoop) : null,
-      ),
-    );
-  });
+      await waitFor(() =>
+        expect(chatService.sendMessage).toHaveBeenCalledWith(
+          "s1",
+          text,
+          workItemId,
+          liveLoop ? JSON.stringify(liveLoop) : null,
+          settingsSection ?? null,
+        ),
+      );
+    },
+  );
 
   test("Enter sends the message with no Chat Context and the box goes back to one line; Shift+Enter does not send", async () => {
     chatService.sendMessage.mockResolvedValue(null);
@@ -170,7 +183,13 @@ describe("ChatBubble", () => {
 
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
-      expect(chatService.sendMessage).toHaveBeenCalledWith("s1", "a\nlong\nmessage", null, null),
+      expect(chatService.sendMessage).toHaveBeenCalledWith(
+        "s1",
+        "a\nlong\nmessage",
+        null,
+        null,
+        null,
+      ),
     );
     expect(input.style.height).toBe("");
   });
@@ -236,7 +255,7 @@ describe("ChatBubble", () => {
     ]);
     created(chatSession({ id: "new1", name: null }));
     await waitFor(() =>
-      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "Not lost", null, null),
+      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "Not lost", null, null, null),
     );
     await settle(3);
 
@@ -299,7 +318,7 @@ describe("ChatBubble", () => {
     sendFirstMessage("First words");
 
     await waitFor(() =>
-      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "First words", null, null),
+      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "First words", null, null, null),
     );
     expect(await screen.findByLabelText("Chat message")).toBeTruthy();
     expect(chatService.start).toHaveBeenCalledTimes(1);

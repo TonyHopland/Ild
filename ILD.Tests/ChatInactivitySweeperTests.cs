@@ -37,8 +37,8 @@ public sealed class ChatInactivitySweeperTests : IDisposable
     public ChatInactivitySweeperTests()
     {
         var turns = new Mock<IChatService>();
-        turns.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid _, Guid _, string message, string? _, string? _, CancellationToken ct) =>
+        turns.Setup(c => c.ExecuteTurnAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid _, Guid _, string message, string? _, string? _, string? _, CancellationToken ct) =>
             {
                 _turnTokens[message] = ct;
                 if (_holdTurn.TryGetValue(message, out var hold)) await hold.Task;

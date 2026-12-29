@@ -23,7 +23,7 @@ public interface IChatTurnRunner
     /// start broadcast can be dropped, and until the id is known a client can only
     /// hold a placeholder that matches any turn.</para>
     /// </summary>
-    Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null);
+    Task<Guid> SubmitAsync(Guid chatSessionId, string userMessage, string? openWorkItemId = null, string? openLoopDocument = null, string? openSettingsSection = null);
 
     /// <summary>
     /// Start a turn for <paramref name="userMessage"/> only if the chat is idle: no

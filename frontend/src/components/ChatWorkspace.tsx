@@ -15,6 +15,7 @@ import { useChatOpening, useChatSession } from "./useChatSession";
 import { PENDING_TURN, useChatTurn } from "./useChatTurn";
 import { useRequestReveal } from "./useRequestReveal";
 import { useStartChat } from "./useStartChat";
+import type { MessageContext } from "./useStartChat";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import {
   dismissChatSettingsErrors,
@@ -167,6 +168,13 @@ export default function ChatWorkspace({
   const openWorkItemId = openWorkItemMatch?.params.workItemId ?? null;
   const openWorkItemIdRef = useRef<string | null>(openWorkItemId);
   openWorkItemIdRef.current = openWorkItemId;
+  // Only which Settings section is open, never anything from the page: Settings hold secrets.
+  // `/settings` on its own shows the first one.
+  const settingsMatch = useMatch("/settings/:section");
+  const bareSettingsMatch = useMatch("/settings");
+  const openSettingsSection = settingsMatch?.params.section ?? (bareSettingsMatch ? "ild" : null);
+  const openSettingsSectionRef = useRef<string | null>(openSettingsSection);
+  openSettingsSectionRef.current = openSettingsSection;
 
   // Keep the transcript on the newest content while the reader is at the bottom of it,
   // including whenever it comes on screen: from behind the chat list, in a panel opened
@@ -222,15 +230,16 @@ export default function ChatWorkspace({
     turn,
   });
 
-  // What a message carries besides its text: the work item open on the taskboard and
-  // the open Loop Editor's live, possibly-unsaved document, so the agent can read and
+  // What a message carries besides its text: the work item open on the taskboard, the
+  // open Settings section, and the open Loop Editor's live, possibly-unsaved document, so the agent can read and
   // edit what the user is looking at (ADR-0011). Serialized to the same JSON the
   // editor's import/export use.
-  const messageContext = (): [string | null, string | null] => {
+  const messageContext = (): MessageContext => {
     const openLoop = routeContext ? getOpenLoopDocument() : null;
     return [
       routeContext ? openWorkItemIdRef.current : null,
       openLoop ? JSON.stringify(openLoop) : null,
+      routeContext ? openSettingsSectionRef.current : null,
     ];
   };
 
