@@ -118,9 +118,8 @@ export interface WorkItem {
   pullRequestBranch: string | null;
   humanFeedbackReason: string | null;
   /**
-   * Why the item waits on a person when no run says so: a start that failed
-   * before its run existed, or a manual move to HumanFeedback with no live run.
-   * Null once a run starts.
+   * Why the item waits on a person when no run says so, such as a start that
+   * failed before its run existed. Null once a run starts.
    */
   statusReason?: string | null;
   statusReasonAt?: string | null;

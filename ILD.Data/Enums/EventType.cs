@@ -53,8 +53,7 @@ public enum EventType
 
     /// <summary>
     /// The run stopped for a person without a node asking them anything: a halt,
-    /// a provider interruption, the AI step cap, or a manual move to
-    /// HumanFeedback. Carries the full reason; a Human or PR node asking is
+    /// a provider interruption or the AI step cap. Carries the full reason; a Human or PR node asking is
     /// <see cref="HumanFeedbackRequested"/> instead.
     /// </summary>
     RunParked = 22,
