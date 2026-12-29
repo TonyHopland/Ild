@@ -173,11 +173,11 @@ internal sealed class GitMirror
             return await _owner._git(Path, args, auth, ct, standardInput);
         }
 
-        /// <summary>Bring every branch of the remote into the mirror, and make <paramref name="defaultBranch"/>, when known, its HEAD.</summary>
+        /// <summary>Bring every branch and tag of the remote into the mirror, and make <paramref name="defaultBranch"/>, when known, its HEAD.</summary>
         public async Task<(bool Ok, string? Error)> FetchAsync(GitAuthOptions auth, string? defaultBranch, CancellationToken ct)
         {
             var fetch = await GitAsync(
-                ["fetch", "--quiet", "--no-write-fetch-head", "--prune", "--", auth.RemoteUrl, "+refs/heads/*:refs/heads/*"], auth, ct);
+                ["fetch", "--quiet", "--no-write-fetch-head", "--prune", "--", auth.RemoteUrl, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], auth, ct);
             if (!fetch.Success)
                 return (false, RepositoryManager.RedactUserInfo(fetch.StdErr));
 
@@ -354,23 +354,30 @@ internal sealed class GitMirror
         }
 
         /// <summary>
-        /// What the mirror holds, as a bundle the run can clone or fetch from. <paramref name="runHas"/> are commits the
-        /// run already has; they come from the agent, so only those the mirror really holds as commits are used. The
+        /// What the mirror holds, as a bundle the run can clone or fetch from. <paramref name="runHas"/> are objects the
+        /// run already has; they come from the agent, so only those the mirror really holds are used. The
         /// bundle covers only what the run lacks and falls back to everything when git cannot write that; when the run
-        /// lacks nothing there is no bundle at all, because git refuses an empty one. Branches whose tips the run has
-        /// are left out of a narrow bundle, so <see cref="MirrorBundle.Branches"/> is the whole truth about the mirror.
+        /// lacks nothing there is no bundle at all, because git refuses an empty one. Branches and tags whose tips the run has
+        /// are left out of a narrow bundle, so <see cref="MirrorBundle.Branches"/> and <see cref="MirrorBundle.Tags"/> are
+        /// the whole truth about the mirror.
         /// </summary>
         public async Task<(MirrorBundle? Bundle, string? Error)> BundleForAsync(IReadOnlyCollection<string> runHas, CancellationToken ct)
         {
-            var list = await GitAsync(["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"], null, ct);
+            var list = await GitAsync(["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags"], null, ct);
             if (!list.Success)
                 return (null, RepositoryManager.RedactUserInfo(list.StdErr));
-            var branches = new List<MirrorBranch>();
+            var branches = new List<MirrorRef>();
+            var tags = new List<MirrorRef>();
             foreach (var line in list.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var space = line.IndexOf(' ');
-                if (space > 0 && RepositoryManager.IsCommitSha(line[..space]) && line[(space + 1)..].StartsWith("refs/heads/", StringComparison.Ordinal))
-                    branches.Add(new MirrorBranch(line[(space + 1 + "refs/heads/".Length)..], line[..space]));
+                if (space <= 0 || !RepositoryManager.IsCommitSha(line[..space]))
+                    continue;
+                var name = line[(space + 1)..];
+                if (name.StartsWith("refs/heads/", StringComparison.Ordinal))
+                    branches.Add(new MirrorRef(name["refs/heads/".Length..], line[..space]));
+                else if (name.StartsWith("refs/tags/", StringComparison.Ordinal))
+                    tags.Add(new MirrorRef(name["refs/tags/".Length..], line[..space]));
             }
 
             var head = await GitAsync(["symbolic-ref", "-q", "HEAD"], null, ct);
@@ -379,9 +386,12 @@ internal sealed class GitMirror
                 ? target["refs/heads/".Length..]
                 : null;
 
-            var haves = await HeldCommitsAsync(runHas, ct);
-            if (branches.Count == 0 || branches.All(b => haves.Contains(b.Sha)))
-                return (new MirrorBundle(branches, headBranch, null, false), null);
+            if (branches.Count == 0)
+                return (new MirrorBundle(branches, [], headBranch, null, false), null);
+            var haves = await HeldObjectsAsync(runHas, ct);
+            var missing = branches.Concat(tags).Select(r => r.Sha).Where(sha => !haves.Contains(sha)).ToList();
+            if (missing.Count == 0 || haves.Count > 0 && !await HasObjectsBeyondAsync(missing, haves, ct))
+                return (new MirrorBundle(branches, tags, headBranch, null, false), null);
 
             string? error = null;
             foreach (var narrow in haves.Count > 0 ? new[] { true, false } : [false])
@@ -392,13 +402,14 @@ internal sealed class GitMirror
                     await using var excluded = narrow
                         ? new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(haves.Select(h => $"^{h}\n"))))
                         : null;
-                    var made = await GitAsync(["bundle", "create", "--quiet", file, .. headBranch is not null ? new[] { "HEAD" } : [], "--branches", .. narrow ? new[] { "--stdin" } : []], null, ct, excluded);
+                    // Full ref names: --branches and --tags silently drop both a branch and a tag that share a name.
+                    var made = await GitAsync(["bundle", "create", "--quiet", file, .. headBranch is not null ? new[] { "HEAD" } : [], "--glob=refs/heads/", "--glob=refs/tags/", .. narrow ? new[] { "--stdin" } : []], null, ct, excluded);
                     if (made.Success)
                     {
                         if (!OperatingSystem.IsWindows())
                             File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                         var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
-                        return (new MirrorBundle(branches, headBranch, stream, narrow), null);
+                        return (new MirrorBundle(branches, tags, headBranch, stream, narrow), null);
                     }
                     error = RepositoryManager.RedactUserInfo(made.StdErr);
                 }
@@ -413,8 +424,19 @@ internal sealed class GitMirror
             return (null, error);
         }
 
-        /// <summary>Those of <paramref name="candidates"/> that are well-formed commit ids the mirror holds as commits.</summary>
-        private async Task<HashSet<string>> HeldCommitsAsync(IReadOnlyCollection<string> candidates, CancellationToken ct)
+        /// <summary>
+        /// Whether <paramref name="tips"/> reach anything <paramref name="haves"/> do not. A new tag on an old commit
+        /// does not, and git refuses to bundle that. A failure of git's own counts as yes.
+        /// </summary>
+        private async Task<bool> HasObjectsBeyondAsync(IEnumerable<string> tips, IEnumerable<string> haves, CancellationToken ct)
+        {
+            await using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(tips.Concat(haves.Select(h => $"^{h}")).Select(r => $"{r}\n"))));
+            var list = await GitAsync(["rev-list", "--objects", "-n", "1", "--stdin"], null, ct, input);
+            return !list.Success || !string.IsNullOrWhiteSpace(list.StdOut);
+        }
+
+        /// <summary>Those of <paramref name="candidates"/> that are well-formed ids of objects the mirror holds.</summary>
+        private async Task<HashSet<string>> HeldObjectsAsync(IReadOnlyCollection<string> candidates, CancellationToken ct)
         {
             var wanted = candidates.Where(RepositoryManager.IsCommitSha).Distinct().ToList();
             var held = new HashSet<string>(StringComparer.Ordinal);
@@ -428,7 +450,7 @@ internal sealed class GitMirror
             foreach (var line in check.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var space = line.IndexOf(' ');
-                if (space > 0 && line[(space + 1)..].TrimEnd() == "commit")
+                if (space > 0 && line[(space + 1)..].TrimEnd() != "missing")
                     held.Add(line[..space]);
             }
             return held;
@@ -438,16 +460,17 @@ internal sealed class GitMirror
     }
 }
 
-/// <summary>A branch of a mirror.</summary>
-internal sealed record MirrorBranch(string Name, string Sha);
+/// <summary>A branch or tag of a mirror, by its name without the <c>refs/heads/</c> or <c>refs/tags/</c> prefix.</summary>
+internal sealed record MirrorRef(string Name, string Sha);
 
 /// <summary>
-/// What a mirror holds for a run: its branches and the one HEAD names, and a bundle with the objects the run lacks
+/// What a mirror holds for a run: its branches, tags and the branch HEAD names, and a bundle with the objects the run lacks
 /// (null when it lacks none). The bundle is a file of the orchestrator's, removed when this is disposed.
 /// </summary>
-internal sealed class MirrorBundle(IReadOnlyList<MirrorBranch> branches, string? headBranch, Stream? bundle, bool narrow) : IAsyncDisposable
+internal sealed class MirrorBundle(IReadOnlyList<MirrorRef> branches, IReadOnlyList<MirrorRef> tags, string? headBranch, Stream? bundle, bool narrow) : IAsyncDisposable
 {
-    public IReadOnlyList<MirrorBranch> Branches { get; } = branches;
+    public IReadOnlyList<MirrorRef> Branches { get; } = branches;
+    public IReadOnlyList<MirrorRef> Tags { get; } = tags;
     public string? HeadBranch { get; } = headBranch;
     public Stream? Bundle { get; } = bundle;
     /// <summary>Whether the bundle leaves out what the run was said to have.</summary>

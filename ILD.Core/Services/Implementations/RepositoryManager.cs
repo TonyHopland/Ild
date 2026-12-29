@@ -244,7 +244,7 @@ public class RepositoryManager : IRepositoryManager
         }
     }
 
-    /// <summary>The remote's branches into the mirror, with the remote's own default branch as the mirror's HEAD.</summary>
+    /// <summary>The remote's branches and tags into the mirror, with the remote's own default branch as the mirror's HEAD.</summary>
     private async Task<(bool Ok, string? Error)> FetchMirrorAsync(GitMirror.Session mirror, GitAuthOptions auth, CancellationToken ct)
     {
         var (code, stdout, _) = await LsRemoteAsync(["ls-remote", "--symref", "--", auth.RemoteUrl, "HEAD"], auth, ct);
@@ -254,20 +254,22 @@ public class RepositoryManager : IRepositoryManager
     }
 
     /// <summary>
-    /// Bring the clone's remote-tracking refs to what the mirror holds: every branch, removing the ones the
-    /// mirror no longer has, or just <paramref name="onlyBranch"/> when the mirror is known to hold no more
+    /// Bring the clone's remote-tracking refs and tags to what the mirror holds: every branch and tag, removing the
+    /// ones the mirror no longer has, or no tag and just <paramref name="onlyBranch"/> when the mirror is known to hold no more
     /// than that (a push to a mirror not fetched yet). The mirror is not read by the agent: the orchestrator
     /// writes a bundle of what the clone lacks (the clone says what it has), the agent fetches it from its own
-    /// scratch into a private namespace, and then the refs are set from the mirror's list of branches. Not
+    /// scratch into a private namespace, and then the refs are set from the mirror's lists of branches and tags. Not
     /// <c>fetch --prune</c>: a narrow bundle leaves out branches the clone already has, and pruning would delete them.
     /// </summary>
     private async Task<bool> SyncFromMirrorAsync(GitMirror.Session mirror, string worktreePath, CancellationToken ct, string? onlyBranch = null)
     {
         const string Remote = "refs/remotes/origin/";
-        var listed = await RunAsync(worktreePath, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin", "refs/heads"], ct);
+        const string Tag = "refs/tags/";
+        var listed = await RunAsync(worktreePath, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin", "refs/heads", "refs/tags"], ct);
         if (listed.ExitCode != 0) return false;
 
         var tracking = new Dictionary<string, string>(StringComparer.Ordinal);
+        var tags = new Dictionary<string, string>(StringComparer.Ordinal);
         var has = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in listed.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -277,6 +279,8 @@ public class RepositoryManager : IRepositoryManager
             var name = line[(space + 1)..];
             if (name.StartsWith(Remote, StringComparison.Ordinal) && name != $"{Remote}HEAD")
                 tracking[name[Remote.Length..]] = line[..space];
+            else if (name.StartsWith(Tag, StringComparison.Ordinal))
+                tags[name[Tag.Length..]] = line[..space];
         }
 
         var mirrored = await BundleIntoAsync(mirror, worktreePath, has, ct);
@@ -289,11 +293,14 @@ public class RepositoryManager : IRepositoryManager
             // Deletes first and on their own: a branch that became a directory name (feature -> feature/x)
             // cannot be created while the ref it replaces is still there, as `fetch --prune` also saw to.
             var deletes = onlyBranch is null
-                ? string.Concat(tracking.Keys.Where(n => branches.All(b => b.Name != n)).Select(n => $"delete {Remote}{n}\n"))
+                ? Deletes(Remote, tracking.Keys, branches) + Deletes(Tag, tags.Keys, mirrored.Tags)
                 : string.Empty;
             if (deletes.Length > 0 && !await UpdateRefsAsync(worktreePath, deletes, ct))
                 return false;
-            if (!await UpdateRefsAsync(worktreePath, string.Concat(branches.Select(b => $"update {Remote}{b.Name} {b.Sha}\n")), ct))
+            var updates = branches.Select(b => $"update {Remote}{b.Name} {b.Sha}\n");
+            if (onlyBranch is null)
+                updates = updates.Concat(mirrored.Tags.Where(t => tags.GetValueOrDefault(t.Name) != t.Sha).Select(t => $"update {Tag}{t.Name} {t.Sha}\n"));
+            if (!await UpdateRefsAsync(worktreePath, string.Concat(updates), ct))
                 return false;
         }
         finally
@@ -304,6 +311,12 @@ public class RepositoryManager : IRepositoryManager
         if (onlyBranch is null && mirrored.HeadBranch is { } head)
             await RunAsync(worktreePath, ["symbolic-ref", $"{Remote}HEAD", $"{Remote}{head}"], ct);
         return true;
+    }
+
+    private static string Deletes(string prefix, IEnumerable<string> present, IReadOnlyList<MirrorRef> mirrored)
+    {
+        var kept = mirrored.Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
+        return string.Concat(present.Where(n => !kept.Contains(n)).Select(n => $"delete {prefix}{n}\n"));
     }
 
     private async Task<bool> UpdateRefsAsync(string worktreePath, string commands, CancellationToken ct)
