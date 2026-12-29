@@ -229,6 +229,32 @@ public class WorkItemsControllerTransitionTests
         Assert.Equal(RemoteWorkItemStatus.Ready, (await mgr.GetWorkItemAsync(id))!.Status);
     }
 
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.HumanFeedback, true)]
+    [InlineData(RemoteWorkItemStatus.Running, false)]
+    public async Task A_card_dropped_in_Backlog_lands_at_the_drop_spot(RemoteWorkItemStatus from, bool liveRun)
+    {
+        var (controller, mgr, db, repoId) = Setup();
+        using var _ = db;
+        var first = await mgr.CreateWorkItemAsync(TestActors.Human, "first", "", repoId);
+        var second = await mgr.CreateWorkItemAsync(TestActors.Human, "second", "", repoId);
+        var id = await SeedIdleItemAsync(mgr, repoId, RemoteWorkItemStatus.HumanFeedback);
+        if (liveRun) SeedLiveRun(db, id);
+        if (from == RemoteWorkItemStatus.Running) await db.Server.PutFromBeforeClaimsAsync(id, from);
+
+        // The newest item is on top, so "second" is above "first".
+        var result = await controller.Reorder(id, new WorkItemReorderRequest
+        {
+            TargetStatus = "Backlog", AboveId = second, BelowId = first,
+            ConfirmRunId = (await db.LoopRuns.GetActiveByWorkItemAsync(id))?.Id,
+        }, Board(mgr), TestContext.Current.CancellationToken);
+
+        var moved = Assert.IsType<WorkItemView>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal(RemoteWorkItemStatus.Backlog, moved.Status);
+        Assert.InRange(moved.Priority, (await mgr.GetWorkItemAsync(second))!.Priority, (await mgr.GetWorkItemAsync(first))!.Priority);
+        Assert.Null(await db.LoopRuns.GetActiveByWorkItemAsync(id));
+    }
+
     // Running is where a start puts a queued item. A run that waits goes on when it is answered, not when its card
     // is moved, and relabelling an item with no run would leave it in Running undriven.
     [Theory]
