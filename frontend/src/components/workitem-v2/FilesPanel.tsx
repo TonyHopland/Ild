@@ -488,7 +488,9 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
                   className={`wiv2-chevron ${isExpanded ? "wiv2-chevron-open" : ""}`}
                 />
               </span>
-              <span className="wiv2-file-name">{node.name}</span>
+              <span className="wiv2-file-name" title={node.name}>
+                {node.name}
+              </span>
             </button>
             {isExpanded && renderNodes(node.children, depth + 1)}
           </div>
@@ -507,7 +509,9 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
         >
           {/* An empty caret slot, so file names line up with folder names. */}
           <span className="wiv2-file-caret" aria-hidden="true" />
-          <span className="wiv2-file-name">{node.name}</span>
+          <span className="wiv2-file-name" title={node.name}>
+            {node.name}
+          </span>
           {status !== "none" && (
             <span
               className={`wiv2-file-badge wiv2-file-badge-${status}`}
@@ -587,7 +591,9 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
               <Icon name="back" />
             </button>
           )}
-          <span className="wiv2-files-viewer-path">{selectedPath ?? "No file selected"}</span>
+          <span className="wiv2-files-viewer-path" title={selectedPath ?? "No file selected"}>
+            {selectedPath ?? "No file selected"}
+          </span>
           {/* The mode buttons lock while the editor is open: leaving the code
               view mid-edit would hide the draft behind a pane that cannot show
               it, so the user finishes or discards first. */}
@@ -750,7 +756,9 @@ function DiffRangePicker({
               commit.sha,
               <>
                 <code className="wiv2-range-sha">{commit.sha.slice(0, 7)}</code>
-                <span className="wiv2-range-subject">{commit.subject}</span>
+                <span className="wiv2-range-subject" title={commit.subject}>
+                  {commit.subject}
+                </span>
               </>,
               commit.subject,
             ),

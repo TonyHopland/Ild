@@ -56,7 +56,9 @@ export function LoopEditorHeader({
                 onChange={(event) => onNameChange(event.target.value)}
               />
             ) : (
-              <h1 className="loop-editor-header-name">{name}</h1>
+              <h1 className="loop-editor-header-name" title={name}>
+                {name}
+              </h1>
             )}
             <span className="loop-editor-header-version">
               {version === null ? "New" : `v${version}`}

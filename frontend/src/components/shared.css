@@ -89,6 +89,24 @@
   font-size: var(--fs-xs);
 }
 
+input[type="file"]::file-selector-button {
+  min-height: var(--control-h-sm);
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background-color: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+input[type="file"]::file-selector-button:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-hover);
+}
+
 /* An icon-only button: square, the icon centred. */
 .btn-icon {
   width: var(--control-h);
@@ -1011,4 +1029,28 @@
 .filter-select:focus-visible {
   outline: 2px solid var(--focus-color, #3b82f6);
   outline-offset: 1px;
+}
+
+/* Names and paths that are cut to one line on a desktop wrap on a phone, where
+   there is no hover to read them by. `body` outranks the sheets loaded later. */
+@media (max-width: 767px) {
+  body
+    :is(
+      .chat-page-title,
+      .chat-panel-title,
+      .chat-history-name,
+      .chat-listed-title,
+      .chat-picker-title,
+      .loop-editor-header-name,
+      .import-feedback-filename,
+      .work-item-repository,
+      .work-item-step-label,
+      .wiv2-files-viewer-path,
+      .wiv2-range-subject,
+      .wiv2-file-name
+    ) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

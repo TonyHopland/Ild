@@ -136,6 +136,7 @@
   color: #707090;
   margin: 0.2rem 0 0;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .settings-row-control {
@@ -255,12 +256,53 @@
 }
 
 .settings-input {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.4rem 0.5rem;
   background-color: #2a2a40;
   border: 1px solid #3a3a5c;
   border-radius: 0.375rem;
   color: #e0e0e0;
   font-size: 0.85rem;
+}
+
+/* A typed field fills the room it is given; a number stays small. :where() keeps
+   the specificity low enough for a local width to still win. */
+:where(input.settings-input, textarea.settings-input) {
+  width: 100%;
+}
+
+:where(input.settings-input[type="number"]) {
+  width: 5rem;
+}
+
+/* The control column shrinks to what it holds, which is right for a switch or a
+   number; one with a text field takes its share of the row instead. */
+.settings-row-control:has(> .settings-input:is(input:not([type="number"]), textarea)) {
+  flex: 0 1 60%;
+}
+
+/* A table sizes its columns by their content, so a field that only fills its cell
+   would shrink to nothing; a row too wide for its card scrolls instead. */
+.net-scroll {
+  overflow-x: auto;
+}
+
+.net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
+  min-width: 11rem;
+}
+
+/* Narrower on a desktop, so an edited row fits a full-width card without scrolling. */
+@media (min-width: 768px) {
+  .net-table .settings-input:is(input:not([type="number"]), select):not(.net-port-input) {
+    min-width: 9rem;
+  }
+
+  /* A select is as wide as its longest option, which is a provider's name. */
+  .net-table select.settings-input {
+    max-width: 18rem;
+  }
 }
 
 .settings-provider-tag .config-field {
@@ -363,7 +405,6 @@
 }
 
 .settings-instruction textarea {
-  width: 100%;
   resize: vertical;
 }
 
@@ -423,6 +464,7 @@
 
   .settings-row-copy {
     flex: none;
+    align-self: stretch;
     min-width: 0;
   }
 
@@ -432,9 +474,17 @@
     flex-wrap: wrap;
   }
 
-  .settings-card .net-table {
-    display: block;
-    overflow-x: auto;
+  select.settings-input {
+    width: 100%;
+  }
+
+  .settings-row-control:has(> .settings-input:is(input:not([type="number"]), textarea, select)) {
+    flex: none;
+    align-self: stretch;
+  }
+
+  .settings-card-header {
+    flex-wrap: wrap;
   }
 }
 
@@ -472,11 +522,6 @@
   color: #c0c0d0;
 }
 
-.backup-form input[type="password"],
-.backup-form input[type="text"] {
-  width: min(24rem, 100%);
-}
-
 .backup-restore {
   padding-top: 0.6rem;
   border-top: 1px dashed #2d2d44;
@@ -503,8 +548,6 @@
 }
 
 .external-access-instructions {
-  width: 100%;
-  min-width: 20rem;
   font-family: monospace;
   font-size: 0.8rem;
 }
@@ -721,7 +764,6 @@
 }
 
 .tool-script {
-  width: 100%;
   box-sizing: border-box;
   font-family: monospace;
   font-size: 0.8rem;

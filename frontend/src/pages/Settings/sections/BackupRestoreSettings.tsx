@@ -144,6 +144,7 @@ function DatabaseBackup({
         </label>
         <input
           id={`${ids}-create`}
+          className="settings-input"
           type="password"
           autoComplete="new-password"
           value={createPassphrase}
@@ -201,6 +202,7 @@ function DatabaseBackup({
         <label htmlFor={`${ids}-restore`}>Passphrase the backup was made with</label>
         <input
           id={`${ids}-restore`}
+          className="settings-input"
           type="password"
           autoComplete="off"
           value={restorePassphrase}
@@ -209,6 +211,7 @@ function DatabaseBackup({
         <label htmlFor={`${ids}-confirm`}>Type {RESTORE_CONFIRMATION} to confirm</label>
         <input
           id={`${ids}-confirm`}
+          className="settings-input"
           type="text"
           autoComplete="off"
           value={confirmation}

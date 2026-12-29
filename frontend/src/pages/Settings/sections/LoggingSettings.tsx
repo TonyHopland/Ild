@@ -268,9 +268,11 @@ export default function LoggingSettings() {
         </div>
         {logError && <div className="settings-error">{logError}</div>}
         {visible.length === 0 ? (
-          <p className="settings-card-note">
-            {filtering ? "Nothing matches that filter." : "Nothing written yet."}
-          </p>
+          !logError && (
+            <p className="settings-card-note">
+              {filtering ? "Nothing matches that filter." : "Nothing written yet."}
+            </p>
+          )
         ) : (
           <ul className="log-lines">
             {visible.map((line) => (
@@ -351,7 +353,7 @@ export default function LoggingSettings() {
         }
         .log-line-main:hover { background-color: #1e1e30; }
         .log-time { color: #707090; }
-        .log-source { color: #8a8ab0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .log-source { color: #8a8ab0; overflow-wrap: anywhere; }
         .log-message { white-space: pre-wrap; word-break: break-word; }
         .log-level { font-weight: 600; }
         .log-level-debug { color: #707090; }
@@ -360,6 +362,11 @@ export default function LoggingSettings() {
         .log-level-error { color: #f87171; }
         .log-line-error .log-message { color: #fca5a5; }
         .log-caret { color: #707090; }
+        /* Phone: the source and the message take their own lines, so neither runs off the screen. */
+        @media (max-width: 767px) {
+          .log-line-main { grid-template-columns: 0.9rem max-content 1fr; row-gap: 0.15rem; }
+          .log-source, .log-message { grid-column: 2 / -1; }
+        }
         .log-detail {
           display: grid;
           grid-template-columns: 5rem minmax(0, 1fr);

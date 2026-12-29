@@ -248,7 +248,9 @@ export default function WorkItemCard({
           {stepLabel && (
             <span className="work-item-step" title="Current step">
               <span className="work-item-step-dot" aria-hidden="true" />
-              <span className="work-item-step-label">{stepLabel}</span>
+              <span className="work-item-step-label" title={stepLabel}>
+                {stepLabel}
+              </span>
             </span>
           )}
           {elapsed && (
@@ -324,6 +326,7 @@ export default function WorkItemCard({
           color: #e0e0e0;
           margin-bottom: 0.25rem;
           line-height: 1.4;
+          overflow-wrap: anywhere;
         }
 
         .work-item-id {

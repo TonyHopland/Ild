@@ -24,7 +24,9 @@ export default function ImportFeedbackPanel({ items, onDismiss }: ImportFeedback
             <span className="import-feedback-status-icon">
               {item.status === "success" ? "✓" : item.status === "error" ? "✗" : "−"}
             </span>
-            <span className="import-feedback-filename">{item.filename}</span>
+            <span className="import-feedback-filename" title={item.filename}>
+              {item.filename}
+            </span>
             <span className="import-feedback-message">{item.message}</span>
           </div>
         ))}

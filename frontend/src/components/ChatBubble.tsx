@@ -353,7 +353,9 @@ function ChatBubbleFrame() {
                   )}
                 </button>
                 <div className="chat-panel-heading">
-                  <span className="chat-panel-title">{title ?? "AI Chat"}</span>
+                  <span className="chat-panel-title" title={title ?? "AI Chat"}>
+                    {title ?? "AI Chat"}
+                  </span>
                   <ChatStatusIcons
                     permissions={permissions}
                     followedCount={followedCount}

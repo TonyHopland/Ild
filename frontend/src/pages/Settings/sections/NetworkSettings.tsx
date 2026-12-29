@@ -936,101 +936,105 @@ export default function NetworkSettings() {
               : "No destinations recorded yet."}
           </p>
         ) : (
-          <table className="net-table net-log" aria-label="Traffic log">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Destination</th>
-                <th>Decision</th>
-                <th>Provider or installer</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {visibleLog.map((group) => {
-                const rule = ruleFor(group.entry.host, group.entry.installer);
-                return (
-                  <tr key={group.key + group.lastAt}>
-                    <td className="net-sub">
-                      {formatWhen(group.lastAt)}
-                      {group.count > 1 && (
-                        <span className="net-sub">first at {formatWhen(group.firstAt)}</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className="net-host">
-                        {group.entry.host}
-                        <span className="net-port">:{group.entry.port}</span>
-                      </span>
-                      {group.count > 1 && <span className="net-count">×{group.count}</span>}
-                    </td>
-                    <td>
-                      <span
-                        className={`net-decision net-decision-${group.entry.decision.toLowerCase()}`}
-                      >
-                        {group.entry.decision}
-                      </span>
-                      {group.entry.reason && <span className="net-sub"> {group.entry.reason}</span>}
-                    </td>
-                    <td className="net-sub">
-                      {group.entry.installer
-                        ? `Installer: ${group.entry.installer}`
-                        : group.entry.aiProviderId
-                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ??
-                            (providersRead ? "Deleted provider" : "—"))
-                          : "—"}
-                      {group.entry.via === "gateway" && (
-                        <span className="net-sub"> · via model gateway</span>
-                      )}
-                    </td>
-                    <td className="net-actions">
-                      {group.entry.reason ? (
-                        group.entry.reason.startsWith("protected") ? (
-                          <a href={`#${PROTECTED_ANCHOR}`} onClick={showProtected}>
-                            Protected destinations
-                          </a>
-                        ) : null
-                      ) : rule ? (
-                        <span className="net-sub">
-                          covered by <span className="net-host">{rule.host}</span>
+          <div className="net-scroll">
+            <table className="net-table net-log" aria-label="Traffic log">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Destination</th>
+                  <th>Decision</th>
+                  <th>Provider or installer</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleLog.map((group) => {
+                  const rule = ruleFor(group.entry.host, group.entry.installer);
+                  return (
+                    <tr key={group.key + group.lastAt}>
+                      <td className="net-sub">
+                        {formatWhen(group.lastAt)}
+                        {group.count > 1 && (
+                          <span className="net-sub">first at {formatWhen(group.firstAt)}</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="net-host">
+                          {group.entry.host}
+                          <span className="net-port">:{group.entry.port}</span>
                         </span>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => void promote(group.entry, "Whitelist")}
-                            aria-label={`Add ${group.entry.host} to whitelist`}
-                          >
-                            Allow
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => void promote(group.entry, "Blacklist")}
-                            aria-label={`Add ${group.entry.host} to blacklist`}
-                          >
-                            Block
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() =>
-                              setDraftHost({ host: group.entry.host, kind: "Whitelist" })
-                            }
-                            aria-label={`Write a rule for ${group.entry.host}`}
-                            title="Load this host into the rule form"
-                          >
-                            Edit…
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {group.count > 1 && <span className="net-count">×{group.count}</span>}
+                      </td>
+                      <td>
+                        <span
+                          className={`net-decision net-decision-${group.entry.decision.toLowerCase()}`}
+                        >
+                          {group.entry.decision}
+                        </span>
+                        {group.entry.reason && (
+                          <span className="net-sub"> {group.entry.reason}</span>
+                        )}
+                      </td>
+                      <td className="net-sub">
+                        {group.entry.installer
+                          ? `Installer: ${group.entry.installer}`
+                          : group.entry.aiProviderId
+                            ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ??
+                              (providersRead ? "Deleted provider" : "—"))
+                            : "—"}
+                        {group.entry.via === "gateway" && (
+                          <span className="net-sub"> · via model gateway</span>
+                        )}
+                      </td>
+                      <td className="net-actions">
+                        {group.entry.reason ? (
+                          group.entry.reason.startsWith("protected") ? (
+                            <a href={`#${PROTECTED_ANCHOR}`} onClick={showProtected}>
+                              Protected destinations
+                            </a>
+                          ) : null
+                        ) : rule ? (
+                          <span className="net-sub">
+                            covered by <span className="net-host">{rule.host}</span>
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => void promote(group.entry, "Whitelist")}
+                              aria-label={`Add ${group.entry.host} to whitelist`}
+                            >
+                              Allow
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => void promote(group.entry, "Blacklist")}
+                              aria-label={`Add ${group.entry.host} to blacklist`}
+                            >
+                              Block
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                setDraftHost({ host: group.entry.host, kind: "Whitelist" })
+                              }
+                              aria-label={`Write a rule for ${group.entry.host}`}
+                              title="Load this host into the rule form"
+                            >
+                              Edit…
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         {hasOlder && (
           <button
@@ -1116,11 +1120,31 @@ export default function NetworkSettings() {
         .net-actions { text-align: right; white-space: nowrap; }
         .net-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; }
         .net-actions .btn:hover { background-color: #3a3a5c; }
+        .net-actions .btn + .btn { margin-left: 0.4rem; }
+        .net-allow { max-width: 44rem; }
+        .net-allow .net-host { overflow-wrap: anywhere; }
+        .net-allow .net-table { margin-top: 0.75rem; }
+        /* Phone: each host's facts stack beside its checkbox. */
+        @media (max-width: 767px) {
+          .net-allow thead { display: none; }
+          .net-allow tbody, .net-allow tbody td { display: block; }
+          .net-allow tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid #2d2d44; padding: 0.3rem 0; }
+          .net-allow tbody td { grid-column: 2; border: 0; padding-block: 0.15rem; }
+          .net-allow tbody td:first-child { grid-column: 1; grid-row: 1 / span 4; }
+        }
         .net-add { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid #2d2d44; }
         .net-add-row { display: flex; gap: 0.5rem; align-items: center; }
-        .net-add-row > input[type="text"] { flex: 1; min-width: 0; }
+        .net-add-row > input[type="text"] { flex: 1 1 16rem; min-width: 0; }
+        .net-add-row > select { flex: 0 1 14rem; }
+        @media (max-width: 767px) {
+          .net-add-row { flex-wrap: wrap; }
+          .net-add-row > input[type="text"], .net-add-row > select { flex: 1 1 100%; }
+        }
         .net-toolbar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .net-toolbar input[type="search"] { flex: 1; min-width: 10rem; }
+        @media (max-width: 767px) {
+          .net-toolbar input[type="search"] { flex-basis: 100%; }
+        }
         .net-group-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #a0a0b0; }
         .net-decision { font-size: 0.75rem; }
         .net-decision-blocked { color: #f87171; }
@@ -1140,7 +1164,6 @@ export default function NetworkSettings() {
           text-transform: uppercase;
           letter-spacing: 0.05em;
         }
-        .net-field > .settings-input { min-width: 0; }
         .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
         .net-host-input { flex: 1 1 auto; min-width: 0; }
         .net-field-sep, .net-fixed-host { font-family: monospace; color: #707090; }

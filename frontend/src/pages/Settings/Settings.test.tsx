@@ -41,6 +41,20 @@ afterEach(() => {
 });
 
 describe("Settings sections", () => {
+  test("brings the open section into view in a sideways menu", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const open = this.getAttribute("aria-current") === "page";
+      return { left: open ? 900 : 0, width: open ? 100 : 400 } as DOMRect;
+    });
+    const scrollLeft = vi.spyOn(Element.prototype, "scrollLeft", "set");
+
+    renderAt("/settings/logging");
+
+    expect(scrollLeft).toHaveBeenCalledWith(750);
+  });
+
   test("links every section from the side menu", () => {
     renderAt("/settings");
 

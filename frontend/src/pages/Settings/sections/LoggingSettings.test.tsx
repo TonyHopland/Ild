@@ -231,6 +231,7 @@ describe("Logging settings log view", () => {
     vi.spyOn(authServices.loggingService, "getEntries").mockRejectedValue(new Error("denied"));
     render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
     expect(await screen.findByText(/failed to read the log/i)).toBeTruthy();
+    expect(screen.queryByText(/nothing written yet/i)).toBeNull();
   });
 
   test("a line arriving over the hub lands at the top of the log", async () => {

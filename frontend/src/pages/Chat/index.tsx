@@ -157,7 +157,9 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
                 <section className="chat-page-chat">
                   <header className="chat-page-header">
                     {isMobile && <ChatsBackButton onClick={showList} />}
-                    <h1 className="chat-page-title">{title ?? "AI Chat"}</h1>
+                    <h1 className="chat-page-title" title={title ?? "AI Chat"}>
+                      {title ?? "AI Chat"}
+                    </h1>
                     <ChatStatusIcons
                       permissions={permissions}
                       followedCount={followedCount}

@@ -105,7 +105,7 @@ export function AllowFromLogDialog({
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
       <div
-        className="modal-content"
+        className="modal-content net-allow"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -143,50 +143,52 @@ export function AllowFromLogDialog({
                 : "Every host logged for this scope is already allowed."}
             </p>
           ) : (
-            <table className="net-table" aria-label="Hosts from the log">
-              <thead>
-                <tr>
-                  <th />
-                  <th>Host</th>
-                  <th>Seen</th>
-                  <th>Last seen</th>
-                  <th>Allow</th>
-                </tr>
-              </thead>
-              <tbody>
-                {open.map((d) => {
-                  const choice = choiceFor(d.host);
-                  return (
-                    <tr key={d.host}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={choice.checked}
-                          onChange={(e) => change(d.host, { checked: e.target.checked })}
-                          aria-label={`Allow ${d.host}`}
-                        />
-                      </td>
-                      <td className="net-host">{d.host}</td>
-                      <td>×{d.count}</td>
-                      <td className="net-sub">{new Date(d.lastSeen).toLocaleString()}</td>
-                      <td>
-                        <select
-                          className="settings-input"
-                          value={choice.subdomains ? "suffix" : "exact"}
-                          onChange={(e) =>
-                            change(d.host, { subdomains: e.target.value === "suffix" })
-                          }
-                          aria-label={`How to match ${d.host}`}
-                        >
-                          <option value="exact">This host only</option>
-                          <option value="suffix">Host and subdomains</option>
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="net-scroll">
+              <table className="net-table" aria-label="Hosts from the log">
+                <thead>
+                  <tr>
+                    <th />
+                    <th>Host</th>
+                    <th>Seen</th>
+                    <th>Last seen</th>
+                    <th>Allow</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {open.map((d) => {
+                    const choice = choiceFor(d.host);
+                    return (
+                      <tr key={d.host}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={choice.checked}
+                            onChange={(e) => change(d.host, { checked: e.target.checked })}
+                            aria-label={`Allow ${d.host}`}
+                          />
+                        </td>
+                        <td className="net-host">{d.host}</td>
+                        <td>×{d.count}</td>
+                        <td className="net-sub">{new Date(d.lastSeen).toLocaleString()}</td>
+                        <td>
+                          <select
+                            className="settings-input"
+                            value={choice.subdomains ? "suffix" : "exact"}
+                            onChange={(e) =>
+                              change(d.host, { subdomains: e.target.value === "suffix" })
+                            }
+                            aria-label={`How to match ${d.host}`}
+                          >
+                            <option value="exact">This host only</option>
+                            <option value="suffix">Host and subdomains</option>
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
         <div className="modal-footer">

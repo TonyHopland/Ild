@@ -83,7 +83,7 @@ function FeedForm({ form, onSaved, onCancel }: FeedFormProps) {
         <input
           id={`${field}-url`}
           type="text"
-          className="settings-input feed-url-input"
+          className="settings-input"
           value={feedUrl}
           onChange={(e) => setFeedUrl(e.target.value)}
           placeholder="https://pkgs.dev.azure.com/example-org/_packaging/company"
@@ -304,7 +304,6 @@ export default function PackageFeedsSettings() {
         .feed-actions { text-align: right; white-space: nowrap; }
         .feed-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; margin-left: 0.35rem; }
         .feed-actions .btn:hover { background-color: #3a3a5c; }
-        .feed-url-input { width: 28rem; max-width: 100%; }
         .feed-form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
       `}</style>
     </>

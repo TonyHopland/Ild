@@ -306,7 +306,6 @@ export function NumericSettingField({
         // Read-only, not disabled, while saving: a disabled field drops focus.
         readOnly={saving}
         aria-busy={saving}
-        style={{ width: "5rem" }}
       />
       {unit && <span className="settings-row-help">{unit}</span>}
       <span className={`settings-saved${justSaved ? " is-shown" : ""}`} aria-live="polite">

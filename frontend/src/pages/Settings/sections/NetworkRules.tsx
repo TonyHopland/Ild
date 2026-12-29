@@ -47,28 +47,30 @@ export function RuleTable({
     );
   }
   return (
-    <table className="net-table" aria-label="Network rules">
-      <thead>
-        <tr>
-          <th>Rule</th>
-          <th>Pattern</th>
-          <th>Scope</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {entries.map((entry) => (
-          <RuleRow
-            key={entry.id}
-            entry={entry}
-            providers={providers}
-            mode={mode}
-            onUpdate={onUpdate}
-            onRemove={onRemove}
-          />
-        ))}
-      </tbody>
-    </table>
+    <div className="net-scroll">
+      <table className="net-table" aria-label="Network rules">
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>Pattern</th>
+            <th>Scope</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <RuleRow
+              key={entry.id}
+              entry={entry}
+              providers={providers}
+              mode={mode}
+              onUpdate={onUpdate}
+              onRemove={onRemove}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

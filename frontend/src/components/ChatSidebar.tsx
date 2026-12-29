@@ -97,7 +97,9 @@ function ChatSessionRow({
             ★
           </span>
         )}
-        <span className="chat-history-name">{name}</span>
+        <span className="chat-history-name" title={name}>
+          {name}
+        </span>
         {chat.hasUnread && <UnreadDot />}
         {chat.isBusy && (!current || full) && <WorkingDot />}
         {selecting && chat.needsYou && <NeedsYouMark />}

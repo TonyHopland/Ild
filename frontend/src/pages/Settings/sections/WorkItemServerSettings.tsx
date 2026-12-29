@@ -9,6 +9,7 @@ export default function WorkItemServerSettings() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
   const [url, setUrl] = useState("");
@@ -30,7 +31,9 @@ export default function WorkItemServerSettings() {
       setPollIntervalSeconds(config.pollIntervalSeconds ?? 60);
       setGraceIntervalSeconds(config.graceIntervalSeconds ?? 5);
     } catch (err) {
-      console.error("Failed to load WorkItem Server config:", err);
+      // Saving the empty form would overwrite the stored connection.
+      setLoadFailed(true);
+      setError(errorMessage(err, "Could not load the WorkItem Server settings."));
     } finally {
       setIsLoading(false);
     }
@@ -80,7 +83,7 @@ export default function WorkItemServerSettings() {
               type="button"
               className="btn btn-primary"
               onClick={() => void handleSave()}
-              disabled={isSaving}
+              disabled={isSaving || loadFailed}
             >
               {isSaving ? "Saving..." : "Save"}
             </button>
@@ -90,8 +93,17 @@ export default function WorkItemServerSettings() {
               Nothing new starts here. {serverProblem}
             </p>
           )}
-          {error && <div className="settings-error">{error}</div>}
-          {savedMessage && <div className="settings-success">{savedMessage}</div>}
+          {error && (
+            <div className="settings-error" role="alert">
+              {error}
+              {loadFailed && <div>Reload the page before these settings can be saved.</div>}
+            </div>
+          )}
+          {savedMessage && (
+            <div className="settings-success" role="status">
+              {savedMessage}
+            </div>
+          )}
           <SettingRow label="WorkItem Server URL" htmlFor="wiUrl">
             <input
               id="wiUrl"
@@ -125,7 +137,6 @@ export default function WorkItemServerSettings() {
               max={86400}
               value={pollIntervalSeconds}
               onChange={(e) => setPollIntervalSeconds(Number(e.target.value))}
-              style={{ width: "5rem" }}
             />
           </SettingRow>
           <SettingRow
@@ -141,7 +152,6 @@ export default function WorkItemServerSettings() {
               max={3600}
               value={graceIntervalSeconds}
               onChange={(e) => setGraceIntervalSeconds(Number(e.target.value))}
-              style={{ width: "5rem" }}
             />
           </SettingRow>
         </section>
