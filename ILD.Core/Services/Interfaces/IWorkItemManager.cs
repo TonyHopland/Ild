@@ -108,19 +108,19 @@ public interface IWorkItemManager
     /// </summary>
     Task<BacklogSummary> GetBacklogSummaryAsync(Guid? repositoryId);
     /// <summary>
-    /// A human moving the item to a column: a drag to it, the keyboard move or
-    /// the status menu. Each status has its own rule; false when the rule refuses
-    /// the move. Backlog refuses an item with a live run, which is
-    /// <see cref="CleanupToBacklogAsync"/>'s job.
+    /// Move the item to a status by that status's own rule; false when the rule refuses the move. A person's move on the
+    /// taskboard goes through <see cref="IBoardMoves"/>; agents queue with this. Backlog refuses an item with a live run,
+    /// which is <see cref="CleanupToBacklogAsync"/>'s job, and nothing here moves an item to Running.
     /// </summary>
     Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus);
 
     /// <summary>
-    /// A person's move of a card to another column, already allowed by the taskboard's rules. With
-    /// <paramref name="endsRun"/> the item is cleaned up to Backlog or Done. A drop spot places it in the same write.
+    /// A person's move of a card, already allowed by the taskboard's rules. With <paramref name="abandonRunId"/> the item
+    /// is cleaned up to Backlog or Done; without one no run is ended. <see cref="ReorderOutcome.RunChanged"/>, with nothing
+    /// done, when the item's run is not the one that says. A drop spot places the card in the same write.
     /// </summary>
     Task<ReorderOutcome> MoveCardAsync(
-        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, bool endsRun, string? aboveId, string? belowId);
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, Guid? abandonRunId, string? aboveId, string? belowId);
 
     /// <summary>
     /// Generic transition entry point. Mirrors the remote server transition contract.
@@ -417,6 +417,12 @@ public enum ReorderOutcome
 
     /// <summary>The move to the target status was refused by its rule.</summary>
     TransitionRefused,
+
+    /// <summary>The item's run is not the one the board move was agreed for; nothing changed.</summary>
+    RunChanged,
+
+    /// <summary>The run was ended for the move, which was then refused.</summary>
+    RunEndedNotMoved,
 }
 
 /// <summary>

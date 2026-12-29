@@ -159,8 +159,12 @@ internal sealed class WorkItemTransitions
         }
     }
 
-    public async Task<ReorderOutcome> ReorderAsync(
+    public Task<ReorderOutcome> ReorderAsync(
         WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
+        => ReorderAsync(actor, workItemId, aboveId, belowId, targetStatus, guard: null);
+
+    private async Task<ReorderOutcome> ReorderAsync(
+        WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus, RunGuard? guard)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
         var spot = new DropSpot(aboveId, belowId);
@@ -170,7 +174,7 @@ internal sealed class WorkItemTransitions
             // which (ending a run on Done) come before the server's write, so a
             // drop spot the server would refuse is refused before any of them.
             if (!await IsDropSpotAsync(opts, workItemId, spot)) return ReorderOutcome.InvalidNeighbour;
-            var moved = await MoveCoreAsync(actor, workItemId, target, spot);
+            var moved = await MoveCoreAsync(actor, workItemId, target, spot, guard);
             if (spot.Placed is { } placed && placed.Outcome != RemoteReorderOutcome.Moved) return OutcomeOf(placed.Outcome);
             if (!moved) return ReorderOutcome.TransitionRefused;
         }
@@ -191,25 +195,93 @@ internal sealed class WorkItemTransitions
     }
 
     public async Task<ReorderOutcome> MoveCardAsync(
-        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, bool endsRun, string? aboveId, string? belowId)
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, Guid? abandonRunId, string? aboveId, string? belowId)
+    {
+        var guard = new RunGuard(abandonRunId);
+        try
+        {
+            return abandonRunId is null
+                ? await MoveCardKeepingRunsAsync(actor, workItemId, column, guard, aboveId, belowId)
+                : await CleanUpCardAsync(actor, workItemId, column, guard, aboveId, belowId);
+        }
+        catch (RunChangedException)
+        {
+            return ReorderOutcome.RunChanged;
+        }
+    }
+
+    private async Task<ReorderOutcome> MoveCardKeepingRunsAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, RunGuard guard, string? aboveId, string? belowId)
     {
         var spot = aboveId is null && belowId is null ? null : new DropSpot(aboveId, belowId);
-        // A Running item without a live run goes back to Backlog too, which MoveAsync does not do for agents.
-        var strandedRunning = !endsRun && column == RemoteWorkItemStatus.Backlog
+        // A Running item without a live run goes back to Backlog too, which MoveAsync refuses.
+        var strandedRunning = column == RemoteWorkItemStatus.Backlog
             && (await _reader.GetWorkItemAsync(workItemId))?.Status == RemoteWorkItemStatus.Running
             && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null;
-        if (!endsRun && !strandedRunning && spot is not null)
-            return await ReorderAsync(actor, workItemId, aboveId, belowId, column);
+        if (!strandedRunning)
+        {
+            if (spot is not null) return await ReorderAsync(actor, workItemId, aboveId, belowId, column, guard);
+            return await MoveCoreAsync(actor, workItemId, column, spot: null, guard)
+                ? ReorderOutcome.Moved
+                : ReorderOutcome.TransitionRefused;
+        }
 
         if (spot is not null && !await IsDropSpotAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId, spot))
             return ReorderOutcome.InvalidNeighbour;
-        var moved = strandedRunning ? await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Backlog, spot)
-            : !endsRun ? await MoveAsync(actor, workItemId, column)
-            : column == RemoteWorkItemStatus.Done ? await CleanupToDoneAsync(actor, workItemId, spot)
-            : await CleanupToBacklogAsync(actor, workItemId, spot);
+        var moved = await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Backlog, spot);
+        return await PlacedAsync(workItemId, spot, moved);
+    }
+
+    private async Task<ReorderOutcome> CleanUpCardAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, RunGuard guard, string? aboveId, string? belowId)
+    {
+        var spot = aboveId is null && belowId is null ? null : new DropSpot(aboveId, belowId);
+        // Checked before the run ends, which nothing takes back.
+        if (spot is not null && !await IsDropSpotAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId, spot))
+            return ReorderOutcome.InvalidNeighbour;
+        bool moved;
+        try
+        {
+            moved = column == RemoteWorkItemStatus.Done
+                ? await CleanupToDoneAsync(actor, workItemId, spot, guard)
+                : await CleanupToBacklogAsync(actor, workItemId, spot, guard);
+        }
+        catch (WorkItemClaimedException claimed)
+        {
+            if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null) throw;
+            throw new WorkItemClaimedException($"{RunEndedButNotMoved} {claimed.Message}", claimed.ClaimedBy);
+        }
+        var outcome = await PlacedAsync(workItemId, spot, moved);
+        return outcome == ReorderOutcome.Moved ? outcome : ReorderOutcome.RunEndedNotMoved;
+    }
+
+    private async Task<ReorderOutcome> PlacedAsync(string workItemId, DropSpot? spot, bool moved)
+    {
         if (spot?.Placed is { } placed && placed.Outcome != RemoteReorderOutcome.Moved) return OutcomeOf(placed.Outcome);
         if (spot?.Placed?.Renumbered == true) await _notifier.WorkItemBoardReorderedAsync(workItemId);
         return moved ? ReorderOutcome.Moved : ReorderOutcome.TransitionRefused;
+    }
+
+    /// <summary>The run a person agreed to abandon with a move on the board; null when the move was to end none.</summary>
+    private sealed record RunGuard(Guid? RunId);
+
+    private sealed class RunChangedException : Exception;
+
+    /// <summary>
+    /// Refuses, before anything is done, a board move that would end a run the person did not agree to. The runs of an item
+    /// that another ILD had last are left out: the board does not show them, so it cannot ask about them.
+    /// </summary>
+    private async Task RequireAgreedRunAsync(RunGuard? guard, string workItemId, LoopRun? run)
+    {
+        if (guard is null) return;
+        if (guard.RunId is { } agreed)
+        {
+            if (run?.Id != agreed) throw new RunChangedException();
+            return;
+        }
+        if (run is null || !IsAlive(run.Status)) return;
+        var item = await _server.GetAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId);
+        if (item?.Claim?.IsElsewhere != true) throw new RunChangedException();
     }
 
     /// <summary>
@@ -242,17 +314,17 @@ internal sealed class WorkItemTransitions
     };
 
     /// <summary>
-    /// A human sending an item back to Backlog — dragging the card to the
-    /// Backlog column, the keyboard move, or picking Backlog from the status
-    /// menu. Backlog is the full reset for re-planning, so it is reachable from
-    /// every column an item can sit in before its run starts.
+    /// A move of an item back to Backlog. Backlog is the full reset for
+    /// re-planning, so it is reachable from every column an item can sit in
+    /// before its run starts.
     ///
     /// An item with a live run behind it is refused here rather than quietly
     /// relabelled: the Active Work Item Set is derived from live runs, so a run
     /// left alive under a Backlog card would keep being heartbeated and hold a
     /// concurrency slot — the same hazard <see cref="TransitionToDoneAsync"/>
     /// guards against. Stopping that run and resetting the item is
-    /// <see cref="CleanupToBacklogAsync"/>, reached from the work-item modal.
+    /// <see cref="CleanupToBacklogAsync"/>, which the dialog's button and a
+    /// confirmed move on the taskboard reach.
     /// </summary>
     private async Task<bool> TransitionToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
     {
@@ -298,27 +370,16 @@ internal sealed class WorkItemTransitions
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
     }
 
-    private async Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
-    {
-        var wi = await _reader.GetWorkItemAsync(workItemId);
-        if (wi == null) return false;
-        if (wi.Status != RemoteWorkItemStatus.Ready && wi.Status != RemoteWorkItemStatus.HumanFeedback)
-            return false;
-        // Running says a run is being driven; with none alive nothing would
-        // drive it, and the item would sit there until the server reclaimed it.
-        if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is null)
-            return false;
-        return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Running, spot: spot, byRun: true);
-    }
-
     /// <summary>
     /// A human moving the item to HumanFeedback by hand. The reason goes on the
     /// live run when there is one, and is the item's own status reason when
     /// there is not — never onto a run that has already ended.
     /// </summary>
-    private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> TransitionToHumanFeedbackAsync(WorkItemActor actor, string workItemId, DropSpot? spot, RunGuard? guard)
     {
-        if (await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not { } active)
+        var live = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
+        await RequireAgreedRunAsync(guard, workItemId, live);
+        if (live is not { } active)
             return await ParkWithoutRunAsync(actor, workItemId, HumanFeedbackReasons.Manual, spot);
 
         await _eventLog.TryAppendAsync(active.Id, EventType.RunParked, HumanFeedbackReasons.Manual, _logger);
@@ -339,8 +400,7 @@ internal sealed class WorkItemTransitions
     }
 
     /// <summary>
-    /// A human declaring the item finished — dragging it to the Done column, or
-    /// picking Done from the status menu. The run behind it is finished too, not
+    /// A human declaring the item finished. A run behind it is finished too, not
     /// just relabelled: the Active Work Item Set is derived from live runs, so a
     /// run left parked at a human gate under a Done card would be heartbeated
     /// and hold a concurrency slot forever. Ended before the transition, as
@@ -350,11 +410,12 @@ internal sealed class WorkItemTransitions
     /// The engine's own completion path is unaffected — it marks its run
     /// Completed and calls <see cref="TransitionAsync"/> directly.
     /// </summary>
-    private async Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> TransitionToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot, RunGuard? guard)
     {
         const string reason = "Work item marked Done";
         await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
+        await RequireAgreedRunAsync(guard, workItemId, currentRun);
         var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
         if (currentRun != null) await EndRunAsync(currentRun, reason);
         return await MovedAfterAsync(stopsRun, () => TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Done, spot, reason,
@@ -385,20 +446,22 @@ internal sealed class WorkItemTransitions
         }
     }
 
+    public const string RunEndedButNotMoved = "The run was ended, but the work item was not moved.";
+
     public const string StoppedButNotMoved = "The run was stopped, but the WorkItem Server did not answer, so the work item was not moved. Try again.";
 
     public Task<bool> MoveAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus)
-        => MoveCoreAsync(actor, workItemId, targetStatus, spot: null);
+        => MoveCoreAsync(actor, workItemId, targetStatus, spot: null, guard: null);
 
-    private Task<bool> MoveCoreAsync(WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus, DropSpot? spot)
+    private Task<bool> MoveCoreAsync(
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus targetStatus, DropSpot? spot, RunGuard? guard)
         => targetStatus switch
         {
             RemoteWorkItemStatus.Backlog => TransitionToBacklogAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.WorkQueue => TransitionToWorkQueueAsync(actor, workItemId, spot),
             RemoteWorkItemStatus.Ready => TransitionToReadyAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.Running => TransitionToRunningAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, spot),
-            RemoteWorkItemStatus.Done => TransitionToDoneAsync(actor, workItemId, spot),
+            RemoteWorkItemStatus.HumanFeedback => TransitionToHumanFeedbackAsync(actor, workItemId, spot, guard),
+            RemoteWorkItemStatus.Done => TransitionToDoneAsync(actor, workItemId, spot, guard),
             _ => Task.FromResult(false),
         };
 
@@ -555,14 +618,15 @@ internal sealed class WorkItemTransitions
     }
 
     public Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId)
-        => CleanupToDoneAsync(actor, workItemId, spot: null);
+        => CleanupToDoneAsync(actor, workItemId, spot: null, guard: null);
 
-    private async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> CleanupToDoneAsync(WorkItemActor actor, string workItemId, DropSpot? spot, RunGuard? guard)
     {
         await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
         var wi = await _reader.GetWorkItemAsync(workItemId);
         if (wi == null) return false;
+        await RequireAgreedRunAsync(guard, workItemId, currentRun);
 
         const string reason = "Work item cleaned up to Done";
         var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
@@ -582,13 +646,14 @@ internal sealed class WorkItemTransitions
     }
 
     public Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId)
-        => CleanupToBacklogAsync(actor, workItemId, spot: null);
+        => CleanupToBacklogAsync(actor, workItemId, spot: null, guard: null);
 
-    private async Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> CleanupToBacklogAsync(WorkItemActor actor, string workItemId, DropSpot? spot, RunGuard? guard)
     {
         const string reason = "Work item sent back to Backlog";
         await RequireNoOtherHolderAsync(workItemId);
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
+        await RequireAgreedRunAsync(guard, workItemId, currentRun);
         var stopsRun = currentRun is not null && IsAlive(currentRun.Status);
         var moved = true;
 

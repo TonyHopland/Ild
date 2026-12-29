@@ -8,6 +8,7 @@ namespace ILD.Core.Services.Implementations;
 public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runControl, ILogger<BoardMoves> logger) : IBoardMoves
 {
     private const string NotAllowed = "The work item changed meanwhile, so it could not be moved.";
+    private const string AbandonsRun = "This abandons the item's active run.";
 
     public Task<BoardMoveOutcome> MoveAsync(
         WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, BoardConfirmation confirmed, CancellationToken ct = default)
@@ -26,22 +27,18 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
     {
         if (await workItems.GetWorkItemAsync(workItemId) is not { } item) return BoardMoveOutcome.NotFound;
         var spot = aboveId is not null || belowId is not null;
-        if (item.Moves.FirstOrDefault(m => m.Column == column) is not { } move)
+        // Without an entry the column is the item's own, or the status is Ready, which has none.
+        var move = item.Moves.FirstOrDefault(m => m.Column == column);
+
+        if (move is { Allowed: false }) return BoardMoveOutcome.Refused(move.Reason ?? NotAllowed);
+        var endsRun = move?.Confirm == WorkItemMoveConfirmation.EndsRun;
+        if (endsRun && confirmed.RunId != move!.RunId) return NeedsConfirmation(move, AbandonsRun);
+
+        if (move is null || column != RemoteWorkItemStatus.Running)
         {
-            // Its own column, or Ready, which has none.
-            if (spot) return OutcomeOf(await workItems.ReorderAsync(actor, workItemId, aboveId, belowId, column));
-            return await workItems.MoveAsync(actor, workItemId, column)
-                ? BoardMoveOutcome.Moved
-                : BoardMoveOutcome.Refused("The work item is already there.");
+            var outcome = await workItems.MoveCardAsync(actor, workItemId, column, endsRun ? move!.RunId : null, aboveId, belowId);
+            return outcome == ReorderOutcome.RunChanged ? await RunChangedAsync(workItemId, column) : OutcomeOf(outcome);
         }
-
-        if (!move.Allowed) return BoardMoveOutcome.Refused(move.Reason ?? NotAllowed);
-        if (move.Confirm == WorkItemMoveConfirmation.EndsRun && confirmed.RunId != move.RunId)
-            return NeedsConfirmation(move, "This abandons the item's active run.");
-
-        if (column != RemoteWorkItemStatus.Running)
-            return OutcomeOf(await workItems.MoveCardAsync(
-                actor, workItemId, column, move.Confirm == WorkItemMoveConfirmation.EndsRun, aboveId, belowId));
 
         if (move.Confirm == WorkItemMoveConfirmation.PastRepositoryLimit && !confirmed.RepositoryLimit)
             return NeedsConfirmation(move, move.Reason!);
@@ -60,6 +57,18 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
         }
         if (spot) await PlaceStartedAsync(actor, workItemId, aboveId, belowId);
         return BoardMoveOutcome.Moved;
+    }
+
+    /// <summary>The run changed between the rules and the move, so the rules are asked again.</summary>
+    private async Task<BoardMoveOutcome> RunChangedAsync(string workItemId, RemoteWorkItemStatus column)
+    {
+        var move = (await workItems.GetWorkItemAsync(workItemId))?.Moves.FirstOrDefault(m => m.Column == column);
+        return move switch
+        {
+            { Confirm: WorkItemMoveConfirmation.EndsRun } => NeedsConfirmation(move, AbandonsRun),
+            { Allowed: false, Reason: { } reason } => BoardMoveOutcome.Refused(reason),
+            _ => BoardMoveOutcome.Refused(NotAllowed),
+        };
     }
 
     /// <summary>The item has started, so a spot that can no longer be had only leaves the card where it is.</summary>
@@ -82,7 +91,8 @@ public sealed class BoardMoves(IWorkItemManager workItems, IRunControl runContro
     {
         ReorderOutcome.Moved => BoardMoveOutcome.Moved,
         ReorderOutcome.NotFound => BoardMoveOutcome.NotFound,
-        ReorderOutcome.InvalidNeighbour => BoardMoveOutcome.Refused("aboveId or belowId must name another work item."),
+        ReorderOutcome.InvalidNeighbour => BoardMoveOutcome.Refused("The card it was dropped next to is no longer there. Try again."),
+        ReorderOutcome.RunEndedNotMoved => BoardMoveOutcome.Refused(WorkItemTransitions.RunEndedButNotMoved + " Try again."),
         _ => BoardMoveOutcome.Refused(NotAllowed),
     };
 }

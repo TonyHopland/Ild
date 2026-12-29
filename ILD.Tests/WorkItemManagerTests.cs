@@ -166,7 +166,7 @@ public class WorkItemManagerTests
         preparations.Begin(id);
         Assert.False((await mgr.GetWorkItemAsync(id))!.PreparingContainer, "a Ready item is not preparing");
 
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.True((await mgr.GetWorkItemAsync(id))!.PreparingContainer);
 
         preparations.End(id);
@@ -1832,7 +1832,7 @@ public class WorkItemManagerTests
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
         using var terminal = holds.TryOpen(runId);
         // Moving the card off the wait does not take the run out of the pull request heartbeat.
-        await mgr.MoveAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.Running);
         Assert.Contains(await db.LoopRuns.GetPrAwaitingMergeRunsAsync(), r => r.Id == runId);
 
         await Assert.ThrowsAsync<AgentTerminalOpenException>(() => mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true));
@@ -3657,5 +3657,28 @@ public class WorkItemManagerTests
         using var _ = db;
 
         Assert.False(await mgr.UpdateAsync(TestActors.Human, "no-such-item", branchNameOverride: "feature/x"));
+    }
+
+    // The board checks its rules on one read, so a run that started after it must not be ended or left under a relabelled card.
+    [Theory]
+    [InlineData(RemoteWorkItemStatus.Done, false)]
+    [InlineData(RemoteWorkItemStatus.HumanFeedback, false)]
+    [InlineData(RemoteWorkItemStatus.Done, true)]
+    [InlineData(RemoteWorkItemStatus.Backlog, true)]
+    public async Task A_board_move_does_nothing_to_a_run_the_person_did_not_agree_to_abandon(
+        RemoteWorkItemStatus column, bool agreedToAnotherRun)
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        SeedLoopRun(db, id);
+        var before = (await mgr.GetWorkItemAsync(id))!.Status;
+
+        var outcome = await mgr.MoveCardAsync(
+            TestActors.Human, id, column, agreedToAnotherRun ? Guid.NewGuid() : null, aboveId: null, belowId: null);
+
+        Assert.Equal(ReorderOutcome.RunChanged, outcome);
+        Assert.Equal(before, (await mgr.GetWorkItemAsync(id))!.Status);
+        Assert.NotNull(await db.LoopRuns.GetActiveByWorkItemAsync(id));
     }
 }

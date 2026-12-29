@@ -323,8 +323,8 @@ public class WorkItemManager : IWorkItemManager
         => _transitions.MoveAsync(actor, workItemId, targetStatus);
 
     public Task<ReorderOutcome> MoveCardAsync(
-        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, bool endsRun, string? aboveId, string? belowId)
-        => _transitions.MoveCardAsync(actor, workItemId, column, endsRun, aboveId, belowId);
+        WorkItemActor actor, string workItemId, RemoteWorkItemStatus column, Guid? abandonRunId, string? aboveId, string? belowId)
+        => _transitions.MoveCardAsync(actor, workItemId, column, abandonRunId, aboveId, belowId);
 
     public Task<bool> TransitionAsync(
         WorkItemActor actor,
