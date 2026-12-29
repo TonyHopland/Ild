@@ -1346,7 +1346,7 @@ Known limits:
 
 ## AI provider configuration
 
-To set one up under **Settings → AI Providers**: install its CLI from the **Installed agent CLIs** menu, press **+ New Provider** and pick the type, then press **Sign in** on the provider where its login asks for that. The menu also updates a CLI and rolls it back ([AI provider updates](#ai-provider-updates)).
+To set one up under **Settings → AI Providers**: press **+ New Provider**, pick the type and save; ILD [installs a missing CLI](#what-an-agents-environment-holds) by itself. Then press **Sign in** where the login asks for it. The **Installed agent CLIs** menu shows how the install went, and can install, update or roll back a CLI by hand ([AI provider updates](#ai-provider-updates)).
 
 A **provider** holds the login (type, sign-in or token, base URL), the default settings and extra CLI arguments, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own settings, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). **Settings → AI Providers** lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **+ Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
