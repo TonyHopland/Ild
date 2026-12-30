@@ -144,8 +144,7 @@
   color: var(--text-2);
 }
 
-.needs-you-keys kbd,
-.needs-you-detail kbd {
+.needs-you-keys kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 0 5px;
