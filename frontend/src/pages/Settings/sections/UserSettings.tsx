@@ -15,6 +15,7 @@ import {
 } from "../../../utils/userPreferences";
 import FoldedList from "../../../components/FoldedList";
 import { NumericSettingField, SettingRow, Switch } from "../controls";
+import AppearanceSettings from "./AppearanceSettings";
 
 /**
  * A user agent is unreadable; the browser name is what tells one of your own
@@ -113,6 +114,8 @@ export default function UserSettings() {
           <span className="settings-row-label">{user?.username}</span>
         </SettingRow>
       </section>
+
+      {preferencesLoaded && <AppearanceSettings />}
 
       {/* Shown once your preferences are read, so no switch shows a default first. */}
       {preferencesLoaded && (

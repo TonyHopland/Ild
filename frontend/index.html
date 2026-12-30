@@ -8,6 +8,21 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <title>ILD</title>
+    <!-- The cached theme, before the first paint; src/theme/applyTheme.ts takes over. -->
+    <script>
+      try {
+        const { scheme, vars } = JSON.parse(localStorage.getItem("ild.theme"));
+        const style = document.documentElement.style;
+        for (const [name, value] of Object.entries(vars)) {
+          if (
+            /^--[a-z0-9-]+$/.test(name) &&
+            /^(#[0-9a-f]{6}([0-9a-f]{2})?|rgba\([\d., ]+\))$/i.test(value)
+          )
+            style.setProperty(name, value);
+        }
+        if (scheme === "light" || scheme === "dark") style.colorScheme = scheme;
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

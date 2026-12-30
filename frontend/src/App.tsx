@@ -19,6 +19,7 @@ import Chat from "./pages/Chat";
 import Settings from "./pages/Settings";
 import { adminPageRedirects } from "./utils/legacyRoutes";
 import "./App.css";
+import { useThemeSync } from "./theme/useThemeSync";
 
 /** Browser notifications for what waits for the user, from wherever in the app they are. */
 function RequestNotifications() {
@@ -38,6 +39,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function AppRoutes() {
   const { isAuthenticated, isLoading, notAnswering } = useAuth();
   const isMobile = useIsMobile();
+  useThemeSync();
 
   // The signed-in user's preferences are read once per sign-in and forgotten on
   // sign-out, so the next user to sign in here starts from their own.

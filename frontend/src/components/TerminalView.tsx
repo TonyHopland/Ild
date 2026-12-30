@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { createClipboardKeyHandler } from "../utils/terminalClipboard";
 import { describeTerminalClose } from "../utils/terminalStatus";
-import { terminalTheme } from "../theme/terminalTheme";
+import { followTerminalTheme } from "../theme/terminalTheme";
 
 interface Props {
   /** Stable identity for this connection. Changing it tears down the socket and reconnects. */
@@ -65,7 +65,6 @@ export default function TerminalView({
       cursorBlink: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: terminalTheme(),
       convertEol: true,
       scrollback: 5000,
     });
@@ -73,6 +72,7 @@ export default function TerminalView({
     term.loadAddon(fit);
     term.open(containerRef.current);
     fit.fit();
+    const unfollowTheme = followTerminalTheme(term);
 
     // Map Ctrl/Cmd+C (copy selection) and Ctrl/Cmd+V (paste) onto the system
     // clipboard so the usual keyboard shortcuts work alongside the right-click
@@ -155,6 +155,7 @@ export default function TerminalView({
       window.removeEventListener("resize", handleResize);
       ro.disconnect();
       dataDisposable.dispose();
+      unfollowTheme();
       if (connectTimer !== null) clearTimeout(connectTimer);
       try {
         socket?.close(1000, "client closed");

@@ -2,7 +2,7 @@ import { useRef, useEffect } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { terminalTheme } from "../../theme/terminalTheme";
+import { followTerminalTheme } from "../../theme/terminalTheme";
 import "./NodeTimeline.css";
 
 interface LiveStreamProps {
@@ -37,13 +37,13 @@ export default function LiveStream({ text }: LiveStreamProps) {
       disableStdin: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: terminalTheme(),
       convertEol: true,
       scrollback: 10000,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(containerRef.current);
+    const unfollowTheme = followTerminalTheme(term);
     try {
       fit.fit();
     } catch {
@@ -72,6 +72,7 @@ export default function LiveStream({ text }: LiveStreamProps) {
     return () => {
       window.removeEventListener("resize", handleResize);
       ro?.disconnect();
+      unfollowTheme();
       if (resizeTimer) clearTimeout(resizeTimer);
       try {
         term.dispose();

@@ -1,9 +1,9 @@
-import type { ITheme } from "@xterm/xterm";
+import type { ITheme, Terminal } from "@xterm/xterm";
+import { onThemeChange } from "./applyTheme";
 
 const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 
-/** The page's terminal colours, which xterm takes as values. */
-export function terminalTheme(): ITheme {
+function terminalTheme(): ITheme {
   const styles = getComputedStyle(document.documentElement);
   const token = (name: string) => styles.getPropertyValue(`--terminal-${name}`).trim() || undefined;
   const theme: ITheme = {
@@ -20,4 +20,16 @@ export function terminalTheme(): ITheme {
     ] = token(`bright-${color}`);
   }
   return theme;
+}
+
+/** Gives a terminal the page's colours and keeps them current; returns the unsubscribe. */
+export function followTerminalTheme(term: Terminal): () => void {
+  const apply = () => {
+    term.options.theme = terminalTheme();
+    // A program's own colours are picked for a dark screen; lift what a light one would lose.
+    term.options.minimumContrastRatio =
+      document.documentElement.style.colorScheme === "light" ? 4.5 : 1;
+  };
+  apply();
+  return onThemeChange(apply);
 }
