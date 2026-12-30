@@ -1921,9 +1921,9 @@ public class RemoteProviderServiceTests
             using var db = new TestDb();
             AddGitHub(db);
 
-            // ~24 MB of log, streamed from a generator so the test itself does not
+            // ~5 MB of log, streamed from a generator so the test itself does not
             // hold it either — anything the reader retains shows up as growth here.
-            var handler = new StreamingLogHandler(lineCount: 200_000, lineLength: 120);
+            var handler = new StreamingLogHandler(lineCount: 40_000, lineLength: 120);
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -1935,11 +1935,11 @@ public class RemoteProviderServiceTests
             var retained = GC.GetTotalMemory(true) - before;
 
             Assert.True(window.Available);
-            Assert.Equal(200_000, window.TotalLines);
+            Assert.Equal(40_000, window.TotalLines);
             Assert.Equal(10, window.Lines);
-            Assert.EndsWith("line 200000", window.Text!.TrimEnd());
+            Assert.EndsWith("line 40000", window.Text!.TrimEnd());
             // Buffering the body would leave tens of MB live at this point.
-            Assert.True(retained < 8_000_000, $"reading the log retained {retained / 1_000_000.0:F1} MB");
+            Assert.True(retained < 2_000_000, $"reading the log retained {retained / 1_000_000.0:F1} MB");
         }
     }
 }

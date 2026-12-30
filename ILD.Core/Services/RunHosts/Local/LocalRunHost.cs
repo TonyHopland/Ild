@@ -259,9 +259,10 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     // The terminal's bridge has often hung the CLI up already, and it may have exited by itself; what it started is found by
     // the mark either way, a child in a session of its own included. Without /proc, as on macOS, there is no mark to read and
     // only the CLI's own tree is ended, if the CLI does not exit by itself. Throws when something could not be ended.
-    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc, Action<int>? killTree = null)
+    internal static void EndLocal(IPtyConnection pty, int cli, string mark, bool hasProc, Action<int>? killTree = null, TimeSpan? killGrace = null)
     {
         killTree ??= KillProcessTree;
+        var grace = killGrace ?? KillGrace;
         try { pty.Kill(); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException or System.ComponentModel.Win32Exception)
         {
@@ -274,13 +275,13 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         var failures = new Dictionary<int, string>();
         if (!hasProc)
         {
-            if (!HasExited(pty))
+            if (!HasExited(pty, grace))
                 TryKill(cli, killTree, failures);
         }
         else
         {
             var waited = Stopwatch.StartNew();
-            while (IsRunning(cli) && waited.Elapsed < KillGrace)
+            while (IsRunning(cli) && waited.Elapsed < grace)
                 Thread.Sleep(20);
 
             // Again until none is found, as one may start another while being looked for.
@@ -303,9 +304,9 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"))}");
     }
 
-    private static bool HasExited(IPtyConnection pty)
+    private static bool HasExited(IPtyConnection pty, TimeSpan grace)
     {
-        try { return pty.WaitForExit((int)KillGrace.TotalMilliseconds); }
+        try { return pty.WaitForExit((int)grace.TotalMilliseconds); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { return false; }
     }
 

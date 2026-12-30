@@ -33,6 +33,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     private readonly RecordingLogger<ContainerRunHost> _log = new();
     private FakeDockerApi _api = null!;
     private ContainerRunHost _host = null!;
+    // Every host is disposed: the fake engine's shutdown waits for the connections a live one keeps open.
+    private readonly List<ContainerRunHost> _hosts = [];
 
     public ValueTask InitializeAsync()
     {
@@ -44,7 +46,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        _host.Dispose();
+        foreach (var host in _hosts) host.Dispose();
         await _api.DisposeAsync();
         if (Directory.Exists(_scratch)) Directory.Delete(_scratch, recursive: true);
     }
@@ -81,7 +83,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
 
     private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null)
-        => new(options, new ProcessRunner(), _log)
+    {
+        var host = new ContainerRunHost(options, new ProcessRunner(), _log)
         {
             AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot,
             Time = time ?? TimeProvider.System,
@@ -100,6 +103,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
             RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"),
         };
+        _hosts.Add(host);
+        return host;
+    }
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -479,7 +485,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             await e.DropAsync();
         };
 
-        using var impatient = NewHost(Options(), exitStatusTimeout: TimeSpan.FromSeconds(3));
+        var impatient = NewHost(Options(), exitStatusTimeout: TimeSpan.FromMilliseconds(200));
         using var process = await impatient.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), TestContext.Current.CancellationToken);
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
 
@@ -1000,10 +1006,14 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     public async Task An_agent_terminals_CLI_carries_its_mark_and_an_end_that_leaves_processes_running_is_reported()
     {
         await CreateRunAsync();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _api.OnExec = async e =>
         {
-            if (e.WantsStdin) await e.ReadStdinToEndAsync();
-            await e.ExitAsync(e.Command.Contains(ExecRunHost.EndTerminalScript) ? 1 : 0);
+            var ending = e.Command.Contains(ExecRunHost.EndTerminalScript);
+            if (e.Tty) await ended.Task;
+            else if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(ending ? 1 : 0);
+            if (ending) ended.TrySetResult();
         };
 
         var terminal = await _host.OpenAgentTerminalAsync(

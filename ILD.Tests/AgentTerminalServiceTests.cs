@@ -114,7 +114,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
                 throw new InvalidOperationException("the setup was not cancelled");
             });
         using var cts = new CancellationTokenSource(TestLimits.Wait);
-        var (server, client) = WebSocketPair.Create();
+        var (server, client) = Browser();
 
         var terminal = Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, cts.Token);
         if (way is "the CLI exits" or "the connection is lost" or "the run is stopped")
@@ -149,7 +149,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
     public async Task What_the_CLI_says_was_used_is_recorded_for_the_run_and_the_opened_agent()
     {
         _used = [new SessionUsage("s", new TokenUsage(10, 2, 0.5m))];
-        var (server, _) = WebSocketPair.Create();
+        var (server, _) = Browser();
 
         var terminal = Service().RunAsync(server, _run.Id, _agent.Id, null, 80, 24, TestContext.Current.CancellationToken);
         await _pty.Read.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
@@ -271,7 +271,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
 
         // The CLI reports no usage, and also saves a session under an id of its own.
         _onSave = () => Save("own-id");
-        var (server, _) = WebSocketPair.Create();
+        var (server, _) = Browser();
         var terminal = Service().RunAsync(server, _run.Id, other.Id, "loop", 80, 24, ct);
         await _pty.Read.WaitAsync(TestLimits.Wait, ct);
         _pty.Exit(0);
@@ -302,6 +302,19 @@ public sealed class AgentTerminalServiceTests : IDisposable
         var said = await client.ReceiveAsync(buffer, TestContext.Current.CancellationToken);
         Assert.Contains(refusal, Encoding.UTF8.GetString(buffer, 0, said.Count));
         Assert.Empty(await _db.Fresh().AgentTokens.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A socket pair whose client answers the server's close frame, which the bridge waits for.</summary>
+    private static (WebSocket Server, WebSocket Client) Browser()
+    {
+        var (server, client) = WebSocketPair.Create();
+        _ = Task.Run(async () =>
+        {
+            var buffer = new byte[4096];
+            while ((await client.ReceiveAsync(buffer, CancellationToken.None)).MessageType != WebSocketMessageType.Close) { }
+            await client.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        });
+        return (server, client);
     }
 
     /// <summary>A terminal whose child runs until <see cref="Exit"/>.</summary>
